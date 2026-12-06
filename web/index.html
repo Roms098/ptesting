@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0e14">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="DualDesk Paper — practice Solana memecoin trades with play money. No wallet and no on-chain transactions.">
+  <title>DualDesk Paper</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2311151d'/%3E%3Crect x='5' y='7' width='14' height='18' rx='3' fill='%232ee6c1'/%3E%3Crect x='13' y='11' width='14' height='14' rx='3' fill='%237af0d8'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="app.css">
+  <script src="https://telegram.org/js/telegram-web-app.js" async></script>
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="8" fill="#11151d"/>
+          <rect x="5" y="7" width="14" height="18" rx="3" fill="#2ee6c1"/>
+          <rect x="13" y="11" width="14" height="14" rx="3" fill="#7af0d8"/>
+        </svg>
+        <div class="brand-words">
+          <strong>DualDesk</strong>
+          <span class="paper">PAPER</span>
+        </div>
+      </div>
+      <nav class="desk-nav" aria-label="Desk">
+        <button type="button" class="navlink on" data-go="pulse">Pulse</button>
+        <button type="button" class="navlink" data-go="discover">Discover</button>
+        <button type="button" class="navlink" data-go="trade">Trade</button>
+        <button type="button" class="navlink" data-go="agent">Agent</button>
+        <button type="button" class="navlink" data-go="portfolio">Portfolio</button>
+        <button type="button" class="navlink" data-go="chat">Chat <span id="badgeDesk" class="badge" hidden>0</span></button>
+      </nav>
+      <form class="searchbar" id="searchForm" role="search">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="searchBox" type="search" placeholder="Search token or CA" autocomplete="off" enterkeyhint="search" aria-label="Search token or CA">
+        <div class="search-pop" id="searchDrop" hidden></div>
+      </form>
+      <div class="top-actions">
+        <button type="button" class="iconbtn phone-only" id="searchBtn" aria-label="Search tokens">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" class="pill" id="solPill" aria-label="SOL price">SOL —</button>
+        <button type="button" class="pill" id="balPill" aria-label="Paper balance. Tap to switch dollars and SOL.">
+          <span class="solcoin" aria-hidden="true">◎</span>
+          <span id="balText">—</span>
+        </button>
+        <button type="button" class="getsol" id="refillBtn">Get SOL</button>
+      </div>
+    </header>
+    <p class="banner" id="banner" hidden></p>
+    <p class="paperline">Play money only. No wallet. No on-chain trades.</p>
+
+    <main class="scroller" id="scroller">
+      <section id="view-pulse" class="view on" aria-label="Pulse">
+        <div class="pulse-head">
+          <h1>Pulse</h1>
+          <div class="quick" id="quickRow">
+            <span class="qpill">
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M13 2 4 14h7l-1 8 10-14h-7z"/></svg>
+              Quick buy
+            </span>
+            <label class="amt">
+              <input id="quickAmt" type="number" min="0.001" max="100" step="0.1" value="0.5" inputmode="decimal" aria-label="Quick buy amount in SOL">
+              <span>SOL</span>
+            </label>
+            <div class="segs" role="group" aria-label="Buy presets. Hold a preset to edit it.">
+              <button type="button" data-preset="P1" class="on" title="Hold to edit">P1</button>
+              <button type="button" data-preset="P2" title="Hold to edit">P2</button>
+              <button type="button" data-preset="P3" title="Hold to edit">P3</button>
+              <button type="button" class="iconbtn tiny" id="presetEdit" aria-label="Edit selected preset">
+                <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 16.5V20h3.5L18 9.5 14.5 6 4 16.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="subtabs" role="tablist">
+          <button type="button" class="sub on" data-list="new" role="tab" aria-selected="true">New Pairs <span id="cnt-new">0</span></button>
+          <button type="button" class="sub" data-list="stretch" role="tab">Final Stretch <span id="cnt-stretch">0</span></button>
+          <button type="button" class="sub" data-list="migrated" role="tab">Migrated <span id="cnt-migrated">0</span></button>
+        </div>
+        <p class="listmeta" id="listMeta">0 tokens</p>
+        <div class="pulse-cols">
+          <section class="col on" data-col="new" aria-label="New Pairs">
+            <header class="colhead">
+              <h2>New Pairs <span class="cnt" id="cnt-new-d">0</span></h2>
+              <button type="button" class="iconbtn filter-btn" id="filterBtn" aria-label="Filter tokens">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6h16l-6 7v5l-4 2v-7L4 6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+              </button>
+            </header>
+            <div class="col-scroll" id="list-new"></div>
+          </section>
+          <section class="col" data-col="stretch" aria-label="Final Stretch">
+            <header class="colhead">
+              <h2>Final Stretch <span class="cnt" id="cnt-stretch-d">0</span></h2>
+              <button type="button" class="iconbtn filter-btn" aria-label="Filter Final Stretch">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6h16l-6 7v5l-4 2v-7L4 6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+              </button>
+            </header>
+            <div class="col-scroll" id="list-stretch"></div>
+          </section>
+          <section class="col" data-col="migrated" aria-label="Migrated">
+            <header class="colhead">
+              <h2>Migrated <span class="cnt" id="cnt-migrated-d">0</span></h2>
+              <button type="button" class="iconbtn filter-btn" aria-label="Filter Migrated">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6h16l-6 7v5l-4 2v-7L4 6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+              </button>
+            </header>
+            <div class="col-scroll" id="list-migrated"></div>
+          </section>
+        </div>
+      </section>
+
+      <section id="view-discover" class="view" aria-label="Discover">
+        <div class="section-head">
+          <h1>Discover</h1>
+          <div class="chips" id="discChips" role="tablist">
+            <button type="button" class="chip on" data-disc="all">All</button>
+            <button type="button" class="chip" data-disc="migrated">Migrated</button>
+            <button type="button" class="chip" data-disc="bonding">Bonding</button>
+          </div>
+        </div>
+        <div class="panel table-wrap" id="discTable"></div>
+      </section>
+
+      <section id="view-trade" class="view" aria-label="Trade">
+        <div id="tradeEmpty" class="empty-card">
+          <p>Pick a token on Pulse to open a paper trade.</p>
+          <button type="button" class="btn solid" id="tradeSearch">Search tokens</button>
+        </div>
+        <div id="tradeBody" hidden>
+          <div class="statstrip" id="statStrip">
+            <div><span>Price</span><b id="tPrice">—</b></div>
+            <div><span>Market cap</span><b id="tMc" class="num">—</b></div>
+            <div><span>Liquidity</span><b id="tLiq" class="num">—</b></div>
+            <div><span>24h volume</span><b id="tVol" class="num">—</b></div>
+            <div><span>Holders</span><b id="tHolders">—</b></div>
+            <div><span>Buys / sells</span><b id="tFlow">—</b></div>
+            <div><span>5m</span><b id="tM5">—</b></div>
+            <div><span>1h</span><b id="tH1">—</b></div>
+            <div><span>24h</span><b id="tH24">—</b></div>
+          </div>
+          <div class="trade-grid">
+            <div class="chart-col">
+              <div class="thead">
+                <div class="tile" id="tTile">?</div>
+                <div class="tnames">
+                  <h2 id="tSymbol">—</h2>
+                  <span class="name" id="tName"></span>
+                  <div class="mintline">
+                    <span class="mint" id="tMint"></span>
+                    <button type="button" class="copybtn" id="copyMint" aria-label="Copy mint">Copy</button>
+                  </div>
+                </div>
+              </div>
+              <div class="chart-wrap" id="chartWrap">
+                <iframe id="chart" title="Price chart" referrerpolicy="no-referrer"></iframe>
+              </div>
+              <p class="chart-note" id="chartMissing" hidden>No pool address yet, so the chart will appear after the feed finds one.</p>
+              <p class="chart-note"><a id="chartLink" href="#" target="_blank" rel="noopener noreferrer">Open chart</a></p>
+            </div>
+            <aside class="side-panel panel">
+              <div class="toggle" role="group" aria-label="Buy or sell">
+                <button type="button" class="on" id="sideBuy">Buy</button>
+                <button type="button" id="sideSell">Sell</button>
+              </div>
+              <form id="buyForm">
+                <label class="field" id="amtLabel"><span>Amount (SOL)</span>
+                  <input id="buyAmt" type="number" min="0.001" max="100" step="0.1" value="0.5" inputmode="decimal">
+                </label>
+                <div class="chips" id="buyChips">
+                  <button type="button" data-chip="0.1">0.1</button>
+                  <button type="button" data-chip="0.5">0.5</button>
+                  <button type="button" data-chip="1">1</button>
+                  <button type="button" data-chip="2">2</button>
+                </div>
+                <div class="chips" id="sellChips" hidden>
+                  <button type="button" data-spct="25">25%</button>
+                  <button type="button" data-spct="50">50%</button>
+                  <button type="button" data-spct="100">100%</button>
+                </div>
+                <div class="preset-line">
+                  <div class="segs" role="group" aria-label="Trade presets">
+                    <button type="button" data-preset="P1">P1</button>
+                    <button type="button" data-preset="P2">P2</button>
+                    <button type="button" data-preset="P3">P3</button>
+                  </div>
+                  <label class="field slim">Slippage %
+                    <input id="buySlip" type="number" min="0.1" max="100" step="0.5" value="15" inputmode="decimal">
+                  </label>
+                </div>
+                <button type="submit" class="btn solid block big" id="buyBtn">Buy</button>
+                <p class="hint" id="sellHint">Paper only. No wallet is used.</p>
+              </form>
+              <div class="panel result" id="resultPanel" hidden></div>
+            </aside>
+            <section class="panel info-card">
+              <h3>Token info</h3>
+              <div class="infogrid">
+                <div><span>Top 10 holders</span><b id="infoTop">—</b></div>
+                <div><span>Dev holding</span><b id="infoDev">—</b></div>
+                <div><span>Holders</span><b id="infoHolders">—</b></div>
+                <div><span>Created</span><b id="infoCreated" data-created="">—</b></div>
+                <div><span>Migrated</span><b id="infoMigrated">—</b></div>
+              </div>
+            </section>
+            <section class="panel tape-card">
+              <div class="subtabs tight" role="tablist">
+                <button type="button" class="sub on" id="tabTrades" data-ttab="trades">Trades</button>
+                <button type="button" class="sub" id="tabPos" data-ttab="pos">My position</button>
+              </div>
+              <div id="tradeTape"></div>
+              <div id="posPanel" hidden>
+                <div class="posgrid" id="posGrid"></div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-agent" class="view" aria-label="Agent">
+        <div class="statstrip">
+          <div><span>PnL</span><b id="agPnl">—</b></div>
+          <div><span>Win rate</span><b id="agWin">—</b></div>
+          <div><span>Open</span><b id="agOpenCount">0/5</b></div>
+          <div><span>Status</span><b id="agStatus">Stopped</b></div>
+          <div class="strip-actions">
+            <button type="button" class="btn solid" id="agStart">Start</button>
+            <button type="button" class="btn" id="agStop">Stop</button>
+          </div>
+        </div>
+        <div class="agent-grid">
+          <form id="agentForm" class="panel">
+            <h2>Strategy</h2>
+            <p class="hint">A rule helper that paper-buys on the server. It never uses a wallet or a chain.</p>
+            <div class="chips" id="stratChips">
+              <button type="button" class="chip" data-strat="early">Early</button>
+              <button type="button" class="chip" data-strat="stretch">Final stretch</button>
+              <button type="button" class="chip" data-strat="migration">Migration</button>
+            </div>
+            <p class="label">Scan source</p>
+            <div class="chips" id="srcChips">
+              <button type="button" class="chip" data-source="new">New</button>
+              <button type="button" class="chip" data-source="stretch">Final</button>
+              <button type="button" class="chip" data-source="migrated">Migrated</button>
+            </div>
+            <h3>Entries and exits</h3>
+            <div class="fields">
+              <label class="field">Amount (SOL)
+                <input id="agAmount" type="number" min="0.001" step="0.1" inputmode="decimal" value="0.2">
+              </label>
+              <label class="field">Min MC
+                <input id="agMinMc" type="number" min="0" step="100" inputmode="decimal" value="4000">
+              </label>
+              <label class="field">Max MC
+                <input id="agMaxMc" type="number" min="0" step="100" inputmode="decimal" value="40000">
+              </label>
+              <label class="field">Min holders
+                <input id="agMinHolders" type="number" min="0" step="1" inputmode="numeric" value="10">
+              </label>
+              <label class="field">Max age (min)
+                <input id="agMaxAge" type="number" min="0" step="1" inputmode="numeric" value="15">
+              </label>
+              <label class="field">Max top 10 %
+                <input id="agMaxTop10" type="number" min="0" max="100" step="1" inputmode="decimal" value="60">
+              </label>
+              <label class="field">Take profit %
+                <input id="agTp" type="number" min="1" step="1" inputmode="decimal" value="50">
+              </label>
+              <label class="field">Stop loss %
+                <input id="agSl" type="number" min="1" step="1" inputmode="decimal" value="25">
+              </label>
+              <label class="field">Max open
+                <input id="agMaxOpen" type="number" min="1" max="20" step="1" inputmode="numeric" value="5">
+              </label>
+            </div>
+            <label class="checkline"><input type="checkbox" id="agSocials" checked> Require socials</label>
+            <input type="checkbox" id="agEnabled" hidden>
+            <select id="agTab" hidden>
+              <option value="new">New</option>
+              <option value="stretch">Final</option>
+              <option value="migrated">Migrated</option>
+            </select>
+            <button type="submit" class="btn solid block">Save rules</button>
+          </form>
+          <div class="agent-side">
+            <section class="panel">
+              <h2>Positions</h2>
+              <div id="agOpen"></div>
+            </section>
+            <section class="panel">
+              <h2>Candidates</h2>
+              <div id="agCand"></div>
+            </section>
+          </div>
+        </div>
+        <section class="panel">
+          <h2>Log</h2>
+          <div id="agLog"></div>
+        </section>
+      </section>
+
+      <section id="view-portfolio" class="view" aria-label="Portfolio">
+        <h1>Portfolio</h1>
+        <div class="cards" id="pfStats"></div>
+        <section class="panel" id="pfEquity"></section>
+        <div class="subtabs" role="tablist">
+          <button type="button" class="sub on" data-pftab="positions">Positions</button>
+          <button type="button" class="sub" data-pftab="history">History</button>
+        </div>
+        <div class="panel" id="pfPositions"></div>
+        <div class="panel" id="pfHistory" hidden></div>
+        <div class="pad">
+          <button type="button" class="btn danger" id="resetBtn">Reset paper account</button>
+          <p class="hint">Reset clears positions and history and puts the paper balance back to 10 SOL. Nothing on a chain is touched.</p>
+        </div>
+      </section>
+
+      <section id="view-chat" class="view" aria-label="Chat">
+        <h1>Chat</h1>
+        <div class="note-scroll" id="noteList"></div>
+        <form id="noteForm" class="composer">
+          <label class="sr" for="noteText">Note</label>
+          <input id="noteText" type="text" maxlength="2000" placeholder="Ask a question…" autocomplete="off">
+          <button type="submit" class="btn solid">Send</button>
+        </form>
+      </section>
+    </main>
+
+    <nav class="bottomnav" aria-label="Desk">
+      <button type="button" class="navbtn on" data-go="pulse" aria-current="page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-5 4 10 2-5h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Pulse
+      </button>
+      <button type="button" class="navbtn" data-go="discover">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="m14.6 9.4-1.3 4.2-4.2 1.3 1.3-4.2z" fill="currentColor"/></svg>
+        Discover
+      </button>
+      <button type="button" class="navbtn trade" data-go="trade">
+        <span class="orb">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 4v16M8 8h3v6H8M16 4v16M13 10h3v6h-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </span>
+        Trade
+      </button>
+      <button type="button" class="navbtn" data-go="agent">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="8" width="12" height="9" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="12.5" r="1" fill="currentColor"/><circle cx="14" cy="12.5" r="1" fill="currentColor"/><path d="M12 8V5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        Agent
+      </button>
+      <button type="button" class="navbtn" data-go="portfolio">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 8 8h-8V4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13.2 3.4V11H21" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        Portfolio
+      </button>
+      <button type="button" class="navbtn" data-go="chat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14v9H8l-3 3V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        Chat
+        <span id="badge" class="badge" hidden>0</span>
+      </button>
+    </nav>
+  </div>
+
+  <div class="backdrop" id="backdrop" hidden></div>
+  <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="grip"></div>
+    <div id="sheetBody"></div>
+  </div>
+  <div class="toast" id="toast" hidden role="status"></div>
+  <script src="app.js" defer></script>
+</body>
+</html>

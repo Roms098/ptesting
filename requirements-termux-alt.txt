@@ -1,0 +1,7 @@
+# Second try if pydantic 2.12.5 / pydantic-core 2.41.5 has no wheel for this phone.
+fastapi>=0.110,<1
+uvicorn>=0.27
+pydantic==2.14.4
+httpx>=0.27
+python-dotenv>=1.0
+python-multipart>=0.0.9

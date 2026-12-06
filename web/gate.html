@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070b12"><title>DualDesk Paper</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>html,body{margin:0;height:100%;background:#070b12;color:#9fb0c3;font:14px system-ui,sans-serif;display:flex;align-items:center;justify-content:center}</style>
+</head><body><p id="m">Opening desk…</p>
+<script>
+(function () {
+  var w = window.Telegram && window.Telegram.WebApp;
+  if (!w || !w.initData) { location.replace("/login"); return; }
+  try { w.ready(); w.expand(); } catch (e) {}
+  // Exchange verified Mini App initData for the desk page (also sets a session cookie when the webview allows it).
+  fetch("/app-shell", { method: "POST", headers: { "X-Telegram-Init-Data": w.initData }, credentials: "same-origin" })
+    .then(function (r) { if (!r.ok) throw r.status; return r.text(); })
+    .then(function (html) { document.open(); document.write(html); document.close(); })
+    .catch(function (s) {
+      document.getElementById("m").textContent = s === 403 ? "This desk is private." : "Could not open the desk (" + s + ").";
+    });
+})();
+</script></body></html>

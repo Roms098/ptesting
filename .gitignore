@@ -1,0 +1,29 @@
+# Secrets and local state — never commit these
+.env
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# SQLite paper database and sidecar files
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Runtime logs and tunnels
+logs/
+
+# Craft Anything / study leftovers (Cloudflare challenge captures, transcripts)
+capture/
+checks/
+inbox/
+investigation.cany/
+transcript.json
+usage.json
+feed.json
+craft.json
+build-activity.log
+reference/security-check.png

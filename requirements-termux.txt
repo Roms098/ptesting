@@ -1,0 +1,8 @@
+# Same as requirements.txt, with pydantic pinned to a version that has Android wheels on the
+# Termux User Repository index (https://termux-user-repository.github.io/pypi/).
+fastapi>=0.110,<1
+uvicorn>=0.27
+pydantic==2.12.5
+httpx>=0.27
+python-dotenv>=1.0
+python-multipart>=0.0.9

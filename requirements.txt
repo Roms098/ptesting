@@ -1,0 +1,7 @@
+# DualDesk Paper - pure-Python deps (Termux-friendly). Only pydantic-core (pulled by FastAPI) is compiled;
+# on Termux it comes as a ready wheel from the TUR index (see install-termux.sh).
+fastapi>=0.110,<1
+uvicorn>=0.27
+httpx>=0.27
+python-dotenv>=1.0
+python-multipart>=0.0.9
