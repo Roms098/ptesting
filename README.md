@@ -15,8 +15,9 @@ transactions. Every trade is simulated against live public prices.
   from the free PumpPortal websocket (`subscribeNewToken` / `subscribeMigration`; token trades are subscribed only for
   tokens on screen or in a position, and only if the server allows that stream without a PumpPortal key). DexScreener
   fills images, socials and backup prices. GeckoTerminal is a cached fallback and is polled lightly so it stops 429-ing.
-  SOL/USD comes from CoinGecko, pump.fun or DexScreener. Optional `HELIUS_API_KEY` adds holder count and top-10 share
-  via Helius's mainnet RPC (skipped if unset). If every feed is down, the desk shows clearly labeled SAMPLE data.
+  SOL/USD comes from CoinGecko, pump.fun or DexScreener. Optional `HELIUS_API_KEY` adds top-10 holder share for tokens on screen or held, using two 1-credit RPCs,
+  cached 10 minutes, with a default cap of 20,000 credits/day (shared free plans run out otherwise). Holder
+  *count* via DAS (10 credits) stays off unless `HELIUS_DAS=1`. Skipped if unset, capped, or rate-limited. If every feed is down, the desk shows clearly labeled SAMPLE data.
 - **Bot** (`app/bot.py`, plain Bot API over httpx, no aiogram): /start (Open Desk button), /balance, /positions,
   /buy <mint> <sol>, /sell <mint> <pct>, /reset. Pasting a mint shows token info with quick paper-buy buttons. On
   start it sets the chat menu button to the Mini App URL.
@@ -91,6 +92,9 @@ bash install-termux.sh
 | START_SOL | 10 | starting paper balance |
 | GT_CALLS_PER_MIN | 12 | GeckoTerminal request budget |
 | DEV_AUTH | auto | local dev bypass (ignored on Render) |
-| HELIUS_API_KEY | unset | optional; holder count and top-10 share (never logged) |
+| HELIUS_API_KEY | unset | optional; top-10 share via cheap RPCs (never logged) |
+| HELIUS_DAILY_CAP | 20000 | max Helius credits this desk spends per day |
+| HELIUS_CACHE_S | 600 | holder cache TTL in seconds (minimum 300) |
+| HELIUS_DAS | 0 | set to 1 to also fetch holder *count* (10 credits/call) |
 | GT_CALLS_PER_MIN | 6 | GeckoTerminal fallback budget |
 | GT_REFRESH_S | 180 | seconds between GeckoTerminal fallback sweeps |

@@ -251,8 +251,15 @@ async def token(mint: str, cu=Depends(current_user)):
     t = await feed.quote(mint) if not mint.startswith("SAMPLE") else feed.tokens.get(mint)
     if not t:
         raise HTTPException(404, "Token not found on DexScreener/GeckoTerminal")
-    if t.get("holders") is None and t.get("source") == "live":
-        await feed.token_info(mint)
+    if t.get("source") == "live" and (t.get("holders") is None or t.get("top10") is None):
+        if feed.helius.enabled:
+            info = await feed.helius.holders(mint)
+            if info:
+                feed.apply_holder_info(mint, info)
+                t = feed.tokens.get(mint) or t
+        if t.get("holders") is None and t.get("top10") is None:
+            await feed.token_info(mint)
+            t = feed.tokens.get(mint) or t
     if t.get("source") == "sample":
         t["price_sol"] = t["price_usd"] / feed.sol_usd
     pos = store.position(cu["id"], mint)

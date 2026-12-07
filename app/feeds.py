@@ -458,23 +458,38 @@ class Feed:
                 del self.tokens[m]
 
     # ---------------------------------------------------- holders enrich
+    def _holder_targets(self) -> list[str]:
+        """Tokens currently on Pulse or held — the only ones we spend Helius credits on."""
+        return list(dict.fromkeys(
+            self.lists.get("new", [])[:20]
+            + self.lists.get("stretch", [])[:15]
+            + self.lists.get("migrated", [])[:10]
+            + list(self.watch_mints)
+        ))
+
+    def apply_holder_info(self, mint: str, info: dict):
+        t = self.tokens.setdefault(mint, {"mint": mint})
+        if info.get("holders") is not None:
+            t["holders"] = info["holders"]
+        if info.get("top10") is not None:
+            t["top10"] = info["top10"]
+
     async def enrich_holders_once(self):
-        order = self.lists["new"][:25] + self.lists["stretch"][:20] + self.lists["migrated"][:20] + self.lists["new"][25:]
         now = time.time()
-        for m in order:
-            if now - self.holders_checked.get(m, 0) > 180:
-                self.holders_checked[m] = now
-                if self.helius.enabled:
-                    info = await self.helius.holders(m)
-                    if info:
-                        t = self.tokens.setdefault(m, {"mint": m})
-                        if info.get("holders") is not None:
-                            t["holders"] = info["holders"]
-                        if info.get("top10") is not None:
-                            t["top10"] = info["top10"]
-                        return
-                await self.token_info(m)
-                return
+        # Re-check no sooner than the Helius cache (5–10+ min) so we don't waste credits.
+        wait = self.helius.cache_s if self.helius.enabled else 180
+        for m in self._holder_targets():
+            if now - self.holders_checked.get(m, 0) < wait:
+                continue
+            self.holders_checked[m] = now
+            if self.helius.enabled:
+                info = await self.helius.holders(m)
+                if info:
+                    self.apply_holder_info(m, info)
+                    return
+                # cap / 429 / miss: fall back silently to GeckoTerminal (no Helius credits)
+            await self.token_info(m)
+            return
 
     async def token_info(self, mint: str) -> dict | None:
         j = await self.gt(f"/tokens/{mint}/info")

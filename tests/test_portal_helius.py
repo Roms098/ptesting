@@ -100,12 +100,21 @@ def test_feed_lists_and_quote():
     asyncio.get_event_loop().run_until_complete(feed.helius.close())
 
 
-def test_helius_mock():
+def _helius(env=None, handler=None, calls=None):
     import httpx
+    calls = calls if calls is not None else []
+    os.environ["HELIUS_API_KEY"] = "test-helius-key-not-real"
+    os.environ["HELIUS_USAGE_PATH"] = "/tmp/helius_usage_test.json"
+    os.environ.setdefault("HELIUS_DAILY_CAP", "20000")
+    os.environ.setdefault("HELIUS_CACHE_S", "600")
+    os.environ.setdefault("HELIUS_DAS", "0")
+    if env:
+        os.environ.update(env)
+    Path("/tmp/helius_usage_test.json").unlink(missing_ok=True)
 
-    async def handler(request: httpx.Request) -> httpx.Response:
-        assert "api-key=" in str(request.url)
+    async def default_handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
+        calls.append(body["method"])
         method = body["method"]
         if method == "getTokenSupply":
             data = {"value": {"uiAmount": 1_000_000_000, "decimals": 6, "amount": "1000000000000000"}}
@@ -117,18 +126,48 @@ def test_helius_mock():
             return httpx.Response(400, json={"error": "unknown"})
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": data})
 
-    os.environ["HELIUS_API_KEY"] = "test-helius-key-not-real"
     h = Helius()
-    assert h.enabled
-    h.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    # swap URL to dummy — transport intercepts anyway
+    h.client = httpx.AsyncClient(transport=httpx.MockTransport(handler or default_handler))
+    return h, calls
+
+
+def test_helius_mock_cheap_path():
+    h, calls = _helius()
     info = asyncio.get_event_loop().run_until_complete(h.holders("Mint111"))
+    # cache hit: no more HTTP
+    info2 = asyncio.get_event_loop().run_until_complete(h.holders("Mint111"))
     asyncio.get_event_loop().run_until_complete(h.close())
-    os.environ["HELIUS_API_KEY"] = ""
-    assert info["holders"] == 1234
-    # 550M / 1B = 55%
     assert info["top10"] == 55.0
-    print("helius mock ok", info)
+    assert info["holders"] is None  # DAS off by default
+    assert info2 == info
+    assert calls == ["getTokenSupply", "getTokenLargestAccounts"]
+    assert h._used == 2
+    print("helius cheap path+cache ok", info, "credits", h._used)
+
+
+def test_helius_daily_cap():
+    h, calls = _helius(env={"HELIUS_DAILY_CAP": "2"})
+    info = asyncio.get_event_loop().run_until_complete(h.holders("Mint111"))
+    assert info and info["top10"] == 55.0
+    h._cache.clear()  # pretend we need a refresh
+    missed = asyncio.get_event_loop().run_until_complete(h.holders("Mint222"))
+    asyncio.get_event_loop().run_until_complete(h.close())
+    assert missed is None
+    assert h._used == 2
+    assert "Mint222" not in "".join(calls) and calls.count("getTokenSupply") == 1
+    print("helius daily cap ok, used", h._used)
+
+
+def test_helius_429_silent():
+    import httpx
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, json={"error": "rate limited"})
+    h, _ = _helius(handler=handler)
+    out = asyncio.get_event_loop().run_until_complete(h.holders("Mint111"))
+    asyncio.get_event_loop().run_until_complete(h.close())
+    assert out is None
+    assert h._cooldown_until > time.time()
+    print("helius 429 silent ok")
 
 
 def test_helius_unset_is_quiet():
@@ -206,7 +245,9 @@ async def test_real_portal_briefly():
 def main():
     test_parsers()
     test_feed_lists_and_quote()
-    test_helius_mock()
+    test_helius_mock_cheap_path()
+    test_helius_daily_cap()
+    test_helius_429_silent()
     test_helius_unset_is_quiet()
     test_secret_filter()
     asyncio.get_event_loop().run_until_complete(test_mock_ws_and_reconnect())

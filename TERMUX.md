@@ -64,6 +64,13 @@ Add to `.env` (never commit this file):
 
 ```
 HELIUS_API_KEY=your_key_here
+# HELIUS_DAILY_CAP=20000
+# HELIUS_CACHE_S=600
+# HELIUS_DAS=0
 ```
 
-Restart `./start.sh`. When unset, holder lookups are simply skipped (or taken slowly from GeckoTerminal).
+Restart `./start.sh`. Lookups only run for tokens on screen or in a paper position, cost 2 credits each
+(`getTokenSupply` + `getTokenLargestAccounts`), and are cached for 10 minutes. The default cap is 20,000
+credits/day so this desk does not burn a shared free plan (1M credits/month). When the cap is hit or Helius
+returns 429, it falls back silently. Leave `HELIUS_DAS=0` unless you explicitly want holder *counts* (10 extra
+credits per call). When the key is unset, Helius is skipped.
