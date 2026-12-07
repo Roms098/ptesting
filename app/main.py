@@ -42,8 +42,10 @@ def webapp_url() -> str:
 
 # ----------------------------------------------------------------- agent
 from .agent import AgentEngine  # noqa: E402
+from .chat import DeskChat, PERSONAS  # noqa: E402
 
 engine = AgentEngine(store, feed)
+chat = DeskChat(store, feed, engine)
 
 
 # --------------------------------------------------------------- lifespan
@@ -51,6 +53,7 @@ engine = AgentEngine(store, feed)
 async def lifespan(app: FastAPI):
     feed.start()
     engine.start()
+    chat.start()
     tasks = []
     bot_obj = None
     if BOT_TOKEN and not auth.BOT_USERNAME:
@@ -84,6 +87,7 @@ async def lifespan(app: FastAPI):
         log.warning("Bot polling OFF (needs TELEGRAM_BOT_TOKEN + RUN_BOT=1 + ALLOWED_TELEGRAM_IDS). Auth: %s", auth.auth_mode())
     yield
     await engine.stop()
+    await chat.stop()
     for t in tasks:
         t.cancel()
     if bot_obj:
@@ -296,6 +300,22 @@ async def agent_reset(cu=Depends(current_user)):
     return {"cfg": engine.reset_cfg(cu["id"])}
 
 
+@app.get("/api/chat")
+async def chat_get(cu=Depends(current_user)):
+    store.user(cu["id"])
+    return {"messages": chat.messages(cu["id"]), "personas": PERSONAS}
+
+
+@app.post("/api/chat")
+async def chat_ask(body: dict, cu=Depends(current_user)):
+    text = str((body or {}).get("text") or "").strip()
+    if not text:
+        raise HTTPException(400, "Empty question")
+    store.user(cu["id"])
+    added = await chat.ask(cu["id"], text)
+    return {"messages": chat.messages(cu["id"]), "added": added}
+
+
 @app.get("/api/notes")
 async def notes(cu=Depends(current_user)):
     return {"notes": store.notes(cu["id"])}
@@ -411,6 +431,11 @@ async def app_css():
 @app.get("/app.js")
 async def app_js():
     return _web_file("app.js", "text/javascript")
+
+
+@app.get("/chat.js")
+async def chat_js():
+    return _web_file("chat.js", "text/javascript")
 
 
 @app.get("/real.js")

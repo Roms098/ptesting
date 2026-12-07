@@ -879,6 +879,7 @@
   }
 
   function unreadCount() {
+    if (window.DDChat) return window.DDChat.unread();
     var since = Number(localStorage.getItem("ddp_chat_seen") || 0);
     return (state.notes || []).filter(function (n) { return (n.ts * 1000) > since; }).length;
   }
@@ -892,6 +893,7 @@
     });
   }
   function markChatSeen() {
+    if (window.DDChat) return window.DDChat.markSeen();
     localStorage.setItem("ddp_chat_seen", String(Date.now()));
     renderBadge();
   }
@@ -1126,6 +1128,7 @@
     });
   }
   function loadNotes() {
+    if (window.DDChat) return window.DDChat.load();
     return api("/api/notes").then(function (d) {
       state.notes = d.notes || [];
       renderNotes();
@@ -1412,7 +1415,7 @@
         loadAgent();
       });
     });
-    $("noteForm").addEventListener("submit", function (e) {
+    if ($("noteForm")) $("noteForm").addEventListener("submit", function (e) {
       e.preventDefault();
       var text = $("noteText").value.trim();
       if (!text) return;
@@ -1432,7 +1435,7 @@
         renderBadge();
       }).catch(function (err) { toast(err.message, "bad"); });
     });
-    $("noteText").addEventListener("focus", function () {
+    if ($("noteText")) $("noteText").addEventListener("focus", function () {
       setTimeout(function () { $("noteText").scrollIntoView({ block: "nearest" }); }, 250);
     });
     $("resetBtn").addEventListener("click", function () {
@@ -1459,6 +1462,7 @@
   }
 
   function boot() {
+    if (localStorage.getItem("ddp_chat_seen") == null) localStorage.setItem("ddp_chat_seen", String(Date.now()));
     initTelegram();
     setTimeout(initTelegram, 400);
     setTimeout(initTelegram, 1200);
@@ -1480,7 +1484,7 @@
       if (state.route === "discover") loadDiscover();
       if (state.route === "portfolio") loadPortfolio();
       if (state.route === "agent") loadAgent();
-      if (state.route !== "chat") loadNotes();
+      loadNotes();
       loadMe();
     }, 5000);
   }
