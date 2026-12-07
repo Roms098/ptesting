@@ -3,7 +3,7 @@
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
   var PRESET_NAMES = { early: "Early", final: "Final stretch", migration: "Migration", balanced: "Balanced", scalper: "Scalper" };
-  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart" };
+  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials" };
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function api(p, o) { return DD().api(p, o); }
@@ -128,6 +128,9 @@
   }
   function renderStrategy() {
     var c = draft;
+    var prompt = '<div class="ag-card"><h3>Search prompt</h3><textarea class="ag-prompt" data-p="prompt" rows="2" maxlength="200" ' +
+      'placeholder="e.g. socials, whale buys, volume breakout">' + esc(c.prompt || "") + '</textarea>' +
+      '<small class="ag-muted">Words are matched to scan sources: socials, whale, volume, liquidity, trending, new, final, migrated, smart. Press Save to apply.</small></div>';
     var presets = '<div class="ag-card"><h3>Preset</h3><div class="ag-chipsel">' + Object.keys(PRESET_NAMES).map(function (k) {
       return '<button type="button" data-agpreset="' + k + '" class="' + (c.preset === k ? "on" : "") + '">' + PRESET_NAMES[k] + "</button>";
     }).join("") + '</div><h3 style="margin-top:10px">Scan source</h3><div class="ag-chipsel">' + Object.keys(SRC_NAMES).map(function (k) {
@@ -159,7 +162,7 @@
       (aiStatus() ? '<p class="ag-ai">' + aiStatus() + "</p>" : "") + "</details>";
     var rl = '<details class="ag-card"><summary>Risk limits</summary><div class="ag-fields">' +
       field("budget_sol", "Strategy budget (SOL)", "max deployed") + field("day_loss_pct", "Daily loss limit (%)", "of budget, then Stop") + field("pause_losses", "Pause after N losses", "in a row; Start or next day", "1") + "</div></details>";
-    return presets + summary(c) + entries + mf + sf + rl +
+    return prompt + presets + summary(c) + entries + mf + sf + rl +
       '<div class="ag-actions"><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
   }
 
@@ -200,6 +203,7 @@
   document.addEventListener("input", function (e) {
     if (!root || !root.contains(e.target) || !draft) return;
     var el = e.target;
+    if (el.dataset.p) { draft[el.dataset.p] = el.value; return; }
     if (el.dataset.f) { var v = parseFloat(el.value); if (!isNaN(v)) draft[el.dataset.f] = v; }
     else if (el.dataset.b) draft[el.dataset.b] = el.checked;
     else return;

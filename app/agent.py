@@ -58,7 +58,7 @@ PRESETS = {
                 "max_top10": 30, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
                 "require_socials": False, **_SAFE},
 }
-COMMON = {"ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False}
+COMMON = {"prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False}
 INT_KEYS = {"max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s"}
 NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
@@ -67,6 +67,85 @@ NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_s
             "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
             "max_bundlers": (0, 100), "budget_sol": (0.01, 1000), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
+
+
+SOURCES = ("new", "stretch", "migrated", "smart", "trending", "whale", "volume", "liquidity", "social")
+# Words in the search prompt -> scan source. First match order is kept; no network or AI needed.
+PROMPT_WORDS = (
+    (("social", "socials", "twitter", "telegram", "website", "community"), "social"),
+    (("whale", "whales", "big buy", "big buys"), "whale"),
+    (("volume", "breakout", "spike", "pump"), "volume"),
+    (("liquidity", "inflow"), "liquidity"),
+    (("trending", "trend", "hot", "boosted"), "trending"),
+    (("new", "fresh", "launch", "launches", "new pool", "new pools"), "new"),
+    (("final", "stretch", "bonding", "about to migrate"), "stretch"),
+    (("migrat", "graduat", "dex migration"), "migrated"),
+    (("smart", "wallet", "wallets", "copy"), "smart"),
+)
+
+
+def parse_prompt(text: str) -> dict:
+    """Turn a short search prompt ('socials, whale buys, volume breakout') into config changes.
+    Returns {} when nothing is recognised. Mentioning socials also turns on 'Require socials'."""
+    import re
+    low = " " + re.sub(r"[^a-z0-9 ]+", " ", (text or "").lower()) + " "
+    found = []
+    for words, src in PROMPT_WORDS:
+        if any((" " + w + " " in low) or (w == "migrat" and "migrat" in low) for w in words):
+            found.append(src)
+    if not found:
+        return {}
+    out = {"sources": found}
+    if "social" in found:
+        out["require_socials"] = True
+    return out
+
+
+def social_mints(tokens: dict) -> list[str]:
+    """Tokens that have at least one social link (X, website or Telegram), newest first."""
+    hits = [(m, t.get("created_ms") or 0) for m, t in tokens.items()
+            if t.get("twitter") or t.get("website") or t.get("telegram")]
+    return [m for m, _ in sorted(hits, key=lambda x: -x[1])]
+VOL_SPIKE_X = 3.0        # volume breakout: 5m volume is at least this multiple of the 1h per-5m average
+VOL_SPIKE_MIN_USD = 1500  # ...and at least this much in absolute terms
+LIQ_INFLOW_PCT = 25.0    # liquidity inflow: liquidity grew at least this much over the stored history
+LIQ_INFLOW_MIN_S = 60    # ...measured over at least this span so one noisy tick is not a signal
+WHALE_FRESH_S = 900
+
+
+def whale_mints(tokens: dict, now: float | None = None) -> list[str]:
+    """Tokens with a recent single large buy (feed marks whale_sol/whale_last_ts), biggest first."""
+    now = time.time() if now is None else now
+    hits = [(m, t["whale_sol"]) for m, t in tokens.items()
+            if t.get("whale_last_ts") and now - t["whale_last_ts"] <= WHALE_FRESH_S and t.get("whale_sol")]
+    return [m for m, _ in sorted(hits, key=lambda x: -x[1])]
+
+
+def volume_breakout_mints(tokens: dict) -> list[str]:
+    """5m volume well above the 1h average per-5m bucket while price is not falling."""
+    hits = []
+    for m, t in tokens.items():
+        v5, v1 = t.get("vol_m5"), t.get("vol_h1")
+        if v5 is None or not v1 or v5 < VOL_SPIKE_MIN_USD or (t.get("chg_m5") or 0) <= 0:
+            continue
+        ratio = v5 / (v1 / 12.0)
+        if ratio >= VOL_SPIKE_X:
+            hits.append((m, ratio))
+    return [m for m, _ in sorted(hits, key=lambda x: -x[1])]
+
+
+def liquidity_inflow_mints(tokens: dict, now: float | None = None) -> list[str]:
+    """Liquidity grew >= LIQ_INFLOW_PCT across the recorded history (needs >=2 readings over >=LIQ_INFLOW_MIN_S)."""
+    now = time.time() if now is None else now
+    hits = []
+    for m, t in tokens.items():
+        h = t.get("liq_hist") or []
+        if len(h) < 2 or h[-1][0] - h[0][0] < LIQ_INFLOW_MIN_S or now - h[-1][0] > 300 or h[0][1] <= 0:
+            continue
+        g = (h[-1][1] / h[0][1] - 1) * 100
+        if g >= LIQ_INFLOW_PCT:
+            hits.append((m, g))
+    return [m for m, _ in sorted(hits, key=lambda x: -x[1])]
 
 
 def default_cfg(preset: str = "early") -> dict:
@@ -86,8 +165,10 @@ def sanitize(cfg: dict) -> dict:
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
         elif k in ("ask_before", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only"):
             out[k] = bool(v)
+        elif k == "prompt":
+            out[k] = str(v or "")[:200]
         elif k == "sources":
-            s = [x for x in (v or []) if x in ("new", "stretch", "migrated", "smart")]
+            s = [x for x in dict.fromkeys(v or []) if x in SOURCES]
             out[k] = s or ["new"]
         elif k == "preset" and v in PRESETS:
             out[k] = v
@@ -276,6 +357,8 @@ class AgentEngine:
         if patch.get("preset") in PRESETS and patch.get("preset") != cur.get("preset") and len(patch) <= 2:
             cur = default_cfg(patch["preset"])  # switching preset loads its defaults
         cfg = sanitize({**cur, **patch})
+        if "prompt" in patch and cfg.get("prompt", "") != cur.get("prompt", ""):
+            cfg = sanitize({**cfg, **parse_prompt(cfg["prompt"])})  # a new prompt picks the sources
         with self.store.lock:
             self.store.db.execute("INSERT INTO agent_cfg(user_id, cfg, running) VALUES(?,?,?) "
                                   "ON CONFLICT(user_id) DO UPDATE SET cfg=excluded.cfg", (uid, json.dumps(cfg), int(running)))
@@ -368,7 +451,15 @@ class AgentEngine:
             if src == "smart":
                 mints = tr.window_mints() if tr else [m for m, t in self.feed.tokens.items()
                                                       if t.get("smart_last_ts") or t.get("smart")]
-            else:
+            elif src == "social":
+                mints = social_mints(self.feed.tokens)[:40]
+            elif src == "whale":
+                mints = whale_mints(self.feed.tokens)[:40]
+            elif src == "volume":
+                mints = volume_breakout_mints(self.feed.tokens)[:40]
+            elif src == "liquidity":
+                mints = liquidity_inflow_mints(self.feed.tokens)[:40]
+            else:  # new, stretch, migrated, trending
                 mints = self.feed.lists.get(src, [])[:40]
             for m in mints:
                 if m in seen:

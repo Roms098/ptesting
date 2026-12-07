@@ -177,3 +177,59 @@ if __name__ == "__main__":
     test_agent_rugs_on_drained_liquidity()
     test_writeoff_manual()
     test_reentry_winners_only()
+
+
+def test_new_search_nodes():
+    from app.agent import (sanitize, whale_mints, volume_breakout_mints, liquidity_inflow_mints, SOURCES)
+    now = time.time()
+    toks = {
+        "W": {"whale_sol": 8.0, "whale_last_ts": now - 30},
+        "Wold": {"whale_sol": 9.0, "whale_last_ts": now - 5000},
+        "V": {"vol_m5": 6000, "vol_h1": 12000, "chg_m5": 5},          # 6000 / (12000/12) = 6x
+        "Vdown": {"vol_m5": 6000, "vol_h1": 12000, "chg_m5": -5},
+        "Vsmall": {"vol_m5": 100, "vol_h1": 120, "chg_m5": 5},
+        "L": {"liq_hist": [[now - 300, 10000], [now - 5, 16000]]},     # +60%
+        "Lflat": {"liq_hist": [[now - 300, 10000], [now - 5, 10500]]},
+        "Lshort": {"liq_hist": [[now - 10, 10000], [now - 5, 20000]]},
+    }
+    assert whale_mints(toks, now) == ["W"]
+    assert volume_breakout_mints(toks) == ["V"]
+    assert liquidity_inflow_mints(toks, now) == ["L"]
+    assert sanitize({"sources": ["whale", "bogus", "whale", "volume"]})["sources"] == ["whale", "volume"]
+    assert sanitize({"sources": ["bogus"]})["sources"] == ["new"]
+    assert set(SOURCES) >= {"trending", "whale", "volume", "liquidity"}
+
+
+def test_agent_scans_whale_source():
+    async def run():
+        with tempfile.TemporaryDirectory() as d:
+            store, feed = Store(os.path.join(d, "t.db")), FakeFeed()
+            feed.lists["new"] = []
+            feed.tokens[MINT]["whale_sol"], feed.tokens[MINT]["whale_last_ts"] = 10.0, time.time()
+            uid = 9
+            store.user(uid)
+            eng = AgentEngine(store, feed)
+            eng.save_cfg(uid, {"preset": "early", "sources": ["whale"]})
+            assert [c["mint"] for c in eng.candidates(uid)] == [MINT]
+            eng.save_cfg(uid, {"sources": ["new"]})
+            assert eng.candidates(uid) == []
+            store.db.close()
+    asyncio.run(run())
+
+
+def test_search_prompt_sets_sources():
+    from app.agent import parse_prompt, social_mints
+    r = parse_prompt("Socials, whale buys and volume breakout")
+    assert r["sources"] == ["social", "whale", "volume"] and r["require_socials"] is True
+    assert parse_prompt("hello") == {}
+    assert parse_prompt("dex migration")["sources"] == ["migrated"]
+    assert social_mints({"A": {"twitter": "x", "created_ms": 1}, "B": {}, "C": {"telegram": "t", "created_ms": 5}}) == ["C", "A"]
+    with tempfile.TemporaryDirectory() as d:
+        store = Store(os.path.join(d, "t.db"))
+        eng = AgentEngine(store, FakeFeed())
+        store.user(5)
+        cfg = eng.save_cfg(5, {"prompt": "socials, whale"})
+        assert cfg["sources"] == ["social", "whale"] and cfg["require_socials"] is True
+        cfg = eng.save_cfg(5, {**cfg, "sources": ["new"]})   # prompt unchanged: manual chips win
+        assert cfg["sources"] == ["new"]
+        store.db.close()

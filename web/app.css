@@ -905,3 +905,5 @@ body.real-mode #pfStats { display: none; }
 .sw-ev { font-size: 12px; padding: 5px 0; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sw-ev.buy { color: #2ee6c1; }
 .sw-ev.sell { color: #f07178; }
+
+.ag-prompt { width: 100%; box-sizing: border-box; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 10px; font: inherit; resize: vertical; margin-bottom: 6px; }

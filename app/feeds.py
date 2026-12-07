@@ -35,6 +35,9 @@ FEED_REFRESH_S = int(os.environ.get("GT_REFRESH_S", "180"))  # GeckoTerminal fal
 HOLDER_ENRICH_S = 12         # one holders lookup every N seconds
 PORTAL_PRICE_FRESH_S = 8     # use PumpPortal trade/create prices younger than this for fills
 FINAL_STRETCH_MIN = 35.0     # bonding % to count as "final stretch"
+WHALE_SOL = float(os.environ.get("WHALE_SOL", "5"))   # a single buy of at least this many SOL counts as a whale buy
+WHALE_WINDOW_S = 900         # whale activity stays "fresh" for this long
+LIQ_HIST_S = 900             # keep this much liquidity history for the Liquidity inflow scan
 
 
 class RateLimiter:
@@ -103,6 +106,25 @@ def _push_spark(t: dict, px) -> None:
     else:
         hist.append([now, px])
         del hist[:-30]
+
+
+def _push_liq(t: dict) -> None:
+    """Record a real liquidity reading (never invents points) for the Liquidity inflow scan."""
+    liq = t.get("liq_usd")
+    try:
+        liq = float(liq)
+    except (TypeError, ValueError):
+        return
+    if liq <= 0:
+        return
+    now = time.time()
+    hist = t.setdefault("liq_hist", [])
+    if hist and now - hist[-1][0] < 15:
+        hist[-1] = [now, liq]
+    else:
+        hist.append([now, liq])
+    while hist and now - hist[0][0] > LIQ_HIST_S:
+        hist.pop(0)
 
 
 def _apply_windows(t: dict, chg, vol, txn) -> None:
@@ -255,6 +277,7 @@ class Feed:
         })
         _apply_windows(t, a.get("price_change_percentage"), a.get("volume_usd"), a.get("transactions"))
         _push_spark(t, t.get("price_usd"))
+        _push_liq(t)
         if dex == "pump-fun":
             t["curve_pool"] = a.get("address")
             t.setdefault("created_ms", created)
@@ -336,6 +359,17 @@ class Feed:
             t["sells"] = (t.get("sells") or 0) + (1 if kind == "sell" else 0)
             if ev.get("solAmount") and self.sol_usd:
                 t["vol_usd"] = (t.get("vol_usd") or 0) + float(ev["solAmount"]) * self.sol_usd
+            if kind == "buy" and ev.get("solAmount"):
+                try:
+                    amt = float(ev["solAmount"])
+                except (TypeError, ValueError):
+                    amt = 0.0
+                if amt >= WHALE_SOL:
+                    now_s = time.time()
+                    fresh = now_s - (t.get("whale_last_ts") or 0) < WHALE_WINDOW_S
+                    t["whale_sol"] = (t.get("whale_sol") or 0.0) * (1 if fresh else 0) + amt
+                    t["whale_n"] = (t.get("whale_n") or 0) * (1 if fresh else 0) + 1
+                    t["whale_last_ts"] = now_s
         if kind == "migrate":
             t["complete"] = True
             t["bonding"] = 100.0
@@ -515,6 +549,7 @@ class Feed:
         if p.get("dexId"):
             t["dex"] = norm_dex(p.get("dexId"))
         _apply_windows(t, p.get("priceChange"), p.get("volume"), p.get("txns"))
+        _push_liq(t)
         t["chg_m5"] = t.get("chg_m5", (p.get("priceChange") or {}).get("m5"))
         t["chg_h24"] = t.get("chg_h24", (p.get("priceChange") or {}).get("h24"))
         _push_spark(t, t.get("price_usd"))
@@ -770,6 +805,6 @@ def public_token(t: dict) -> dict:
     keys = ("mint", "symbol", "name", "image", "price_usd", "mc_usd", "liq_usd", "vol_usd", "buys", "sells",
             "bonding", "bonding_est", "complete", "created_ms", "migrated_ms", "holders", "top10", "dev_pct",
             "twitter", "website", "telegram", "pool", "ds_pair", "dex", "chg_m5", "chg_h1", "chg_h6", "chg_h24", "source", "quote",
-            "vol_m5", "vol_h1", "vol_h6", "vol_h24", "tx_m5", "tx_h1", "tx_h6", "tx_h24", "buys_m5", "sells_m5", "snipers", "insiders", "bundlers", "smart", "smart_n", "smart_wallets", "smart_last_ts", "spark",
+            "vol_m5", "vol_h1", "vol_h6", "vol_h24", "tx_m5", "tx_h1", "tx_h6", "tx_h24", "buys_m5", "sells_m5", "snipers", "insiders", "bundlers", "smart", "smart_n", "smart_wallets", "smart_last_ts", "spark", "whale_sol", "whale_n", "whale_last_ts",
             "description")
     return {k: t.get(k) for k in keys}
