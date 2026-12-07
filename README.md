@@ -1,4 +1,4 @@
-# DualDesk Paper
+# ptesting paper
 
 A private Telegram bot + Telegram Mini App for **paper trading** Solana memecoins, modeled on the
 layout of DEX "pulse" terminals. **Paper only:** there are no wallets, no private keys, and no on-chain
