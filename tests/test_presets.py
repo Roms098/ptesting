@@ -34,6 +34,12 @@ EXPECT = {
                  "min_buy_ratio": 52, "chg_m5_min": -5, "chg_m5_max": 120, "min_age_s": 30, "max_age_min": 360,
                  "max_top10": 32, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
                  "require_socials": True, "budget_sol": 5.0, "day_loss_pct": 20, "pause_losses": 4},
+    "scalper": {"sources": ["stretch", "migrated"], "size": 0.2, "max_open": 5, "tp1": 20, "tp1_sell": 60, "tp2": 40,
+                "sl": 8, "trail": 6, "max_hold_min": 3, "min_score": 60, "cooldown_s": 5,
+                "mc_min": 30000, "mc_max": 1500000, "liq_min": 15000, "min_holders": 80, "min_vol_m5": 4000,
+                "min_buy_ratio": 58, "chg_m5_min": 0, "chg_m5_max": 60, "min_age_s": 60, "max_age_min": 240,
+                "max_top10": 30, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
+                "require_socials": False, "budget_sol": 5.0, "day_loss_pct": 20, "pause_losses": 4},
 }
 
 

@@ -216,7 +216,7 @@ class DeskChat:
         u = self.store.user(uid)
         cfg, running = self.engine.cfg(uid)
         pos = self.store.positions(uid)
-        names = {"early": "Early", "final": "Final stretch", "migration": "Migration", "balanced": "Balanced"}
+        names = {"early": "Early", "final": "Final stretch", "migration": "Migration", "balanced": "Balanced", "scalper": "Scalper"}
         facts = {
             "n_open": len(pos),
             "max_open": int(cfg.get("max_open") or 0),
