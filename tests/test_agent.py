@@ -48,7 +48,7 @@ def test_agent_one_entry_one_exit():
             store.user(uid)
             eng = AgentEngine(store, feed)
             eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng.save_cfg(uid, {"preset": "early"})
+            eng.save_cfg(uid, {"preset": "early", "confirm_s": 0})
             eng.set_running(uid, True)
             await eng.tick()
             pos = [p for p in store.positions(uid) if p["source"] == "agent"]
@@ -78,7 +78,7 @@ def test_agent_rugs_on_drained_liquidity():
             store.user(uid)
             eng = AgentEngine(store, feed)
             eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng.save_cfg(uid, {"preset": "early"})
+            eng.save_cfg(uid, {"preset": "early", "confirm_s": 0})
             eng.set_running(uid, True)
             await eng.tick()
             pos = [p for p in store.positions(uid) if p["source"] == "agent"]
@@ -132,7 +132,7 @@ def test_reentry_winners_only():
             store.user(uid)
             eng = AgentEngine(store, feed)
             eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng.save_cfg(uid, {"preset": "early", "reentry": True, "reentry_cooldown_s": 0, "cooldown_s": 0})
+            eng.save_cfg(uid, {"preset": "early", "confirm_s": 0, "reentry": True, "reentry_cooldown_s": 0, "cooldown_s": 0})
             eng.set_running(uid, True)
             await eng.tick()
             assert store.positions(uid), eng.logs(uid)
@@ -159,7 +159,7 @@ def test_reentry_winners_only():
             store2.user(11)
             eng2 = AgentEngine(store2, feed2)
             eng2.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng2.save_cfg(11, {"preset": "early", "reentry": True, "reentry_cooldown_s": 120, "cooldown_s": 0})
+            eng2.save_cfg(11, {"preset": "early", "confirm_s": 0, "reentry": True, "reentry_cooldown_s": 120, "cooldown_s": 0})
             eng2.set_running(11, True)
             await eng2.tick()
             feed2.set_price(0.00001 * 3.0)
@@ -258,7 +258,7 @@ def test_per_source_logs_and_stats():
             store.user(uid)
             eng = AgentEngine(store, feed)
             eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng.save_cfg(uid, {"preset": "early"})
+            eng.save_cfg(uid, {"preset": "early", "confirm_s": 0})
             eng.set_running(uid, True)
             await eng.tick()
             logs = [l["msg"] for l in eng.logs(uid)]
@@ -283,3 +283,20 @@ def test_compute_signals_for_pulse_badges():
     }
     s = compute_signals(toks, now)
     assert s == {"A": {"whale": "8.0 SOL", "volume": "6x", "liquidity": "+40%"}}, s
+
+
+def test_entry_watch_waits_then_confirms_and_restarts_on_spike():
+    from app.agent import watch_update, default_cfg
+    cfg = default_cfg("early")
+    w, st, _ = watch_update(None, 1.0, True, cfg, 100.0)
+    assert st == "wait"
+    w, st, _ = watch_update(w, 1.02, True, cfg, 110.0)
+    assert st == "wait"                        # not enough time yet
+    w, st, _ = watch_update(w, 1.03, True, cfg, 145.0)
+    assert st == "ok"                          # held >= confirm_s, calm, stats loaded
+    w, st, why = watch_update(w, 1.60, True, cfg, 150.0)
+    assert st == "restart" and "spiked" in why  # chased spike restarts the clock
+    w2, st, _ = watch_update(None, 1.0, False, cfg, 0.0)
+    w2, st, why = watch_update(w2, 1.0, False, cfg, 30.0)
+    w2, st, why = watch_update(w2, 1.0, False, cfg, 60.0)
+    assert st == "wait" and "stats" in why     # never buys blind

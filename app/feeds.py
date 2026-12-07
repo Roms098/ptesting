@@ -32,7 +32,9 @@ SOL_MINT = "So11111111111111111111111111111111111111112"
 UA = {"User-Agent": "DualDeskPaper/1.0 (paper-trading demo)", "Accept": "application/json"}
 
 FEED_REFRESH_S = int(os.environ.get("GT_REFRESH_S", "180"))  # GeckoTerminal fallback sweep
-HOLDER_ENRICH_S = 12         # one holders lookup every N seconds
+HOLDER_ENRICH_S = int(os.environ.get("HOLDER_ENRICH_S", "6"))   # one holders lookup every N seconds
+ENRICH_EVERY_S = float(os.environ.get("ENRICH_EVERY_S", "6"))    # DexScreener stats sweep (was 25s)
+ENRICH_BATCH = 90            # tokens per sweep, fetched as parallel chunks of 30
 PORTAL_PRICE_FRESH_S = 8     # use PumpPortal trade/create prices younger than this for fills
 FINAL_STRETCH_MIN = 35.0     # bonding % to count as "final stretch"
 WHALE_SOL = float(os.environ.get("WHALE_SOL", "5"))   # a single buy of at least this many SOL counts as a whale buy
@@ -170,7 +172,7 @@ def _iso_ms(s: str | None) -> int | None:
 class Feed:
     def __init__(self):
         self.client = httpx.AsyncClient(timeout=15, headers=UA, follow_redirects=True)
-        self.gt_limit = RateLimiter(int(os.environ.get("GT_CALLS_PER_MIN", "6")))
+        self.gt_limit = RateLimiter(int(os.environ.get("GT_CALLS_PER_MIN", "12")))
         self.tokens: dict[str, dict] = {}       # mint -> token record
         self.lists: dict[str, list[str]] = {"new": [], "stretch": [], "migrated": [], "trending": []}
         self.sol_usd: float = 0.0
@@ -183,6 +185,7 @@ class Feed:
         self.watch_mints: set[str] = set()      # held positions, updated by the app
         self._last_ds_trend = 0.0
         self._last_gt_sweep = 0.0
+        self.scanned = 0                        # unique tokens seen since start
         self.portal = PumpPortal(self.apply_portal_event)
         self.helius = Helius()
 
@@ -325,6 +328,8 @@ class Feed:
             return
         kind = ev.get("_kind") or "other"
         t = self.tokens.get(mint) or {"mint": mint, "source": "live"}
+        if mint not in self.tokens:
+            self.scanned += 1
         t["source"] = "live"
         t["seen"] = time.time()
         if ev.get("symbol"):
@@ -377,7 +382,7 @@ class Feed:
             t["dex"] = t.get("dex") or "pumpswap"
         self.tokens[mint] = t
         self._rebuild_lists()
-        self.status.update(source="live", updated=time.time(),
+        self.status.update(source="live", updated=time.time(), scanned=self.scanned,
                            pumpportal=self.portal.status(), helius=self.helius.status())
 
     def _rebuild_lists(self):
@@ -396,9 +401,9 @@ class Feed:
         new.sort(key=lambda m: -(self.tokens[m].get("created_ms") or 0))
         stretch.sort(key=lambda m: -(self.tokens[m].get("bonding") or 0))
         migrated.sort(key=lambda m: -(self.tokens[m].get("migrated_ms") or self.tokens[m].get("created_ms") or 0))
-        self.lists["new"] = new[:60]
-        self.lists["stretch"] = stretch[:60]
-        self.lists["migrated"] = migrated[:60]
+        self.lists["new"] = new[:120]
+        self.lists["stretch"] = stretch[:80]
+        self.lists["migrated"] = migrated[:80]
 
     # ------------------------------------------------------------ refresh
     async def refresh(self, force_gt: bool = False):
@@ -570,12 +575,15 @@ class Feed:
     # ---------------------------------------------------- holders enrich
     def _holder_targets(self) -> list[str]:
         """Tokens currently on Pulse or held — the only ones we spend Helius credits on."""
-        return list(dict.fromkeys(
-            self.lists.get("new", [])[:20]
-            + self.lists.get("stretch", [])[:15]
-            + self.lists.get("migrated", [])[:10]
+        ids = list(dict.fromkeys(
+            self.lists.get("new", [])[:30]
+            + self.lists.get("stretch", [])[:20]
+            + self.lists.get("migrated", [])[:15]
             + list(self.watch_mints)
         ))
+        # held positions first, then tokens whose holder data is still unknown (stable order keeps newest first)
+        ids.sort(key=lambda m: (m not in self.watch_mints, (self.tokens.get(m) or {}).get("holders") is not None))
+        return ids
 
     def apply_holder_info(self, mint: str, info: dict):
         t = self.tokens.setdefault(mint, {"mint": mint})
@@ -770,19 +778,33 @@ class Feed:
             await asyncio.sleep(8)
 
     async def _light_enrich_loop(self):
-        await asyncio.sleep(12)
+        """Refresh DexScreener stats (5m volume, buys/sells, change, socials) for what the agent and Pulse look at.
+        Tokens with no stats yet go first, then the stalest prices; chunks of 30 run in parallel."""
+        await asyncio.sleep(6)
         while True:
             try:
+                now = time.time()
+                ids = list(dict.fromkeys(
+                    self.lists.get("new", [])[:70] + self.lists.get("stretch", [])[:40]
+                    + self.lists.get("migrated", [])[:30] + list(self.watch_mints)))
                 need = []
-                for m in self.lists.get("new", [])[:25] + self.lists.get("stretch", [])[:15] + self.lists.get("migrated", [])[:10]:
+                for m in ids:
                     t = self.tokens.get(m) or {}
-                    if not t.get("image") or time.time() - (t.get("price_ts") or 0) > 30:
-                        need.append(m)
-                if need:
-                    await self._dexscreener_enrich(need[:30])
+                    age = now - (t.get("ds_ts") or 0)
+                    if m in self.watch_mints or t.get("vol_m5") is None or not t.get("image") or age > 12:
+                        need.append((m not in self.watch_mints, t.get("vol_m5") is not None, t.get("ds_ts") or 0, m))
+                need.sort()
+                batch = [x[-1] for x in need[:ENRICH_BATCH]]
+                if batch:
+                    chunks = [batch[i:i + 30] for i in range(0, len(batch), 30)]
+                    await asyncio.gather(*(self._dexscreener_enrich(c) for c in chunks))
+                    stamp = time.time()
+                    for m in batch:
+                        if m in self.tokens:
+                            self.tokens[m]["ds_ts"] = stamp
             except Exception as e:  # noqa: BLE001
                 self._err(f"light enrich: {e}")
-            await asyncio.sleep(25)
+            await asyncio.sleep(ENRICH_EVERY_S)
 
     def start(self):
         self.portal.start()

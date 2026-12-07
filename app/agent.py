@@ -18,7 +18,7 @@ from .gemini import gate as gemini_gate
 
 log = logging.getLogger("agent")
 
-TICK_S = 5
+TICK_S = 3
 SLIPPAGE = 30.0           # paper tolerance for agent fills
 PRICE_FRESH_S = 15        # skip tokens without a price at least this fresh
 SCAN_LOG_EVERY_S = 60
@@ -30,57 +30,64 @@ PRESETS = {
     "early": {"sources": ["new"], "size": 0.1, "max_open": 5, "tp1": 60, "tp1_sell": 50, "tp2": 160, "sl": 25,
               "trail": 22, "max_hold_min": 8, "min_score": 60, "cooldown_s": 8,
               "mc_min": 5520, "mc_max": 45000, "liq_min": 6000, "min_holders": 12, "min_vol_m5": 700,
-              "min_buy_ratio": 56, "chg_m5_min": 0, "chg_m5_max": 250, "min_age_s": 8, "max_age_min": 12,
+              "min_buy_ratio": 56, "chg_m5_min": 0, "chg_m5_max": 100, "min_age_s": 20, "max_age_min": 12,
+              "confirm_s": 40, "max_run_pct": 35, "max_drop_pct": 12,
               "max_top10": 38, "max_dev": 9, "max_snipers": 16, "max_insiders": 18, "max_bundlers": 22,
               "require_socials": False, **_SAFE},
     "final": {"sources": ["stretch"], "size": 0.25, "max_open": 4, "tp1": 35, "tp1_sell": 50, "tp2": 90, "sl": 16,
               "trail": 14, "max_hold_min": 20, "min_score": 62, "cooldown_s": 15,
               "mc_min": 37500, "mc_max": 74250, "liq_min": 15000, "min_holders": 90, "min_vol_m5": 3000,
-              "min_buy_ratio": 54, "chg_m5_min": -3, "chg_m5_max": 90, "min_age_s": 60, "max_age_min": 120,
+              "min_buy_ratio": 54, "chg_m5_min": -3, "chg_m5_max": 60, "min_age_s": 60, "max_age_min": 120,
+              "confirm_s": 45, "max_run_pct": 20, "max_drop_pct": 8,
               "max_top10": 30, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
               "require_socials": True, **_SAFE},
     "migration": {"sources": ["migrated"], "size": 0.5, "max_open": 4, "tp1": 25, "tp1_sell": 50, "tp2": 70,
                   "sl": 12, "trail": 10, "max_hold_min": 45, "min_score": 64, "cooldown_s": 20,
                   "mc_min": 75000, "mc_max": 2500000, "liq_min": 25000, "min_holders": 250, "min_vol_m5": 5000,
-                  "min_buy_ratio": 52, "chg_m5_min": 1, "chg_m5_max": 60, "min_age_s": 120, "max_age_min": 600,
+                  "min_buy_ratio": 52, "chg_m5_min": 1, "chg_m5_max": 40, "min_age_s": 120, "max_age_min": 600,
+                  "confirm_s": 60, "max_run_pct": 15, "max_drop_pct": 6,
                   "max_top10": 28, "max_dev": 5, "max_snipers": 10, "max_insiders": 12, "max_bundlers": 15,
                   "require_socials": True, **_SAFE},
     "balanced": {"sources": ["stretch", "migrated"], "size": 0.25, "max_open": 4, "tp1": 35, "tp1_sell": 50,
                  "tp2": 100, "sl": 18, "trail": 15, "max_hold_min": 20, "min_score": 62, "cooldown_s": 15,
                  "mc_min": 30000, "mc_max": 3000000, "liq_min": 15000, "min_holders": 80, "min_vol_m5": 2500,
-                 "min_buy_ratio": 52, "chg_m5_min": -5, "chg_m5_max": 120, "min_age_s": 30, "max_age_min": 360,
+                 "min_buy_ratio": 52, "chg_m5_min": -5, "chg_m5_max": 80, "min_age_s": 30, "max_age_min": 360,
+                 "confirm_s": 45, "max_run_pct": 20, "max_drop_pct": 8,
                  "max_top10": 32, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
                  "require_socials": True, **_SAFE},
     "scalper": {"sources": ["stretch", "migrated"], "size": 0.2, "max_open": 5, "tp1": 20, "tp1_sell": 60, "tp2": 40,
                 "sl": 8, "trail": 6, "max_hold_min": 3, "min_score": 60, "cooldown_s": 5,
                 "mc_min": 30000, "mc_max": 1500000, "liq_min": 15000, "min_holders": 80, "min_vol_m5": 4000,
-                "min_buy_ratio": 58, "chg_m5_min": 0, "chg_m5_max": 60, "min_age_s": 60, "max_age_min": 240,
+                "min_buy_ratio": 58, "chg_m5_min": 0, "chg_m5_max": 40, "min_age_s": 60, "max_age_min": 240,
+                "confirm_s": 20, "max_run_pct": 12, "max_drop_pct": 5,
                 "max_top10": 30, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
                 "require_socials": False, **_SAFE},
     # Sniper: first seconds/minutes of a launch, plus big-buy confirmation. Small size, many tries, quick exits.
     "sniper": {"sources": ["new", "whale"], "size": 0.1, "max_open": 6, "tp1": 40, "tp1_sell": 60, "tp2": 120,
                "sl": 20, "trail": 18, "max_hold_min": 5, "min_score": 58, "cooldown_s": 4,
                "mc_min": 4000, "mc_max": 40000, "liq_min": 5000, "min_holders": 0, "min_vol_m5": 500,
-               "min_buy_ratio": 58, "chg_m5_min": 0, "chg_m5_max": 300, "min_age_s": 3, "max_age_min": 6,
+               "min_buy_ratio": 58, "chg_m5_min": 0, "chg_m5_max": 120, "min_age_s": 15, "max_age_min": 6,
+               "confirm_s": 25, "max_run_pct": 35, "max_drop_pct": 12,
                "max_top10": 40, "max_dev": 10, "max_snipers": 20, "max_insiders": 20, "max_bundlers": 24,
                "require_socials": False, **_SAFE},
     # Aggressive: more sources, bigger size, looser filters, wider stops. Higher variance; budget and day-loss limits still apply.
     "aggressive": {"sources": ["new", "stretch", "whale", "volume"], "size": 0.3, "max_open": 6, "tp1": 50,
                    "tp1_sell": 40, "tp2": 200, "sl": 30, "trail": 25, "max_hold_min": 15, "min_score": 55,
                    "cooldown_s": 5, "mc_min": 5000, "mc_max": 500000, "liq_min": 8000, "min_holders": 30,
-                   "min_vol_m5": 1500, "min_buy_ratio": 52, "chg_m5_min": -10, "chg_m5_max": 300, "min_age_s": 10,
+                   "min_vol_m5": 1500, "min_buy_ratio": 52, "chg_m5_min": -10, "chg_m5_max": 150, "min_age_s": 10,
+                   "confirm_s": 30, "max_run_pct": 40, "max_drop_pct": 15,
                    "max_age_min": 120, "max_top10": 40, "max_dev": 10, "max_snipers": 18, "max_insiders": 20,
                    "max_bundlers": 24, "require_socials": False, **_SAFE},
 }
 COMMON = {"prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False}
-INT_KEYS = {"max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s"}
+INT_KEYS = {"confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s"}
 NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
             "cooldown_s": (0, 3600), "mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12),
             "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
             "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
-            "max_bundlers": (0, 100), "budget_sol": (0.01, 1000), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
+            "max_bundlers": (0, 100), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
 
 
 SOURCES = ("new", "stretch", "migrated", "smart", "trending", "whale", "volume", "liquidity", "social")
@@ -374,6 +381,37 @@ def scan_summary(counts: dict, sources: list[str]) -> str:
     return "; ".join(parts)
 
 
+WATCH_MIN_SAMPLES = 3
+WATCH_STALE_S = 45        # a watch not refreshed this long is dropped (token stopped passing)
+
+
+def watch_update(w: dict | None, px: float | None, has_stats: bool, cfg: dict, now: float) -> tuple[dict | None, str, str]:
+    """Entry confirmation. A token must keep passing the filters for `confirm_s` seconds before we buy,
+    with real 5m stats loaded, not dumping (drop from the watch high <= max_drop_pct) and not already
+    spiking (rise since the watch began <= max_run_pct). If it spikes or dumps the watch restarts from the
+    new price, so we only ever buy a token that has settled. Returns (watch, state, reason);
+    state is 'wait', 'ok' or 'restart'."""
+    if not px or px <= 0:
+        return w, "wait", "no price"
+    if w is None:
+        return {"t0": now, "px0": px, "hi": px, "n": 1, "last": now}, "wait", "watching"
+    w["hi"] = max(w["hi"], px)
+    w["n"] += 1
+    w["last"] = now
+    run = (px / w["px0"] - 1) * 100
+    drop = (1 - px / w["hi"]) * 100
+    if cfg.get("max_run_pct") and run > cfg["max_run_pct"]:
+        return {"t0": now, "px0": px, "hi": px, "n": 1, "last": now}, "restart", f"spiked +{run:.0f}% while watched"
+    if cfg.get("max_drop_pct") and drop > cfg["max_drop_pct"]:
+        return {"t0": now, "px0": px, "hi": px, "n": 1, "last": now}, "restart", f"dropped -{drop:.0f}% from watch high"
+    need = cfg.get("confirm_s") or 0
+    if now - w["t0"] < need or w["n"] < min(WATCH_MIN_SAMPLES, max(1, need)):
+        return w, "wait", f"watching {now - w['t0']:.0f}/{need}s"
+    if not has_stats:
+        return w, "wait", "waiting for 5m stats"
+    return w, "ok", "confirmed"
+
+
 class AgentEngine:
     def __init__(self, store: Store, feed):
         self.store, self.feed = store, feed
@@ -383,6 +421,8 @@ class AgentEngine:
         self._last_scan_log: dict[int, float] = {}
         self._pause_log: dict[int, float] = {}
         self._fail: dict[tuple, int] = {}
+        self._watch: dict[tuple, dict] = {}
+        self._watch_log: dict[tuple, float] = {}
         self.rugs = RugFilter()
         self.gemini = gemini_gate()
         self._task: asyncio.Task | None = None
@@ -540,7 +580,7 @@ class AgentEngine:
             elif src == "liquidity":
                 mints = liquidity_inflow_mints(self.feed.tokens)[:40]
             else:  # new, stretch, migrated, trending
-                mints = self.feed.lists.get(src, [])[:40]
+                mints = self.feed.lists.get(src, [])[:80]
             for m in mints:
                 if m in seen:
                     continue
@@ -720,7 +760,30 @@ class AgentEngine:
             self._last_scan_log[uid] = now
             npass = sum(1 for c in cands if c["pass"])
             self.log(uid, "scan", f"{cfg['preset']}: {scan_summary(self._src_counts.get(uid, {}), cfg['sources'])} "
-                                  f"=> {npass} of {len(cands)} pass")
+                                  f"=> {npass} of {len(cands)} pass, {sum(1 for k in self._watch if k[0] == uid)} watching, "
+                                  f"{getattr(self.feed, 'scanned', 0)} tokens seen")
+        # ---- entry watch: update every passing candidate each tick (no network), drop the rest
+        confirmed: set[str] = set()
+        live = set()
+        for c in cands:
+            key = (uid, c["mint"])
+            if not c["pass"]:
+                self._watch.pop(key, None)
+                continue
+            live.add(key)
+            t = self.feed.tokens.get(c["mint"]) or {}
+            w, state, why = watch_update(self._watch.get(key), t.get("price_usd"), t.get("vol_m5") is not None, cfg, now)
+            if w is not None:
+                self._watch[key] = w
+            if state == "ok":
+                confirmed.add(c["mint"])
+            elif state == "restart" and now - self._watch_log.get(key, 0) > 60:
+                self._watch_log[key] = now
+                self.log(uid, "skip", f"Watch restarted {c['symbol']}: {why}")
+        for key in [k for k, w in self._watch.items() if k[0] == uid and (k not in live or now - w["last"] > WATCH_STALE_S)]:
+            self._watch.pop(key, None)
+        if not cfg.get("confirm_s"):
+            confirmed = {c["mint"] for c in cands if c["pass"]}
         open_now = [p for p in self.store.positions(uid) if p["source"] == "agent"]
         if len(open_now) >= cfg["max_open"]:
             return
@@ -735,6 +798,8 @@ class AgentEngine:
             if not c["pass"]:
                 continue
             m = c["mint"]
+            if m not in confirmed:
+                continue
             if self.store.position(uid, m):
                 continue
             with self.store.lock:
@@ -782,6 +847,7 @@ class AgentEngine:
                 if ai and ai.get("decision") == "BUY":
                     self.log(uid, "enter", f"AI BUY {c['symbol']} ({ai.get('confidence') or 0}): {ai.get('reason') or 'ok'}")
             self.store.agent_seen(uid, m)
+            self._watch.pop((uid, m), None)
             try:
                 r = self.store.buy(uid, tok, cfg["size"], SLIPPAGE, self.feed.sol_usd, source="agent")
             except TradeError as e:
