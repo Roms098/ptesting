@@ -998,6 +998,7 @@
   }
 
   function doBuy(mint, sol, slip, btn) {
+    if (window.DDReal && window.DDReal.on()) return window.DDReal.trade("buy", mint, Number(sol), Number(slip));
     if (!mint || !(Number(sol) > 0)) { toast("Enter an amount above 0.", "bad"); haptic("bad"); return; }
     if (String(mint).indexOf("PREVIEW") === 0 || state.offline) {
       toast("Start the desk server to paper-buy. This row is only a preview.", "bad");
@@ -1027,6 +1028,7 @@
       });
   }
   function doSell(mint, pct, slip) {
+    if (window.DDReal && window.DDReal.on()) return window.DDReal.trade("sell", mint, Number(pct), Number(slip));
     if (!mint || String(mint).indexOf("PREVIEW") === 0 || state.offline) {
       toast("Nothing to sell in preview mode.", "bad");
       haptic("bad");
@@ -1485,5 +1487,5 @@
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
-  window.DD = { api: api, toast: toast, esc: esc, state: state };
+  window.DD = { api: api, toast: toast, esc: esc, state: state, symbolFor: function () { return state.token && state.token.symbol; } };
 })();

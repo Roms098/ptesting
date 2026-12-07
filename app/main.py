@@ -262,6 +262,11 @@ async def portfolio(cu=Depends(current_user)):
     return await portfolio_data(cu["id"])
 
 
+from .real import make_router  # noqa: E402
+
+app.include_router(make_router(current_user, store))
+
+
 @app.get("/api/agent")
 async def agent_state(cu=Depends(current_user)):
     store.user(cu["id"])
@@ -406,6 +411,11 @@ async def app_css():
 @app.get("/app.js")
 async def app_js():
     return _web_file("app.js", "text/javascript")
+
+
+@app.get("/real.js")
+async def real_js():
+    return _web_file("real.js", "text/javascript")
 
 
 @app.get("/agent.js")
