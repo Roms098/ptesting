@@ -416,6 +416,20 @@
     return Math.round(Number(t.bonding)) + "%";
   }
   function cacheToken(t) { if (t && t.mint) state.cache[t.mint] = t; }
+  function agoSec(ts) {
+    if (!ts) return "";
+    var s = Math.max(0, Math.floor((nowMs() / 1000) - Number(ts)));
+    if (s < 60) return s + "s ago";
+    if (s < 3600) return Math.floor(s / 60) + "m ago";
+    if (s < 86400) return Math.floor(s / 3600) + "h ago";
+    return Math.floor(s / 86400) + "d ago";
+  }
+  function smartLine(t) {
+    if (!t.smart_n) return "";
+    var names = (t.smart_wallets || []).slice(0, 4).join(", ");
+    return '<div class="smart-line">🧠 ' + esc(t.smart_n) + (names ? " · " + esc(names) : "") +
+      (t.smart_last_ts ? " · " + agoSec(t.smart_last_ts) : "") + "</div>";
+  }
   function rowHtml(t) {
     cacheToken(t);
     var tx = (Number(t.buys) || 0) + (Number(t.sells) || 0);
@@ -435,6 +449,7 @@
       '<span class="name">' + esc(t.name || "") + "</span></div>" +
       '<div class="metaline"><span class="age" data-created="' + esc(t.created_ms || "") + '">' + esc(fmtAge(t.created_ms)) + "</span>" +
       socials(t) + '<span class="holders">' + ICONS.user + esc(hold) + "</span></div>" +
+      smartLine(t) +
       '<div class="pills"><span class="tag ' + topClass(t.top10) + '">' + ICONS.crown + esc(top) + "</span>" +
       '<span class="tag ' + devCls + '">' + esc(dev) + "</span></div></div>" +
       '<div class="right"><div class="mc"><em>MC</em><b>' + esc(fmtCompact(t.mc_usd)) + "</b></div>" +
@@ -463,6 +478,7 @@
     { mint: "PREVIEW6", symbol: "NIB", name: "Nib Paper", mc_usd: 1900, liq_usd: 400, vol_usd: 40, buys: 1, sells: 4, bonding: 3, created_ms: Date.now() - 8000, holders: 4, top10: 70, dev_pct: 8, source: "preview", chg_m5: -3, chg_h24: -6.2 }
   ];
   function previewRows(list) {
+    if (list === "smart") return [];
     return PREVIEW.filter(function (t) {
       if (list === "stretch") return t.bonding >= 35 && !t.complete;
       if (list === "migrated") return !!t.complete;
@@ -477,10 +493,10 @@
   function renderPulse() {
     var lists = (state.pulse && state.pulse.lists) || {};
     var counts = (state.pulse && state.pulse.counts) || {};
-    var haveLive = state.apiOk && ["new", "stretch", "migrated"].some(function (k) {
+    var haveLive = state.apiOk && (["new", "stretch", "migrated", "smart"].some(function (k) {
       return (lists[k] || []).length;
-    });
-    ["new", "stretch", "migrated"].forEach(function (k) {
+    }) || (state.pulse && state.pulse.source === "live"));
+    ["new", "stretch", "migrated", "smart"].forEach(function (k) {
       var pack = rowsFor(k, haveLive, lists);
       var n = haveLive ? (counts[k] != null ? counts[k] : pack.raw.length) : pack.rows.length;
       var a = $("cnt-" + k);
@@ -488,8 +504,9 @@
       if (a) a.textContent = n;
       if (b) b.textContent = n;
       var empty = "Waiting for live pairs…";
+      if (k === "smart" && state.apiOk) empty = (state.pulse && state.pulse.smart_ok === false) ? "Helius key needed" : "No smart-wallet buys yet";
       if (haveLive && pack.raw.length && !pack.rows.length) empty = "No tokens match these filters.";
-      else if (haveLive) empty = "No tokens in this list yet.";
+      else if (haveLive && k !== "smart") empty = "No tokens in this list yet.";
       paintList($("list-" + k), pack.rows, empty);
     });
     document.querySelectorAll("[data-list]").forEach(function (btn) {
@@ -1245,7 +1262,7 @@
       state.pulse = d;
       if (d.sol_usd) state.solUsd = d.sol_usd;
       if (d.now_ms) state.offset = Date.now() - d.now_ms;
-      ["new", "stretch", "migrated"].forEach(function (k) { (d.lists[k] || []).forEach(cacheToken); });
+      ["new", "stretch", "migrated", "smart"].forEach(function (k) { (d.lists[k] || []).forEach(cacheToken); });
       renderPulse();
       renderBalance();
     }).catch(function () {

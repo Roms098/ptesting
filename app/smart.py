@@ -23,6 +23,11 @@ QUOTE_MINTS = {
     "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",  # USDC
     "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",  # USDT
 }
+def short_addr(a: str) -> str:
+    a = a or ""
+    return a[:4] + "…" + a[-4:] if len(a) > 8 else a
+
+
 DEFAULTS = {"min_wallets": 2, "window_min": 30, "bonus": 10}
 
 
@@ -190,6 +195,51 @@ class SmartTracker:
             self.store.db.execute("DELETE FROM smart_buys WHERE ts < ?", (time.time() - 86400,))
             self.store.db.commit()
 
+
+    def recent_buys(self, hours: float = 24, now: float | None = None) -> list[dict]:
+        """Every mint any tracked wallet bought in the last `hours`, newest last-buy first (even 1 wallet)."""
+        now = time.time() if now is None else now
+        labels = {w["address"]: (w.get("label") or "").strip() for w in self.wallets()}
+        with self.store.lock:
+            rows = self.store.db.execute(
+                "SELECT b.wallet, b.mint, b.ts FROM smart_buys b JOIN smart_wallets w ON w.address=b.wallet "
+                "WHERE b.ts >= ?", (now - hours * 3600,)).fetchall()
+        by: dict[str, dict] = {}
+        for r in rows:
+            d = by.setdefault(r["mint"], {"wallets": {}, "last_ts": 0.0})
+            d["wallets"][r["wallet"]] = max(d["wallets"].get(r["wallet"], 0.0), float(r["ts"]))
+            d["last_ts"] = max(d["last_ts"], float(r["ts"]))
+        out = []
+        for mint, d in by.items():
+            names = [labels.get(w) or short_addr(w) for w, _ in sorted(d["wallets"].items(), key=lambda kv: -kv[1])]
+            out.append({"mint": mint, "count": len(d["wallets"]), "wallets": names, "last_ts": d["last_ts"]})
+        out.sort(key=lambda x: -x["last_ts"])
+        seen = {x["mint"] for x in out}
+        for m, t in list(self.feed.tokens.items()):
+            if m not in seen and t.get("smart_n"):
+                t.pop("smart_n", None)
+                t.pop("smart_wallets", None)
+                t.pop("smart_last_ts", None)
+        need = []
+        for x in out:
+            t = self.feed.tokens.setdefault(x["mint"], {"mint": x["mint"], "source": "smart", "seen": now})
+            t["smart_n"] = x["count"]
+            t["smart_wallets"] = x["wallets"]
+            t["smart_last_ts"] = x["last_ts"]
+            t["pinned"] = True
+            t["seen"] = now
+            if not t.get("symbol"):
+                need.append(x["mint"])
+        self._need_enrich = need
+        return out
+
+    def window_mints(self, now: float | None = None) -> list[str]:
+        """Mints with at least one tracked buy inside the configured window, newest first."""
+        now = time.time() if now is None else now
+        win = self.cfg()["window_min"] * 60
+        return [x["mint"] for x in self.recent_buys(hours=max(24, self.cfg()["window_min"] / 60), now=now)
+                if now - x["last_ts"] <= win]
+
     # ---------------------------------------------------------- signal
     def recompute(self, now: float | None = None) -> dict[str, int]:
         c = self.cfg()
@@ -288,7 +338,7 @@ class SmartTracker:
             try:
                 ws = [w["address"] for w in self.wallets()] if self.enabled else []
                 if not ws:
-                    self.recompute()
+                    self.recompute(); self.recent_buys()
                     await asyncio.sleep(CYCLE_S)
                     continue
                 gap = CYCLE_S / len(ws)
@@ -296,9 +346,11 @@ class SmartTracker:
                     await self.poll_wallet(w)
                     await asyncio.sleep(gap + random.uniform(0, 0.5))
                 res = self.recompute()
-                if res["new"] and hasattr(self.feed, "_dexscreener_enrich"):
+                self.recent_buys()
+                need = list(dict.fromkeys((res.get("new") or []) + getattr(self, "_need_enrich", [])))
+                if need and hasattr(self.feed, "_dexscreener_enrich"):
                     try:
-                        await self.feed._dexscreener_enrich(res["new"][:30])
+                        await self.feed._dexscreener_enrich(need[:30])
                     except Exception:  # noqa: BLE001
                         pass
             except asyncio.CancelledError:

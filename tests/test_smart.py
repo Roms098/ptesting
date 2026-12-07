@@ -5,6 +5,7 @@ os.environ["RUN_BOT"] = "0"
 os.environ["TELEGRAM_BOT_TOKEN"] = ""
 
 from app.smart import check_address, parse_buys, signal_counts, SmartTracker, SOL
+from app.agent import AgentEngine, sanitize
 from app.store import Store
 
 W1 = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"
@@ -52,6 +53,35 @@ def test_smart():
         tr.record_buy(W1, MINT, now); tr.record_buy(W2, MINT, now)
         tr.recompute()
         assert f.tokens[MINT]["smart"] == 2 and tr.status()["note"] == "Helius key needed"
+        # 24h list: even 1 wallet, newest first
+        M2 = "SecondMint1111111111111111111111111111111"
+        tr.record_buy(W1, M2, now + 10)
+        lst = tr.recent_buys(hours=24, now=now + 10)
+        assert [x["mint"] for x in lst] == [M2, MINT], lst
+        assert lst[0]["count"] == 1 and lst[0]["wallets"][0] == "a"
+        assert lst[1]["count"] == 2
+        assert tr.window_mints(now=now + 10) == [M2, MINT]
+        # outside the 30m window
+        tr.record_buy(W1, "OldMint11111111111111111111111111111111", now - 31 * 60)
+        assert "OldMint11111111111111111111111111111111" not in tr.window_mints(now=now)
+        cfg = sanitize({"preset": "early", "sources": ["smart"]})
+        assert cfg["sources"] == ["smart"]
+        assert "smart" not in sanitize({"preset": "early"})["sources"]
+        f.lists = {"new": [], "stretch": [], "migrated": []}
+        eng = AgentEngine(st, f)
+        eng.smart_tracker = tr
+        eng.rugs._cache[MINT] = (now, {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
+        # Smart source includes 1-wallet buys; Early (new only) does not pull the smart list
+        f.tokens[M2].update({"symbol": "TWO", "source": "smart", "mc_usd": 10000, "liq_usd": 20000, "holders": 60,
+                             "top10": 20, "dev_pct": 2, "twitter": "x", "chg_m5": 12, "vol_m5": 2000,
+                             "buys_m5": 80, "sells_m5": 20, "created_ms": now * 1000 - 120000})
+        st.user(1)
+        eng.save_cfg(1, {"preset": "early", "sources": ["smart"]})
+        cands = eng.candidates(1)
+        assert any(c["mint"] == M2 and c["source"] == "smart" for c in cands), cands
+        eng.save_cfg(1, {"preset": "early", "sources": ["new"]})  # Early default, no Smart source
+        cands2 = eng.candidates(1)
+        assert not any(c["source"] == "smart" for c in cands2), cands2
         print("PASS test_smart")
         st.db.close()
 

@@ -87,7 +87,7 @@ def sanitize(cfg: dict) -> dict:
         elif k in ("ask_before", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only"):
             out[k] = bool(v)
         elif k == "sources":
-            s = [x for x in (v or []) if x in ("new", "stretch", "migrated")]
+            s = [x for x in (v or []) if x in ("new", "stretch", "migrated", "smart")]
             out[k] = s or ["new"]
         elif k == "preset" and v in PRESETS:
             out[k] = v
@@ -360,12 +360,17 @@ class AgentEngine:
     def candidates(self, uid: int, cfg: dict | None = None) -> list[dict]:
         cfg = cfg or self.cfg(uid)[0]
         seen, out = set(), []
-        smart = [m for m, t in self.feed.tokens.items() if t.get("smart")]
         bonus = getattr(self, "smart_bonus", None)
         if bonus is not None:
             cfg = {**cfg, "smart_bonus": bonus}
-        for src in ["smart"] + list(cfg["sources"]):
-            for m in (smart if src == "smart" else self.feed.lists.get(src, [])[:40]):
+        tr = getattr(self, "smart_tracker", None)
+        for src in cfg["sources"]:
+            if src == "smart":
+                mints = tr.window_mints() if tr else [m for m, t in self.feed.tokens.items()
+                                                      if t.get("smart_last_ts") or t.get("smart")]
+            else:
+                mints = self.feed.lists.get(src, [])[:40]
+            for m in mints:
                 if m in seen:
                     continue
                 seen.add(m)

@@ -3,7 +3,7 @@
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
   var PRESET_NAMES = { early: "Early", final: "Final stretch", migration: "Migration", balanced: "Balanced", scalper: "Scalper" };
-  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated" };
+  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart" };
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function api(p, o) { return DD().api(p, o); }

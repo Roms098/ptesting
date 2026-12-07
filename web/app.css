@@ -881,6 +881,7 @@ body.real-mode #pfStats { display: none; }
 .pos-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .ag-ai { margin: 8px 0 0; font-size: 12px; color: var(--faint); } .ag-muted { color: var(--faint); font-weight: 500; }
 
+.smart-line { font-size: 11px; color: #e3b341; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .smart-b { font-size: 11px; font-weight: 700; color: #e3b341; border: 1px solid #5a4a1c; border-radius: 6px; padding: 0 5px; }
 .smartw { margin: 0 12px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font-size: 13px; }
 .smartw summary { cursor: pointer; font-weight: 700; }

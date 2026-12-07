@@ -50,6 +50,7 @@ from .smart import SmartTracker  # noqa: E402
 engine = AgentEngine(store, feed)
 chat = DeskChat(store, feed, engine)
 smart = SmartTracker(store, feed, engine)
+engine.smart_tracker = smart
 engine.smart_bonus = smart.cfg()["bonus"]
 realmod.FEED = feed
 
@@ -165,15 +166,17 @@ async def reset(cu=Depends(current_user)):
 @app.get("/api/pulse")
 async def pulse(cu=Depends(current_user)):
     lists = {k: [m for m in feed.lists.get(k, []) if m in feed.tokens] for k in ("new", "stretch", "migrated")}
-    listed = {m for v in lists.values() for m in v}
-    for m, t in feed.tokens.items():  # smart-flagged tokens show even if not otherwise listed
-        if t.get("smart") and m not in listed and t.get("symbol"):
-            k = "migrated" if t.get("complete") else "stretch" if (t.get("bonding") or 0) >= 70 else "new"
-            lists[k].append(m)
-    out = {k: [public_token(feed.tokens[m]) for m in sorted(v, key=lambda m: -(feed.tokens[m].get("smart") or 0))]
-           for k, v in lists.items()}
+    smart_list = smart.recent_buys(hours=24)
+    lists["smart"] = [x["mint"] for x in smart_list if x["mint"] in feed.tokens]
+    out = {}
+    for k, v in lists.items():
+        if k == "smart":
+            out[k] = [public_token(feed.tokens[m]) for m in v]
+        else:
+            out[k] = [public_token(feed.tokens[m]) for m in sorted(v, key=lambda m: -(feed.tokens[m].get("smart") or 0))]
     return {"lists": out, "counts": {k: len(v) for k, v in out.items()}, "source": feed.status.get("source"),
-            "updated": feed.status.get("updated"), "sol_usd": feed.sol_usd, "now_ms": int(time.time() * 1000)}
+            "updated": feed.status.get("updated"), "sol_usd": feed.sol_usd, "now_ms": int(time.time() * 1000),
+            "smart_ok": smart.enabled}
 
 
 @app.get("/api/markets")
