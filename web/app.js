@@ -2,6 +2,12 @@
 (function () {
   "use strict";
 
+  // Pulse layout switch (easy to flip while Romz decides):
+  //   "replace-new" — 🧠 Smart buys sits in the first slot; the New pairs column is hidden
+  //                   (the New feed still runs for the Early scan source).
+  //   "own-column"  — Smart is a 4th tab/column after Migrated.
+  var PULSE_SMART_LAYOUT = "own-column";
+
   var DEFAULTS = {
     quick_amount: 0.5,
     preset: "P1",
@@ -28,7 +34,7 @@
     solUsd: 0,
     showSol: localStorage.getItem("ddp_show_sol") === "1",
     pulse: null,
-    list: "new",
+    list: (PULSE_SMART_LAYOUT === "replace-new" ? "smart" : "new"),
     discover: null,
     discFilter: "bonding", discTf: "h1", discSort: "liq", discDir: "desc", discQ: "", discDex: "all", dcView: "tokens",
     mkCat: "all", mkSort: "gainers", mkQ: "", mkDex: "all", markets: null,
@@ -490,6 +496,43 @@
     if (haveLive) return { raw: raw, rows: raw.filter(passFilter) };
     return { raw: raw, rows: previewRows(list) };
   }
+  function applyPulseLayout() {
+    var replace = PULSE_SMART_LAYOUT === "replace-new";
+    var tabs = document.querySelector(".subtabs");
+    var cols = document.querySelector(".pulse-cols");
+    var newTab = document.querySelector('.sub[data-list="new"]');
+    var smartTab = document.querySelector('.sub[data-list="smart"]');
+    var newCol = document.querySelector('.col[data-col="new"]');
+    var smartCol = document.querySelector('.col[data-col="smart"]');
+    if (!tabs || !cols || !newTab || !smartTab || !newCol || !smartCol) return;
+    if (replace) {
+      tabs.insertBefore(smartTab, tabs.firstElementChild);
+      cols.insertBefore(smartCol, cols.firstElementChild);
+    } else {
+      var migTab = document.querySelector('.sub[data-list="migrated"]');
+      var migCol = document.querySelector('.col[data-col="migrated"]');
+      if (migTab && migTab.nextSibling !== smartTab) tabs.insertBefore(smartTab, migTab.nextSibling);
+      if (migCol && migCol.nextSibling !== smartCol) cols.insertBefore(smartCol, migCol.nextSibling);
+    }
+    [newTab, newCol].forEach(function (el) { el.classList.toggle("pulse-off", replace); });
+    [smartTab, smartCol].forEach(function (el) { el.classList.toggle("pulse-off", false); });
+    var title = "🧠 Smart buys";
+    smartTab.childNodes[0].nodeValue = title + " ";
+    var h2 = smartCol.querySelector("h2");
+    if (h2) {
+      var cnt = h2.querySelector(".cnt, #cnt-smart-d");
+      h2.childNodes[0].nodeValue = title + " ";
+      if (cnt && cnt.parentNode !== h2) h2.appendChild(cnt);
+    }
+    smartTab.setAttribute("aria-label", title);
+    smartCol.setAttribute("aria-label", title);
+    var filt = document.getElementById("filterBtn");
+    var host = (replace ? smartCol : newCol).querySelector(".colhead");
+    if (filt && host && filt.parentNode !== host) host.appendChild(filt);
+    if (replace && state.list === "new") state.list = "smart";
+    if (!replace && state.list === "smart" && !document.querySelector('.sub[data-list="smart"]')) state.list = "new";
+  }
+
   function renderPulse() {
     var lists = (state.pulse && state.pulse.lists) || {};
     var counts = (state.pulse && state.pulse.counts) || {};

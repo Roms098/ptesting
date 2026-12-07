@@ -218,6 +218,7 @@ h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 650; }
 .listmeta { margin: 0; padding: 0 12px 6px; color: var(--faint); font-size: 11px; }
 
 .pulse-cols { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.col.pulse-off, .sub.pulse-off { display: none !important; }
 .col { display: none; flex-direction: column; min-height: 0; flex: 1; }
 .col.on { display: flex; }
 .colhead {
