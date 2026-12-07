@@ -119,7 +119,9 @@ def _apply_windows(t: dict, chg, vol, txn) -> None:
                 pass
         bucket = (txn or {}).get(k) or {}
         if bucket:
-            t[f"tx_{k}"] = int(bucket.get("buys") or 0) + int(bucket.get("sells") or 0)
+            t[f"buys_{k}"] = int(bucket.get("buys") or 0)
+            t[f"sells_{k}"] = int(bucket.get("sells") or 0)
+            t[f"tx_{k}"] = t[f"buys_{k}"] + t[f"sells_{k}"]
     if t.get("vol_h24") is not None:
         t["vol_usd"] = t["vol_h24"]
 
@@ -768,6 +770,6 @@ def public_token(t: dict) -> dict:
     keys = ("mint", "symbol", "name", "image", "price_usd", "mc_usd", "liq_usd", "vol_usd", "buys", "sells",
             "bonding", "bonding_est", "complete", "created_ms", "migrated_ms", "holders", "top10", "dev_pct",
             "twitter", "website", "telegram", "pool", "ds_pair", "dex", "chg_m5", "chg_h1", "chg_h6", "chg_h24", "source", "quote",
-            "vol_m5", "vol_h1", "vol_h6", "vol_h24", "tx_m5", "tx_h1", "tx_h6", "tx_h24", "spark",
+            "vol_m5", "vol_h1", "vol_h6", "vol_h24", "tx_m5", "tx_h1", "tx_h6", "tx_h24", "buys_m5", "sells_m5", "snipers", "insiders", "bundlers", "spark",
             "description")
     return {k: t.get(k) for k in keys}

@@ -47,6 +47,9 @@ class RugFilter:
             tok["top10"] = info["top10"]
         if info.get("whale_pct") is not None:
             tok["whale_pct"] = info["whale_pct"]
+        for k in ("snipers", "insiders", "bundlers"):
+            if info.get(k) is not None:
+                tok[k] = info[k]
         if info.get("mint_auth") is not None or info.get("rugcheck"):
             tok["rug_ok"] = (info.get("mint_auth") is not True) and (info.get("rugcheck") != "danger")
 
@@ -220,3 +223,44 @@ def _parse_rugcheck(info: dict, data) -> None:
         info["rugcheck"] = "danger"
     elif risks or score is not None:
         info["rugcheck"] = "ok"
+    for dest, names in (
+        ("snipers", ("snipers", "sniperPct", "snipersPct", "snipers_pct", "sniper_percentage")),
+        ("insiders", ("insiders", "insiderPct", "insidersPct", "insiders_pct", "graphInsiders", "insiderNetworks")),
+        ("bundlers", ("bundlers", "bundlerPct", "bundlersPct", "bundlers_pct", "bundles")),
+    ):
+        if info.get(dest) is not None:
+            continue
+        for name in names:
+            if name in data:
+                pct = _share_pct(data[name])
+                if pct is not None:
+                    info[dest] = pct
+                    break
+
+
+def _share_pct(val) -> float | None:
+    """Best-effort percent from a RugCheck field (number, or list of {pct} rows). Missing → None."""
+    if val is None:
+        return None
+    if isinstance(val, (int, float)):
+        v = float(val)
+        return round(v * 100.0, 1) if 0 <= v <= 1 else round(v, 1)
+    if isinstance(val, list):
+        total, found = 0.0, False
+        for it in val:
+            if isinstance(it, dict):
+                raw = it.get("pct", it.get("percentage", it.get("percent", it.get("holding"))))
+            elif isinstance(it, (int, float)):
+                raw = it
+            else:
+                raw = None
+            if raw is None:
+                continue
+            try:
+                v = float(raw)
+            except (TypeError, ValueError):
+                continue
+            total += v * 100.0 if 0 <= v <= 1 else v
+            found = True
+        return round(total, 1) if found or val == [] else None
+    return None

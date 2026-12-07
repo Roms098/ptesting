@@ -23,31 +23,44 @@ SLIPPAGE = 30.0           # paper tolerance for agent fills
 PRICE_FRESH_S = 15        # skip tokens without a price at least this fresh
 SCAN_LOG_EVERY_S = 60
 
-# Presets (sizes in SOL, percentages, minutes, seconds). Market filters / safety per preset.
+# Presets match DualDex (sizes in SOL, percentages, minutes, seconds).
+# Rug filter and AI gate are not part of a preset (see COMMON).
+_SAFE = {"budget_sol": 5.0, "day_loss_pct": 20, "pause_losses": 4}
 PRESETS = {
     "early": {"sources": ["new"], "size": 0.1, "max_open": 5, "tp1": 60, "tp1_sell": 50, "tp2": 160, "sl": 25,
               "trail": 22, "max_hold_min": 8, "min_score": 60, "cooldown_s": 8,
-              "mc_min": 5500, "mc_max": 45000, "liq_min": 0, "max_top10": 38, "max_dev": 9,
-              "max_age_min": 15, "require_socials": False},
+              "mc_min": 5520, "mc_max": 45000, "liq_min": 6000, "min_holders": 12, "min_vol_m5": 700,
+              "min_buy_ratio": 56, "chg_m5_min": 0, "chg_m5_max": 250, "min_age_s": 8, "max_age_min": 12,
+              "max_top10": 38, "max_dev": 9, "max_snipers": 16, "max_insiders": 18, "max_bundlers": 22,
+              "require_socials": False, **_SAFE},
     "final": {"sources": ["stretch"], "size": 0.25, "max_open": 4, "tp1": 35, "tp1_sell": 50, "tp2": 90, "sl": 16,
               "trail": 14, "max_hold_min": 20, "min_score": 62, "cooldown_s": 15,
-              "mc_min": 9000, "mc_max": 60000, "liq_min": 0, "max_top10": 35, "max_dev": 8,
-              "max_age_min": 0, "require_socials": False},
+              "mc_min": 37500, "mc_max": 74250, "liq_min": 15000, "min_holders": 90, "min_vol_m5": 3000,
+              "min_buy_ratio": 54, "chg_m5_min": -3, "chg_m5_max": 90, "min_age_s": 60, "max_age_min": 120,
+              "max_top10": 30, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
+              "require_socials": True, **_SAFE},
     "migration": {"sources": ["migrated"], "size": 0.5, "max_open": 4, "tp1": 25, "tp1_sell": 50, "tp2": 70,
                   "sl": 12, "trail": 10, "max_hold_min": 45, "min_score": 64, "cooldown_s": 20,
-                  "mc_min": 20000, "mc_max": 600000, "liq_min": 8000, "max_top10": 35, "max_dev": 8,
-                  "max_age_min": 0, "require_socials": False},
-    "balanced": {"sources": ["new", "stretch", "migrated"], "size": 0.25, "max_open": 4, "tp1": 35, "tp1_sell": 50,
+                  "mc_min": 75000, "mc_max": 2500000, "liq_min": 25000, "min_holders": 250, "min_vol_m5": 5000,
+                  "min_buy_ratio": 52, "chg_m5_min": 1, "chg_m5_max": 60, "min_age_s": 120, "max_age_min": 600,
+                  "max_top10": 28, "max_dev": 5, "max_snipers": 10, "max_insiders": 12, "max_bundlers": 15,
+                  "require_socials": True, **_SAFE},
+    "balanced": {"sources": ["stretch", "migrated"], "size": 0.25, "max_open": 4, "tp1": 35, "tp1_sell": 50,
                  "tp2": 100, "sl": 18, "trail": 15, "max_hold_min": 20, "min_score": 62, "cooldown_s": 15,
-                 "mc_min": 6000, "mc_max": 150000, "liq_min": 0, "max_top10": 35, "max_dev": 8,
-                 "max_age_min": 0, "require_socials": False},
+                 "mc_min": 30000, "mc_max": 3000000, "liq_min": 15000, "min_holders": 80, "min_vol_m5": 2500,
+                 "min_buy_ratio": 52, "chg_m5_min": -5, "chg_m5_max": 120, "min_age_s": 30, "max_age_min": 360,
+                 "max_top10": 32, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
+                 "require_socials": True, **_SAFE},
 }
-COMMON = {"ask_before": False, "budget_sol": 5.0, "day_loss_pct": 20, "rug_filter": True, "ai_gate": False}
+COMMON = {"ask_before": False, "rug_filter": True, "ai_gate": False}
+INT_KEYS = {"max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses"}
 NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
             "cooldown_s": (0, 3600), "mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12),
-            "max_top10": (0, 100), "max_dev": (0, 100), "max_age_min": (0, 10080), "budget_sol": (0.01, 1000),
-            "day_loss_pct": (1, 100)}
+            "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
+            "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
+            "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
+            "max_bundlers": (0, 100), "budget_sol": (0.01, 1000), "day_loss_pct": (1, 100), "pause_losses": (0, 100)}
 
 
 def default_cfg(preset: str = "early") -> dict:
@@ -64,7 +77,7 @@ def sanitize(cfg: dict) -> dict:
             except (TypeError, ValueError):
                 continue
             v = max(lo, min(hi, v))
-            out[k] = int(v) if k in ("max_open", "max_hold_min", "cooldown_s", "min_score") else round(v, 6)
+            out[k] = int(v) if k in INT_KEYS else round(v, 6)
         elif k in ("ask_before", "require_socials", "rug_filter", "ai_gate"):
             out[k] = bool(v)
         elif k == "sources":
@@ -104,7 +117,13 @@ def evaluate(t: dict, cfg: dict) -> dict:
         if not ok:
             hard_fail.append("liquidity low")
     h = t.get("holders")
-    chk("holders", "Holders", h, None if h is None else h >= 10)
+    if h is None:
+        chk("holders", "Holders", None, None)
+    else:
+        ok = not cfg.get("min_holders") or h >= cfg["min_holders"]
+        chk("holders", "Holders", h, ok)
+        if not ok:
+            hard_fail.append("too few holders")
     top = t.get("top10")
     if top is None:
         chk("top10", "Top 10", None, None)
@@ -121,8 +140,16 @@ def evaluate(t: dict, cfg: dict) -> dict:
         chk("dev", "Dev", dev, ok)
         if not ok:
             hard_fail.append("dev holds too much")
-    for k, label in (("snipers", "Snipers"), ("insiders", "Insiders"), ("bundlers", "Bundlers")):
-        chk(k, label, None, None)
+    for k, label, cap in (("snipers", "Snipers", "max_snipers"), ("insiders", "Insiders", "max_insiders"),
+                          ("bundlers", "Bundlers", "max_bundlers")):
+        v = t.get(k)
+        if v is None:
+            chk(k, label, None, None)
+        else:
+            ok = v <= cfg.get(cap, 100)
+            chk(k, label, v, ok)
+            if not ok:
+                hard_fail.append(f"{k} too high")
     soc = bool(t.get("twitter") or t.get("website") or t.get("telegram"))
     chk("socials", "Socials", "Yes" if soc else "No", soc)
     if cfg.get("require_socials") and not soc:
@@ -131,16 +158,44 @@ def evaluate(t: dict, cfg: dict) -> dict:
     if age is None:
         chk("age", "Age", None, None)
     else:
-        ok = not cfg["max_age_min"] or age <= cfg["max_age_min"]
-        chk("age", "Age", age, ok)
-        if not ok:
+        ok = True
+        if cfg.get("min_age_s") and age * 60 < cfg["min_age_s"]:
+            ok = False
+            hard_fail.append("too new")
+        if cfg.get("max_age_min") and age > cfg["max_age_min"]:
+            ok = False
             hard_fail.append("too old")
-    b, s = t.get("buys") or 0, t.get("sells") or 0
-    ratio = (100.0 * b / (b + s)) if (b + s) else None
-    chk("buyratio", "Buy ratio", ratio, None if ratio is None else ratio >= 50)
-    chk("vol", "Volume", t.get("vol_usd"), None if t.get("vol_usd") is None else t["vol_usd"] >= 1000)
+        chk("age", "Age", age, ok)
+    bm, sm = t.get("buys_m5"), t.get("sells_m5")
+    if bm is None and sm is None:
+        ratio = None
+    else:
+        bm, sm = bm or 0, sm or 0
+        ratio = (100.0 * bm / (bm + sm)) if (bm + sm) else None
+    if ratio is None:
+        chk("buyratio", "Buy ratio 5m", None, None)
+    else:
+        ok = not cfg.get("min_buy_ratio") or ratio >= cfg["min_buy_ratio"]
+        chk("buyratio", "Buy ratio 5m", ratio, ok)
+        if not ok:
+            hard_fail.append("buy ratio low")
+    vol5 = t.get("vol_m5")
+    if vol5 is None:
+        chk("vol", "Volume 5m", None, None)
+    else:
+        ok = not cfg.get("min_vol_m5") or vol5 >= cfg["min_vol_m5"]
+        chk("vol", "Volume 5m", vol5, ok)
+        if not ok:
+            hard_fail.append("5m volume low")
     c5 = t.get("chg_m5")
-    chk("chg5", "Change 5m", c5, None if c5 is None else c5 > -15)
+    if c5 is None:
+        chk("chg5", "Change 5m", None, None)
+    else:
+        lo, hi = cfg.get("chg_m5_min"), cfg.get("chg_m5_max")
+        ok = (lo is None or c5 >= lo) and (hi is None or c5 <= hi)
+        chk("chg5", "Change 5m", c5, ok)
+        if not ok:
+            hard_fail.append("5m change out of range")
     mint_on, freeze_on = t.get("mint_auth"), t.get("freeze_auth")
     if mint_on is not None or t.get("rug_ok") is not None:
         ok = (mint_on is not True) and (t.get("rug_ok") is not False)
@@ -181,6 +236,7 @@ class AgentEngine:
         self.notifier = None          # async (uid, text) -> None, set when the bot runs
         self._cands: dict[int, list] = {}
         self._last_scan_log: dict[int, float] = {}
+        self._pause_log: dict[int, float] = {}
         self._fail: dict[tuple, int] = {}
         self.rugs = RugFilter()
         self.gemini = gemini_gate()
@@ -259,6 +315,21 @@ class AgentEngine:
     def _apos(self, uid: int) -> dict[str, dict]:
         with self.store.lock:
             return {r["mint"]: dict(r) for r in self.store.db.execute("SELECT * FROM agent_pos WHERE user_id=?", (uid,))}
+
+    def loss_streak(self, uid: int) -> int:
+        """Trailing losing agent sells since last Start or today midnight, whichever is later."""
+        start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        with self.store.lock:
+            r = self.store.db.execute("SELECT started_at FROM agent_cfg WHERE user_id=?", (uid,)).fetchone()
+            if r and r["started_at"]:
+                start = max(start, float(r["started_at"]))
+            rows = self.store.db.execute(
+                "SELECT pnl_sol FROM trades WHERE user_id=? AND source='agent' AND side='sell' AND ts>=? ORDER BY ts",
+                (uid, start)).fetchall()
+        n = 0
+        for row in rows:
+            n = n + 1 if (row["pnl_sol"] or 0) < 0 else 0
+        return n
 
     def day_pnl(self, uid: int) -> float:
         start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
@@ -367,7 +438,8 @@ class AgentEngine:
                 "age_min": _age_min(t) or _age_min(c), "chg_m5": t.get("chg_m5"), "chg_h1": t.get("chg_h1"),
                 "vol_usd": t.get("vol_usd") or t.get("vol_h1"), "holders": t.get("holders"),
                 "top10": t.get("top10"), "dev_pct": t.get("dev_pct"), "dex": t.get("dex") or c.get("dex"),
-                "mint_auth": t.get("mint_auth"), "freeze_auth": t.get("freeze_auth"), "rugcheck": t.get("rug_ok"),
+                "mint_auth": t.get("mint_auth"), "freeze_auth": t.get("freeze_auth"), "rugcheck": t.get("rug_ok"), "snipers": t.get("snipers"), "insiders": t.get("insiders"), "bundlers": t.get("bundlers"),
+                "vol_m5": t.get("vol_m5"), "buys_m5": t.get("buys_m5"), "sells_m5": t.get("sells_m5"),
                 "strategy": {"preset": cfg.get("preset"), "min_score": cfg.get("min_score"),
                              "tp1": cfg.get("tp1"), "tp2": cfg.get("tp2"), "sl": cfg.get("sl")}}
 
@@ -417,6 +489,12 @@ class AgentEngine:
         cands = self.candidates(uid, cfg)
         self._cands[uid] = cands
         now = time.time()
+        n = int(cfg.get("pause_losses") or 0)
+        if n and self.loss_streak(uid) >= n:
+            if now - self._pause_log.get(uid, 0) > 60:
+                self._pause_log[uid] = now
+                self.log(uid, "stop", f"Paused entries after {n} losses in a row")
+            return
         if now - self._last_scan_log.get(uid, 0) > SCAN_LOG_EVERY_S:
             self._last_scan_log[uid] = now
             npass = sum(1 for c in cands if c["pass"])

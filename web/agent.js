@@ -3,7 +3,7 @@
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
   var PRESET_NAMES = { early: "Early", final: "Final stretch", migration: "Migration", balanced: "Balanced" };
-  var SRC_NAMES = { "new": "New", stretch: "Final stretch", migrated: "Migrated" };
+  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated" };
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function api(p, o) { return DD().api(p, o); }
@@ -100,8 +100,18 @@
       '<div class="ag-warn' + (warn.length ? " bad" : "") + '">' + (warn.length ? "⚠ " + esc(warn.join(" · ")) : "✓ Settings are consistent") + "</div></div>";
   }
 
+  function hintAmt(k) {
+    var px = (data && data.sol_usd) || 0, sz = Number(draft && draft.size) || 0;
+    if (k === "size" && sz && px) return "≈ $" + (sz * px).toFixed(1);
+    if (k === "tp1" && sz && draft.tp1) return "+" + (sz * draft.tp1 / 100).toFixed(3) + " SOL";
+    if (k === "tp2" && sz && draft.tp2) return "+" + (sz * draft.tp2 / 100).toFixed(3) + " SOL";
+    if (k === "sl" && sz && draft.sl) return "-" + (sz * draft.sl / 100).toFixed(3) + " SOL";
+    return "";
+  }
   function field(k, label, hint, step) {
-    return '<label>' + esc(label) + '<input type="number" inputmode="decimal" step="' + (step || "any") + '" data-f="' + k + '" value="' + esc(draft[k]) + '"><em>' + esc(hint) + "</em></label>";
+    var extra = hintAmt(k);
+    var h = [extra, hint].filter(Boolean).join(" · ");
+    return '<label>' + esc(label) + '<input type="number" inputmode="decimal" step="' + (step || "any") + '" data-f="' + k + '" value="' + esc(draft[k]) + '"><em>' + esc(h) + "</em></label>";
   }
 
   function aiHint() {
@@ -132,15 +142,20 @@
       '</div><div class="ag-toggle" style="margin-top:10px"><span>Ask before each entry</span><input type="checkbox" data-b="ask_before"' + (c.ask_before ? " checked" : "") + "></div></div>";
     var mf = '<details class="ag-card"><summary>Market filters</summary><div class="ag-fields">' +
       field("mc_min", "Min MC ($)", "0 = off") + field("mc_max", "Max MC ($)", "0 = off") +
-      field("liq_min", "Min liquidity ($)", "0 = off") + field("max_age_min", "Max age (min)", "0 = off", "1") + "</div></details>";
+      field("liq_min", "Min liquidity ($)", "0 = off") + field("min_holders", "Min holders", "0 = off", "1") +
+      field("min_vol_m5", "Min 5m volume ($)", "0 = off") + field("min_buy_ratio", "Min buy ratio 5m (%)", "buys/(buys+sells)") +
+      field("chg_m5_min", "Min 5m change %") + field("chg_m5_max", "Max 5m change %") +
+      field("min_age_s", "Min age (sec)", "0 = off", "1") + field("max_age_min", "Max age (min)", "0 = off", "1") + "</div></details>";
     var sf = '<details class="ag-card"><summary>Safety</summary><div class="ag-fields">' +
       field("max_top10", "Max top 10 %", "unknown = not checked") + field("max_dev", "Max dev %", "unknown = not checked") +
+      field("max_snipers", "Max snipers %", "unknown = not checked") + field("max_insiders", "Max insiders %", "unknown = not checked") +
+      field("max_bundlers", "Max bundlers %", "unknown = not checked") +
       '</div><div class="ag-toggle" style="margin-top:10px"><span>Require socials</span><input type="checkbox" data-b="require_socials"' + (c.require_socials ? " checked" : "") + '></div>' +
       '<div class="ag-toggle" style="margin-top:8px"><span>Rug filter</span><input type="checkbox" data-b="rug_filter"' + (c.rug_filter !== false ? " checked" : "") + "></div>" +
       '<div class="ag-toggle" style="margin-top:8px"><span>AI gate (Gemini)' + aiHint() + "</span><input type=\"checkbox\" data-b=\"ai_gate\"" + (c.ai_gate ? " checked" : "") + "></div>" +
       (aiStatus() ? '<p class="ag-ai">' + aiStatus() + "</p>" : "") + "</details>";
     var rl = '<details class="ag-card"><summary>Risk limits</summary><div class="ag-fields">' +
-      field("budget_sol", "Budget (SOL)", "max deployed") + field("day_loss_pct", "Day loss stop %", "of budget, then Stop") + "</div></details>";
+      field("budget_sol", "Strategy budget (SOL)", "max deployed") + field("day_loss_pct", "Daily loss limit (%)", "of budget, then Stop") + field("pause_losses", "Pause after N losses", "in a row; Start or next day", "1") + "</div></details>";
     return presets + summary(c) + entries + mf + sf + rl +
       '<div class="ag-actions"><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
   }
