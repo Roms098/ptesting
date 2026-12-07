@@ -26,14 +26,23 @@ trap cleanup EXIT INT TERM
 URL="${WEBAPP_URL:-}"
 if [ "${NO_TUNNEL:-0}" != "1" ]; then
   command -v cloudflared >/dev/null 2>&1 || { echo "cloudflared not found (Termux: pkg install cloudflared)" >&2; exit 1; }
-  : > "$LOG_DIR/tunnel.log"
-  cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$PORT" >"$LOG_DIR/tunnel.log" 2>&1 &
-  TUNNEL_PID=$!
-  echo "Starting Cloudflare quick tunnel..."
-  for _ in $(seq 1 60); do
-    URL="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$LOG_DIR/tunnel.log" | head -1 || true)"
+  for attempt in 1 2 3 4 5; do
+    : > "$LOG_DIR/tunnel.log"
+    cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$PORT" >"$LOG_DIR/tunnel.log" 2>&1 &
+    TUNNEL_PID=$!
+    echo "Starting Cloudflare quick tunnel (try $attempt/5)..."
+    URL=""
+    for _ in $(seq 1 45); do
+      URL="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$LOG_DIR/tunnel.log" | grep -v api.trycloudflare | head -1 || true)"
+      [ -n "$URL" ] && break
+      kill -0 "$TUNNEL_PID" 2>/dev/null || break
+      sleep 1
+    done
     [ -n "$URL" ] && break
-    sleep 1
+    kill "$TUNNEL_PID" 2>/dev/null || true
+    TUNNEL_PID=""
+    echo "Cloudflare didn't give a link yet (it limits quick restarts). Retrying in 20s..."
+    sleep 20
   done
   [ -n "$URL" ] || { echo "Tunnel did not start; see $LOG_DIR/tunnel.log" >&2; exit 1; }
   echo "$URL" > "$LOG_DIR/tunnel-url.txt"
