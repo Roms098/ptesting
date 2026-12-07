@@ -10,6 +10,10 @@ LOG_DIR="${DESK_LOG_DIR:-$APP_DIR/logs}"
 mkdir -p "$LOG_DIR"
 [ -f .env ] && { set -a; . ./.env; set +a; }
 PORT="${PORT:-8787}"
+# Stop any leftover copy of this desk on the same port (old server or tunnel)
+pkill -f "port $PORT" 2>/dev/null || true
+pkill -f "127.0.0.1:$PORT" 2>/dev/null || true
+sleep 1
 PY="${DESK_PYTHON:-$APP_DIR/.venv/bin/python}"
 [ -x "$PY" ] || PY=python3
 
