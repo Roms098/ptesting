@@ -7,12 +7,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import random
 import re
 import time
 
 import httpx
 
 from .gemini import gate as gemini_gate, has_key as gemini_has_key
+from .banter import pick as pick_banter
 
 log = logging.getLogger("chat")
 TICK_S = 8
@@ -21,11 +23,14 @@ GLOBAL = 0  # user_id for feed-wide messages
 
 # name, role, tint (css class)
 PERSONAS = {
-    "flux": {"name": "Flux", "role": "Volume", "tint": "teal"},
-    "mira": {"name": "Mira", "role": "Risk", "tint": "purple"},
-    "bolt": {"name": "Bolt", "role": "Sniper", "tint": "gold"},
-    "vega": {"name": "Vega", "role": "Analyst", "tint": "teal"},
-    "iris": {"name": "Iris", "role": "Charts", "tint": "purple"},
+    "flux": {"name": "Flux", "role": "Volume", "tint": "teal", "icon": "chart"},
+    "mira": {"name": "Mira", "role": "Risk", "tint": "purple", "icon": "shield"},
+    "bolt": {"name": "Bolt", "role": "Sniper", "tint": "gold", "icon": "bolt"},
+    "vega": {"name": "Vega", "role": "Analyst", "tint": "teal", "icon": "chart"},
+    "iris": {"name": "Iris", "role": "Charts", "tint": "purple", "icon": "chart"},
+    "echo": {"name": "Echo", "role": "Research", "tint": "teal", "icon": "search"},
+    "atlas": {"name": "Atlas", "role": "Networks", "tint": "gold", "icon": "globe"},
+    "ori": {"name": "Ori", "role": "Strategy", "tint": "purple", "icon": "shield"},
     "you": {"name": "You", "role": "", "tint": "you"},
 }
 
@@ -48,12 +53,16 @@ class DeskChat:
     def __init__(self, store, feed, engine):
         self.store, self.feed, self.engine = store, feed, engine
         self._task = None
+        self._next_banter: dict[int, float] = {}
+        self._last_banter: dict[int, int] = {}
         with store.lock:
             store.db.executescript("""
             CREATE TABLE IF NOT EXISTS chat_msg(
               id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, ts REAL,
               who TEXT, text TEXT, mint TEXT, symbol TEXT);
             CREATE TABLE IF NOT EXISTS chat_posted(k TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS chat_cfg(
+              user_id INTEGER PRIMARY KEY, banter INTEGER NOT NULL DEFAULT 1);
             """)
             store.db.commit()
 
@@ -65,8 +74,8 @@ class DeskChat:
             self.store.db.commit()
             return False
 
-    def post(self, uid: int, who: str, text: str, mint: str | None = None, symbol: str | None = None) -> dict:
-        ts = time.time()
+    def post(self, uid: int, who: str, text: str, mint: str | None = None, symbol: str | None = None, ts: float | None = None) -> dict:
+        ts = time.time() if ts is None else ts
         with self.store.lock:
             cur = self.store.db.execute(
                 "INSERT INTO chat_msg(user_id, ts, who, text, mint, symbol) VALUES(?,?,?,?,?,?)",
@@ -169,6 +178,7 @@ class DeskChat:
         try:
             self._tick_feed()
             self._tick_users()
+            self._tick_banter()
         except Exception:  # noqa: BLE001
             log.exception("chat tick failed")
 
@@ -185,6 +195,89 @@ class DeskChat:
         if self._task:
             self._task.cancel()
             self._task = None
+
+
+    def banter_on(self, uid: int) -> bool:
+        with self.store.lock:
+            r = self.store.db.execute("SELECT banter FROM chat_cfg WHERE user_id=?", (uid,)).fetchone()
+        return True if not r else bool(r["banter"])
+
+    def set_banter(self, uid: int, on: bool) -> bool:
+        with self.store.lock:
+            self.store.db.execute(
+                "INSERT INTO chat_cfg(user_id, banter) VALUES(?,?) "
+                "ON CONFLICT(user_id) DO UPDATE SET banter=excluded.banter",
+                (uid, int(on)))
+            self.store.db.commit()
+        return bool(on)
+
+    def desk_facts(self, uid: int) -> dict:
+        """Only real desk values. Missing optional facts are omitted (not invented)."""
+        u = self.store.user(uid)
+        cfg, running = self.engine.cfg(uid)
+        pos = self.store.positions(uid)
+        names = {"early": "Early", "final": "Final stretch", "migration": "Migration", "balanced": "Balanced"}
+        facts = {
+            "n_open": len(pos),
+            "max_open": int(cfg.get("max_open") or 0),
+            "balance": f"{u['balance_sol']:.4f} SOL",
+            "preset": names.get(cfg.get("preset"), cfg.get("preset")),
+            "agent_state": "running" if running else "stopped",
+            "rug_filter": "on" if cfg.get("rug_filter", True) else "off",
+        }
+        ai = self.engine.gemini.status(bool(cfg.get("ai_gate")))
+        facts["ai_label"] = {"active": "active", "quota": "quota reached (rules only)",
+                             "nokey": "off (no key)", "off": "off"}.get(ai.get("status"), "off")
+        stats = self.engine.view(uid)["stats"]
+        if stats.get("win_rate") is not None:
+            facts["win_rate"] = f"{stats['win_rate']}%"
+        facts["day_pnl"] = f"{self.engine.day_pnl(uid):+.4f} SOL"
+        with self.store.lock:
+            last = self.store.db.execute(
+                "SELECT symbol, reason, pnl_sol FROM trades WHERE user_id=? AND side='sell' "
+                "ORDER BY ts DESC LIMIT 1", (uid,)
+            ).fetchone()
+        if last and last["symbol"]:
+            facts["last_exit_sym"] = last["symbol"]
+            if last["pnl_sol"] is not None:
+                facts["last_pnl"] = f"{last['pnl_sol']:+.4f} SOL"
+            if last["reason"]:
+                facts["last_exit_reason"] = last["reason"]
+        for l in self.engine.logs(uid, 30):
+            if l["kind"] == "skip" and "rug filter" in (l["msg"] or ""):
+                facts["rug_skip"] = l["msg"]
+                break
+        return facts
+
+    def post_banter(self, uid: int, now: float | None = None, rng=None) -> list[dict]:
+        if not self.banter_on(uid):
+            return []
+        facts = self.desk_facts(uid)
+        idx, lines = pick_banter(facts, rng=rng, avoid=self._last_banter.get(uid))
+        if not lines:
+            return []
+        self._last_banter[uid] = idx
+        now = time.time() if now is None else now
+        posted = []
+        for i, (who, text) in enumerate(lines):
+            posted.append(self.post(uid, who, text, ts=now - (len(lines) - 1 - i) * 2.5))
+        return posted
+
+    def _tick_banter(self):
+        now = time.time()
+        with self.store.lock:
+            uids = [r[0] for r in self.store.db.execute("SELECT id FROM users")]
+        for uid in uids:
+            if not self.banter_on(uid):
+                continue
+            nxt = self._next_banter.get(uid)
+            if nxt is None:
+                self._next_banter[uid] = now + random.uniform(60, 120)
+                continue
+            if now < nxt:
+                continue
+            self._next_banter[uid] = now + random.uniform(60, 120)
+            self.post_banter(uid, now=now)
 
     # ---------------------------------------------------------------- Q&A
     def _find(self, q: str) -> dict | None:

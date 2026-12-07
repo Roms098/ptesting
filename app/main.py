@@ -341,7 +341,13 @@ async def agent_reset(cu=Depends(current_user)):
 @app.get("/api/chat")
 async def chat_get(cu=Depends(current_user)):
     store.user(cu["id"])
-    return {"messages": chat.messages(cu["id"]), "personas": PERSONAS}
+    return {"messages": chat.messages(cu["id"]), "personas": PERSONAS, "banter": chat.banter_on(cu["id"])}
+
+
+@app.post("/api/chat/banter")
+async def chat_banter(body: dict, cu=Depends(current_user)):
+    on = chat.set_banter(cu["id"], bool(body.get("banter", True)))
+    return {"banter": on}
 
 
 @app.post("/api/chat")

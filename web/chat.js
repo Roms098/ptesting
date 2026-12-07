@@ -20,11 +20,15 @@
       var b = $(id); if (!b) return; b.hidden = n <= 0; b.textContent = n > 9 ? "9+" : String(n);
     });
   }
-  function ICONS(tint) {
-    // chart / shield / bolt
-    return { teal: '<path fill="none" stroke="currentColor" stroke-width="1.8" d="M5 16V9m4.5 7V6m4.5 10v-5m4.5 5V4"/>',
-      purple: '<path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 3 5 6.5v5c0 4.2 2.8 7.2 7 8.5 4.2-1.3 7-4.3 7-8.5v-5z"/>',
-      gold: '<path fill="currentColor" d="M13 2 4 13h7l-1 9 9-11h-7z"/>' }[tint] || '<circle cx="12" cy="12" r="4" fill="currentColor"/>';
+  var ICON = {
+    chart: '<path fill="none" stroke="currentColor" stroke-width="1.8" d="M5 16V9m4.5 7V6m4.5 10v-5m4.5 5V4"/>',
+    shield: '<path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 3 5 6.5v5c0 4.2 2.8 7.2 7 8.5 4.2-1.3 7-4.3 7-8.5v-5z"/>',
+    bolt: '<path fill="currentColor" d="M13 2 4 13h7l-1 9 9-11h-7z"/>',
+    search: '<circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    globe: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 12h16M12 4c2.8 3 2.8 13 0 16M12 4C9.2 7 9.2 17 12 20" fill="none" stroke="currentColor" stroke-width="1.8"/>'
+  };
+  function ICONS(p) {
+    return ICON[p.icon] || ICON[{ teal: "chart", purple: "shield", gold: "bolt" }[p.tint]] || '<circle cx="12" cy="12" r="4" fill="currentColor"/>';
   }
   function bubbleText(m) {
     var t = esc(m.text);
@@ -45,7 +49,7 @@
       var p = P[m.who] || { name: m.who, role: "", tint: "teal" };
       var you = m.who === "you";
       return '<div class="chat-row' + (you ? " you" : "") + '">' +
-        '<span class="chat-av ' + esc(p.tint) + '" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18">' + ICONS(p.tint) + "</svg></span>" +
+        '<span class="chat-av ' + esc(p.tint) + '" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18">' + ICONS(p) + "</svg></span>" +
         '<div class="chat-body"><div class="chat-meta"><b>' + esc(p.name) + "</b>" +
         (p.role ? '<span class="chat-role ' + esc(p.tint) + '">' + esc(p.role) + "</span>" : "") +
         "<time>" + hhmm(m.ts) + "</time></div>" +
@@ -58,6 +62,8 @@
     if (!DD().api) return Promise.resolve();
     return DD().api("/api/chat").then(function (d) {
       P = d.personas || P; msgs = d.messages || [];
+      var box = $("chatBanter");
+      if (box && d.banter != null) box.checked = !!d.banter;
       render(false);
       if (onChat()) markSeen();
     }).catch(function () { renderBadge(); });
@@ -74,6 +80,11 @@
   function boot() {
     logEl = $("chatLog");
     var f = $("chatForm"); if (f) f.addEventListener("submit", send);
+    var box = $("chatBanter");
+    if (box) box.addEventListener("change", function () {
+      DD().api("/api/chat/banter", { method: "POST", body: JSON.stringify({ banter: box.checked }) })
+        .catch(function (err) { if (DD().toast) DD().toast(err.message, "bad"); });
+    });
     load();
   }
   window.DDChat = { load: load, unread: unread, markSeen: function () { markSeen(); renderBadge(); } };
