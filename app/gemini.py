@@ -12,7 +12,7 @@ import httpx
 
 log = logging.getLogger("gemini")
 CACHE_S = 600
-MAX_PER_MIN = 10
+MAX_PER_MIN = int(os.environ.get("GEMINI_PER_MIN", "3"))  # 3/min ~ 8h of 1500/day free quota
 TIMEOUT_S = 6.0
 DEFAULT_MODEL = "gemini-2.0-flash"
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
