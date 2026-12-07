@@ -153,6 +153,7 @@
       field("max_snipers", "Max snipers %", "unknown = not checked") + field("max_insiders", "Max insiders %", "unknown = not checked") +
       field("max_bundlers", "Max bundlers %", "unknown = not checked") +
       '</div><div class="ag-toggle" style="margin-top:10px"><span>Require socials</span><input type="checkbox" data-b="require_socials"' + (c.require_socials ? " checked" : "") + '></div>' +
+      '<div class="ag-toggle" style="margin-top:8px"><span>Smart wallets only</span><input type="checkbox" data-b="smart_only"' + (c.smart_only ? " checked" : "") + "></div>" +
       '<div class="ag-toggle" style="margin-top:8px"><span>Rug filter</span><input type="checkbox" data-b="rug_filter"' + (c.rug_filter !== false ? " checked" : "") + "></div>" +
       '<div class="ag-toggle" style="margin-top:8px"><span>AI gate (Gemini)' + aiHint() + "</span><input type=\"checkbox\" data-b=\"ai_gate\"" + (c.ai_gate ? " checked" : "") + "></div>" +
       (aiStatus() ? '<p class="ag-ai">' + aiStatus() + "</p>" : "") + "</details>";

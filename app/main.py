@@ -45,9 +45,12 @@ from .agent import AgentEngine  # noqa: E402
 from .chat import DeskChat, PERSONAS  # noqa: E402
 from . import real as realmod  # noqa: E402
 from . import markets as marketsmod  # noqa: E402
+from .smart import SmartTracker  # noqa: E402
 
 engine = AgentEngine(store, feed)
 chat = DeskChat(store, feed, engine)
+smart = SmartTracker(store, feed, engine)
+engine.smart_bonus = smart.cfg()["bonus"]
 realmod.FEED = feed
 
 
@@ -57,6 +60,7 @@ async def lifespan(app: FastAPI):
     feed.start()
     engine.start()
     chat.start()
+    smart.start()
     tasks = []
     bot_obj = None
     if BOT_TOKEN and not auth.BOT_USERNAME:
@@ -91,6 +95,7 @@ async def lifespan(app: FastAPI):
     yield
     await engine.stop()
     await chat.stop()
+    await smart.stop()
     for t in tasks:
         t.cancel()
     if bot_obj:
@@ -159,8 +164,14 @@ async def reset(cu=Depends(current_user)):
 
 @app.get("/api/pulse")
 async def pulse(cu=Depends(current_user)):
-    out = {k: [public_token(feed.tokens[m]) for m in feed.lists.get(k, []) if m in feed.tokens]
-           for k in ("new", "stretch", "migrated")}
+    lists = {k: [m for m in feed.lists.get(k, []) if m in feed.tokens] for k in ("new", "stretch", "migrated")}
+    listed = {m for v in lists.values() for m in v}
+    for m, t in feed.tokens.items():  # smart-flagged tokens show even if not otherwise listed
+        if t.get("smart") and m not in listed and t.get("symbol"):
+            k = "migrated" if t.get("complete") else "stretch" if (t.get("bonding") or 0) >= 70 else "new"
+            lists[k].append(m)
+    out = {k: [public_token(feed.tokens[m]) for m in sorted(v, key=lambda m: -(feed.tokens[m].get("smart") or 0))]
+           for k, v in lists.items()}
     return {"lists": out, "counts": {k: len(v) for k, v in out.items()}, "source": feed.status.get("source"),
             "updated": feed.status.get("updated"), "sol_usd": feed.sol_usd, "now_ms": int(time.time() * 1000)}
 
@@ -475,6 +486,38 @@ async def app_css():
 @app.get("/app.js")
 async def app_js():
     return _web_file("app.js", "text/javascript")
+
+
+@app.get("/api/smart")
+async def smart_get(cu=Depends(current_user)):
+    return smart.status()
+
+
+@app.post("/api/smart/wallets")
+async def smart_add(body: dict, cu=Depends(current_user)):
+    try:
+        smart.add_wallet(str(body.get("address") or ""), str(body.get("label") or ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return smart.status()
+
+
+@app.delete("/api/smart/wallets/{address}")
+async def smart_del(address: str, cu=Depends(current_user)):
+    smart.remove_wallet(address)
+    return smart.status()
+
+
+@app.post("/api/smart/cfg")
+async def smart_cfg(body: dict, cu=Depends(current_user)):
+    smart.save_cfg(body)
+    engine.smart_bonus = smart.cfg()["bonus"]
+    return smart.status()
+
+
+@app.get("/smart.js")
+async def smart_js():
+    return _web_file("smart.js", "text/javascript")
 
 
 @app.get("/chat.js")

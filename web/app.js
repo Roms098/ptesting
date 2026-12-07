@@ -431,7 +431,7 @@
       '<div class="av"><div class="tile" style="background:' + tileColor(t.symbol) + '">' + letterOf(t) + imgHtml(t) +
       '</div><span class="' + bondCls + '">' + esc(bondLabel(t)) + "</span></div>" +
       '<div class="mid"><div class="symline"><span class="sym">' + esc(t.symbol || "—") + "</span>" +
-      dexBadge(t) +
+      dexBadge(t) + (t.smart ? '<span class="smart-b" title="Tracked wallets that bought">🧠 ' + esc(t.smart) + "</span>" : "") +
       '<span class="name">' + esc(t.name || "") + "</span></div>" +
       '<div class="metaline"><span class="age" data-created="' + esc(t.created_ms || "") + '">' + esc(fmtAge(t.created_ms)) + "</span>" +
       socials(t) + '<span class="holders">' + ICONS.user + esc(hold) + "</span></div>" +

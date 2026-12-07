@@ -58,7 +58,7 @@ PRESETS = {
                 "max_top10": 30, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
                 "require_socials": False, **_SAFE},
 }
-COMMON = {"ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120}
+COMMON = {"ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False}
 INT_KEYS = {"max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s"}
 NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
@@ -84,7 +84,7 @@ def sanitize(cfg: dict) -> dict:
                 continue
             v = max(lo, min(hi, v))
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
-        elif k in ("ask_before", "require_socials", "rug_filter", "ai_gate", "reentry"):
+        elif k in ("ask_before", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only"):
             out[k] = bool(v)
         elif k == "sources":
             s = [x for x in (v or []) if x in ("new", "stretch", "migrated")]
@@ -231,6 +231,11 @@ def evaluate(t: dict, cfg: dict) -> dict:
     bond = t.get("bonding")
     if bond is not None and not t.get("complete"):
         score += 4 if 10 <= bond <= 90 else 0
+    if t.get("smart"):
+        score += cfg.get("smart_bonus", 10)
+        chk("smart", "Smart wallets", t["smart"], True)
+    elif cfg.get("smart_only"):
+        hard_fail.append("not smart-flagged")
     score = int(max(0, min(100, round(score))))
     fails = hard_fail + ([f"score {score} < {cfg['min_score']}"] if score < cfg["min_score"] else [])
     return {"score": score, "pass": not fails, "fails": fails, "checks": checks}
@@ -355,8 +360,12 @@ class AgentEngine:
     def candidates(self, uid: int, cfg: dict | None = None) -> list[dict]:
         cfg = cfg or self.cfg(uid)[0]
         seen, out = set(), []
-        for src in cfg["sources"]:
-            for m in self.feed.lists.get(src, [])[:40]:
+        smart = [m for m, t in self.feed.tokens.items() if t.get("smart")]
+        bonus = getattr(self, "smart_bonus", None)
+        if bonus is not None:
+            cfg = {**cfg, "smart_bonus": bonus}
+        for src in ["smart"] + list(cfg["sources"]):
+            for m in (smart if src == "smart" else self.feed.lists.get(src, [])[:40]):
                 if m in seen:
                     continue
                 seen.add(m)

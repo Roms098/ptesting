@@ -880,3 +880,17 @@ body.real-mode #pfStats { display: none; }
 .btn.ghost { background: none; color: var(--faint); border-color: var(--line); }
 .pos-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .ag-ai { margin: 8px 0 0; font-size: 12px; color: var(--faint); } .ag-muted { color: var(--faint); font-weight: 500; }
+
+.smart-b { font-size: 11px; font-weight: 700; color: #e3b341; border: 1px solid #5a4a1c; border-radius: 6px; padding: 0 5px; }
+.smartw { margin: 0 12px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font-size: 13px; }
+.smartw summary { cursor: pointer; font-weight: 700; }
+.smartw-sum { color: var(--faint); font-weight: 500; font-size: 12px; margin-left: 6px; }
+.smartw form { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
+.smartw input { min-width: 0; flex: 1 1 140px; border: 1px solid var(--line); background: #0e1219; border-radius: 8px; padding: 7px 9px; }
+.smartw button { border: 1px solid var(--line); background: #0e1219; color: var(--text); border-radius: 8px; padding: 6px 10px; }
+.smartw button.add { background: var(--teal); color: var(--teal-ink); border-color: var(--teal); font-weight: 700; }
+.smartw .sw-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); min-width: 0; }
+.smartw .sw-row code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; color: var(--muted); }
+.smartw .sw-note { color: var(--faint); margin: 6px 0; }
+.smartw .sw-cfg { display: flex; gap: 6px; flex-wrap: wrap; }
+.smartw .sw-cfg label { display: flex; flex-direction: column; font-size: 11px; color: var(--faint); flex: 1 1 80px; }
