@@ -4,7 +4,7 @@ os.environ.setdefault("DESK_SKIP_DOTENV", "1")
 os.environ["RUN_BOT"] = "0"
 os.environ["TELEGRAM_BOT_TOKEN"] = ""
 
-from app.smart import check_address, parse_buys, signal_counts, SmartTracker, SOL
+from app.smart import check_address, parse_buys, parse_trades, sell_pnl, signal_counts, SmartTracker, SOL
 from app.agent import AgentEngine, sanitize
 from app.store import Store
 
@@ -30,7 +30,16 @@ def test_smart():
     assert check_address("5" * 88)  # private-key length rejected
     assert check_address("0OIl" * 10)  # non-base58
     assert parse_buys(tx(W1, 0, 1000, 2_000_000_000, 1_500_000_000), W1) == [MINT]
-    assert parse_buys(tx(W1, 1000, 0, 1_500_000_000, 2_000_000_000), W1) == []  # sell
+    assert parse_buys(tx(W1, 1000, 0, 1_500_000_000, 2_000_000_000), W1) == []  # sell is not a buy
+    sells = parse_trades(tx(W1, 1000, 0, 1_500_000_000, 2_000_000_000), W1)
+    assert len(sells) == 1 and sells[0]["side"] == "sell" and sells[0]["mint"] == MINT
+    assert abs(sells[0]["sol_amount"] - 0.5) < 1e-9 and sells[0]["token_amount"] == 1000
+    buys = parse_trades(tx(W1, 0, 1000, 2_000_000_000, 1_500_000_000), W1)
+    assert buys[0]["side"] == "buy" and abs(buys[0]["sol_amount"] - 0.5) < 1e-9
+    # 2.10 SOL in for 1000, 3.05 SOL out for 1000 → +45%
+    assert abs(sell_pnl([(2.10, 1000)], 3.05, 1000) - 45.238) < 0.02
+    assert sell_pnl([], 3.05, 1000) is None
+    assert sell_pnl([(2.10, 1000)], None, 1000) is None
     assert parse_buys(tx(W1, 0, 1000, 2_000_000_000, 1_500_000_000, err={"x": 1}), W1) == []
     wsol = {"meta": {"err": None, "preBalances": [5], "postBalances": [5],
                      "preTokenBalances": [{"owner": W1, "mint": SOL, "uiTokenAmount": {"uiAmount": 2}}],
@@ -82,6 +91,25 @@ def test_smart():
         eng.save_cfg(1, {"preset": "early", "sources": ["new"]})  # Early default, no Smart source
         cands2 = eng.candidates(1)
         assert not any(c["source"] == "smart" for c in cands2), cands2
+        tr.record_trade(W1, "buy", MINT, now - 60, "sigb", 2.10, 1000)
+        pnl = tr.record_trade(W1, "sell", MINT, now, "sigs", 3.05, 1000)
+        assert pnl is not None and abs(pnl - 45.238) < 0.02
+        act = tr.activity()
+        assert act[0]["side"] == "sell" and act[0]["label"] == "a" and abs(act[0]["pnl_pct"] - 45.238) < 0.02
+        # hold alert: once per 10 min, no auto-sell
+        class Eng:
+            def __init__(self): self.msgs = []
+            def log(self, uid, kind, msg): self.msgs.append((uid, kind, msg))
+        class StHolds(Store):
+            def positions(self, uid):
+                return [{"mint": MINT, "source": "agent", "symbol": "MOCK"}]
+        # reuse same db user
+        tr.engine = Eng()
+        tr.store.positions = lambda uid: [{"mint": MINT, "source": "agent", "symbol": "MOCK"}]
+        st.user(1)
+        tr._alert_hold_sale(W1, MINT)
+        tr._alert_hold_sale(W1, MINT)  # deduped
+        assert len(tr.engine.msgs) == 1 and "sold" in tr.engine.msgs[0][2] and "you hold" in tr.engine.msgs[0][2]
         print("PASS test_smart")
         st.db.close()
 

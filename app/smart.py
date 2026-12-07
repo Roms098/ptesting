@@ -70,8 +70,29 @@ def _amt(b) -> float:
         return 0.0
 
 
-def parse_buys(tx: dict | None, wallet: str) -> list[str]:
-    """Mints the wallet bought in this tx: its non-quote token balance rises while SOL/WSOL/USDC/USDT falls."""
+def _quote_sol(pre: dict, post: dict, tx: dict, wallet: str, sol_usd: float = 0.0) -> float:
+    """Signed SOL-equivalent quote delta for the wallet (negative = spent). USDC/USDT converted when sol_usd is known."""
+    delta = 0.0
+    keys = ((tx.get("transaction") or {}).get("message") or {}).get("accountKeys") or []
+    meta = tx.get("meta") or {}
+    for i, k in enumerate(keys):
+        pk = k.get("pubkey") if isinstance(k, dict) else k
+        if pk == wallet:
+            pb, qb = meta.get("preBalances") or [], meta.get("postBalances") or []
+            if i < len(pb) and i < len(qb):
+                delta += (qb[i] - pb[i]) / 1_000_000_000
+            break
+    delta += post.get(SOL, 0.0) - pre.get(SOL, 0.0)
+    if sol_usd and sol_usd > 0:
+        for m in QUOTE_MINTS:
+            if m == SOL:
+                continue
+            delta += (post.get(m, 0.0) - pre.get(m, 0.0)) / sol_usd
+    return delta
+
+
+def parse_trades(tx: dict | None, wallet: str, sol_usd: float = 0.0) -> list[dict]:
+    """Buys and sells: non-quote token up + quote down, or token down + quote up. sol_amount is abs quote delta."""
     if not tx or not isinstance(tx, dict):
         return []
     meta = tx.get("meta") or {}
@@ -86,22 +107,45 @@ def parse_buys(tx: dict | None, wallet: str) -> list[str]:
         return out
 
     pre, post = by_mint(meta.get("preTokenBalances")), by_mint(meta.get("postTokenBalances"))
-    spent = False
-    keys = ((tx.get("transaction") or {}).get("message") or {}).get("accountKeys") or []
-    for i, k in enumerate(keys):
-        pk = k.get("pubkey") if isinstance(k, dict) else k
-        if pk == wallet:
-            pb, qb = meta.get("preBalances") or [], meta.get("postBalances") or []
-            if i < len(pb) and i < len(qb) and qb[i] < pb[i] - 1_000_000:  # > 0.001 SOL beyond fees
-                spent = True
-            break
-    for m in QUOTE_MINTS:
-        if post.get(m, 0.0) < pre.get(m, 0.0) - 1e-9:
-            spent = True
-    if not spent:
-        return []
-    return [m for m in set(pre) | set(post)
-            if m not in QUOTE_MINTS and post.get(m, 0.0) > pre.get(m, 0.0) + 1e-12]
+    quote = _quote_sol(pre, post, tx, wallet, sol_usd)
+    buys, sells = [], []
+    for m in set(pre) | set(post):
+        if m in QUOTE_MINTS:
+            continue
+        d = post.get(m, 0.0) - pre.get(m, 0.0)
+        if d > 1e-12:
+            buys.append((m, d))
+        elif d < -1e-12:
+            sells.append((m, -d))
+    out = []
+    if quote < -0.001 and buys:
+        sol = abs(quote) if len(buys) == 1 else None
+        for m, amt in buys:
+            out.append({"side": "buy", "mint": m, "token_amount": amt, "sol_amount": sol})
+    if quote > 0.001 and sells:
+        sol = quote if len(sells) == 1 else None
+        for m, amt in sells:
+            out.append({"side": "sell", "mint": m, "token_amount": amt, "sol_amount": sol})
+    return out
+
+
+def parse_buys(tx: dict | None, wallet: str) -> list[str]:
+    """Mints the wallet bought in this tx (compat wrapper)."""
+    return [t["mint"] for t in parse_trades(tx, wallet) if t["side"] == "buy"]
+
+
+def sell_pnl(prior_buys: list[tuple[float, float]], sol_out: float | None, tokens_out: float | None) -> float | None:
+    """PnL% from average SOL-in vs this sell's SOL-out, by token proportion. None if we lack a basis."""
+    if not prior_buys or not sol_out or not tokens_out or sol_out <= 0 or tokens_out <= 0:
+        return None
+    sol_in = sum(s for s, t in prior_buys if s and t and s > 0 and t > 0)
+    tok_in = sum(t for s, t in prior_buys if s and t and s > 0 and t > 0)
+    if sol_in <= 0 or tok_in <= 0:
+        return None
+    cost = (sol_in / tok_in) * tokens_out
+    if cost <= 0:
+        return None
+    return (sol_out - cost) / cost * 100.0
 
 
 def signal_counts(buys: list[tuple[str, str, float]], min_wallets: int, window_s: float, now: float | None = None) -> dict[str, int]:
@@ -122,6 +166,7 @@ class SmartTracker:
         self._calls: list[float] = []
         self._backoff_until = 0.0
         self._announced: dict[str, int] = {}
+        self._hold_alert: dict[tuple, float] = {}
         self._task = None
         self.counts: dict[str, int] = {}
         with store.lock:
@@ -129,6 +174,10 @@ class SmartTracker:
             CREATE TABLE IF NOT EXISTS smart_wallets(address TEXT PRIMARY KEY, label TEXT, added_at REAL);
             CREATE TABLE IF NOT EXISTS smart_buys(wallet TEXT, mint TEXT, ts REAL, sig TEXT,
               PRIMARY KEY(wallet, mint, sig));
+            CREATE TABLE IF NOT EXISTS smart_trades(
+              wallet TEXT, side TEXT, mint TEXT, sol_amount REAL, token_amount REAL,
+              ts REAL, sig TEXT, pnl_pct REAL,
+              PRIMARY KEY(wallet, mint, sig, side));
             CREATE TABLE IF NOT EXISTS smart_cfg(k TEXT PRIMARY KEY, v REAL);
             """)
             store.db.commit()
@@ -184,6 +233,7 @@ class SmartTracker:
         with self.store.lock:
             self.store.db.execute("DELETE FROM smart_wallets WHERE address=?", (address,))
             self.store.db.execute("DELETE FROM smart_buys WHERE wallet=?", (address,))
+            self.store.db.execute("DELETE FROM smart_trades WHERE wallet=?", (address,))
             self.store.db.commit()
         self._last_sig.pop(address, None)
         self.recompute()
@@ -194,6 +244,35 @@ class SmartTracker:
                                   (wallet, mint, ts, sig))
             self.store.db.execute("DELETE FROM smart_buys WHERE ts < ?", (time.time() - 86400,))
             self.store.db.commit()
+
+    def _trim_trades(self):
+        self.store.db.execute("DELETE FROM smart_trades WHERE ts < ?", (time.time() - 86400,))
+        n = self.store.db.execute("SELECT COUNT(*) c FROM smart_trades").fetchone()["c"]
+        if n > 500:
+            self.store.db.execute(
+                "DELETE FROM smart_trades WHERE rowid NOT IN (SELECT rowid FROM smart_trades ORDER BY ts DESC LIMIT 500)")
+
+    def record_trade(self, wallet: str, side: str, mint: str, ts: float, sig: str = "",
+                     sol_amount: float | None = None, token_amount: float | None = None) -> float | None:
+        pnl = None
+        with self.store.lock:
+            if side == "sell":
+                prior = [(r["sol_amount"], r["token_amount"]) for r in self.store.db.execute(
+                    "SELECT sol_amount, token_amount FROM smart_trades "
+                    "WHERE wallet=? AND mint=? AND side='buy' AND ts<=? AND sol_amount IS NOT NULL AND token_amount IS NOT NULL",
+                    (wallet, mint, ts))]
+                pnl = sell_pnl(prior, sol_amount, token_amount)
+            self.store.db.execute(
+                "INSERT OR IGNORE INTO smart_trades(wallet, side, mint, sol_amount, token_amount, ts, sig, pnl_pct) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (wallet, side, mint, sol_amount, token_amount, ts, sig, pnl))
+            if side == "buy":
+                self.store.db.execute("INSERT OR IGNORE INTO smart_buys(wallet, mint, ts, sig) VALUES(?,?,?,?)",
+                                      (wallet, mint, ts, sig))
+                self.store.db.execute("DELETE FROM smart_buys WHERE ts < ?", (time.time() - 86400,))
+            self._trim_trades()
+            self.store.db.commit()
+        return pnl
 
 
     def recent_buys(self, hours: float = 24, now: float | None = None) -> list[dict]:
@@ -270,11 +349,50 @@ class SmartTracker:
         for uid in uids:
             self.engine.log(uid, "scan", f"Smart money: {sym} bought by {n} tracked wallets")
 
+    def activity(self, limit: int = 80) -> list[dict]:
+        labels = {w["address"]: (w.get("label") or "").strip() for w in self.wallets()}
+        with self.store.lock:
+            rows = self.store.db.execute(
+                "SELECT wallet, side, mint, sol_amount, token_amount, ts, sig, pnl_pct "
+                "FROM smart_trades ORDER BY ts DESC, rowid DESC LIMIT ?", (limit,)).fetchall()
+        out = []
+        for r in rows:
+            t = self.feed.tokens.get(r["mint"]) or {}
+            out.append({
+                "wallet": r["wallet"], "label": labels.get(r["wallet"]) or short_addr(r["wallet"]),
+                "side": r["side"], "mint": r["mint"],
+                "symbol": t.get("symbol") or short_addr(r["mint"]),
+                "sol_amount": r["sol_amount"], "token_amount": r["token_amount"],
+                "ts": r["ts"], "pnl_pct": r["pnl_pct"],
+            })
+        return out
+
+    def _alert_hold_sale(self, wallet: str, mint: str):
+        if not self.engine:
+            return
+        key = (wallet, mint)
+        now = time.time()
+        if now - self._hold_alert.get(key, 0) < 600:
+            return
+        labels = {w["address"]: (w.get("label") or "").strip() for w in self.wallets()}
+        who = labels.get(wallet) or short_addr(wallet)
+        sym = (self.feed.tokens.get(mint) or {}).get("symbol") or short_addr(mint)
+        with self.store.lock:
+            uids = [r[0] for r in self.store.db.execute("SELECT id FROM users")]
+        hit = False
+        for uid in uids:
+            if any(p["mint"] == mint and p.get("source") == "agent" for p in self.store.positions(uid)):
+                self.engine.log(uid, "scan", f"⚠️ Smart wallet {who} sold {sym} you hold")
+                hit = True
+        if hit:
+            self._hold_alert[key] = now
+
     def status(self) -> dict:
         return {"enabled": self.enabled, "note": None if self.enabled else "Helius key needed",
                 "wallets": self.wallets(), "signals": [
                     {"mint": m, "count": n, "symbol": (self.feed.tokens.get(m) or {}).get("symbol")}
                     for m, n in sorted(self.counts.items(), key=lambda kv: -kv[1])],
+                "activity": self.activity(),
                 "cfg": self.cfg(), "max": MAX_WALLETS, "backoff": self._backoff_until > time.time()}
 
     # ---------------------------------------------------------- RPC
@@ -315,21 +433,27 @@ class SmartTracker:
                 self._last_sig[wallet] = None
             return 0
         last = self._last_sig.get(wallet)
-        window = self.cfg()["window_min"] * 60
         fresh = []
         for s in sigs:
             if s.get("signature") == last:
                 break
-            if s.get("err") is None and (not s.get("blockTime") or time.time() - s["blockTime"] <= window):
+            if s.get("err") is None and (not s.get("blockTime") or time.time() - s["blockTime"] <= 86400):
                 fresh.append(s)
         self._last_sig[wallet] = sigs[0].get("signature")
         found = 0
+        sol_usd = float(getattr(self.feed, "sol_usd", 0) or 0)
         for s in reversed(fresh[:6]):
             tx = await self._rpc("getTransaction", [s["signature"], {"encoding": "jsonParsed",
                                                                      "maxSupportedTransactionVersion": 0}])
-            for m in parse_buys(tx, wallet):
-                self.record_buy(wallet, m, float(s.get("blockTime") or time.time()), s["signature"])
+            for tr in parse_trades(tx, wallet, sol_usd):
+                self.record_trade(wallet, tr["side"], tr["mint"], float(s.get("blockTime") or time.time()),
+                                  s["signature"], tr.get("sol_amount"), tr.get("token_amount"))
                 found += 1
+                if tr["side"] == "sell":
+                    self._alert_hold_sale(wallet, tr["mint"])
+                if tr["mint"] not in self.feed.tokens:
+                    self.feed.tokens[tr["mint"]] = {"mint": tr["mint"], "source": "smart", "seen": time.time(), "pinned": True}
+                    self._need_enrich = list(dict.fromkeys(getattr(self, "_need_enrich", []) + [tr["mint"]]))
             await asyncio.sleep(0.3)
         return found
 

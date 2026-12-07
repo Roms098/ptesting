@@ -896,3 +896,12 @@ body.real-mode #pfStats { display: none; }
 .smartw .sw-note { color: var(--faint); margin: 6px 0; }
 .smartw .sw-cfg { display: flex; gap: 6px; flex-wrap: wrap; }
 .smartw .sw-cfg label { display: flex; flex-direction: column; font-size: 11px; color: var(--faint); flex: 1 1 80px; }
+
+.sw-act { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.sw-act summary { cursor: pointer; font-weight: 700; }
+.sw-chips { display: flex; gap: 6px; margin: 8px 0; }
+.sw-chips button { border: 1px solid var(--line); background: #0e1219; color: var(--muted); border-radius: 99px; padding: 3px 10px; font-size: 12px; }
+.sw-chips button.on { color: var(--teal-ink); background: var(--teal); border-color: var(--teal); font-weight: 700; }
+.sw-ev { font-size: 12px; padding: 5px 0; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw-ev.buy { color: #2ee6c1; }
+.sw-ev.sell { color: #f07178; }
