@@ -41,92 +41,17 @@ def webapp_url() -> str:
 
 
 # ----------------------------------------------------------------- agent
-def _age_min(t: dict) -> float:
-    return (time.time() * 1000 - (t.get("created_ms") or 0)) / 60000
+from .agent import AgentEngine  # noqa: E402
 
-
-def agent_match(t: dict, a: dict) -> bool:
-    mc = t.get("mc_usd") or 0
-    if a.get("min_mc") and mc < a["min_mc"]:
-        return False
-    if a.get("max_mc") and mc > a["max_mc"]:
-        return False
-    if a.get("min_holders") and (t.get("holders") or 0) < a["min_holders"]:
-        return False
-    if a.get("max_age_min") and _age_min(t) > a["max_age_min"]:
-        return False
-    if a.get("require_socials") and not (t.get("twitter") or t.get("website") or t.get("telegram")):
-        return False
-    if a.get("max_top10") and t.get("top10") is not None and t["top10"] > a["max_top10"]:
-        return False
-    return bool(t.get("price_usd"))
-
-
-def _alog(uid: int, msg: str, **kw):
-    lst = agent_log.setdefault(uid, [])
-    lst.insert(0, {"ts": time.time(), "msg": msg, **kw})
-    del lst[50:]
-
-
-async def agent_tick():
-    users = store.agent_users()
-    if not users:
-        return
-    for u in users:
-        uid, a = u["id"], u["settings"]["agent"]
-        slip = u["settings"]["presets"][u["settings"]["preset"]]["slippage"]
-        pos = [p for p in store.positions(uid) if p["source"] == "agent"]
-        if pos:
-            prices = await feed.prices([p["mint"] for p in pos])
-            for p in pos:
-                px = prices.get(p["mint"])
-                if not px:
-                    continue
-                value = p["tokens"] * px / feed.sol_usd
-                chg = (value / p["cost_sol"] - 1) * 100 if p["cost_sol"] else 0
-                why = "TP" if chg >= a["tp_pct"] else "SL" if chg <= -a["sl_pct"] else None
-                if why:
-                    tok = await feed.quote(p["mint"], max_age=3) or {}
-                    try:
-                        r = store.sell(uid, tok, 100, max(slip, 50), feed.sol_usd, source="agent")
-                        _alog(uid, f"{why} hit on {p['symbol']} ({chg:+.1f}%) - sold for {r['sol']:.4f} SOL", kind=why.lower())
-                    except TradeError as e:
-                        _alog(uid, f"{why} sell failed on {p['symbol']}: {e}", kind="error")
-        open_n = len([p for p in store.positions(uid) if p["source"] == "agent"])
-        if open_n >= a["max_open"]:
-            continue
-        tab = a.get("tab", "new")
-        for m in feed.lists.get(tab, []):
-            t = feed.tokens.get(m)
-            if not t or store.position(uid, m) or not agent_match(t, a):
-                continue
-            if store.agent_seen(uid, m):
-                continue
-            tok = await feed.quote(m, max_age=3)
-            if not tok:
-                continue
-            try:
-                r = store.buy(uid, tok, float(a["amount"]), slip, feed.sol_usd, source="agent")
-                _alog(uid, f"Bought {r['symbol']} for {r['sol']:.4f} SOL at MC ${(tok.get('mc_usd') or 0):,.0f}", kind="buy")
-            except TradeError as e:
-                _alog(uid, f"Skip {t.get('symbol')}: {e}", kind="error")
-            break  # at most one entry per tick
-
-
-async def agent_loop():
-    while True:
-        try:
-            await agent_tick()
-        except Exception:  # noqa: BLE001
-            log.exception("agent tick failed")
-        await asyncio.sleep(15)
+engine = AgentEngine(store, feed)
 
 
 # --------------------------------------------------------------- lifespan
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     feed.start()
-    tasks = [asyncio.create_task(agent_loop())]
+    engine.start()
+    tasks = []
     bot_obj = None
     if BOT_TOKEN and not auth.BOT_USERNAME:
         try:  # read-only getMe so /login can render the Telegram Login Widget
@@ -147,9 +72,18 @@ async def lifespan(app: FastAPI):
         from .bot import start_bot
         bot_obj, task = await start_bot(BOT_TOKEN, store, feed, webapp_url())
         tasks.append(task)
+
+        async def _notify(uid, text):
+            if auth.is_allowed(uid) and auth.ALLOWED_IDS:
+                try:
+                    await bot_obj.send(uid, text)
+                except Exception:  # noqa: BLE001
+                    pass
+        engine.notifier = _notify
     else:
         log.warning("Bot polling OFF (needs TELEGRAM_BOT_TOKEN + RUN_BOT=1 + ALLOWED_TELEGRAM_IDS). Auth: %s", auth.auth_mode())
     yield
+    await engine.stop()
     for t in tasks:
         t.cancel()
     if bot_obj:
@@ -330,9 +264,31 @@ async def portfolio(cu=Depends(current_user)):
 
 @app.get("/api/agent")
 async def agent_state(cu=Depends(current_user)):
-    u = store.user(cu["id"])
-    return {"agent": u["settings"]["agent"], "log": agent_log.get(cu["id"], []),
-            "open": [p for p in store.positions(cu["id"]) if p["source"] == "agent"]}
+    store.user(cu["id"])
+    return engine.view(cu["id"])
+
+
+@app.post("/api/agent/settings")
+async def agent_settings(patch: dict, cu=Depends(current_user)):
+    return {"cfg": engine.save_cfg(cu["id"], patch)}
+
+
+@app.post("/api/agent/start")
+async def agent_start(cu=Depends(current_user)):
+    store.user(cu["id"])
+    engine.set_running(cu["id"], True)
+    return engine.view(cu["id"])
+
+
+@app.post("/api/agent/stop")
+async def agent_stop(cu=Depends(current_user)):
+    engine.set_running(cu["id"], False, "stopped by you")
+    return engine.view(cu["id"])
+
+
+@app.post("/api/agent/reset")
+async def agent_reset(cu=Depends(current_user)):
+    return {"cfg": engine.reset_cfg(cu["id"])}
 
 
 @app.get("/api/notes")
@@ -450,6 +406,11 @@ async def app_css():
 @app.get("/app.js")
 async def app_js():
     return _web_file("app.js", "text/javascript")
+
+
+@app.get("/agent.js")
+async def agent_js():
+    return _web_file("agent.js", "text/javascript")
 
 
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")

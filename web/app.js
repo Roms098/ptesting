@@ -740,6 +740,7 @@
   }
 
   function renderLog(log) {
+    if (!$("agentForm")) return;
     state.agentLog = log || [];
     var el = $("agLog");
     if (!el) return;
@@ -749,6 +750,7 @@
     }).join("");
   }
   function renderAgOpen(list) {
+    if (!$("agentForm")) return;
     state.agentOpen = list || [];
     var el = $("agOpen");
     if (!el) return;
@@ -760,6 +762,7 @@
     renderAgentStatus();
   }
   function renderAgentStatus() {
+    if (!$("agentForm")) return;
     var a = (state.me && state.me.settings && state.me.settings.agent) || DEFAULTS.agent;
     var on = !!a.enabled;
     var st = $("agStatus");
@@ -801,6 +804,7 @@
     return fails;
   }
   function renderCandidates() {
+    if (!$("agentForm")) return;
     var el = $("agCand");
     if (!el) return;
     var a = readAgent();
@@ -817,6 +821,7 @@
     }).join("");
   }
   function fillAgent(a, force) {
+    if (!$("agentForm")) return;
     if (!a) return;
     if (state.agentFilled && !force) return;
     if (document.activeElement && $("agentForm") && $("agentForm").contains(document.activeElement) && !force) return;
@@ -852,6 +857,7 @@
     };
   }
   function applyStrat(name) {
+    if (!$("agentForm")) return;
     var s = STRATS[name];
     if (!s) return;
     state.strat = name;
@@ -1106,6 +1112,7 @@
     });
   }
   function loadAgent() {
+    if (window.DDAgent) return window.DDAgent.load();
     return api("/api/agent").then(function (d) {
       fillAgent(d.agent, false);
       renderLog(d.log);
@@ -1304,13 +1311,13 @@
     $("sideSell").addEventListener("click", function () { state.tradeSide = "sell"; syncTradeSide(); });
     $("tabTrades").addEventListener("click", function () { state.tradeTab = "trades"; syncTradeTab(); });
     $("tabPos").addEventListener("click", function () { state.tradeTab = "pos"; syncTradeTab(); renderPosition(state.position); });
-    $("agStart").addEventListener("click", function () {
+    if ($("agStart")) $("agStart").addEventListener("click", function () {
       $("agEnabled").checked = true;
       var agent = readAgent();
       agent.enabled = true;
       patchSettings({ agent: agent }).then(function () { toast("Paper agent running."); loadAgent(); });
     });
-    $("agStop").addEventListener("click", function () {
+    if ($("agStop")) $("agStop").addEventListener("click", function () {
       $("agEnabled").checked = false;
       var agent = readAgent();
       agent.enabled = false;
@@ -1394,7 +1401,7 @@
         navigator.clipboard.writeText(m).then(function () { toast("Mint copied"); }).catch(function () { toast(m); });
       } else toast(m);
     });
-    $("agentForm").addEventListener("submit", function (e) {
+    if ($("agentForm")) $("agentForm").addEventListener("submit", function (e) {
       e.preventDefault();
       var agent = readAgent();
       state.agentFilled = true;
@@ -1478,4 +1485,5 @@
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
+  window.DD = { api: api, toast: toast, esc: esc, state: state };
 })();

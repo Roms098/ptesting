@@ -1,0 +1,441 @@
+"""Server-side PAPER auto-trading agent. No wallets, no keys, no on-chain transactions.
+
+One asyncio loop (in the web server process) ticks every few seconds for every user whose agent
+is Started. It keeps running when the browser is closed. Entries and exits go through the same
+paper engine (Store.buy / Store.sell: same fees and price-impact model as manual trades).
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from datetime import datetime
+
+from .store import Store, TradeError
+
+log = logging.getLogger("agent")
+
+TICK_S = 5
+SLIPPAGE = 30.0           # paper tolerance for agent fills
+PRICE_FRESH_S = 15        # skip tokens without a price at least this fresh
+SCAN_LOG_EVERY_S = 60
+
+# Presets (sizes in SOL, percentages, minutes, seconds). Market filters / safety per preset.
+PRESETS = {
+    "early": {"sources": ["new"], "size": 0.1, "max_open": 5, "tp1": 60, "tp1_sell": 50, "tp2": 160, "sl": 25,
+              "trail": 22, "max_hold_min": 8, "min_score": 60, "cooldown_s": 8,
+              "mc_min": 5500, "mc_max": 45000, "liq_min": 0, "max_top10": 38, "max_dev": 9,
+              "max_age_min": 15, "require_socials": False},
+    "final": {"sources": ["stretch"], "size": 0.25, "max_open": 4, "tp1": 35, "tp1_sell": 50, "tp2": 90, "sl": 16,
+              "trail": 14, "max_hold_min": 20, "min_score": 62, "cooldown_s": 15,
+              "mc_min": 9000, "mc_max": 60000, "liq_min": 0, "max_top10": 35, "max_dev": 8,
+              "max_age_min": 0, "require_socials": False},
+    "migration": {"sources": ["migrated"], "size": 0.5, "max_open": 4, "tp1": 25, "tp1_sell": 50, "tp2": 70,
+                  "sl": 12, "trail": 10, "max_hold_min": 45, "min_score": 64, "cooldown_s": 20,
+                  "mc_min": 20000, "mc_max": 600000, "liq_min": 8000, "max_top10": 35, "max_dev": 8,
+                  "max_age_min": 0, "require_socials": False},
+    "balanced": {"sources": ["new", "stretch", "migrated"], "size": 0.25, "max_open": 4, "tp1": 35, "tp1_sell": 50,
+                 "tp2": 100, "sl": 18, "trail": 15, "max_hold_min": 20, "min_score": 62, "cooldown_s": 15,
+                 "mc_min": 6000, "mc_max": 150000, "liq_min": 0, "max_top10": 35, "max_dev": 8,
+                 "max_age_min": 0, "require_socials": False},
+}
+COMMON = {"ask_before": False, "budget_sol": 5.0, "day_loss_pct": 20}
+NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
+            "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
+            "cooldown_s": (0, 3600), "mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12),
+            "max_top10": (0, 100), "max_dev": (0, 100), "max_age_min": (0, 10080), "budget_sol": (0.01, 1000),
+            "day_loss_pct": (1, 100)}
+
+
+def default_cfg(preset: str = "early") -> dict:
+    return {"preset": preset, **json.loads(json.dumps(PRESETS[preset])), **COMMON}
+
+
+def sanitize(cfg: dict) -> dict:
+    out = default_cfg(cfg.get("preset") if cfg.get("preset") in PRESETS else "early")
+    for k, v in cfg.items():
+        if k in NUM_KEYS:
+            lo, hi = NUM_KEYS[k]
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                continue
+            v = max(lo, min(hi, v))
+            out[k] = int(v) if k in ("max_open", "max_hold_min", "cooldown_s", "min_score") else round(v, 6)
+        elif k in ("ask_before", "require_socials"):
+            out[k] = bool(v)
+        elif k == "sources":
+            s = [x for x in (v or []) if x in ("new", "stretch", "migrated")]
+            out[k] = s or ["new"]
+        elif k == "preset" and v in PRESETS:
+            out[k] = v
+    return out
+
+
+def _age_min(t: dict) -> float | None:
+    c = t.get("created_ms")
+    return (time.time() * 1000 - c) / 60000 if c else None
+
+
+def evaluate(t: dict, cfg: dict) -> dict:
+    """Score a token 0-100 on the metrics we actually have; unknown metrics show '—' and never pass/fail."""
+    checks = []
+
+    def chk(key, label, value, ok):
+        checks.append({"k": key, "label": label, "value": value, "ok": ok})
+
+    mc, liq = t.get("mc_usd"), t.get("liq_usd")
+    hard_fail = []
+    if mc is None:
+        chk("mc", "Market cap", None, None)
+    else:
+        ok = (not cfg["mc_min"] or mc >= cfg["mc_min"]) and (not cfg["mc_max"] or mc <= cfg["mc_max"])
+        chk("mc", "Market cap", mc, ok)
+        if not ok:
+            hard_fail.append("MC out of range")
+    if liq is None:
+        chk("liq", "Liquidity", None, None if not cfg["liq_min"] else None)
+    else:
+        ok = not cfg["liq_min"] or liq >= cfg["liq_min"]
+        chk("liq", "Liquidity", liq, ok)
+        if not ok:
+            hard_fail.append("liquidity low")
+    h = t.get("holders")
+    chk("holders", "Holders", h, None if h is None else h >= 10)
+    top = t.get("top10")
+    if top is None:
+        chk("top10", "Top 10", None, None)
+    else:
+        ok = top <= cfg["max_top10"]
+        chk("top10", "Top 10", top, ok)
+        if not ok:
+            hard_fail.append("top 10 too high")
+    dev = t.get("dev_pct")
+    if dev is None:
+        chk("dev", "Dev", None, None)
+    else:
+        ok = dev <= cfg["max_dev"]
+        chk("dev", "Dev", dev, ok)
+        if not ok:
+            hard_fail.append("dev holds too much")
+    for k, label in (("snipers", "Snipers"), ("insiders", "Insiders"), ("bundlers", "Bundlers")):
+        chk(k, label, None, None)
+    soc = bool(t.get("twitter") or t.get("website") or t.get("telegram"))
+    chk("socials", "Socials", "Yes" if soc else "No", soc)
+    if cfg.get("require_socials") and not soc:
+        hard_fail.append("no socials")
+    age = _age_min(t)
+    if age is None:
+        chk("age", "Age", None, None)
+    else:
+        ok = not cfg["max_age_min"] or age <= cfg["max_age_min"]
+        chk("age", "Age", age, ok)
+        if not ok:
+            hard_fail.append("too old")
+    b, s = t.get("buys") or 0, t.get("sells") or 0
+    ratio = (100.0 * b / (b + s)) if (b + s) else None
+    chk("buyratio", "Buy ratio", ratio, None if ratio is None else ratio >= 50)
+    chk("vol", "Volume", t.get("vol_usd"), None if t.get("vol_usd") is None else t["vol_usd"] >= 1000)
+    c5 = t.get("chg_m5")
+    chk("chg5", "Change 5m", c5, None if c5 is None else c5 > -15)
+    chk("rug", "Not rugged", None, None)
+    chk("freeze", "Freeze revoked", None, None)
+
+    score = 50.0
+    if soc:
+        score += 8
+    if ratio is not None:
+        score += max(-10, min(15, (ratio - 50) * 0.5))
+    if top is not None:
+        score += 10 if top < 25 else 4 if top < 35 else -12
+    if dev is not None:
+        score += 4 if dev < 3 else -6 if dev > 8 else 0
+    if h is not None:
+        score += 6 if h >= 50 else 3 if h >= 20 else -4
+    if c5 is not None:
+        score += 8 if 0 < c5 < 80 else -10 if c5 < -15 else 0
+    if t.get("vol_usd"):
+        score += 5 if t["vol_usd"] >= 2000 else 0
+    bond = t.get("bonding")
+    if bond is not None and not t.get("complete"):
+        score += 4 if 10 <= bond <= 90 else 0
+    score = int(max(0, min(100, round(score))))
+    fails = hard_fail + ([f"score {score} < {cfg['min_score']}"] if score < cfg["min_score"] else [])
+    return {"score": score, "pass": not fails, "fails": fails, "checks": checks}
+
+
+class AgentEngine:
+    def __init__(self, store: Store, feed):
+        self.store, self.feed = store, feed
+        self.notifier = None          # async (uid, text) -> None, set when the bot runs
+        self._cands: dict[int, list] = {}
+        self._last_scan_log: dict[int, float] = {}
+        self._task: asyncio.Task | None = None
+        with store.lock:
+            store.db.executescript("""
+            CREATE TABLE IF NOT EXISTS agent_cfg(user_id INTEGER PRIMARY KEY, cfg TEXT NOT NULL, running INTEGER DEFAULT 0,
+              last_entry REAL DEFAULT 0, started_at REAL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS agent_pos(user_id INTEGER, mint TEXT, entry_usd REAL, peak_usd REAL,
+              tp1_done INTEGER DEFAULT 0, opened_at REAL, PRIMARY KEY(user_id, mint));
+            CREATE TABLE IF NOT EXISTS agent_log(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, ts REAL,
+              kind TEXT, msg TEXT);
+            """)
+            store.db.commit()
+
+    # ---------------------------------------------------------- config
+    def cfg(self, uid: int) -> tuple[dict, bool]:
+        with self.store.lock:
+            r = self.store.db.execute("SELECT cfg, running FROM agent_cfg WHERE user_id=?", (uid,)).fetchone()
+        if not r:
+            return default_cfg(), False
+        return sanitize(json.loads(r["cfg"])), bool(r["running"])
+
+    def save_cfg(self, uid: int, patch: dict) -> dict:
+        cur, running = self.cfg(uid)
+        if patch.get("preset") in PRESETS and patch.get("preset") != cur.get("preset") and len(patch) <= 2:
+            cur = default_cfg(patch["preset"])  # switching preset loads its defaults
+        cfg = sanitize({**cur, **patch})
+        with self.store.lock:
+            self.store.db.execute("INSERT INTO agent_cfg(user_id, cfg, running) VALUES(?,?,?) "
+                                  "ON CONFLICT(user_id) DO UPDATE SET cfg=excluded.cfg", (uid, json.dumps(cfg), int(running)))
+            self.store.db.commit()
+        return cfg
+
+    def reset_cfg(self, uid: int) -> dict:
+        cur, _ = self.cfg(uid)
+        cfg = default_cfg(cur.get("preset", "early"))
+        with self.store.lock:
+            self.store.db.execute("INSERT INTO agent_cfg(user_id, cfg) VALUES(?,?) "
+                                  "ON CONFLICT(user_id) DO UPDATE SET cfg=excluded.cfg", (uid, json.dumps(cfg)))
+            self.store.db.commit()
+        return cfg
+
+    def set_running(self, uid: int, on: bool, why: str = ""):
+        cfg, _ = self.cfg(uid)
+        with self.store.lock:
+            self.store.db.execute("INSERT INTO agent_cfg(user_id, cfg, running, started_at) VALUES(?,?,?,?) "
+                                  "ON CONFLICT(user_id) DO UPDATE SET running=excluded.running, started_at=excluded.started_at",
+                                  (uid, json.dumps(cfg), int(on), time.time() if on else 0))
+            self.store.db.commit()
+        self.log(uid, "start" if on else "stop", ("Agent started (" + cfg["preset"] + ")") if on else ("Agent stopped" + (f": {why}" if why else "")))
+
+    def running_users(self) -> list[int]:
+        with self.store.lock:
+            return [r[0] for r in self.store.db.execute("SELECT user_id FROM agent_cfg WHERE running=1")]
+
+    # ------------------------------------------------------------- log
+    def log(self, uid: int, kind: str, msg: str):
+        with self.store.lock:
+            self.store.db.execute("INSERT INTO agent_log(user_id, ts, kind, msg) VALUES(?,?,?,?)", (uid, time.time(), kind, msg))
+            self.store.db.execute("DELETE FROM agent_log WHERE user_id=? AND id NOT IN "
+                                  "(SELECT id FROM agent_log WHERE user_id=? ORDER BY id DESC LIMIT 300)", (uid, uid))
+            self.store.db.commit()
+        if self.notifier and kind in ("enter", "tp1", "tp2", "sl", "trail", "timeout", "stop"):
+            try:
+                asyncio.get_running_loop().create_task(self.notifier(uid, f"🤖 Paper agent: {msg}"))
+            except RuntimeError:
+                pass
+
+    def logs(self, uid: int, limit: int = 150) -> list[dict]:
+        with self.store.lock:
+            return [dict(r) for r in self.store.db.execute(
+                "SELECT ts, kind, msg FROM agent_log WHERE user_id=? ORDER BY id DESC LIMIT ?", (uid, limit))]
+
+    # ----------------------------------------------------------- stats
+    def _apos(self, uid: int) -> dict[str, dict]:
+        with self.store.lock:
+            return {r["mint"]: dict(r) for r in self.store.db.execute("SELECT * FROM agent_pos WHERE user_id=?", (uid,))}
+
+    def day_pnl(self, uid: int) -> float:
+        start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        with self.store.lock:
+            r = self.store.db.execute("SELECT COALESCE(SUM(pnl_sol),0) s FROM trades WHERE user_id=? AND source='agent' "
+                                      "AND side='sell' AND ts>=?", (uid, start)).fetchone()
+        return r["s"]
+
+    def closed_stats(self, uid: int) -> dict:
+        with self.store.lock:
+            rows = self.store.db.execute("SELECT mint, SUM(pnl_sol) p FROM trades WHERE user_id=? AND source='agent' "
+                                         "AND side='sell' GROUP BY mint", (uid,)).fetchall()
+        wins = sum(1 for r in rows if (r["p"] or 0) > 0)
+        return {"realized_sol": sum((r["p"] or 0) for r in rows), "closed": len(rows),
+                "win_rate": round(100 * wins / len(rows)) if rows else None}
+
+    def candidates(self, uid: int, cfg: dict | None = None) -> list[dict]:
+        cfg = cfg or self.cfg(uid)[0]
+        seen, out = set(), []
+        for src in cfg["sources"]:
+            for m in self.feed.lists.get(src, [])[:40]:
+                if m in seen:
+                    continue
+                seen.add(m)
+                t = self.feed.tokens.get(m)
+                if not t or t.get("source") == "sample":
+                    continue
+                ev = evaluate(t, cfg)
+                out.append({"mint": m, "symbol": t.get("symbol"), "name": t.get("name"), "image": t.get("image"),
+                            "mc_usd": t.get("mc_usd"), "created_ms": t.get("created_ms"), "source": src, **ev})
+        out.sort(key=lambda c: (not c["pass"], -c["score"]))
+        return out
+
+    def view(self, uid: int) -> dict:
+        cfg, running = self.cfg(uid)
+        apos = self._apos(uid)
+        pos = []
+        unreal = 0.0
+        for p in self.store.positions(uid):
+            if p["source"] != "agent":
+                continue
+            a = apos.get(p["mint"], {})
+            t = self.feed.tokens.get(p["mint"]) or {}
+            px = t.get("price_usd")
+            val = p["tokens"] * px / self.feed.sol_usd if px and self.feed.sol_usd else None
+            if val is not None:
+                unreal += val - p["cost_sol"]
+            pos.append({"mint": p["mint"], "symbol": p["symbol"], "image": p["image"], "cost_sol": p["cost_sol"],
+                        "value_sol": val, "pnl_pct": ((px / a["entry_usd"] - 1) * 100) if px and a.get("entry_usd") else None,
+                        "tp1_done": bool(a.get("tp1_done")), "opened_at": a.get("opened_at") or p["opened_at"]})
+        cs = self.closed_stats(uid)
+        cands = self._cands.get(uid) or self.candidates(uid, cfg)
+        return {"cfg": cfg, "running": running, "presets": PRESETS, "positions": pos,
+                "candidates": cands[:25], "log": self.logs(uid),
+                "stats": {"pnl_sol": cs["realized_sol"] + unreal, "realized_sol": cs["realized_sol"], "unrealized_sol": unreal,
+                          "win_rate": cs["win_rate"], "closed": cs["closed"], "open": len(pos), "max_open": cfg["max_open"],
+                          "deployed_sol": sum(p["cost_sol"] for p in pos), "budget_sol": cfg["budget_sol"],
+                          "day_pnl_sol": self.day_pnl(uid), "day_limit_sol": cfg["budget_sol"] * cfg["day_loss_pct"] / 100},
+                "sol_usd": self.feed.sol_usd, "feed": self.feed.status.get("source")}
+
+    # ------------------------------------------------------------ loop
+    async def _sell(self, uid, mint, sym, pct, kind, why):
+        tok = await self.feed.quote(mint, max_age=10)
+        if not tok or not tok.get("price_sol"):
+            return False
+        try:
+            r = self.store.sell(uid, tok, pct, SLIPPAGE * 2, self.feed.sol_usd, source="agent")
+        except TradeError as e:
+            self.log(uid, "error", f"{kind.upper()} sell failed on {sym}: {e}")
+            return False
+        self.log(uid, kind, f"{why} {sym}: sold {pct:g}% for {r['sol']:.4f} SOL (PnL {r['pnl_sol']:+.4f} SOL)")
+        if pct >= 99.999:
+            with self.store.lock:
+                self.store.db.execute("DELETE FROM agent_pos WHERE user_id=? AND mint=?", (uid, mint))
+                self.store.db.commit()
+        return True
+
+    async def tick_user(self, uid: int):
+        cfg, running = self.cfg(uid)
+        if not running:
+            return
+        apos = self._apos(uid)
+        positions = [p for p in self.store.positions(uid) if p["source"] == "agent"]
+        # ---- exits
+        if positions:
+            prices = await self.feed.prices([p["mint"] for p in positions])
+            now = time.time()
+            for p in positions:
+                m, sym = p["mint"], p["symbol"] or "?"
+                a = apos.get(m)
+                px = prices.get(m)
+                if not a or not px:
+                    continue
+                peak = max(a["peak_usd"] or px, px)
+                if peak != a["peak_usd"]:
+                    with self.store.lock:
+                        self.store.db.execute("UPDATE agent_pos SET peak_usd=? WHERE user_id=? AND mint=?", (peak, uid, m))
+                        self.store.db.commit()
+                chg = (px / a["entry_usd"] - 1) * 100
+                if chg >= cfg["tp2"]:
+                    await self._sell(uid, m, sym, 100, "tp2", f"TP2 +{chg:.0f}%")
+                elif chg <= -cfg["sl"]:
+                    await self._sell(uid, m, sym, 100, "sl", f"Stop loss {chg:.0f}%")
+                elif not a["tp1_done"] and chg >= cfg["tp1"]:
+                    if cfg["tp1_sell"] >= 99.999:
+                        await self._sell(uid, m, sym, 100, "tp1", f"TP1 +{chg:.0f}%")
+                    elif await self._sell(uid, m, sym, cfg["tp1_sell"], "tp1", f"TP1 +{chg:.0f}%"):
+                        with self.store.lock:
+                            self.store.db.execute("UPDATE agent_pos SET tp1_done=1 WHERE user_id=? AND mint=?", (uid, m))
+                            self.store.db.commit()
+                elif a["tp1_done"] and cfg["trail"] and px <= peak * (1 - cfg["trail"] / 100):
+                    await self._sell(uid, m, sym, 100, "trail", f"Trailing stop ({chg:+.0f}%, {cfg['trail']:g}% off peak)")
+                elif cfg["max_hold_min"] and now - (a["opened_at"] or now) > cfg["max_hold_min"] * 60:
+                    await self._sell(uid, m, sym, 100, "timeout", f"Max hold {cfg['max_hold_min']}m ({chg:+.0f}%)")
+        # ---- day loss stop
+        day_limit = cfg["budget_sol"] * cfg["day_loss_pct"] / 100
+        if self.day_pnl(uid) <= -day_limit:
+            self.set_running(uid, False, f"day loss limit {day_limit:.3f} SOL reached")
+            return
+        # ---- entries
+        cands = self.candidates(uid, cfg)
+        self._cands[uid] = cands
+        now = time.time()
+        if now - self._last_scan_log.get(uid, 0) > SCAN_LOG_EVERY_S:
+            self._last_scan_log[uid] = now
+            npass = sum(1 for c in cands if c["pass"])
+            self.log(uid, "scan", f"Scanned {len(cands)} tokens in {', '.join(cfg['sources'])}: {npass} pass")
+        open_now = [p for p in self.store.positions(uid) if p["source"] == "agent"]
+        if len(open_now) >= cfg["max_open"]:
+            return
+        with self.store.lock:
+            last = self.store.db.execute("SELECT last_entry FROM agent_cfg WHERE user_id=?", (uid,)).fetchone()
+        if last and now - (last["last_entry"] or 0) < cfg["cooldown_s"]:
+            return
+        deployed = sum(p["cost_sol"] for p in open_now)
+        if deployed + cfg["size"] > cfg["budget_sol"] + 1e-9:
+            return
+        for c in cands:
+            if not c["pass"]:
+                continue
+            m = c["mint"]
+            if self.store.position(uid, m):
+                continue
+            with self.store.lock:
+                seen = self.store.db.execute("SELECT 1 FROM agent_seen WHERE user_id=? AND mint=?", (uid, m)).fetchone()
+            if seen:
+                continue
+            tok = await self.feed.quote(m, max_age=10)
+            fresh = tok and tok.get("price_sol") and (
+                time.time() - max(tok.get("price_ts") or 0, (self.feed.quote_cache.get(m) or (0,))[0]) < PRICE_FRESH_S)
+            if not fresh:
+                self.log(uid, "skip", f"Skipped {c['symbol']}: no fresh price")
+                continue
+            if cfg.get("ask_before"):
+                self.log(uid, "skip", f"{c['symbol']} passes (score {c['score']}), but 'Ask before each entry' is on")
+                self.store.agent_seen(uid, m)
+                return
+            self.store.agent_seen(uid, m)
+            try:
+                r = self.store.buy(uid, tok, cfg["size"], SLIPPAGE, self.feed.sol_usd, source="agent")
+            except TradeError as e:
+                self.log(uid, "skip", f"Skipped {c['symbol']}: {e}")
+                continue
+            entry_usd = r["fill_price_usd"]
+            with self.store.lock:
+                self.store.db.execute("INSERT OR REPLACE INTO agent_pos(user_id, mint, entry_usd, peak_usd, tp1_done, opened_at) "
+                                      "VALUES(?,?,?,?,0,?)", (uid, m, entry_usd, entry_usd, time.time()))
+                self.store.db.execute("UPDATE agent_cfg SET last_entry=? WHERE user_id=?", (time.time(), uid))
+                self.store.db.commit()
+            mc = c.get("mc_usd")
+            self.log(uid, "enter", f"Entered {c['symbol']} with {r['sol']:.4f} SOL, score {c['score']}"
+                                   + (f", MC ${mc:,.0f}" if mc else ""))
+            return  # one entry per tick
+
+    async def tick(self):
+        for uid in self.running_users():
+            try:
+                await self.tick_user(uid)
+            except Exception:  # noqa: BLE001
+                log.exception("agent tick failed for %s", uid)
+
+    async def run(self):
+        while True:
+            await self.tick()
+            await asyncio.sleep(TICK_S)
+
+    def start(self):
+        if not self._task:
+            self._task = asyncio.create_task(self.run(), name="agent")
+
+    async def stop(self):
+        if self._task:
+            self._task.cancel()

@@ -220,87 +220,7 @@
         </div>
       </section>
 
-      <section id="view-agent" class="view" aria-label="Agent">
-        <div class="statstrip">
-          <div><span>PnL</span><b id="agPnl">—</b></div>
-          <div><span>Win rate</span><b id="agWin">—</b></div>
-          <div><span>Open</span><b id="agOpenCount">0/5</b></div>
-          <div><span>Status</span><b id="agStatus">Stopped</b></div>
-          <div class="strip-actions">
-            <button type="button" class="btn solid" id="agStart">Start</button>
-            <button type="button" class="btn" id="agStop">Stop</button>
-          </div>
-        </div>
-        <div class="agent-grid">
-          <form id="agentForm" class="panel">
-            <h2>Strategy</h2>
-            <p class="hint">A rule helper that paper-buys on the server. It never uses a wallet or a chain.</p>
-            <div class="chips" id="stratChips">
-              <button type="button" class="chip" data-strat="early">Early</button>
-              <button type="button" class="chip" data-strat="stretch">Final stretch</button>
-              <button type="button" class="chip" data-strat="migration">Migration</button>
-            </div>
-            <p class="label">Scan source</p>
-            <div class="chips" id="srcChips">
-              <button type="button" class="chip" data-source="new">New</button>
-              <button type="button" class="chip" data-source="stretch">Final</button>
-              <button type="button" class="chip" data-source="migrated">Migrated</button>
-            </div>
-            <h3>Entries and exits</h3>
-            <div class="fields">
-              <label class="field">Amount (SOL)
-                <input id="agAmount" type="number" min="0.001" step="0.1" inputmode="decimal" value="0.2">
-              </label>
-              <label class="field">Min MC
-                <input id="agMinMc" type="number" min="0" step="100" inputmode="decimal" value="4000">
-              </label>
-              <label class="field">Max MC
-                <input id="agMaxMc" type="number" min="0" step="100" inputmode="decimal" value="40000">
-              </label>
-              <label class="field">Min holders
-                <input id="agMinHolders" type="number" min="0" step="1" inputmode="numeric" value="10">
-              </label>
-              <label class="field">Max age (min)
-                <input id="agMaxAge" type="number" min="0" step="1" inputmode="numeric" value="15">
-              </label>
-              <label class="field">Max top 10 %
-                <input id="agMaxTop10" type="number" min="0" max="100" step="1" inputmode="decimal" value="60">
-              </label>
-              <label class="field">Take profit %
-                <input id="agTp" type="number" min="1" step="1" inputmode="decimal" value="50">
-              </label>
-              <label class="field">Stop loss %
-                <input id="agSl" type="number" min="1" step="1" inputmode="decimal" value="25">
-              </label>
-              <label class="field">Max open
-                <input id="agMaxOpen" type="number" min="1" max="20" step="1" inputmode="numeric" value="5">
-              </label>
-            </div>
-            <label class="checkline"><input type="checkbox" id="agSocials" checked> Require socials</label>
-            <input type="checkbox" id="agEnabled" hidden>
-            <select id="agTab" hidden>
-              <option value="new">New</option>
-              <option value="stretch">Final</option>
-              <option value="migrated">Migrated</option>
-            </select>
-            <button type="submit" class="btn solid block">Save rules</button>
-          </form>
-          <div class="agent-side">
-            <section class="panel">
-              <h2>Positions</h2>
-              <div id="agOpen"></div>
-            </section>
-            <section class="panel">
-              <h2>Candidates</h2>
-              <div id="agCand"></div>
-            </section>
-          </div>
-        </div>
-        <section class="panel">
-          <h2>Log</h2>
-          <div id="agLog"></div>
-        </section>
-      </section>
+      <section id="view-agent" class="view" aria-label="Agent"><div id="agentRoot" class="agent2"></div></section>
 
       <section id="view-portfolio" class="view" aria-label="Portfolio">
         <h1>Portfolio</h1>
@@ -367,5 +287,6 @@
   </div>
   <div class="toast" id="toast" hidden role="status"></div>
   <script src="app.js" defer></script>
+  <script src="agent.js" defer></script>
 </body>
 </html>

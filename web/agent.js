@@ -1,0 +1,186 @@
+/* DualDesk Paper — Agent tab (server-side PAPER auto-trader UI). No wallets, no real trades. */
+(function () {
+  "use strict";
+  var root, data = null, tab = "live", open = {}, draft = null, timer = null;
+  var PRESET_NAMES = { early: "Early", final: "Final stretch", migration: "Migration", balanced: "Balanced" };
+  var SRC_NAMES = { "new": "New", stretch: "Final stretch", migrated: "Migrated" };
+  function DD() { return window.DD || {}; }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function api(p, o) { return DD().api(p, o); }
+  function toast(m, k) { if (DD().toast) DD().toast(m, k); }
+  function num(v, d) { return v == null || isNaN(v) ? "—" : Number(v).toFixed(d == null ? 3 : d); }
+  function sol(v) { return v == null ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(3); }
+  function usd(v) { if (v == null) return "—"; v = Number(v); return "$" + (v >= 1e6 ? (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? (v / 1e3).toFixed(1) + "K" : v.toFixed(0)); }
+  function cls(v) { return v == null ? "" : v >= 0 ? "up" : "down"; }
+  function t(ts) { var d = new Date(ts * 1000); return d.toTimeString().slice(0, 8); }
+  function age(ms) { if (!ms) return "—"; var m = (Date.now() - ms) / 60000; return m < 60 ? Math.round(m) + "m" : (m / 60).toFixed(1) + "h"; }
+  function visible() { var v = document.getElementById("view-agent"); return v && v.classList.contains("on"); }
+
+  function load(force) {
+    root = document.getElementById("agentRoot");
+    if (!root) return;
+    return api("/api/agent").then(function (d) {
+      data = d;
+      var first = !draft;
+      if (!draft) draft = JSON.parse(JSON.stringify(d.cfg));
+      if (force || first || tab !== "strategy") render();
+    }).catch(function (e) { root.innerHTML = '<div class="ag-empty">' + esc(e.message || "Could not load agent") + "</div>"; });
+  }
+
+  function render(full) {
+    if (!data) return;
+    var s = data.stats, run = data.running;
+    var head = '<div class="ag-head"><div class="ag-stats">' +
+      '<div><span>PnL</span><b class="' + cls(s.pnl_sol) + '">' + sol(s.pnl_sol) + "</b></div>" +
+      "<div><span>Win rate</span><b>" + (s.win_rate == null ? "—" : s.win_rate + "%") + "</b></div>" +
+      "<div><span>Open</span><b>" + s.open + "/" + s.max_open + "</b></div>" +
+      "<div><span>Status</span><b class=\"" + (run ? "up" : "") + "\">" + (run ? "Running" : "Stopped") + "</b></div></div>" +
+      '<button type="button" class="ag-go' + (run ? " stop" : "") + '" data-ag="toggle">' + (run ? "Stop" : "Start") + "</button></div>" +
+      '<div class="ag-tabs">' + ["live", "strategy", "log"].map(function (k) {
+        return '<button type="button" data-agtab="' + k + '" class="' + (tab === k ? "on" : "") + '">' + k[0].toUpperCase() + k.slice(1) + "</button>";
+      }).join("") + "</div>";
+    var body = tab === "live" ? renderLive() : tab === "log" ? renderLog() : renderStrategy();
+    root.innerHTML = head + '<div class="ag-body">' + body + "</div>";
+  }
+
+  function renderLive() {
+    var s = data.stats;
+    var pos = data.positions.length ? data.positions.map(function (p) {
+      return '<div class="ag-row"><img src="' + esc(p.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
+        '<div class="nm"><b>' + esc(p.symbol || "?") + "</b><small>" + num(p.cost_sol) + " SOL in · " + age(p.opened_at * 1000) + (p.tp1_done ? " · TP1 done" : "") + "</small></div>" +
+        '<div class="rt"><b class="' + cls(p.pnl_pct) + '">' + (p.pnl_pct == null ? "—" : (p.pnl_pct >= 0 ? "+" : "") + p.pnl_pct.toFixed(1) + "%") + "</b><br><small>" + num(p.value_sol) + " SOL</small></div></div>";
+    }).join("") : '<div class="ag-empty">' + (data.running ? "Watching for entries…" : "Press Start to run the agent") + "</div>";
+    var cands = data.candidates.length ? data.candidates.map(function (c) {
+      var row = '<div class="ag-row" data-cand="' + esc(c.mint) + '"><img src="' + esc(c.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
+        '<div class="nm"><b>' + esc(c.symbol || "?") + '</b><small>' + usd(c.mc_usd) + " · " + age(c.created_ms) + " · " + esc(SRC_NAMES[c.source] || c.source) + "</small></div>" +
+        '<div class="rt"><span class="agb ' + (c.pass ? "pass" : "fail") + '">' + (c.pass ? "PASS" : "FAIL") + "</span><br><small>" + c.score + "/100</small></div></div>";
+      if (open[c.mint]) {
+        row += '<div class="ag-chips">' + c.checks.map(function (k) {
+          var v = k.value == null ? "—" : k.k === "mc" || k.k === "liq" || k.k === "vol" ? usd(k.value) :
+            k.k === "age" ? Math.round(k.value) + "m" : typeof k.value === "number" ? k.value.toFixed(k.k === "holders" ? 0 : 1) + (k.k === "holders" ? "" : "%") : k.value;
+          return '<span class="' + (k.ok === true ? "ok" : k.ok === false ? "bad" : "") + '">' + esc(k.label) + " " + esc(v) + "</span>";
+        }).join("") + (c.fails.length ? '<span class="bad">' + esc(c.fails.join(", ")) + "</span>" : "") + "</div>";
+      }
+      return row;
+    }).join("") : '<div class="ag-empty">No candidates in the selected sources yet</div>';
+    return '<div class="ag-card"><h3>Positions <small>' + data.positions.length + " · " + num(s.deployed_sol, 2) + " / " + num(s.budget_sol, 2) + " SOL</small></h3>" + pos + "</div>" +
+      '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>";
+  }
+
+  function renderLog() {
+    if (!data.log.length) return '<div class="ag-card"><div class="ag-empty">No decisions yet. Press Start.</div></div>';
+    var col = { enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", start: "up", stop: "down" };
+    return '<div class="ag-card ag-log">' + data.log.map(function (l) {
+      return "<div><time>" + t(l.ts) + '</time><i class="' + (col[l.kind] || "") + '">' + esc(l.kind) + "</i><span>" + esc(l.msg) + "</span></div>";
+    }).join("") + "</div>";
+  }
+
+  function summary(c) {
+    var fee = 0.01, prio = 0.0005;
+    var per = c.size + prio;
+    var fees = c.size * fee * 2 + prio * 2;
+    var loss = c.size * c.sl / 100 + fees;
+    var part = c.tp1_sell / 100;
+    var win = c.size * part * c.tp1 / 100 + c.size * (1 - part) * c.tp2 / 100 - fees;
+    var rr = loss > 0 ? win / loss : 0;
+    var day = c.budget_sol * c.day_loss_pct / 100;
+    var warn = [];
+    if (c.tp2 <= c.tp1) warn.push("TP2 should be above TP1");
+    if (c.size * c.max_open > c.budget_sol) warn.push("size × max positions exceeds budget");
+    if (c.trail && c.trail >= c.tp1) warn.push("trail is wider than TP1 gain");
+    if (rr < 1) warn.push("reward:risk below 1");
+    if (!c.sources.length) warn.push("pick at least one scan source");
+    return '<div class="ag-card"><div class="ag-sum">' +
+      "<div><span>Per entry</span><b>" + per.toFixed(4) + "</b></div>" +
+      '<div><span>Loss at SL</span><b class="down">-' + loss.toFixed(4) + "</b></div>" +
+      '<div><span>Win TP1+TP2</span><b class="up">+' + win.toFixed(4) + "</b></div>" +
+      "<div><span>Reward:risk</span><b>" + rr.toFixed(2) + "</b></div>" +
+      "<div><span>Fees round trip</span><b>" + fees.toFixed(4) + "</b></div>" +
+      "<div><span>Day limit</span><b>" + day.toFixed(2) + " SOL</b></div></div>" +
+      '<div class="ag-warn' + (warn.length ? " bad" : "") + '">' + (warn.length ? "⚠ " + esc(warn.join(" · ")) : "✓ Settings are consistent") + "</div></div>";
+  }
+
+  function field(k, label, hint, step) {
+    return '<label>' + esc(label) + '<input type="number" inputmode="decimal" step="' + (step || "any") + '" data-f="' + k + '" value="' + esc(draft[k]) + '"><em>' + esc(hint) + "</em></label>";
+  }
+
+  function renderStrategy() {
+    var c = draft;
+    var presets = '<div class="ag-card"><h3>Preset</h3><div class="ag-chipsel">' + Object.keys(PRESET_NAMES).map(function (k) {
+      return '<button type="button" data-agpreset="' + k + '" class="' + (c.preset === k ? "on" : "") + '">' + PRESET_NAMES[k] + "</button>";
+    }).join("") + '</div><h3 style="margin-top:10px">Scan source</h3><div class="ag-chipsel">' + Object.keys(SRC_NAMES).map(function (k) {
+      return '<button type="button" data-agsrc="' + k + '" class="' + (c.sources.indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
+    }).join("") + "</div></div>";
+    var entries = '<div class="ag-card"><h3>Entries &amp; exits</h3><div class="ag-fields">' +
+      field("size", "Size (SOL)", "per entry") + field("max_open", "Max positions", "open at once", "1") +
+      field("tp1", "TP1 %", "first take profit") + field("tp1_sell", "TP1 sell %", "of the bag at TP1") +
+      field("tp2", "TP2 %", "sell the rest") + field("sl", "Stop loss %", "from entry") +
+      field("trail", "Trailing %", "off peak, after TP1") + field("max_hold_min", "Max hold (min)", "then exit", "1") +
+      field("min_score", "Min score", "0–100", "1") + field("cooldown_s", "Cooldown (s)", "between entries", "1") +
+      '</div><div class="ag-toggle" style="margin-top:10px"><span>Ask before each entry</span><input type="checkbox" data-b="ask_before"' + (c.ask_before ? " checked" : "") + "></div></div>";
+    var mf = '<details class="ag-card"><summary>Market filters</summary><div class="ag-fields">' +
+      field("mc_min", "Min MC ($)", "0 = off") + field("mc_max", "Max MC ($)", "0 = off") +
+      field("liq_min", "Min liquidity ($)", "0 = off") + field("max_age_min", "Max age (min)", "0 = off", "1") + "</div></details>";
+    var sf = '<details class="ag-card"><summary>Safety</summary><div class="ag-fields">' +
+      field("max_top10", "Max top 10 %", "unknown = not checked") + field("max_dev", "Max dev %", "unknown = not checked") +
+      '</div><div class="ag-toggle" style="margin-top:10px"><span>Require socials</span><input type="checkbox" data-b="require_socials"' + (c.require_socials ? " checked" : "") + "></div></details>";
+    var rl = '<details class="ag-card"><summary>Risk limits</summary><div class="ag-fields">' +
+      field("budget_sol", "Budget (SOL)", "max deployed") + field("day_loss_pct", "Day loss stop %", "of budget, then Stop") + "</div></details>";
+    return presets + summary(c) + entries + mf + sf + rl +
+      '<div class="ag-actions"><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
+  }
+
+  function saveDraft() {
+    return api("/api/agent/settings", { method: "POST", body: JSON.stringify(draft) }).then(function (r) {
+      draft = r.cfg; toast("Agent settings saved."); return load(true);
+    }).catch(function (e) { toast(e.message, "error"); });
+  }
+
+  document.addEventListener("click", function (e) {
+    if (!root || !root.contains(e.target)) return;
+    var b = e.target.closest("[data-ag],[data-agtab],[data-agpreset],[data-agsrc],[data-cand]");
+    if (!b) return;
+    if (b.dataset.agtab) { tab = b.dataset.agtab; render(); return; }
+    if (b.dataset.cand) { open[b.dataset.cand] = !open[b.dataset.cand]; render(); return; }
+    if (b.dataset.agpreset) {
+      var p = data.presets[b.dataset.agpreset];
+      draft = Object.assign({}, draft, JSON.parse(JSON.stringify(p)), { preset: b.dataset.agpreset });
+      render(); return;
+    }
+    if (b.dataset.agsrc) {
+      var k = b.dataset.agsrc, i = draft.sources.indexOf(k);
+      if (i >= 0) draft.sources.splice(i, 1); else draft.sources.push(k);
+      render(); return;
+    }
+    var a = b.dataset.ag;
+    if (a === "toggle") {
+      var go = function () {
+        return api("/api/agent/" + (data.running ? "stop" : "start"), { method: "POST" }).then(function (d) {
+          data = d; render(); toast(d.running ? "Paper agent running on the server." : "Paper agent stopped.");
+        }).catch(function (er) { toast(er.message, "error"); });
+      };
+      // starting with unsaved strategy edits saves them first
+      if (!data.running && JSON.stringify(draft) !== JSON.stringify(data.cfg)) saveDraft().then(go); else go();
+    } else if (a === "save") saveDraft();
+    else if (a === "reset") api("/api/agent/reset", { method: "POST" }).then(function (r) { draft = r.cfg; toast("Reset to preset defaults."); load(true); });
+  });
+  document.addEventListener("input", function (e) {
+    if (!root || !root.contains(e.target) || !draft) return;
+    var el = e.target;
+    if (el.dataset.f) { var v = parseFloat(el.value); if (!isNaN(v)) draft[el.dataset.f] = v; }
+    else if (el.dataset.b) draft[el.dataset.b] = el.checked;
+    else return;
+    var sumEl = root.querySelector(".ag-sum");
+    if (sumEl) sumEl.parentNode.outerHTML = summary(draft);
+  });
+
+  window.DDAgent = { load: load };
+  timer = setInterval(function () { if (visible() && tab !== "strategy") load(); }, 4000);
+  document.addEventListener("DOMContentLoaded", function () {
+    var m = /[?&]agtab=(\w+)/.exec(location.search); if (m) tab = m[1];
+    if (visible() || /agent/.test(location.hash)) load();
+    if (/[?&]probe=1/.test(location.search)) setTimeout(function () {
+      document.body.setAttribute("data-sw", document.documentElement.scrollWidth + "/" + window.innerWidth);
+    }, 1500);
+  });
+})();
