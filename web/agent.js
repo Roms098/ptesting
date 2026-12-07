@@ -69,7 +69,7 @@
 
   function renderLog() {
     if (!data.log.length) return '<div class="ag-card"><div class="ag-empty">No decisions yet. Press Start.</div></div>';
-    var col = { enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", start: "up", stop: "down" };
+    var col = { enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down" };
     return '<div class="ag-card ag-log">' + data.log.map(function (l) {
       return "<div><time>" + t(l.ts) + '</time><i class="' + (col[l.kind] || "") + '">' + esc(l.kind) + "</i><span>" + esc(l.msg) + "</span></div>";
     }).join("") + "</div>";

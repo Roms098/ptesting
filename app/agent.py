@@ -171,6 +171,7 @@ class AgentEngine:
         self.notifier = None          # async (uid, text) -> None, set when the bot runs
         self._cands: dict[int, list] = {}
         self._last_scan_log: dict[int, float] = {}
+        self._fail: dict[tuple, int] = {}
         self._task: asyncio.Task | None = None
         with store.lock:
             store.db.executescript("""
@@ -231,7 +232,7 @@ class AgentEngine:
             self.store.db.execute("DELETE FROM agent_log WHERE user_id=? AND id NOT IN "
                                   "(SELECT id FROM agent_log WHERE user_id=? ORDER BY id DESC LIMIT 300)", (uid, uid))
             self.store.db.commit()
-        if self.notifier and kind in ("enter", "tp1", "tp2", "sl", "trail", "timeout", "stop"):
+        if self.notifier and kind in ("enter", "tp1", "tp2", "sl", "trail", "timeout", "stop", "rug"):
             try:
                 asyncio.get_running_loop().create_task(self.notifier(uid, f"🤖 Paper agent: {msg}"))
             except RuntimeError:
@@ -307,20 +308,43 @@ class AgentEngine:
                 "sol_usd": self.feed.sol_usd, "feed": self.feed.status.get("source")}
 
     # ------------------------------------------------------------ loop
+    def _clear_pos(self, uid, mint):
+        with self.store.lock:
+            self.store.db.execute("DELETE FROM agent_pos WHERE user_id=? AND mint=?", (uid, mint))
+            self.store.db.commit()
+        self._fail.pop((uid, mint), None)
+
+    def _rug(self, uid, mint, sym, tok):
+        tok = dict(tok or {})
+        tok.setdefault("mint", mint)
+        tok.setdefault("symbol", sym)
+        r = self.store.write_off(uid, tok, self.feed.sol_usd, source="agent")
+        self.store.agent_seen(uid, mint)
+        self._clear_pos(uid, mint)
+        self.log(uid, "rug", f"RUG {sym}: liquidity gone, wrote off {r['pnl_sol']:+.4f} SOL")
+        return True
+
     async def _sell(self, uid, mint, sym, pct, kind, why):
         tok = await self.feed.quote(mint, max_age=10)
+        key = (uid, mint)
         if not tok or not tok.get("price_sol"):
+            self._fail[key] = self._fail.get(key, 0) + 1
+            if self._fail[key] >= 3:
+                return self._rug(uid, mint, sym, tok)
             return False
         try:
             r = self.store.sell(uid, tok, pct, SLIPPAGE * 2, self.feed.sol_usd, source="agent")
         except TradeError as e:
+            self._fail[key] = self._fail.get(key, 0) + 1
+            impact = e.impact_pct
+            if (impact is not None and impact >= 95) or self._fail[key] >= 3:
+                return self._rug(uid, mint, sym, tok)
             self.log(uid, "error", f"{kind.upper()} sell failed on {sym}: {e}")
             return False
+        self._fail.pop(key, None)
         self.log(uid, kind, f"{why} {sym}: sold {pct:g}% for {r['sol']:.4f} SOL (PnL {r['pnl_sol']:+.4f} SOL)")
         if pct >= 99.999:
-            with self.store.lock:
-                self.store.db.execute("DELETE FROM agent_pos WHERE user_id=? AND mint=?", (uid, mint))
-                self.store.db.commit()
+            self._clear_pos(uid, mint)
         return True
 
     async def tick_user(self, uid: int):
@@ -393,11 +417,18 @@ class AgentEngine:
                 seen = self.store.db.execute("SELECT 1 FROM agent_seen WHERE user_id=? AND mint=?", (uid, m)).fetchone()
             if seen:
                 continue
+            prev_liq = (self.feed.tokens.get(m) or {}).get("liq_usd")
             tok = await self.feed.quote(m, max_age=10)
             fresh = tok and tok.get("price_sol") and (
                 time.time() - max(tok.get("price_ts") or 0, (self.feed.quote_cache.get(m) or (0,))[0]) < PRICE_FRESH_S)
             if not fresh:
                 self.log(uid, "skip", f"Skipped {c['symbol']}: no fresh price")
+                continue
+            if cfg.get("liq_min") and (tok.get("liq_usd") or 0) < cfg["liq_min"]:
+                self.log(uid, "skip", f"Skipped {c['symbol']}: liquidity under minimum")
+                continue
+            if prev_liq and tok.get("liq_usd") is not None and tok["liq_usd"] < prev_liq * 0.5:
+                self.log(uid, "skip", f"Skipped {c['symbol']}: liquidity dropped more than 50%")
                 continue
             if cfg.get("ask_before"):
                 self.log(uid, "skip", f"{c['symbol']} passes (score {c['score']}), but 'Ask before each entry' is on")

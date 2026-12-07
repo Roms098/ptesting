@@ -34,7 +34,9 @@ DEFAULT_SETTINGS = {
 
 
 class TradeError(Exception):
-    pass
+    def __init__(self, msg, impact_pct=None):
+        super().__init__(msg)
+        self.impact_pct = impact_pct
 
 
 def _merge(base: dict, upd: dict) -> dict:
@@ -71,6 +73,10 @@ class Store:
               id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, text TEXT, ts REAL);
             CREATE TABLE IF NOT EXISTS agent_seen(user_id INTEGER, mint TEXT, PRIMARY KEY(user_id, mint));
             """)
+            cols = {r[1] for r in self.db.execute("PRAGMA table_info(trades)")}
+            if "reason" not in cols:
+                self.db.execute("ALTER TABLE trades ADD COLUMN reason TEXT")
+            self.db.commit()
 
     # ----------------------------------------------------------- users
     def user(self, uid: int, username: str | None = None) -> dict:
@@ -176,26 +182,33 @@ class Store:
                     "tokens": tokens, "fill_price_sol": fill, "fill_price_usd": fill * sol_usd, "fee_sol": fee,
                     "impact_pct": impact, "balance_sol": self.user(uid)["balance_sol"]}
 
-    def sell(self, uid: int, tok: dict, pct: float, slippage: float, sol_usd: float, source: str = "manual") -> dict:
+    def sell(self, uid: int, tok: dict, pct: float, slippage: float, sol_usd: float, source: str = "manual",
+             force: bool = False, reason: str | None = None) -> dict:
         pct = max(0.0, min(100.0, pct))
         if pct <= 0:
             raise TradeError("Percent must be > 0")
         price_sol = tok.get("price_sol") or 0
-        if price_sol <= 0:
+        if price_sol <= 0 and not force:
             raise TradeError("No live price for this token")
         with self.lock:
             pos = self.db.execute("SELECT * FROM positions WHERE user_id=? AND mint=?", (uid, tok["mint"])).fetchone()
             if not pos or pos["tokens"] <= 0:
                 raise TradeError("No open paper position for this token")
             qty = pos["tokens"] * pct / 100
-            gross_est = qty * price_sol
-            impact = self.simulate_impact(gross_est * sol_usd, tok.get("liq_usd"))
-            if impact > slippage:
-                raise TradeError(f"Slippage exceeded: simulated impact {impact:.2f}% > {slippage}% tolerance")
-            fill = price_sol * (1 - impact / 100)
-            gross = qty * fill
-            fee = gross * FEE_PCT / 100 + PRIORITY_FEE_SOL
-            proceeds = max(0.0, gross - fee)
+            if price_sol <= 0:
+                impact, fill, gross, fee, proceeds = 100.0, 0.0, 0.0, 0.0, 0.0
+            else:
+                gross_est = qty * price_sol
+                impact = self.simulate_impact(gross_est * sol_usd, tok.get("liq_usd"))
+                if impact > slippage and not force:
+                    raise TradeError(
+                        f"Slippage exceeded: simulated impact {impact:.2f}% > {slippage}% tolerance",
+                        impact_pct=impact,
+                    )
+                fill = max(0.0, price_sol * (1 - impact / 100))
+                gross = qty * fill
+                fee = gross * FEE_PCT / 100 + PRIORITY_FEE_SOL
+                proceeds = max(0.0, gross - fee)
             cost_part = pos["cost_sol"] * pct / 100
             pnl = proceeds - cost_part
             self.db.execute("UPDATE users SET balance_sol=balance_sol+? WHERE id=?", (proceeds, uid))
@@ -204,14 +217,21 @@ class Store:
             else:
                 self.db.execute("UPDATE positions SET tokens=tokens-?, cost_sol=cost_sol-?, realized_sol=realized_sol+? "
                                 "WHERE user_id=? AND mint=?", (qty, cost_part, pnl, uid, tok["mint"]))
-            self.db.execute("INSERT INTO trades(user_id,mint,symbol,side,sol,tokens,price_sol,price_usd,fee_sol,impact_pct,pnl_sol,ts,source) "
-                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            self.db.execute("INSERT INTO trades(user_id,mint,symbol,side,sol,tokens,price_sol,price_usd,fee_sol,impact_pct,pnl_sol,ts,source,reason) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                             (uid, tok["mint"], pos["symbol"], "sell", proceeds, qty, fill, fill * sol_usd, fee, impact,
-                             pnl, time.time(), source))
+                             pnl, time.time(), source, reason))
             self.db.commit()
             return {"side": "sell", "symbol": pos["symbol"], "mint": tok["mint"], "sol": proceeds, "tokens": qty,
                     "fill_price_sol": fill, "fill_price_usd": fill * sol_usd, "fee_sol": fee, "impact_pct": impact,
-                    "pnl_sol": pnl, "balance_sol": self.user(uid)["balance_sol"]}
+                    "pnl_sol": pnl, "reason": reason, "balance_sol": self.user(uid)["balance_sol"]}
+
+    def write_off(self, uid: int, tok: dict, sol_usd: float, source: str = "manual") -> dict:
+        """Close a position after a rug / drained pool: credit the simulated output (or 0), ignore slippage."""
+        tok = dict(tok or {})
+        if not tok.get("mint"):
+            raise TradeError("Missing mint")
+        return self.sell(uid, tok, 100, slippage=1000, sol_usd=sol_usd, source=source, force=True, reason="RUG")
 
     def positions(self, uid: int) -> list[dict]:
         with self.lock:

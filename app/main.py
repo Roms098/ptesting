@@ -255,6 +255,26 @@ async def sell(req: SellReq, cu=Depends(current_user)):
     try:
         return store.sell(cu["id"], tok, req.pct, _slip(u, req.slippage), feed.sol_usd)
     except TradeError as e:
+        raise HTTPException(400, {"msg": str(e), "impact_pct": e.impact_pct,
+                                  "can_writeoff": e.impact_pct is not None and e.impact_pct >= 95})
+
+
+@app.post("/api/writeoff")
+async def writeoff(req: SellReq, cu=Depends(current_user)):
+    """Close a paper position after a rug: credit the simulated pool output (or 0)."""
+    tok = feed.tokens.get(req.mint) or {"mint": req.mint}
+    try:
+        q = await feed.quote(req.mint, max_age=15)
+        if q:
+            tok = q
+    except Exception:  # noqa: BLE001
+        pass
+    if not tok.get("price_sol") and tok.get("price_usd") and feed.sol_usd:
+        tok["price_sol"] = tok["price_usd"] / feed.sol_usd
+    tok.setdefault("mint", req.mint)
+    try:
+        return store.write_off(cu["id"], tok, feed.sol_usd, source="manual")
+    except TradeError as e:
         raise HTTPException(400, str(e))
 
 

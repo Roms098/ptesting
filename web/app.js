@@ -209,6 +209,7 @@
     var d = data && data.detail;
     if (typeof d === "string") return d;
     if (Array.isArray(d)) return d.map(function (x) { return x.msg || "Invalid"; }).join(", ");
+    if (d && typeof d === "object" && d.msg) return d.msg;
     return "Something went wrong (" + status + ")";
   }
 
@@ -865,14 +866,15 @@
           esc(p.symbol || "Token") + '</b><span class="' + cls + '" style="display:block;font-size:12px">' + esc(pnl) +
           " · " + esc(fmtSol(p.value_sol || 0)) + " SOL</span></div><div class=\"pos-actions\">" +
           '<button type="button" class="btn" data-sell="' + esc(p.mint) + '" data-pct="50">Sell 50%</button>' +
-          '<button type="button" class="btn danger" data-sell="' + esc(p.mint) + '" data-pct="100">Close</button></div></div>';
+          '<button type="button" class="btn danger" data-sell="' + esc(p.mint) + '" data-pct="100">Close</button>' +
+          '<button type="button" class="btn ghost" data-writeoff="' + esc(p.mint) + '">Write off</button></div></div>';
       }).join("");
     }
     var trades = d.trades || [];
     if (!trades.length) $("pfHistory").innerHTML = '<p class="empty">No paper trades yet.</p>';
     else $("pfHistory").innerHTML = trades.map(function (t) {
       var pnl = t.pnl_sol == null ? "" : ((t.pnl_sol >= 0 ? "+" : "") + fmtSol(t.pnl_sol));
-      return '<div class="hrow"><span class="side-' + esc(t.side) + '">' + esc((t.side || "").toUpperCase()) + "</span><span><b>" +
+      return '<div class="hrow"><span class="side-' + esc(t.side) + '">' + esc((t.reason === "RUG" ? "RUG" : (t.side || "").toUpperCase())) + "</span><span><b>" +
         esc(t.symbol || "") + "</b><br>" + esc(fmtTime(t.ts)) + "</span><span>" + esc(fmtSol(t.sol)) + " SOL" +
         (pnl ? "<br>" + esc(pnl) : "") + "</span></div>";
     }).join("");
@@ -1194,7 +1196,28 @@
         loadToken(mint);
         if (state.route === "portfolio" || state.route === "agent") loadPortfolio();
       })
-      .catch(function (e) { toast(e.message, "bad"); haptic("bad"); });
+      .catch(function (e) {
+        var msg = e.message || "Sell failed";
+        var m = /impact ([0-9.]+)%/.exec(msg);
+        if (m && Number(m[1]) >= 95) {
+          msg += " Liquidity looks drained. Tap Write off to close it at the pool's output.";
+        }
+        toast(msg, "bad"); haptic("bad");
+      });
+  }
+
+  function doWriteoff(mint) {
+    if (!mint) return;
+    api("/api/writeoff", { method: "POST", body: JSON.stringify({ mint: mint, pct: 100 }) })
+      .then(function (r) {
+        if (state.me) state.me.balance_sol = r.balance_sol;
+        renderBalance();
+        toast("Wrote off " + (r.symbol || "") + " as RUG. PnL " + (r.pnl_sol >= 0 ? "+" : "") + fmtSol(r.pnl_sol) + " SOL.");
+        loadPortfolio();
+        if (state.route === "trade" && state.mint === mint) loadToken(mint);
+        if (state.route === "agent" && window.DDAgent) window.DDAgent.load();
+      })
+      .catch(function (e) { toast(e.message, "bad"); });
   }
 
   function loadMe() {
@@ -1631,6 +1654,13 @@
         e.preventDefault();
         e.stopPropagation();
         doSell(sell.dataset.sell, Number(sell.dataset.pct || 100), activeSlip());
+        return;
+      }
+      var wo = e.target.closest("[data-writeoff]");
+      if (wo) {
+        e.preventDefault();
+        e.stopPropagation();
+        doWriteoff(wo.dataset.writeoff);
         return;
       }
       var del = e.target.closest("[data-delnote]");

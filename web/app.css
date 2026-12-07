@@ -874,3 +874,6 @@ body.real-mode #pfStats { display: none; }
 .mk-line2 { color: var(--muted); font-size: 11px; }
 .mk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-line2 .dc-spark { width: 56px; height: 22px; }
+
+.btn.ghost { background: none; color: var(--faint); border-color: var(--line); }
+.pos-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
