@@ -123,7 +123,8 @@
       field("liq_min", "Min liquidity ($)", "0 = off") + field("max_age_min", "Max age (min)", "0 = off", "1") + "</div></details>";
     var sf = '<details class="ag-card"><summary>Safety</summary><div class="ag-fields">' +
       field("max_top10", "Max top 10 %", "unknown = not checked") + field("max_dev", "Max dev %", "unknown = not checked") +
-      '</div><div class="ag-toggle" style="margin-top:10px"><span>Require socials</span><input type="checkbox" data-b="require_socials"' + (c.require_socials ? " checked" : "") + "></div></details>";
+      '</div><div class="ag-toggle" style="margin-top:10px"><span>Require socials</span><input type="checkbox" data-b="require_socials"' + (c.require_socials ? " checked" : "") + '></div>' +
+      '<div class="ag-toggle" style="margin-top:8px"><span>Rug filter</span><input type="checkbox" data-b="rug_filter"' + (c.rug_filter !== false ? " checked" : "") + "></div></details>";
     var rl = '<details class="ag-card"><summary>Risk limits</summary><div class="ag-fields">' +
       field("budget_sol", "Budget (SOL)", "max deployed") + field("day_loss_pct", "Day loss stop %", "of budget, then Stop") + "</div></details>";
     return presets + summary(c) + entries + mf + sf + rl +

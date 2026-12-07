@@ -47,6 +47,7 @@ def test_agent_one_entry_one_exit():
             uid = 42
             store.user(uid)
             eng = AgentEngine(store, feed)
+            eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
             eng.save_cfg(uid, {"preset": "early"})
             eng.set_running(uid, True)
             await eng.tick()
@@ -76,6 +77,7 @@ def test_agent_rugs_on_drained_liquidity():
             uid = 7
             store.user(uid)
             eng = AgentEngine(store, feed)
+            eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
             eng.save_cfg(uid, {"preset": "early"})
             eng.set_running(uid, True)
             await eng.tick()

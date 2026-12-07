@@ -1,0 +1,222 @@
+"""Cheap pre-entry rug checks for the paper agent. Fail open on RPC/API errors. Never logs secrets."""
+from __future__ import annotations
+
+import os
+import time
+
+import httpx
+
+CACHE_S = 600
+TIMEOUT_S = 3.0
+RUGCHECK = "https://api.rugcheck.xyz/v1/tokens/{mint}/report/summary"
+PUBLIC_RPC = "https://api.mainnet-beta.solana.com"
+
+
+def rpc_url() -> str:
+    key = (os.environ.get("HELIUS_API_KEY") or "").strip()
+    if key:
+        return f"https://mainnet.helius-rpc.com/?api-key={key}"
+    return os.environ.get("SOLANA_RPC_URL", PUBLIC_RPC)
+
+
+def _pct(amount, supply) -> float | None:
+    if not supply:
+        return None
+    try:
+        return round(100.0 * float(amount) / float(supply), 1)
+    except (TypeError, ValueError):
+        return None
+
+
+class RugFilter:
+    def __init__(self):
+        self._cache: dict[str, tuple[float, dict]] = {}
+
+    def peek(self, mint: str) -> dict | None:
+        hit = self._cache.get(mint)
+        if hit and time.time() - hit[0] < CACHE_S:
+            return hit[1]
+        return None
+
+    def apply(self, tok: dict | None, info: dict) -> None:
+        if not tok:
+            return
+        tok["mint_auth"] = info.get("mint_auth")
+        tok["freeze_auth"] = info.get("freeze_auth")
+        if info.get("top10") is not None:
+            tok["top10"] = info["top10"]
+        if info.get("whale_pct") is not None:
+            tok["whale_pct"] = info["whale_pct"]
+        if info.get("mint_auth") is not None or info.get("rugcheck"):
+            tok["rug_ok"] = (info.get("mint_auth") is not True) and (info.get("rugcheck") != "danger")
+
+    def verdict(self, info: dict, cfg: dict) -> str | None:
+        if info.get("mint_auth") is True:
+            return "mint authority on"
+        if info.get("freeze_auth") is True:
+            return "freeze authority on"
+        max_top = cfg.get("max_top10") or 30
+        if info.get("top10") is not None and info["top10"] > max_top:
+            return f"top 10 {info['top10']:.0f}% > {max_top:g}%"
+        if info.get("whale_pct") is not None and info["whale_pct"] > 10:
+            return f"largest holder {info['whale_pct']:.0f}%"
+        if info.get("rugcheck") == "danger":
+            return "RugCheck danger"
+        return None
+
+    async def inspect(self, mint: str, tok: dict | None = None, client: httpx.AsyncClient | None = None) -> dict:
+        cached = self.peek(mint)
+        if cached:
+            self.apply(tok, cached)
+            return cached
+        info = {"mint_auth": None, "freeze_auth": None, "top10": None, "whale_pct": None, "rugcheck": None}
+        own = client is None
+        if own:
+            client = httpx.AsyncClient(timeout=TIMEOUT_S)
+        try:
+            mint_info, largest, rc = await _gather(client, mint, tok)
+            _parse_mint(info, mint_info)
+            _parse_holders(info, largest, tok)
+            _parse_rugcheck(info, rc)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            if own:
+                await client.aclose()
+        self._cache[mint] = (time.time(), info)
+        self.apply(tok, info)
+        return info
+
+
+async def _gather(client: httpx.AsyncClient, mint: str, tok: dict | None):
+    rpc = rpc_url()
+    mint_req = {"jsonrpc": "2.0", "id": 1, "method": "getAccountInfo",
+                "params": [mint, {"encoding": "jsonParsed", "commitment": "confirmed"}]}
+    large_req = {"jsonrpc": "2.0", "id": 2, "method": "getTokenLargestAccounts",
+                 "params": [mint, {"commitment": "confirmed"}]}
+    mint_info = largest = rc = None
+    try:
+        mint_info, largest, rc = await _triple(client, rpc, mint_req, large_req, mint)
+    except Exception:  # noqa: BLE001
+        pass
+    return mint_info, largest, rc
+
+
+async def _triple(client, rpc, mint_req, large_req, mint):
+    import asyncio
+    async def post_rpc(body):
+        try:
+            r = await client.post(rpc, json=body)
+            if r.status_code != 200:
+                return None
+            return (r.json() or {}).get("result")
+        except Exception:  # noqa: BLE001
+            return None
+
+    async def rugcheck():
+        try:
+            r = await client.get(RUGCHECK.format(mint=mint))
+            if r.status_code != 200:
+                return None
+            return r.json()
+        except Exception:  # noqa: BLE001
+            return None
+
+    return await asyncio.gather(post_rpc(mint_req), post_rpc(large_req), rugcheck())
+
+
+def _parse_mint(info: dict, result) -> None:
+    if not result:
+        return
+    val = result.get("value") if isinstance(result, dict) else None
+    parsed = ((val or {}).get("data") or {}).get("parsed") or {}
+    inf = parsed.get("info") or {}
+    if not inf and isinstance(val, dict):
+        return
+    # None / missing authority = revoked (False). A pubkey string = still enabled.
+    if "mintAuthority" in inf:
+        info["mint_auth"] = bool(inf.get("mintAuthority"))
+    if "freezeAuthority" in inf:
+        info["freeze_auth"] = bool(inf.get("freezeAuthority"))
+    if inf.get("supply") is not None:
+        try:
+            dec = int(inf.get("decimals") or 0)
+            info["_supply"] = float(inf["supply"]) / (10 ** dec if dec else 1)
+        except (TypeError, ValueError):
+            pass
+
+
+def _is_pool(addr: str, tok: dict | None) -> bool:
+    if not addr or not tok:
+        return False
+    for k in ("pool", "ds_pair", "curve_pool"):
+        v = tok.get(k)
+        if v and str(v) == addr:
+            return True
+    return False
+
+
+def _parse_holders(info: dict, result, tok: dict | None) -> None:
+    if not result:
+        return
+    accs = (result.get("value") if isinstance(result, dict) else result) or []
+    if not accs:
+        return
+    rows = []
+    for a in accs:
+        ui = a.get("uiAmount")
+        if ui is None and a.get("amount") is not None:
+            try:
+                ui = float(a["amount"]) / (10 ** int(a.get("decimals") or 0) or 1)
+            except (TypeError, ValueError):
+                ui = 0
+        rows.append((a.get("address") or "", float(ui or 0)))
+    supply = info.get("_supply") or sum(v for _, v in rows)
+    pumpish = bool((tok or {}).get("dex") in ("pumpfun", "pumpswap") or str((tok or {}).get("mint") or "").endswith("pump")
+                   or (tok or {}).get("complete") is False)
+    excluded, rest = [], []
+    for addr, amt in rows:
+        if _is_pool(addr, tok):
+            excluded.append(amt)
+        else:
+            rest.append((addr, amt))
+    if pumpish and not excluded and rest:
+        # bonding curve usually the largest account; drop it when we have no pool id
+        rest = sorted(rest, key=lambda x: -x[1])
+        excluded.append(rest[0][1])
+        rest = rest[1:]
+    if rest or excluded:
+        top_amts = [amt for _, amt in rest[:10]]
+        # top 10 of remaining (plus nothing of the curve)
+        info["top10"] = _pct(sum(top_amts[:10]), supply)
+        if rest:
+            info["whale_pct"] = _pct(max(amt for _, amt in rest), supply)
+    info.pop("_supply", None)
+
+
+def _parse_rugcheck(info: dict, data) -> None:
+    if not isinstance(data, dict):
+        return
+    risks = data.get("risks") or data.get("riskLevels") or []
+    danger = False
+    for r in risks:
+        if isinstance(r, dict):
+            lvl = str(r.get("level") or r.get("severity") or r.get("risk") or "").lower()
+            if lvl in ("danger", "critical", "high", "rug"):
+                danger = True
+        elif str(r).lower() in ("danger", "critical"):
+            danger = True
+    score = data.get("score_normalised")
+    if score is None:
+        score = data.get("scoreNormalized")
+    try:
+        score = float(score) if score is not None else None
+    except (TypeError, ValueError):
+        score = None
+    # Treat a high normalised score as risky (0-1 or 0-100).
+    if score is not None and ((score > 1 and score >= 70) or (score <= 1 and score >= 0.7)):
+        danger = True
+    if danger:
+        info["rugcheck"] = "danger"
+    elif risks or score is not None:
+        info["rugcheck"] = "ok"

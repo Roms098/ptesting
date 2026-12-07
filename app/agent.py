@@ -13,6 +13,7 @@ import time
 from datetime import datetime
 
 from .store import Store, TradeError
+from .rugfilter import RugFilter
 
 log = logging.getLogger("agent")
 
@@ -40,7 +41,7 @@ PRESETS = {
                  "mc_min": 6000, "mc_max": 150000, "liq_min": 0, "max_top10": 35, "max_dev": 8,
                  "max_age_min": 0, "require_socials": False},
 }
-COMMON = {"ask_before": False, "budget_sol": 5.0, "day_loss_pct": 20}
+COMMON = {"ask_before": False, "budget_sol": 5.0, "day_loss_pct": 20, "rug_filter": True}
 NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
             "cooldown_s": (0, 3600), "mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12),
@@ -63,7 +64,7 @@ def sanitize(cfg: dict) -> dict:
                 continue
             v = max(lo, min(hi, v))
             out[k] = int(v) if k in ("max_open", "max_hold_min", "cooldown_s", "min_score") else round(v, 6)
-        elif k in ("ask_before", "require_socials"):
+        elif k in ("ask_before", "require_socials", "rug_filter"):
             out[k] = bool(v)
         elif k == "sources":
             s = [x for x in (v or []) if x in ("new", "stretch", "migrated")]
@@ -139,8 +140,16 @@ def evaluate(t: dict, cfg: dict) -> dict:
     chk("vol", "Volume", t.get("vol_usd"), None if t.get("vol_usd") is None else t["vol_usd"] >= 1000)
     c5 = t.get("chg_m5")
     chk("chg5", "Change 5m", c5, None if c5 is None else c5 > -15)
-    chk("rug", "Not rugged", None, None)
-    chk("freeze", "Freeze revoked", None, None)
+    mint_on, freeze_on = t.get("mint_auth"), t.get("freeze_auth")
+    if mint_on is not None or t.get("rug_ok") is not None:
+        ok = (mint_on is not True) and (t.get("rug_ok") is not False)
+        chk("rug", "Not rugged", "Yes" if ok else "No", ok)
+    else:
+        chk("rug", "Not rugged", None, None)
+    if freeze_on is None:
+        chk("freeze", "Freeze revoked", None, None)
+    else:
+        chk("freeze", "Freeze revoked", "Yes" if not freeze_on else "No", not freeze_on)
 
     score = 50.0
     if soc:
@@ -172,6 +181,7 @@ class AgentEngine:
         self._cands: dict[int, list] = {}
         self._last_scan_log: dict[int, float] = {}
         self._fail: dict[tuple, int] = {}
+        self.rugs = RugFilter()
         self._task: asyncio.Task | None = None
         with store.lock:
             store.db.executescript("""
@@ -430,6 +440,12 @@ class AgentEngine:
             if prev_liq and tok.get("liq_usd") is not None and tok["liq_usd"] < prev_liq * 0.5:
                 self.log(uid, "skip", f"Skipped {c['symbol']}: liquidity dropped more than 50%")
                 continue
+            if cfg.get("rug_filter", True):
+                info = await self.rugs.inspect(m, tok)
+                why = self.rugs.verdict(info, cfg)
+                if why:
+                    self.log(uid, "skip", f"SKIP {c['symbol']}: rug filter ({why})")
+                    continue
             if cfg.get("ask_before"):
                 self.log(uid, "skip", f"{c['symbol']} passes (score {c['score']}), but 'Ask before each entry' is on")
                 self.store.agent_seen(uid, m)
