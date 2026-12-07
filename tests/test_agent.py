@@ -271,3 +271,15 @@ def test_per_source_logs_and_stats():
             assert st["new"]["trades"] == 1 and st["new"]["win_rate"] == 100 and st["new"]["pnl_sol"] > 0, st
             store.db.close()
     asyncio.run(run())
+
+
+def test_compute_signals_for_pulse_badges():
+    from app.agent import compute_signals
+    now = time.time()
+    toks = {
+        "A": {"whale_sol": 8.04, "whale_last_ts": now - 10, "vol_m5": 6000, "vol_h1": 12000, "chg_m5": 4,
+              "liq_hist": [[now - 300, 10000], [now - 5, 14000]]},
+        "B": {"vol_m5": 10, "vol_h1": 12000, "chg_m5": 4},
+    }
+    s = compute_signals(toks, now)
+    assert s == {"A": {"whale": "8.0 SOL", "volume": "6x", "liquidity": "+40%"}}, s

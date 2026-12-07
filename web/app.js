@@ -430,6 +430,14 @@
     if (s < 86400) return Math.floor(s / 3600) + "h ago";
     return Math.floor(s / 86400) + "d ago";
   }
+  var SIG_ICON = { whale: ["🐋", "Whale buy"], volume: ["📈", "Volume vs hourly pace"], liquidity: ["💧", "Liquidity growth"] };
+  function sigBadges(t) {
+    var s = t.sig || {}, out = "";
+    ["whale", "volume", "liquidity"].forEach(function (k) {
+      if (s[k]) out += '<span class="sig-b ' + k + '" title="' + SIG_ICON[k][1] + '">' + SIG_ICON[k][0] + " " + esc(s[k]) + "</span>";
+    });
+    return out;
+  }
   function smartLine(t) {
     if (!t.smart_n) return "";
     var names = (t.smart_wallets || []).slice(0, 4).join(", ");
@@ -451,7 +459,7 @@
       '<div class="av"><div class="tile" style="background:' + tileColor(t.symbol) + '">' + letterOf(t) + imgHtml(t) +
       '</div><span class="' + bondCls + '">' + esc(bondLabel(t)) + "</span></div>" +
       '<div class="mid"><div class="symline"><span class="sym">' + esc(t.symbol || "—") + "</span>" +
-      dexBadge(t) + (t.smart ? '<span class="smart-b" title="Tracked wallets that bought">🧠 ' + esc(t.smart) + "</span>" : "") +
+      dexBadge(t) + sigBadges(t) + (t.smart ? '<span class="smart-b" title="Tracked wallets that bought">🧠 ' + esc(t.smart) + "</span>" : "") +
       '<span class="name">' + esc(t.name || "") + "</span></div>" +
       '<div class="metaline"><span class="age" data-created="' + esc(t.created_ms || "") + '">' + esc(fmtAge(t.created_ms)) + "</span>" +
       socials(t) + '<span class="holders">' + ICONS.user + esc(hold) + "</span></div>" +
@@ -483,8 +491,17 @@
     { mint: "PREVIEW5", symbol: "LARK", name: "Lark Coin", mc_usd: 46000, liq_usd: 12000, vol_usd: 8300, buys: 90, sells: 40, bonding: 88, created_ms: Date.now() - 900000, holders: 260, top10: 41, dev_pct: 3.3, twitter: "https://x.com", website: "https://example.com", source: "preview", chg_m5: 6, chg_h24: 12.4 },
     { mint: "PREVIEW6", symbol: "NIB", name: "Nib Paper", mc_usd: 1900, liq_usd: 400, vol_usd: 40, buys: 1, sells: 4, bonding: 3, created_ms: Date.now() - 8000, holders: 4, top10: 70, dev_pct: 8, source: "preview", chg_m5: -3, chg_h24: -6.2 }
   ];
+  var NODE_LISTS = ["smart", "whale", "volume", "liquidity", "social"];
+  var ALL_LISTS = ["new", "stretch", "migrated"].concat(NODE_LISTS);
+  var NODE_EMPTY = {
+    smart: "No smart-wallet buys yet",
+    whale: "No whale buys yet (needs live PumpPortal trades)",
+    volume: "No volume breakouts right now",
+    liquidity: "No liquidity inflow yet (needs a minute of history)",
+    social: "No tokens with socials yet"
+  };
   function previewRows(list) {
-    if (list === "smart") return [];
+    if (NODE_LISTS.indexOf(list) >= 0) return [];
     return PREVIEW.filter(function (t) {
       if (list === "stretch") return t.bonding >= 35 && !t.complete;
       if (list === "migrated") return !!t.complete;
@@ -536,10 +553,10 @@
   function renderPulse() {
     var lists = (state.pulse && state.pulse.lists) || {};
     var counts = (state.pulse && state.pulse.counts) || {};
-    var haveLive = state.apiOk && (["new", "stretch", "migrated", "smart"].some(function (k) {
+    var haveLive = state.apiOk && (ALL_LISTS.some(function (k) {
       return (lists[k] || []).length;
     }) || (state.pulse && state.pulse.source === "live"));
-    ["new", "stretch", "migrated", "smart"].forEach(function (k) {
+    ALL_LISTS.forEach(function (k) {
       var pack = rowsFor(k, haveLive, lists);
       var n = haveLive ? (counts[k] != null ? counts[k] : pack.raw.length) : pack.rows.length;
       var a = $("cnt-" + k);
@@ -549,6 +566,7 @@
       var empty = "Waiting for live pairs…";
       if (k === "smart" && state.apiOk) empty = (state.pulse && state.pulse.smart_ok === false) ? "Helius key needed" : "No smart-wallet buys yet";
       if (haveLive && pack.raw.length && !pack.rows.length) empty = "No tokens match these filters.";
+      else if (haveLive && NODE_LISTS.indexOf(k) >= 0 && k !== "smart") empty = NODE_EMPTY[k];
       else if (haveLive && k !== "smart") empty = "No tokens in this list yet.";
       paintList($("list-" + k), pack.rows, empty);
     });
@@ -1305,7 +1323,7 @@
       state.pulse = d;
       if (d.sol_usd) state.solUsd = d.sol_usd;
       if (d.now_ms) state.offset = Date.now() - d.now_ms;
-      ["new", "stretch", "migrated", "smart"].forEach(function (k) { (d.lists[k] || []).forEach(cacheToken); });
+      ALL_LISTS.forEach(function (k) { (d.lists[k] || []).forEach(cacheToken); });
       renderPulse();
       renderBalance();
     }).catch(function () {

@@ -41,7 +41,8 @@ def webapp_url() -> str:
 
 
 # ----------------------------------------------------------------- agent
-from .agent import AgentEngine  # noqa: E402
+from .agent import (AgentEngine, compute_signals, whale_mints, volume_breakout_mints,  # noqa: E402
+                    liquidity_inflow_mints, social_mints)
 from .chat import DeskChat, PERSONAS  # noqa: E402
 from . import real as realmod  # noqa: E402
 from . import markets as marketsmod  # noqa: E402
@@ -168,12 +169,24 @@ async def pulse(cu=Depends(current_user)):
     lists = {k: [m for m in feed.lists.get(k, []) if m in feed.tokens] for k in ("new", "stretch", "migrated")}
     smart_list = smart.recent_buys(hours=24)
     lists["smart"] = [x["mint"] for x in smart_list if x["mint"] in feed.tokens]
+    live = {m: t for m, t in feed.tokens.items() if t.get("source") != "sample"}
+    sig = compute_signals(live)
+    # search-node tabs (same logic the agent scans), strongest first
+    lists["whale"] = whale_mints(live)[:60]
+    lists["volume"] = volume_breakout_mints(live)[:60]
+    lists["liquidity"] = liquidity_inflow_mints(live)[:60]
+    lists["social"] = social_mints(live)[:60]
+
+    def pub(m):
+        d = public_token(feed.tokens[m])
+        d["sig"] = sig.get(m, {})
+        return d
     out = {}
     for k, v in lists.items():
-        if k == "smart":
-            out[k] = [public_token(feed.tokens[m]) for m in v]
+        if k in ("smart", "whale", "volume", "liquidity", "social"):
+            out[k] = [pub(m) for m in v]
         else:
-            out[k] = [public_token(feed.tokens[m]) for m in sorted(v, key=lambda m: -(feed.tokens[m].get("smart") or 0))]
+            out[k] = [pub(m) for m in sorted(v, key=lambda m: -(feed.tokens[m].get("smart") or 0))]
     return {"lists": out, "counts": {k: len(v) for k, v in out.items()}, "source": feed.status.get("source"),
             "updated": feed.status.get("updated"), "sol_usd": feed.sol_usd, "now_ms": int(time.time() * 1000),
             "smart_ok": smart.enabled}

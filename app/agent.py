@@ -162,6 +162,21 @@ def liquidity_inflow_mints(tokens: dict, now: float | None = None) -> list[str]:
     return [m for m, _ in sorted(hits, key=lambda x: -x[1])]
 
 
+def compute_signals(tokens: dict, now: float | None = None) -> dict[str, dict[str, str]]:
+    """{mint: {"whale": "8.0 SOL", "volume": "6x", "liquidity": "+40%"}} for the Pulse badges (real data only)."""
+    now = time.time() if now is None else now
+    out: dict[str, dict[str, str]] = {}
+    for m in whale_mints(tokens, now):
+        out.setdefault(m, {})["whale"] = f"{tokens[m]['whale_sol']:.1f} SOL"
+    for m in volume_breakout_mints(tokens):
+        t = tokens[m]
+        out.setdefault(m, {})["volume"] = f"{t['vol_m5'] / (t['vol_h1'] / 12.0):.0f}x"
+    for m in liquidity_inflow_mints(tokens, now):
+        h = tokens[m]["liq_hist"]
+        out.setdefault(m, {})["liquidity"] = f"+{(h[-1][1] / h[0][1] - 1) * 100:.0f}%"
+    return out
+
+
 def default_cfg(preset: str = "early") -> dict:
     return {"preset": preset, **json.loads(json.dumps(PRESETS[preset])), **COMMON}
 
