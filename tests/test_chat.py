@@ -33,12 +33,9 @@ def test():
         f.lists["new"] = ["MintABC"]
         who, text, mint, sym = ch.rule_answer(1, "what is ABC")
         assert who == "iris" and mint == "MintABC" and "$ABC" in text and "$12.3K" in text and "liq" not in text.lower(), text
-        lines = ch._pair_lines(f.tokens["MintABC"], "New")
-        assert lines[0][0] == "bolt" and "$12.3K" in lines[0][1]
-        assert not any("liq" in t or "volume" in t.lower() for _, t in lines), lines
+        # a plain new listing is no longer announced (that was the spam)
         ch._tick_feed()
-        ms = ch.messages(1)
-        assert any("ABC" in m["text"] for m in ms)
+        assert not any("ABC" in m["text"] for m in ch.messages(1))
         import asyncio
         asyncio.run(ch.ask(1, "what's my balance?"))
         ms = ch.messages(1)

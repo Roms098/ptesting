@@ -1,0 +1,121 @@
+"""Role-based desk chat: threads come only from real signals, roles stay in their lane, replies are short."""
+import asyncio
+import os
+import tempfile
+import time
+
+os.environ.setdefault("DESK_SKIP_DOTENV", "1")
+os.environ["RUN_BOT"] = "0"
+os.environ["TELEGRAM_BOT_TOKEN"] = ""
+os.environ.pop("XAI_API_KEY", None)
+
+from app import deskroom as dr  # noqa: E402
+from app.agent import AgentEngine  # noqa: E402
+from app.chat import DeskChat, FALLBACK  # noqa: E402
+from app.store import Store  # noqa: E402
+
+NOW = time.time()
+
+
+def tok(**kw):
+    t = {"mint": "M1", "symbol": "ABC", "mc_usd": 12000, "liq_usd": 20000, "created_ms": (NOW - 120) * 1000,
+         "twitter": "x", "source": "live", "top10": 20, "dev_pct": 2}
+    t.update(kw)
+    return t
+
+
+def test_noteworthy_only_real_signals():
+    assert not dr.noteworthy(["new"])                 # plain new listing: silent
+    assert not dr.noteworthy(["social"])
+    assert dr.noteworthy(["new", "social"])
+    assert dr.noteworthy(["whale"]) and dr.noteworthy(["volume"]) and dr.noteworthy(["liquidity"])
+
+
+def test_signal_thread_roles_and_verdict():
+    t = tok(whale_sol=8.0, whale_n=2, whale_last_ts=NOW)
+    kinds = dr.signal_kinds("M1", t, {"whale": {"M1"}}, NOW)
+    lines = dr.signal_thread(t, kinds, NOW)
+    who = [w for w, _ in lines]
+    assert who[0] == "bolt" and who[1] == "flux" and who[-1] == "mira" and len(lines) <= 3
+    assert "8.0 SOL" in lines[1][1] and lines[-1][1].startswith("Flux, ")       # Mira answers the last speaker
+    assert "no red flags" in lines[-1][1]
+    bad = tok(whale_sol=6.0, top10=48, liq_usd=3000)
+    last = dr.signal_thread(bad, ["whale"], NOW)[-1][1]
+    assert "top 10 holds 48%" in last and "Pass." in last
+    unk = tok(top10=None)
+    assert "unchecked" in dr.signal_thread(unk, ["whale"], NOW)[-1][1]
+
+
+def test_agent_thread_and_review():
+    cfg = {"sl": 20, "tp1": 40, "max_hold_min": 5, "pause_losses": 4}
+    e = dr.agent_thread("enter", "Entered ABC via whale (sniper) with 0.1000 SOL, score 64", cfg)
+    assert [w for w, _ in e] == ["vega", "mira"] and "stop -20%" in e[1][1] and "out by 5m" in e[1][1]
+    x = dr.agent_thread("sl", "Stop loss -21% ABC", cfg, streak=2)
+    assert [w for w, _ in x] == ["mira", "vega"] and "2 losses" in x[1][1]
+    r = dr.review({"running": True, "sources": ["new", "whale"], "counts": {"new": {"found": 3, "pass": 1}, "whale": {"found": 0, "pass": 0}},
+                   "stats": [{"src": "new", "active": True, "trades": 4, "win_rate": 25, "pnl_sol": -0.05}], "open": 0,
+                   "n_pass": 1, "last_skip": "SKIP X: rug filter", "day_pnl": -0.6, "day_limit": 1.0})
+    who = [w for w, _ in r]
+    assert who == ["atlas", "ori", "vega"] and "whale is silent" in r[0][1] and "new is 1/4 wins" in r[1][1]
+    assert dr.review({"running": True, "sources": ["new"], "counts": {"new": {"found": 2, "pass": 0}}}) == []   # nothing notable: silent
+
+
+def test_route_and_short():
+    assert dr.route("any whale buys?") == "flux" and dr.route("is it safe") == "mira" and dr.route("hello") == "vega"
+    s = dr.short("One short sentence. " + "word " * 80, 60)
+    assert len(s) <= 61 and s.startswith("One short sentence.")
+
+
+class F:
+    sol_usd = 150
+    status = {"source": "live", "pumpportal": {"healthy": True}}
+
+    def __init__(self):
+        self.tokens, self.lists = {}, {"new": [], "stretch": [], "migrated": [], "trending": []}
+
+
+def test_chat_posts_signal_threads_once_and_answers_by_role():
+    async def run():
+        with tempfile.TemporaryDirectory() as d:
+            st, f = Store(os.path.join(d, "t.db")), F()
+            st.user(1)
+            eng = AgentEngine(st, f)
+            ch = DeskChat(st, f, eng)
+            f.tokens["M1"] = tok(whale_sol=9.0, whale_n=1, whale_last_ts=time.time())
+            f.tokens["M2"] = tok(mint="M2", symbol="PLAIN", twitter=None, created_ms=None)   # plain token: no thread
+            ch._tick_feed()
+            texts = [m["text"] for m in ch.messages(1)]
+            assert any("9.0 SOL" in t for t in texts) and not any("PLAIN" in t for t in texts), texts
+            n = len(texts)
+            ch._last_sig = 0
+            ch._tick_feed()
+            assert len(ch.messages(1)) == n                  # same token + same signal: not repeated
+            r = await ch.ask(1, "any whale buys?")
+            assert r[0]["who"] == "flux" and "$ABC" in r[0]["text"]
+            r = await ch.ask(1, "how is the feed?")
+            assert r[0]["who"] == "atlas" and "live" in r[0]["text"]
+            r = await ch.ask(1, "what are my scan sources doing")
+            assert r[0]["who"] == "ori" and r[-1]["who"] in ("ori", "flux")
+            r = await ch.ask(1, "blah blah")
+            assert r[0]["text"] == FALLBACK and len(r) == 1
+            # agent stopped: why-question points to Start, no filler second line
+            r = await ch.ask(1, "why no trades?")
+            assert r[0]["who"] == "vega" and "stopped" in r[0]["text"]
+            st.db.close()
+    asyncio.run(run())
+
+
+def test_review_posts_only_when_notable_and_not_repeated():
+    with tempfile.TemporaryDirectory() as d:
+        st, f = Store(os.path.join(d, "t.db")), F()
+        st.user(1)
+        eng = AgentEngine(st, f)
+        ch = DeskChat(st, f, eng)
+        eng.save_cfg(1, {"preset": "early", "sources": ["new", "whale"]})
+        assert ch.post_review(1) == []                       # agent stopped: silent
+        eng.set_running(1, True)
+        eng._src_counts[1] = {"new": {"found": 2, "pass": 0}, "whale": {"found": 0, "pass": 0}}
+        out = ch.post_review(1)
+        assert out and out[0]["who"] == "atlas" and "whale is silent" in out[0]["text"]
+        assert ch.post_review(1) == []                       # identical review is not repeated
+        st.db.close()

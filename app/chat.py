@@ -15,11 +15,18 @@ import httpx
 
 from .gemini import gate as gemini_gate, has_key as gemini_has_key
 from .banter import pick as pick_banter
+from .agent import whale_mints, volume_breakout_mints, liquidity_inflow_mints
+from . import deskroom
+from .deskroom import signal_kinds, noteworthy, signal_thread, agent_thread
 
 log = logging.getLogger("chat")
 TICK_S = 8
 KEEP = 200
 GLOBAL = 0  # user_id for feed-wide messages
+SIGNAL_GAP_S = 12      # at most one signal thread per this many seconds
+SIGNAL_REPEAT_S = 1800  # same token + same signals is not repeated within this window
+RECENT_LOG_S = 600     # agent log lines older than this are not announced (e.g. after a restart)
+FALLBACK = "Ask about your balance, positions, the agent, scan sources, whale/volume, risk, the feed, or “what is $TICKER”."
 
 # name, role, tint (css class)
 PERSONAS = {
@@ -55,6 +62,10 @@ class DeskChat:
         self._task = None
         self._next_banter: dict[int, float] = {}
         self._last_banter: dict[int, int] = {}
+        self._last_sig = 0.0
+        self._last_skip_post: dict[int, float] = {}
+        self._last_review: dict[int, tuple] = {}
+        self._topic: str | None = None
         with store.lock:
             store.db.executescript("""
             CREATE TABLE IF NOT EXISTS chat_msg(
@@ -142,25 +153,50 @@ class DeskChat:
             self.post(uid, who, text, mint, t.get("symbol"))
 
     def _tick_feed(self):
-        for src, label in (("new", "New"), ("stretch", "Final stretch"), ("migrated", "migrated")):
-            for m in self.feed.lists.get(src, [])[:4]:
-                t = _tok(self.feed, m)
-                if not t or self._posted(f"{src}:{m}"):
-                    continue
-                self._announce(GLOBAL, m, t, label)
+        """Only real signals get a thread (whale buy, volume spike, liquidity inflow, smart wallets, or fresh + socials).
+        A plain new listing is not announced."""
+        now = time.time()
+        if now - self._last_sig < SIGNAL_GAP_S:
+            return
+        toks = {m: t for m, t in self.feed.tokens.items() if t.get("source") != "sample"}
+        sets = {"whale": set(whale_mints(toks, now)), "volume": set(volume_breakout_mints(toks)),
+                "liquidity": set(liquidity_inflow_mints(toks, now))}
+        found = []
+        for m, t in toks.items():
+            kinds = signal_kinds(m, t, sets, now)
+            if noteworthy(kinds):
+                found.append((len([k for k in kinds if k not in ("new", "social")]), m, t, kinds))
+        found.sort(key=lambda x: -x[0])
+        for _, m, t, kinds in found:
+            if self._posted(f"sig:{m}:{'+'.join(sorted(kinds))}:{int(now // SIGNAL_REPEAT_S)}"):
+                continue
+            for who, text in signal_thread(t, kinds, now):
+                self.post(GLOBAL, who, text, m, t.get("symbol"))
+            self._last_sig = now
+            return
 
     def _tick_users(self):
         with self.store.lock:
             uids = [r[0] for r in self.store.db.execute("SELECT id FROM users")]
         for uid in uids:
+            now = time.time()
             for l in reversed(self.engine.logs(uid, 20)):
-                if l["kind"] not in ("enter", "tp1", "tp2", "sl", "trail", "timeout"):
+                is_rug_skip = l["kind"] == "skip" and "rug filter" in (l["msg"] or "")
+                if l["kind"] not in ("enter", "tp1", "tp2", "sl", "trail", "timeout", "rug") and not is_rug_skip:
                     continue
                 k = f"alog:{uid}:{l['ts']}:{l['kind']}:{l['msg'][:40]}"
-                if self._posted(k):
+                if self._posted(k) or now - l["ts"] > RECENT_LOG_S:
                     continue
-                who = "mira" if l["kind"] in ("sl", "trail", "timeout", "tp1", "tp2") else "vega"
-                self.post(uid, who, l["msg"], None, None)
+                if is_rug_skip:  # one short line from Risk, rate limited
+                    if now - self._last_skip_post.get(uid, 0) >= 90:
+                        self._last_skip_post[uid] = now
+                        self.post(uid, "mira", l["msg"], None, None)
+                    continue
+                cfg = self.engine.cfg(uid)[0]
+                stats = self.engine.view(uid)["stats"] if hasattr(self.engine, "view") else {}
+                streak = self.engine.loss_streak(uid) if hasattr(self.engine, "loss_streak") else 0
+                for who, text in agent_thread(l["kind"], l["msg"], cfg, stats, streak):
+                    self.post(uid, who, text, None, None)
             with self.store.lock:
                 trades = self.store.db.execute(
                     "SELECT id, side, mint, symbol, sol, signature FROM real_trades WHERE user_id=? ORDER BY id DESC LIMIT 10",
@@ -216,7 +252,7 @@ class DeskChat:
         u = self.store.user(uid)
         cfg, running = self.engine.cfg(uid)
         pos = self.store.positions(uid)
-        names = {"early": "Early", "final": "Final stretch", "migration": "Migration", "balanced": "Balanced", "scalper": "Scalper"}
+        names = {"early": "Early", "final": "Final stretch", "migration": "Migration", "balanced": "Balanced", "scalper": "Scalper", "sniper": "Sniper", "aggressive": "Aggressive"}
         facts = {
             "n_open": len(pos),
             "max_open": int(cfg.get("max_open") or 0),
@@ -263,6 +299,35 @@ class DeskChat:
             posted.append(self.post(uid, who, text, ts=now - (len(lines) - 1 - i) * 2.5))
         return posted
 
+    def post_review(self, uid: int, now: float | None = None) -> list[dict]:
+        """Periodic desk review from real scan counts and per-source results. Silent when there is nothing notable."""
+        if not self.banter_on(uid):
+            return []
+        eng = self.engine
+        cfg, running = eng.cfg(uid)
+        if not running:
+            return []
+        counts = getattr(eng, "_src_counts", {}).get(uid, {})
+        sources = cfg.get("sources", [])
+        last_skip = next((l["msg"] for l in eng.logs(uid, 30) if l["kind"] == "skip"), None)
+        facts = {"running": running, "sources": sources, "counts": counts,
+                 "stats": eng.src_stats(uid, sources) if hasattr(eng, "src_stats") else [],
+                 "day_pnl": eng.day_pnl(uid) if hasattr(eng, "day_pnl") else 0,
+                 "day_limit": (cfg.get("budget_sol") or 0) * (cfg.get("day_loss_pct") or 0) / 100,
+                 "n_pass": sum(c.get("pass", 0) for c in counts.values()),
+                 "open": len([p for p in self.store.positions(uid) if p["source"] == "agent"]),
+                 "last_skip": last_skip}
+        lines = deskroom.review(facts)
+        if not lines:
+            return []
+        now = time.time() if now is None else now
+        key = "|".join(t for _, t in lines)
+        prev = self._last_review.get(uid)
+        if prev and prev[0] == key and now - prev[1] < SIGNAL_REPEAT_S:
+            return []
+        self._last_review[uid] = (key, now)
+        return [self.post(uid, who, text, ts=now - (len(lines) - 1 - i) * 2.5) for i, (who, text) in enumerate(lines)]
+
     def _tick_banter(self):
         now = time.time()
         with self.store.lock:
@@ -272,12 +337,12 @@ class DeskChat:
                 continue
             nxt = self._next_banter.get(uid)
             if nxt is None:
-                self._next_banter[uid] = now + random.uniform(60, 120)
+                self._next_banter[uid] = now + random.uniform(120, 240)
                 continue
             if now < nxt:
                 continue
-            self._next_banter[uid] = now + random.uniform(60, 120)
-            self.post_banter(uid, now=now)
+            self._next_banter[uid] = now + random.uniform(240, 420)
+            self.post_review(uid, now=now)
 
     # ---------------------------------------------------------------- Q&A
     def _find(self, q: str) -> dict | None:
@@ -303,6 +368,44 @@ class DeskChat:
             s = v["stats"]
             wr = "—" if s["win_rate"] is None else f"{s['win_rate']}%"
             return "vega", f"Paper agent PnL {s['pnl_sol']:+.4f} SOL · win rate {wr} · {s['open']} open.", None, None
+        if (re.search(r"\bwhy\b", t) and any(w in t for w in ("trade", "buy", "bought", "enter", "entry", "skip", "nothing"))) \
+                or "not buying" in t or "no trade" in t:
+            self._topic = "why"
+            if not running:
+                return "vega", "The agent is stopped. Press Start on the Agent tab.", None, None
+            logs = self.engine.logs(uid, 40)
+            scan = next((l["msg"] for l in logs if l["kind"] == "scan"), None)
+            skip = next((l["msg"] for l in logs if l["kind"] == "skip"), None)
+            bits = [scan or "No scan logged yet, give it a minute."] + ([f"Last skip: {skip}"] if skip else [])
+            return "vega", deskroom.short(" ".join(bits), 300), None, None
+        if any(w in t for w in ("source", "node", "scan")) and not any(w in t for w in ("whale", "volume", "liquidity")):
+            self._topic = "source"
+            msg = f"Scanning {', '.join(cfg.get('sources') or [])} on {cfg['preset']}."
+            stats = self.engine.src_stats(uid, cfg.get("sources") or []) if hasattr(self.engine, "src_stats") else []
+            parts = [(f"{x['src']} {x['trades']} closed, {x['win_rate']}% win, {x['pnl_sol']:+.3f} SOL" if x["trades"]
+                      else f"{x['src']} no closed trades yet") for x in stats if x["active"]]
+            return "ori", deskroom.short(msg + (" " + "; ".join(parts) + "." if parts else ""), 300), None, None
+        if any(w in t for w in ("whale", "volume", "liquidity", "inflow", "breakout")):
+            toks = {m: tk for m, tk in self.feed.tokens.items() if tk.get("source") != "sample"}
+
+            def names(ms):
+                return ", ".join("$" + (toks[m].get("symbol") or "?") for m in ms[:3]) or "none"
+            return "flux", (f"Whale buys: {names(whale_mints(toks))}. Volume breakouts: {names(volume_breakout_mints(toks))}. "
+                            f"Liquidity inflow: {names(liquidity_inflow_mints(toks))}."), None, None
+        if any(w in t for w in ("social", "twitter", "telegram", "website")):
+            seen = [tok for tok in (_tok(self.feed, m) for m in self.feed.lists.get("new", [])[:40]) if tok]
+            have = sum(1 for tok in seen if tok.get("twitter") or tok.get("website") or tok.get("telegram"))
+            return "echo", (f"{have} of {len(seen)} tokens on the New list have socials." if seen
+                            else "No tokens on the New list yet."), None, None
+        if any(w in t for w in ("feed", "health", "sample", "connected", "pumpportal")):
+            st = self.feed.status or {}
+            parts = [f"Feed source: {st.get('source', 'unknown')}"]
+            pp = st.get("pumpportal") or {}
+            if pp:
+                parts.append("PumpPortal " + ("healthy" if pp.get("healthy") else "not healthy"))
+            if getattr(self.feed, "sol_usd", 0):
+                parts.append(f"SOL ${self.feed.sol_usd:,.0f}")
+            return "atlas", ", ".join(parts) + ".", None, None
         if "agent" in t or "running" in t or "started" in t:
             st = "running" if running else "stopped"
             return "mira", f"The paper agent is {st} ({cfg['preset']}), {len([p for p in pos if p['source']=='agent'])}/{cfg['max_open']} open, size {cfg['size']:g} SOL, TP1 {cfg['tp1']:g}% / TP2 {cfg['tp2']:g}% / SL {cfg['sl']:g}%.", None, None
@@ -329,6 +432,12 @@ class DeskChat:
             return "flux", "On the board: " + "; ".join(rows) + ".", None, None
         if any(w in t for w in ("tp1", "tp2", "take profit", "stop loss", "trailing")):
             return "mira", f"TP1 is the first exit ({cfg['tp1']:g}%, sell {cfg['tp1_sell']:g}% of the bag). TP2 ({cfg['tp2']:g}%) sells the rest. Stop is {cfg['sl']:g}% below entry. After TP1 a {cfg['trail']:g}% trail off the peak is used.", None, None
+        if any(w in t for w in ("risk", "rug", "safe", "filter")):
+            bits = [f"Rug filter {'on' if cfg.get('rug_filter', True) else 'off'}"]
+            for k, label in (("max_top10", "max top 10"), ("max_dev", "max dev"), ("min_score", "min score")):
+                if cfg.get(k) is not None:
+                    bits.append(f"{label} {cfg[k]:g}" + ("" if k == "min_score" else "%"))
+            return "mira", ", ".join(bits) + ". Unknown metrics show as unchecked, never as safe.", None, None
         m = re.search(r"(?:what is|what's|whats|who is|price of|tell me about)\s+\$?([A-Za-z0-9]{2,20})", t)
         sym = m.group(1) if m else (text.strip().lstrip("$") if re.fullmatch(r"\$?[A-Za-z0-9]{2,20}", text.strip()) else None)
         tok = self._find(sym) if sym else None
@@ -346,17 +455,40 @@ class DeskChat:
             if tok.get("chg_m5") is not None:
                 parts.append(f"5m {tok['chg_m5']:+.1f}%")
             return "iris", ", ".join(parts) + ".", tok.get("mint"), tok.get("symbol")
-        return "vega", "Ask me about your paper balance, open positions, the agent, top movers, or “what is $TICKER”.", None, None
+        return "vega", FALLBACK, None, None
 
-    async def _xai(self, uid: int, text: str, fallback: str) -> str | None:
+    def _ctx(self, uid: int) -> str:
+        u = self.store.user(uid)
+        cfg, running = self.engine.cfg(uid)
+        bits = [f"Paper balance {u['balance_sol']:.4f} SOL.",
+                f"Agent {'running' if running else 'stopped'}, preset {cfg['preset']}, scanning {', '.join(cfg.get('sources') or [])}."]
+        try:
+            st = self.engine.view(uid)["stats"]
+            bits.append(f"Agent PnL {st['pnl_sol']:+.4f} SOL, win rate {st['win_rate'] if st['win_rate'] is not None else 'n/a'}%, {st['open']} open.")
+            if hasattr(self.engine, "src_stats"):
+                bits.append("Per source: " + "; ".join(f"{x['src']} found {x['found']}, {x['trades']} closed, pnl {x['pnl_sol']:+.3f}"
+                                                         for x in self.engine.src_stats(uid, cfg.get("sources") or []) if x["active"]))
+            scan = next((l["msg"] for l in self.engine.logs(uid, 40) if l["kind"] == "scan"), None)
+            if scan:
+                bits.append("Last scan: " + scan)
+        except Exception:  # noqa: BLE001
+            pass
+        bits.append("Open positions: " + (", ".join(f"{p['symbol']} {p['cost_sol']:.3f} SOL" for p in self.store.positions(uid)[:8]) or "none"))
+        return " ".join(bits)
+
+    @staticmethod
+    def _role_prompt(persona: str) -> str:
+        p = PERSONAS.get(persona) or PERSONAS["vega"]
+        return (f"You are {p['name']} ({p['role']}) on DualDesk Paper, a PAPER trading desk with role-based agents: Bolt sniper, "
+                "Flux volume/whales, Mira risk, Vega analyst, Echo socials research, Atlas feed/networks, Ori strategy, Iris charts. "
+                f"Answer as {p['name']} in at most 2 short sentences (under 200 characters). Use only the desk state given. "
+                "Never invent prices, market caps or results; if a figure is missing, say you don't have it. "
+                "If the question belongs to another role, answer briefly and name that role.")
+
+    async def _xai(self, uid: int, text: str, fallback: str, persona: str = "vega") -> str | None:
         key = (os.environ.get("XAI_API_KEY") or "").strip()
         if not key:
             return None
-        u = self.store.user(uid)
-        cfg, running = self.engine.cfg(uid)
-        ctx = f"Paper balance {u['balance_sol']:.4f} SOL. Agent {'running' if running else 'stopped'} preset {cfg['preset']}. Open positions: " + (
-            ", ".join(f"{p['symbol']} {p['cost_sol']:.3f} SOL" for p in self.store.positions(uid)[:8]) or "none"
-        )
         try:
             async with httpx.AsyncClient(timeout=12) as c:
                 r = await c.post(
@@ -364,10 +496,10 @@ class DeskChat:
                     headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
                     json={
                         "model": os.environ.get("XAI_MODEL", "grok-3"),
-                        "max_tokens": 160,
+                        "max_tokens": 120,
                         "messages": [
-                            {"role": "system", "content": "You are Vega, an analyst on DualDesk Paper, a PAPER trading desk (play money unless the user said they switched to Real). Be brief. Use only the desk state given. Never invent prices or market caps. If a figure is missing, say you don't have it."},
-                            {"role": "user", "content": ctx + "\nQuestion: " + text[:400]},
+                            {"role": "system", "content": self._role_prompt(persona)},
+                            {"role": "user", "content": self._ctx(uid) + "\nQuestion: " + text[:400]},
                         ],
                     },
                 )
@@ -379,32 +511,42 @@ class DeskChat:
             log.warning("xai failed")
             return None
 
+    def follow_up(self, uid: int, topic: str | None) -> tuple[str, str] | None:
+        """A second role adds one real, relevant line (they talk to each other). None when there is nothing to add."""
+        counts = getattr(self.engine, "_src_counts", {}).get(uid, {})
+        if topic == "why":
+            silent = [s for s, c in counts.items() if c.get("found", 0) == 0]
+            if silent:
+                return "atlas", f"Silent nodes: {', '.join(silent)}."
+        if topic == "source" and counts:
+            return "flux", "Right now: " + ", ".join(f"{s} {c.get('found', 0)}" for s, c in counts.items()) + " found."
+        return None
+
     async def ask(self, uid: int, text: str) -> list[dict]:
         text = text.strip()[:2000]
         if not text:
             return []
         self.post(uid, "you", text)
+        self._topic = None
         who, reply, mint, sym = self.rule_answer(uid, text)
-        known = reply != "Ask me about your paper balance, open positions, the agent, top movers, or “what is $TICKER”."
-        if not known:
-            llm = await self._xai(uid, text, reply)
+        topic = self._topic
+        if reply == FALLBACK:
+            persona = deskroom.route(text)
+            llm = await self._xai(uid, text, reply, persona)
             if not llm:
-                llm = await self._gemini_chat(uid, text)
+                llm = await self._gemini_chat(uid, text, persona)
             if llm:
-                who, reply, mint, sym = "vega", llm[:500], mint, sym
-        return [self.post(uid, who, reply, mint, sym)]
+                who, reply = persona, deskroom.short(llm)
+        out = [self.post(uid, who, deskroom.short(reply, 300), mint, sym)]
+        fu = self.follow_up(uid, topic)
+        if fu:
+            out.append(self.post(uid, fu[0], fu[1]))
+        return out
 
-    async def _gemini_chat(self, uid: int, text: str) -> str | None:
+    async def _gemini_chat(self, uid: int, text: str, persona: str = "vega") -> str | None:
         if not gemini_has_key():
             return None
-        u = self.store.user(uid)
-        cfg, running = self.engine.cfg(uid)
-        ctx = f"Paper balance {u['balance_sol']:.4f} SOL. Agent {'running' if running else 'stopped'} preset {cfg['preset']}. Open positions: " + (
-            ", ".join(f"{p['symbol']} {p['cost_sol']:.3f} SOL" for p in self.store.positions(uid)[:8]) or "none"
-        )
-        system = ("You are Vega, an analyst on DualDesk Paper, a PAPER trading desk. Be brief. "
-                  "Use only the desk state given. Never invent prices or market caps. "
-                  "Reply as JSON {\"text\":\"...\"}. Desk state: " + ctx)
+        system = (self._role_prompt(persona) + " Reply as JSON {\"text\":\"...\"}. Desk state: " + self._ctx(uid))
         try:
             return await gemini_gate().chat(system, "Question: " + text[:400])
         except Exception:  # noqa: BLE001
