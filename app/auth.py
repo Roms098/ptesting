@@ -24,8 +24,10 @@ from urllib.parse import parse_qsl
 from dotenv import load_dotenv
 from fastapi import HTTPException, Request
 
-# Local secrets live in .env (chmod 600, git-ignored). It wins over inherited shell env on this box.
-load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"), override=True)
+# Local secrets live in .env (chmod 600, git-ignored). Existing process env wins (so tests can
+# set TELEGRAM_BOT_TOKEN= and DESK_SKIP_DOTENV=1 without the file putting a token back).
+if os.environ.get("DESK_SKIP_DOTENV") != "1":
+    load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"), override=False)
 
 # The token verifies Mini App initData and Login Widget hashes. Polling (the live bot) only starts when
 # RUN_BOT=1 AND ALLOWED_TELEGRAM_IDS is set (or ALLOW_PUBLIC_BOT=1), so it never goes live open to everyone.

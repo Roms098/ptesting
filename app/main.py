@@ -16,7 +16,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import auth
+from . import auth, secretslog
+secretslog.install()
 from .auth import BOT_TOKEN, DEV_AUTH, current_user
 from .feeds import Feed, public_token
 from .store import Store, TradeError
@@ -134,6 +135,14 @@ async def lifespan(app: FastAPI):
                 auth.BOT_USERNAME = (await c.get(f"https://api.telegram.org/bot{BOT_TOKEN}/getMe")).json()["result"]["username"]
         except Exception as e:  # noqa: BLE001
             log.warning("getMe failed: %s", type(e).__name__)
+    async def _watch_held():
+        while True:
+            try:
+                feed.watch_mints = set(store.held_mints())
+            except Exception:  # noqa: BLE001
+                log.exception("watch_mints")
+            await asyncio.sleep(10)
+    tasks.append(asyncio.create_task(_watch_held()))
     if auth.bot_may_poll():
         from .bot import start_bot
         bot_obj, task = await start_bot(BOT_TOKEN, store, feed, webapp_url())
@@ -179,7 +188,8 @@ def _slip(u: dict, s: float | None) -> float:
 @app.get("/api/health")
 async def health():
     return {"ok": True, "paper_only": True, "feed": feed.status.get("source"), "updated": feed.status.get("updated"),
-            "sol_usd": feed.sol_usd, "bot": auth.bot_may_poll(), "counts": {k: len(v) for k, v in feed.lists.items()}}
+            "sol_usd": feed.sol_usd, "bot": auth.bot_may_poll(), "counts": {k: len(v) for k, v in feed.lists.items()},
+            "pumpportal": feed.portal.status(), "helius": feed.helius.status()}
 
 
 @app.get("/api/me")

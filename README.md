@@ -11,10 +11,12 @@ transactions. Every trade is simulated against live public prices.
   impact, slippage check and fees), Portfolio (positions, PnL, history, sell/close, reset), Discover (DexScreener
   trending), Agent (rule-based auto paper-buy with TP/SL), and Chat (local notes). Telegram theming, viewport,
   safe areas and BackButton are handled.
-- **Backend** (`app/`, FastAPI + SQLite): per-Telegram-user paper accounts (start 10 SOL), and live feeds from
-  GeckoTerminal (new pools, pump.fun bonding curves with graduation %, PumpSwap migrations, holders and top-10 share)
-  plus DexScreener (socials, prices, trending), with SOL/USD from CoinGecko, pump.fun or DexScreener. If every feed is
-  down, it shows clearly labeled SAMPLE data.
+- **Backend** (`app/`, FastAPI + SQLite): per-Telegram-user paper accounts (start 10 SOL). Live Pulse data comes first
+  from the free PumpPortal websocket (`subscribeNewToken` / `subscribeMigration`; token trades are subscribed only for
+  tokens on screen or in a position, and only if the server allows that stream without a PumpPortal key). DexScreener
+  fills images, socials and backup prices. GeckoTerminal is a cached fallback and is polled lightly so it stops 429-ing.
+  SOL/USD comes from CoinGecko, pump.fun or DexScreener. Optional `HELIUS_API_KEY` adds holder count and top-10 share
+  via Helius's mainnet RPC (skipped if unset). If every feed is down, the desk shows clearly labeled SAMPLE data.
 - **Bot** (`app/bot.py`, plain Bot API over httpx, no aiogram): /start (Open Desk button), /balance, /positions,
   /buy <mint> <sol>, /sell <mint> <pct>, /reset. Pasting a mint shows token info with quick paper-buy buttons. On
   start it sets the chat menu button to the Mini App URL.
@@ -89,3 +91,6 @@ bash install-termux.sh
 | START_SOL | 10 | starting paper balance |
 | GT_CALLS_PER_MIN | 12 | GeckoTerminal request budget |
 | DEV_AUTH | auto | local dev bypass (ignored on Render) |
+| HELIUS_API_KEY | unset | optional; holder count and top-10 share (never logged) |
+| GT_CALLS_PER_MIN | 6 | GeckoTerminal fallback budget |
+| GT_REFRESH_S | 180 | seconds between GeckoTerminal fallback sweeps |

@@ -1,10 +1,12 @@
-"""Live public Solana memecoin feeds (no API keys).
+"""Live public Solana memecoin feeds.
 
 Sources:
-  * GeckoTerminal public API  - new pools, pump.fun bonding-curve pools, PumpSwap pools,
-                                launchpad graduation %, holders / top-10 share.
-  * DexScreener public API    - socials, websites, images, txns, live prices for trades.
-  * CoinGecko / pump.fun      - SOL/USD price (fallback chain).
+  * PumpPortal websocket (wss://pumpportal.fun/api/data, no key) — new tokens, migrations,
+    and (if the free connection allows it) trades on tokens currently on screen or held.
+  * DexScreener public API — socials, images, fallback prices.
+  * GeckoTerminal — cached fallback only, lightly polled, used when PumpPortal is down.
+  * CoinGecko / pump.fun — SOL/USD price.
+  * Optional Helius (HELIUS_API_KEY) — holder count and top-10 share. Skipped if unset.
 If everything is down the feed falls back to clearly labeled SAMPLE data.
 """
 from __future__ import annotations
@@ -19,6 +21,9 @@ from typing import Any
 
 import httpx
 
+from .helius import Helius
+from .pumpportal import PumpPortal
+
 log = logging.getLogger("feeds")
 
 GT = "https://api.geckoterminal.com/api/v2/networks/solana"
@@ -26,8 +31,9 @@ DS = "https://api.dexscreener.com"
 SOL_MINT = "So11111111111111111111111111111111111111112"
 UA = {"User-Agent": "DualDeskPaper/1.0 (paper-trading demo)", "Accept": "application/json"}
 
-FEED_REFRESH_S = 60          # full GeckoTerminal sweep
+FEED_REFRESH_S = int(os.environ.get("GT_REFRESH_S", "180"))  # GeckoTerminal fallback sweep
 HOLDER_ENRICH_S = 12         # one holders lookup every N seconds
+PORTAL_PRICE_FRESH_S = 8     # use PumpPortal trade/create prices younger than this for fills
 FINAL_STRETCH_MIN = 35.0     # bonding % to count as "final stretch"
 
 
@@ -73,7 +79,7 @@ def _iso_ms(s: str | None) -> int | None:
 class Feed:
     def __init__(self):
         self.client = httpx.AsyncClient(timeout=15, headers=UA, follow_redirects=True)
-        self.gt_limit = RateLimiter(int(os.environ.get("GT_CALLS_PER_MIN", "12")))
+        self.gt_limit = RateLimiter(int(os.environ.get("GT_CALLS_PER_MIN", "6")))
         self.tokens: dict[str, dict] = {}       # mint -> token record
         self.lists: dict[str, list[str]] = {"new": [], "stretch": [], "migrated": [], "trending": []}
         self.sol_usd: float = 0.0
@@ -83,6 +89,11 @@ class Feed:
         self.quote_cache: dict[str, tuple[float, dict]] = {}
         self.listeners: list = []               # async callbacks after each refresh
         self._tasks: list[asyncio.Task] = []
+        self.watch_mints: set[str] = set()      # held positions, updated by the app
+        self._last_ds_trend = 0.0
+        self._last_gt_sweep = 0.0
+        self.portal = PumpPortal(self.apply_portal_event)
+        self.helius = Helius()
 
     # ------------------------------------------------------------------ http
     async def gt(self, path: str, params: dict | None = None) -> dict | None:
@@ -213,21 +224,109 @@ class Feed:
                 out.append((m, dex))
         return out
 
+    # ---------------------------------------------------- PumpPortal events
+    def apply_portal_event(self, ev: dict):
+        mint = ev.get("mint")
+        if not mint:
+            return
+        kind = ev.get("_kind") or "other"
+        t = self.tokens.get(mint) or {"mint": mint, "source": "live"}
+        t["source"] = "live"
+        t["seen"] = time.time()
+        if ev.get("symbol"):
+            t["symbol"] = ev["symbol"]
+        if ev.get("name"):
+            t["name"] = ev["name"]
+        if ev.get("bondingCurveKey"):
+            t["curve_pool"] = ev["bondingCurveKey"]
+        if ev.get("uri"):
+            t["metadata_uri"] = ev["uri"]
+        if ev.get("_bonding") is not None:
+            t["bonding"] = ev["_bonding"]
+            t["bonding_est"] = False
+        price_sol = ev.get("_price_sol")
+        if price_sol:
+            t["price_sol"] = price_sol
+            if self.sol_usd:
+                t["price_usd"] = price_sol * self.sol_usd
+            t["price_ts"] = time.time()
+            self.quote_cache[mint] = (time.time(), t)
+        if ev.get("marketCapSol") is not None and self.sol_usd:
+            t["mc_usd"] = float(ev["marketCapSol"]) * self.sol_usd
+        elif t.get("price_usd") and not t.get("mc_usd"):
+            t["mc_usd"] = t["price_usd"] * 1e9
+        if kind == "create":
+            t.setdefault("created_ms", int(time.time() * 1000))
+            t["dex"] = t.get("dex") or "pump-fun"
+            if not t.get("complete"):
+                t["complete"] = False
+        if kind in ("buy", "sell"):
+            t["buys"] = (t.get("buys") or 0) + (1 if kind == "buy" else 0)
+            t["sells"] = (t.get("sells") or 0) + (1 if kind == "sell" else 0)
+            if ev.get("solAmount") and self.sol_usd:
+                t["vol_usd"] = (t.get("vol_usd") or 0) + float(ev["solAmount"]) * self.sol_usd
+        if kind == "migrate":
+            t["complete"] = True
+            t["bonding"] = 100.0
+            t["migrated_ms"] = int(time.time() * 1000)
+            t["dex"] = t.get("dex") or "pumpswap"
+        self.tokens[mint] = t
+        self._rebuild_lists()
+        self.status.update(source="live", updated=time.time(),
+                           pumpportal=self.portal.status(), helius=self.helius.status())
+
+    def _rebuild_lists(self):
+        now = time.time() * 1000
+        new, stretch, migrated = [], [], []
+        for m, t in self.tokens.items():
+            if t.get("source") == "sample":
+                continue
+            if t.get("complete"):
+                if now - (t.get("migrated_ms") or t.get("created_ms") or now) < 6 * 3600 * 1000:
+                    migrated.append(m)
+            elif (t.get("bonding") or 0) >= FINAL_STRETCH_MIN:
+                stretch.append(m)
+            elif t.get("created_ms") and now - t["created_ms"] < 60 * 60e3:
+                new.append(m)
+        new.sort(key=lambda m: -(self.tokens[m].get("created_ms") or 0))
+        stretch.sort(key=lambda m: -(self.tokens[m].get("bonding") or 0))
+        migrated.sort(key=lambda m: -(self.tokens[m].get("migrated_ms") or self.tokens[m].get("created_ms") or 0))
+        self.lists["new"] = new[:60]
+        self.lists["stretch"] = stretch[:60]
+        self.lists["migrated"] = migrated[:60]
+
     # ------------------------------------------------------------ refresh
-    async def refresh(self):
+    async def refresh(self, force_gt: bool = False):
         await self.refresh_sol()
+        portal_live = self.portal.healthy and any(self.lists[k] for k in ("new", "stretch", "migrated"))
+        if portal_live and not force_gt:
+            if time.time() - self._last_ds_trend > 180:
+                try:
+                    self.lists["trending"] = await self._ds_trending()
+                except Exception as e:  # noqa: BLE001
+                    self._err(f"trending: {e}")
+                self._last_ds_trend = time.time()
+            self._rebuild_lists()
+            self.status.update(source="live", updated=time.time(),
+                               pumpportal=self.portal.status(), helius=self.helius.status())
+            self._gc()
+            return
+
         newp: list[tuple[str, str]] = []
-        for page in (1, 2):
+        for page in (1,):
             newp += await self._pools("/new_pools", {"page": page})
         curve = await self._pools("/dexes/pump-fun/pools", {"sort": "h24_tx_count_desc"})
         swaps = await self._pools("/dexes/pumpswap/pools", {"sort": "h24_tx_count_desc"})
         trend_mints = await self._ds_trending()
+        self._last_ds_trend = time.time()
+        self._last_gt_sweep = time.time()
 
-        live = bool(newp or curve or swaps)
+        live = bool(newp or curve or swaps) or any(self.lists[k] for k in ("new", "stretch", "migrated"))
         if not live:
             if not any(self.lists.values()):
                 self._load_samples()
-            self.status.update(source=self.status.get("source", "sample"), updated=time.time())
+            self.status.update(source=self.status.get("source", "sample"), updated=time.time(),
+                               pumpportal=self.portal.status(), helius=self.helius.status())
             return
 
         pump_mints = list(dict.fromkeys(m for m, d in newp + curve + swaps if m.endswith("pump") or d == "pump-fun"))
@@ -254,13 +353,10 @@ class Feed:
                     if m.endswith("pump") or self.tokens[m].get("complete")]
         migrated.sort(key=lambda m: -(self.tokens[m].get("migrated_ms") or self.tokens[m].get("created_ms") or 0))
 
-        self.lists = {
-            "new": new_list[:60],
-            "stretch": stretch[:60],
-            "migrated": migrated[:60],
-            "trending": list(dict.fromkeys(trend_mints))[:40],
-        }
-        self.status.update(source="live", updated=time.time())
+        self._rebuild_lists()
+        self.lists["trending"] = list(dict.fromkeys(trend_mints))[:40]
+        self.status.update(source="live", updated=time.time(),
+                           pumpportal=self.portal.status(), helius=self.helius.status())
         self._gc()
         for cb in self.listeners:
             try:
@@ -368,6 +464,15 @@ class Feed:
         for m in order:
             if now - self.holders_checked.get(m, 0) > 180:
                 self.holders_checked[m] = now
+                if self.helius.enabled:
+                    info = await self.helius.holders(m)
+                    if info:
+                        t = self.tokens.setdefault(m, {"mint": m})
+                        if info.get("holders") is not None:
+                            t["holders"] = info["holders"]
+                        if info.get("top10") is not None:
+                            t["top10"] = info["top10"]
+                        return
                 await self.token_info(m)
                 return
 
@@ -407,10 +512,18 @@ class Feed:
     # ------------------------------------------------ quotes for trades
     async def quote(self, mint: str, max_age: float = 5.0) -> dict | None:
         """Fresh price for a mint. Returns token record with price_usd/price_sol/liq_usd."""
+        t = self.tokens.get(mint) or {"mint": mint}
+        pts = t.get("price_ts") or 0
+        if t.get("price_sol") and time.time() - pts < max(max_age, PORTAL_PRICE_FRESH_S):
+            if self.sol_usd and t.get("price_sol"):
+                t["price_usd"] = t["price_sol"] * self.sol_usd
+            elif t.get("price_usd") and self.sol_usd:
+                t["price_sol"] = t["price_usd"] / max(self.sol_usd, 1e-9)
+            self.quote_cache[mint] = (time.time(), t)
+            return t
         hit = self.quote_cache.get(mint)
         if hit and time.time() - hit[0] < max_age:
             return hit[1]
-        t = self.tokens.get(mint) or {"mint": mint}
         pairs = await self.ds_tokens([mint])
         if pairs:
             p = max(pairs, key=lambda p: (p.get("liquidity") or {}).get("usd", 0))
@@ -442,6 +555,10 @@ class Feed:
         out: dict[str, float] = {}
         stale = []
         for m in mints:
+            t = self.tokens.get(m)
+            if t and t.get("price_usd") and time.time() - (t.get("price_ts") or 0) < PORTAL_PRICE_FRESH_S:
+                out[m] = t["price_usd"]
+                continue
             hit = self.quote_cache.get(m)
             if hit and time.time() - hit[0] < 10 and hit[1].get("price_usd"):
                 out[m] = hit[1]["price_usd"]
@@ -501,9 +618,10 @@ class Feed:
             except Exception as e:  # noqa: BLE001
                 log.exception("refresh failed")
                 self._err(f"refresh: {e}")
-                if not any(self.lists.values()):
+                if not any(self.lists.values()) and not self.portal.connected:
                     self._load_samples()
-            await asyncio.sleep(FEED_REFRESH_S)
+            # When PumpPortal is healthy we still tick (SOL price, light trending) but skip the heavy GT path.
+            await asyncio.sleep(20 if self.portal.healthy else FEED_REFRESH_S)
 
     async def _holder_loop(self):
         await asyncio.sleep(8)
@@ -515,12 +633,46 @@ class Feed:
                 self._err(f"holders: {e}")
             await asyncio.sleep(HOLDER_ENRICH_S)
 
+    async def _trade_sub_loop(self):
+        await asyncio.sleep(5)
+        while True:
+            wanted = (self.lists.get("new", [])[:20] + self.lists.get("stretch", [])[:20]
+                      + self.lists.get("migrated", [])[:12] + list(self.watch_mints))
+            try:
+                await self.portal.set_trade_mints(wanted)
+            except Exception as e:  # noqa: BLE001
+                self._err(f"trade subs: {e}")
+            await asyncio.sleep(8)
+
+    async def _light_enrich_loop(self):
+        await asyncio.sleep(12)
+        while True:
+            try:
+                need = []
+                for m in self.lists.get("new", [])[:25] + self.lists.get("stretch", [])[:15] + self.lists.get("migrated", [])[:10]:
+                    t = self.tokens.get(m) or {}
+                    if not t.get("image") or time.time() - (t.get("price_ts") or 0) > 30:
+                        need.append(m)
+                if need:
+                    await self._dexscreener_enrich(need[:30])
+            except Exception as e:  # noqa: BLE001
+                self._err(f"light enrich: {e}")
+            await asyncio.sleep(25)
+
     def start(self):
-        self._tasks = [asyncio.create_task(self._feed_loop()), asyncio.create_task(self._holder_loop())]
+        self.portal.start()
+        self._tasks = [
+            asyncio.create_task(self._feed_loop()),
+            asyncio.create_task(self._holder_loop()),
+            asyncio.create_task(self._trade_sub_loop()),
+            asyncio.create_task(self._light_enrich_loop()),
+        ]
 
     async def stop(self):
         for t in self._tasks:
             t.cancel()
+        await self.portal.stop()
+        await self.helius.close()
         await self.client.aclose()
 
 

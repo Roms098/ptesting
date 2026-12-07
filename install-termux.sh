@@ -14,7 +14,7 @@ command -v python3 >/dev/null || { echo "python3 missing: pkg install python" >&
 [ -x .venv/bin/python ] || python3 -m venv .venv
 PY=.venv/bin/python
 pipi() { "$PY" -m pip install --disable-pip-version-check -q "$@"; }
-check() { "$PY" -c 'import fastapi, uvicorn, httpx, dotenv, multipart, pydantic_core' 2>/dev/null; }
+check() { "$PY" -c 'import fastapi, uvicorn, httpx, dotenv, multipart, pydantic_core, websockets' 2>/dev/null; }
 
 echo "Installing Python packages (pure Python + a prebuilt pydantic-core wheel)..."
 if ! check; then

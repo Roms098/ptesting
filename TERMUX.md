@@ -57,3 +57,13 @@ BotFather `/setdomain` set to the tunnel host, which changes each restart, so th
 
 Options in `.env`: `PORT`, `GT_CALLS_PER_MIN` (GeckoTerminal budget, default 12), `START_SOL`,
 `NO_TUNNEL=1` with your own `WEBAPP_URL`, `ACCESS_PASSWORD` (browser login when no bot token is set).
+
+## Optional Helius holders
+
+Add to `.env` (never commit this file):
+
+```
+HELIUS_API_KEY=your_key_here
+```
+
+Restart `./start.sh`. When unset, holder lookups are simply skipped (or taken slowly from GeckoTerminal).

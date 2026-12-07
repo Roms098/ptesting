@@ -228,6 +228,10 @@ class Store:
             return [dict(r) for r in self.db.execute(
                 "SELECT * FROM trades WHERE user_id=? ORDER BY id DESC LIMIT ?", (uid, limit))]
 
+    def held_mints(self) -> list[str]:
+        with self.lock:
+            return [r[0] for r in self.db.execute("SELECT DISTINCT mint FROM positions")]
+
     def realized(self, uid: int) -> float:
         with self.lock:
             r = self.db.execute("SELECT COALESCE(SUM(pnl_sol),0) s FROM trades WHERE user_id=? AND side='sell'", (uid,)).fetchone()
