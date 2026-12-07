@@ -233,3 +233,14 @@ def test_search_prompt_sets_sources():
         cfg = eng.save_cfg(5, {**cfg, "sources": ["new"]})   # prompt unchanged: manual chips win
         assert cfg["sources"] == ["new"]
         store.db.close()
+
+
+def test_sniper_and_aggressive_presets():
+    from app.agent import PRESETS, default_cfg, sanitize
+    for k in ("sniper", "aggressive"):
+        c = sanitize(default_cfg(k))
+        assert c["preset"] == k and c["sources"] and c["budget_sol"] == 5.0 and c["day_loss_pct"] == 20
+        assert c["rug_filter"] is True                       # safety defaults stay on
+        assert c["size"] * c["max_open"] <= c["budget_sol"]   # never plans past its own budget
+    assert PRESETS["sniper"]["sources"] == ["new", "whale"]
+    assert "volume" in PRESETS["aggressive"]["sources"]

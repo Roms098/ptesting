@@ -57,6 +57,20 @@ PRESETS = {
                 "min_buy_ratio": 58, "chg_m5_min": 0, "chg_m5_max": 60, "min_age_s": 60, "max_age_min": 240,
                 "max_top10": 30, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
                 "require_socials": False, **_SAFE},
+    # Sniper: first seconds/minutes of a launch, plus big-buy confirmation. Small size, many tries, quick exits.
+    "sniper": {"sources": ["new", "whale"], "size": 0.1, "max_open": 6, "tp1": 40, "tp1_sell": 60, "tp2": 120,
+               "sl": 20, "trail": 18, "max_hold_min": 5, "min_score": 58, "cooldown_s": 4,
+               "mc_min": 4000, "mc_max": 40000, "liq_min": 5000, "min_holders": 0, "min_vol_m5": 500,
+               "min_buy_ratio": 58, "chg_m5_min": 0, "chg_m5_max": 300, "min_age_s": 3, "max_age_min": 6,
+               "max_top10": 40, "max_dev": 10, "max_snipers": 20, "max_insiders": 20, "max_bundlers": 24,
+               "require_socials": False, **_SAFE},
+    # Aggressive: more sources, bigger size, looser filters, wider stops. Higher variance; budget and day-loss limits still apply.
+    "aggressive": {"sources": ["new", "stretch", "whale", "volume"], "size": 0.3, "max_open": 6, "tp1": 50,
+                   "tp1_sell": 40, "tp2": 200, "sl": 30, "trail": 25, "max_hold_min": 15, "min_score": 55,
+                   "cooldown_s": 5, "mc_min": 5000, "mc_max": 500000, "liq_min": 8000, "min_holders": 30,
+                   "min_vol_m5": 1500, "min_buy_ratio": 52, "chg_m5_min": -10, "chg_m5_max": 300, "min_age_s": 10,
+                   "max_age_min": 120, "max_top10": 40, "max_dev": 10, "max_snipers": 18, "max_insiders": 20,
+                   "max_bundlers": 24, "require_socials": False, **_SAFE},
 }
 COMMON = {"prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False}
 INT_KEYS = {"max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s"}
