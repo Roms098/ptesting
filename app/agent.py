@@ -77,9 +77,10 @@ PRESETS = {
                    "min_vol_m5": 1500, "min_buy_ratio": 52, "chg_m5_min": -10, "chg_m5_max": 150, "min_age_s": 10,
                    "confirm_s": 30, "max_run_pct": 40, "max_drop_pct": 15,
                    "max_age_min": 120, "max_top10": 40, "max_dev": 10, "max_snipers": 18, "max_insiders": 20,
-                   "max_bundlers": 24, "require_socials": False, **_SAFE},
+                   "max_bundlers": 24, "require_socials": False, **_SAFE,
+                   "take_profit_usd": 4.5, "reentry": True, "reentry_cooldown_s": 30},
 }
-COMMON = {"prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False}
+COMMON = {"take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False}
 INT_KEYS = {"confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s"}
 NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
@@ -87,7 +88,7 @@ NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_s
             "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
             "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
-            "max_bundlers": (0, 100), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
+            "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
 
 
 SOURCES = ("new", "stretch", "migrated", "smart", "trending", "whale", "volume", "liquidity", "social")
@@ -185,7 +186,7 @@ def compute_signals(tokens: dict, now: float | None = None) -> dict[str, dict[st
 
 
 def default_cfg(preset: str = "early") -> dict:
-    return {"preset": preset, **json.loads(json.dumps(PRESETS[preset])), **COMMON}
+    return {"preset": preset, **COMMON, **json.loads(json.dumps(PRESETS[preset]))}
 
 
 def sanitize(cfg: dict) -> dict:
@@ -489,7 +490,7 @@ class AgentEngine:
             self.store.db.execute("DELETE FROM agent_log WHERE user_id=? AND id NOT IN "
                                   "(SELECT id FROM agent_log WHERE user_id=? ORDER BY id DESC LIMIT 300)", (uid, uid))
             self.store.db.commit()
-        if self.notifier and kind in ("enter", "tp1", "tp2", "sl", "trail", "timeout", "stop", "rug"):
+        if self.notifier and kind in ("enter", "tp1", "tp2", "tpusd", "sl", "trail", "timeout", "stop", "rug"):
             try:
                 asyncio.get_running_loop().create_task(self.notifier(uid, f"🤖 Paper agent: {msg}"))
             except RuntimeError:
@@ -726,8 +727,11 @@ class AgentEngine:
                         self.store.db.execute("UPDATE agent_pos SET peak_usd=? WHERE user_id=? AND mint=?", (peak, uid, m))
                         self.store.db.commit()
                 chg = (px / a["entry_usd"] - 1) * 100
+                usd_gain = p["tokens"] * px - p["cost_sol"] * (self.feed.sol_usd or 0)
                 if chg >= cfg["tp2"]:
                     await self._sell(uid, m, sym, 100, "tp2", f"TP2 +{chg:.0f}%")
+                elif cfg.get("take_profit_usd") and usd_gain >= cfg["take_profit_usd"]:
+                    await self._sell(uid, m, sym, 100, "tpusd", f"Take profit ${usd_gain:.2f} ({chg:+.0f}%)")
                 elif chg <= -cfg["sl"]:
                     await self._sell(uid, m, sym, 100, "sl", f"Stop loss {chg:.0f}%")
                 elif not a["tp1_done"] and chg >= cfg["tp1"]:

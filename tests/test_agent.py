@@ -300,3 +300,10 @@ def test_entry_watch_waits_then_confirms_and_restarts_on_spike():
     w2, st, why = watch_update(w2, 1.0, False, cfg, 30.0)
     w2, st, why = watch_update(w2, 1.0, False, cfg, 60.0)
     assert st == "wait" and "stats" in why     # never buys blind
+
+
+def test_aggressive_takes_usd_profit_and_reenters():
+    from app.agent import default_cfg, sanitize
+    c = sanitize(default_cfg("aggressive"))
+    assert c["take_profit_usd"] == 4.5 and c["reentry"] is True and c["reentry_cooldown_s"] == 30
+    assert sanitize(default_cfg("early"))["take_profit_usd"] == 0

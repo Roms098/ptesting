@@ -147,7 +147,7 @@
       field("size", "Size (SOL)", "per entry") + field("max_open", "Max positions", "open at once", "1") +
       field("tp1", "TP1 %", "first take profit") + field("tp1_sell", "TP1 sell %", "of the bag at TP1") +
       field("tp2", "TP2 %", "sell the rest") + field("sl", "Stop loss %", "from entry") +
-      field("trail", "Trailing %", "off peak, after TP1") + field("max_hold_min", "Max hold (min)", "then exit", "1") +
+      field("take_profit_usd", "Take profit ($)", "sell all at this USD gain, 0 = off") + field("trail", "Trailing %", "off peak, after TP1") + field("max_hold_min", "Max hold (min)", "then exit", "1") +
       field("min_score", "Min score", "0–100", "1") + field("cooldown_s", "Cooldown (s)", "between entries", "1") +
       field("reentry_cooldown_s", "Re-entry cooldown (s)", "after a winning close", "1") +
       field("confirm_s", "Watch before buy (s)", "must hold filters this long, 0 = off", "1") + field("max_run_pct", "Max run while watched %", "spiked = restart") + field("max_drop_pct", "Max drop from high %", "dumping = restart") +
