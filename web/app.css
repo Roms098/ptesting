@@ -877,3 +877,4 @@ body.real-mode #pfStats { display: none; }
 
 .btn.ghost { background: none; color: var(--faint); border-color: var(--line); }
 .pos-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.ag-ai { margin: 8px 0 0; font-size: 12px; color: var(--faint); } .ag-muted { color: var(--faint); font-weight: 500; }

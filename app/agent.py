@@ -14,6 +14,7 @@ from datetime import datetime
 
 from .store import Store, TradeError
 from .rugfilter import RugFilter
+from .gemini import gate as gemini_gate
 
 log = logging.getLogger("agent")
 
@@ -41,7 +42,7 @@ PRESETS = {
                  "mc_min": 6000, "mc_max": 150000, "liq_min": 0, "max_top10": 35, "max_dev": 8,
                  "max_age_min": 0, "require_socials": False},
 }
-COMMON = {"ask_before": False, "budget_sol": 5.0, "day_loss_pct": 20, "rug_filter": True}
+COMMON = {"ask_before": False, "budget_sol": 5.0, "day_loss_pct": 20, "rug_filter": True, "ai_gate": False}
 NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
             "cooldown_s": (0, 3600), "mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12),
@@ -64,7 +65,7 @@ def sanitize(cfg: dict) -> dict:
                 continue
             v = max(lo, min(hi, v))
             out[k] = int(v) if k in ("max_open", "max_hold_min", "cooldown_s", "min_score") else round(v, 6)
-        elif k in ("ask_before", "require_socials", "rug_filter"):
+        elif k in ("ask_before", "require_socials", "rug_filter", "ai_gate"):
             out[k] = bool(v)
         elif k == "sources":
             s = [x for x in (v or []) if x in ("new", "stretch", "migrated")]
@@ -182,6 +183,7 @@ class AgentEngine:
         self._last_scan_log: dict[int, float] = {}
         self._fail: dict[tuple, int] = {}
         self.rugs = RugFilter()
+        self.gemini = gemini_gate()
         self._task: asyncio.Task | None = None
         with store.lock:
             store.db.executescript("""
@@ -315,7 +317,8 @@ class AgentEngine:
                           "win_rate": cs["win_rate"], "closed": cs["closed"], "open": len(pos), "max_open": cfg["max_open"],
                           "deployed_sol": sum(p["cost_sol"] for p in pos), "budget_sol": cfg["budget_sol"],
                           "day_pnl_sol": self.day_pnl(uid), "day_limit_sol": cfg["budget_sol"] * cfg["day_loss_pct"] / 100},
-                "sol_usd": self.feed.sol_usd, "feed": self.feed.status.get("source")}
+                "sol_usd": self.feed.sol_usd, "feed": self.feed.status.get("source"),
+                "ai": self.gemini.status(bool(cfg.get("ai_gate")))}
 
     # ------------------------------------------------------------ loop
     def _clear_pos(self, uid, mint):
@@ -356,6 +359,17 @@ class AgentEngine:
         if pct >= 99.999:
             self._clear_pos(uid, mint)
         return True
+
+    def _ai_payload(self, c, tok, cfg):
+        t = tok or {}
+        return {"mint": c.get("mint"), "symbol": c.get("symbol"), "score": c.get("score"),
+                "mc_usd": t.get("mc_usd") or c.get("mc_usd"), "liq_usd": t.get("liq_usd"),
+                "age_min": _age_min(t) or _age_min(c), "chg_m5": t.get("chg_m5"), "chg_h1": t.get("chg_h1"),
+                "vol_usd": t.get("vol_usd") or t.get("vol_h1"), "holders": t.get("holders"),
+                "top10": t.get("top10"), "dev_pct": t.get("dev_pct"), "dex": t.get("dex") or c.get("dex"),
+                "mint_auth": t.get("mint_auth"), "freeze_auth": t.get("freeze_auth"), "rugcheck": t.get("rug_ok"),
+                "strategy": {"preset": cfg.get("preset"), "min_score": cfg.get("min_score"),
+                             "tp1": cfg.get("tp1"), "tp2": cfg.get("tp2"), "sl": cfg.get("sl")}}
 
     async def tick_user(self, uid: int):
         cfg, running = self.cfg(uid)
@@ -450,6 +464,15 @@ class AgentEngine:
                 self.log(uid, "skip", f"{c['symbol']} passes (score {c['score']}), but 'Ask before each entry' is on")
                 self.store.agent_seen(uid, m)
                 return
+            if cfg.get("ai_gate") and self.gemini.has_key:
+                ai = await self.gemini.decide_entry(self._ai_payload(c, tok, cfg), client=getattr(self, "_gemini_client", None))
+                if ai and ai.get("quota_log"):
+                    self.log(uid, "skip", f"AI quota reached, using rules only until {ai['quota_log']}")
+                if ai and ai.get("decision") == "SKIP":
+                    self.log(uid, "skip", f"AI SKIP {c['symbol']}: {ai.get('reason') or 'no reason'}")
+                    continue
+                if ai and ai.get("decision") == "BUY":
+                    self.log(uid, "enter", f"AI BUY {c['symbol']} ({ai.get('confidence') or 0}): {ai.get('reason') or 'ok'}")
             self.store.agent_seen(uid, m)
             try:
                 r = self.store.buy(uid, tok, cfg["size"], SLIPPAGE, self.feed.sol_usd, source="agent")

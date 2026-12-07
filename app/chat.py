@@ -12,6 +12,8 @@ import time
 
 import httpx
 
+from .gemini import gate as gemini_gate, has_key as gemini_has_key
+
 log = logging.getLogger("chat")
 TICK_S = 8
 KEEP = 200
@@ -293,6 +295,25 @@ class DeskChat:
         known = reply != "Ask me about your paper balance, open positions, the agent, top movers, or “what is $TICKER”."
         if not known:
             llm = await self._xai(uid, text, reply)
+            if not llm:
+                llm = await self._gemini_chat(uid, text)
             if llm:
                 who, reply, mint, sym = "vega", llm[:500], mint, sym
         return [self.post(uid, who, reply, mint, sym)]
+
+    async def _gemini_chat(self, uid: int, text: str) -> str | None:
+        if not gemini_has_key():
+            return None
+        u = self.store.user(uid)
+        cfg, running = self.engine.cfg(uid)
+        ctx = f"Paper balance {u['balance_sol']:.4f} SOL. Agent {'running' if running else 'stopped'} preset {cfg['preset']}. Open positions: " + (
+            ", ".join(f"{p['symbol']} {p['cost_sol']:.3f} SOL" for p in self.store.positions(uid)[:8]) or "none"
+        )
+        system = ("You are Vega, an analyst on DualDesk Paper, a PAPER trading desk. Be brief. "
+                  "Use only the desk state given. Never invent prices or market caps. "
+                  "Reply as JSON {\"text\":\"...\"}. Desk state: " + ctx)
+        try:
+            return await gemini_gate().chat(system, "Question: " + text[:400])
+        except Exception:  # noqa: BLE001
+            log.warning("gemini chat failed")
+            return None

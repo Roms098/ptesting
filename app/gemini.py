@@ -1,0 +1,189 @@
+"""Google Gemini REST helper for the paper agent AI gate and Chat. The API key is never logged."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from datetime import datetime, timedelta, timezone
+
+import httpx
+
+log = logging.getLogger("gemini")
+CACHE_S = 600
+MAX_PER_MIN = 10
+TIMEOUT_S = 6.0
+DEFAULT_MODEL = "gemini-2.0-flash"
+API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+_gate = None
+
+
+def has_key() -> bool:
+    return bool((os.environ.get("GEMINI_API_KEY") or "").strip())
+
+
+def model_name() -> str:
+    return (os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+
+
+def gate() -> "GeminiGate":
+    global _gate
+    if _gate is None:
+        _gate = GeminiGate()
+    return _gate
+
+
+def _endpoint() -> str:
+    return os.environ.get("GEMINI_API_URL") or API.format(model=model_name())
+
+
+class GeminiGate:
+    def __init__(self):
+        self._cache: dict[str, tuple[float, dict]] = {}
+        self._calls: list[float] = []
+        self.quota_until: float = 0.0
+        self._quota_logged = False
+
+    @property
+    def has_key(self) -> bool:
+        return has_key()
+
+    def quota_blocked(self) -> bool:
+        return time.time() < self.quota_until
+
+    def status(self, enabled: bool) -> dict:
+        if not enabled:
+            st = "off"
+        elif not self.has_key:
+            st = "nokey"
+        elif self.quota_blocked():
+            st = "quota"
+        else:
+            st = "active"
+        return {"status": st, "has_key": self.has_key, "quota_until": self.quota_until if self.quota_blocked() else None,
+                "model": model_name()}
+
+    def _rate_ok(self) -> bool:
+        now = time.time()
+        self._calls = [t for t in self._calls if now - t < 60]
+        return len(self._calls) < MAX_PER_MIN
+
+    def _mark_quota(self, retry_after: str | None, body: str) -> str:
+        now = time.time()
+        until = now + 600
+        low = (body or "").lower()
+        if any(w in low for w in ("daily", "per day", "perday", "day quota")):
+            nxt = (datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+                   + timedelta(days=1))
+            until = nxt.timestamp()
+        elif retry_after:
+            try:
+                until = now + max(1, int(float(retry_after)))
+            except (TypeError, ValueError):
+                try:
+                    until = datetime.strptime(retry_after, "%a, %d %b %Y %H:%M:%S %Z").replace(tzinfo=timezone.utc).timestamp()
+                except ValueError:
+                    pass
+        self.quota_until = until
+        hh = datetime.fromtimestamp(until).strftime("%H:%M")
+        if not self._quota_logged:
+            self._quota_logged = True
+            return hh
+        return ""
+
+    def clear_quota_if_expired(self):
+        if self.quota_until and time.time() >= self.quota_until:
+            self.quota_until = 0
+            self._quota_logged = False
+
+    async def generate(self, prompt: str, client: httpx.AsyncClient | None = None, max_tokens: int = 160) -> tuple[str | None, str | None]:
+        """Return (text, quota_hhmm_if_first_exhaustion). Never raises. Never logs the key."""
+        self.clear_quota_if_expired()
+        if not self.has_key:
+            return None, None
+        if self.quota_blocked() or not self._rate_ok():
+            return None, None
+        key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+        body = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.2, "maxOutputTokens": max_tokens, "responseMimeType": "application/json"},
+        }
+        own = client is None
+        if own:
+            client = httpx.AsyncClient(timeout=TIMEOUT_S)
+        try:
+            self._calls.append(time.time())
+            r = await client.post(_endpoint(), headers={"x-goog-api-key": key, "Content-Type": "application/json"}, json=body)
+            if r.status_code == 429 or "RESOURCE_EXHAUSTED" in (r.text or ""):
+                hh = self._mark_quota(r.headers.get("Retry-After") or r.headers.get("retry-after"), r.text or "")
+                return None, hh
+            if r.status_code != 200:
+                log.warning("gemini http %s", r.status_code)
+                return None, None
+            data = r.json()
+            err = (data.get("error") or {})
+            if str(err.get("status") or "") == "RESOURCE_EXHAUSTED" or "quota" in str(err.get("message") or "").lower():
+                hh = self._mark_quota(None, str(err.get("message") or ""))
+                return None, hh
+            parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+            text = "".join(p.get("text") or "" for p in parts).strip()
+            return text or None, None
+        except Exception:  # noqa: BLE001
+            log.warning("gemini failed")
+            return None, None
+        finally:
+            if own:
+                await client.aclose()
+
+    async def decide_entry(self, payload: dict, client: httpx.AsyncClient | None = None) -> dict | None:
+        """Cached {decision, confidence, reason} or None (caller should fail open)."""
+        mint = payload.get("mint") or ""
+        hit = self._cache.get(mint)
+        if hit and time.time() - hit[0] < CACHE_S:
+            return hit[1]
+        prompt = (
+            "You are an entry gate for a PAPER Solana memecoin desk. Use only these stats; never invent numbers. "
+            "Reply with strict JSON only: {\"decision\":\"BUY\" or \"SKIP\",\"confidence\":0-100,\"reason\":\"<15 words\"}. "
+            "BUY only if the setup looks acceptable for this strategy.\n"
+            + json.dumps(payload, default=str)[:2000]
+        )
+        text, quota_hh = await self.generate(prompt, client=client, max_tokens=120)
+        out: dict = {"quota_log": quota_hh}
+        if not text:
+            return out if quota_hh else None
+        m = re.search(r"\{.*\}", text, re.S)
+        if not m:
+            return None
+        try:
+            data = json.loads(m.group(0))
+        except json.JSONDecodeError:
+            return None
+        dec = str(data.get("decision") or "").upper()
+        if dec not in ("BUY", "SKIP"):
+            return None
+        try:
+            conf = int(data.get("confidence") or 0)
+        except (TypeError, ValueError):
+            conf = 0
+        reason = " ".join(str(data.get("reason") or "").split())[:120]
+        out.update({"decision": dec, "confidence": max(0, min(100, conf)), "reason": reason or dec})
+        if mint:
+            self._cache[mint] = (time.time(), {k: out[k] for k in ("decision", "confidence", "reason")})
+        return out
+
+    async def chat(self, system: str, question: str, client: httpx.AsyncClient | None = None) -> str | None:
+        text, _ = await self.generate(system + "\n\n" + question, client=client, max_tokens=200)
+        if not text:
+            return None
+        # might be JSON-forced; accept raw or a text field
+        try:
+            data = json.loads(re.search(r"\{.*\}", text, re.S).group(0))  # type: ignore[union-attr]
+            if isinstance(data, dict) and data.get("text"):
+                return str(data["text"])[:500]
+            if isinstance(data, dict) and data.get("reason"):
+                return str(data.get("reason"))[:500]
+        except Exception:  # noqa: BLE001
+            pass
+        return text[:500]
