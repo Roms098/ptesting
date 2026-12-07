@@ -139,7 +139,9 @@
       field("tp2", "TP2 %", "sell the rest") + field("sl", "Stop loss %", "from entry") +
       field("trail", "Trailing %", "off peak, after TP1") + field("max_hold_min", "Max hold (min)", "then exit", "1") +
       field("min_score", "Min score", "0–100", "1") + field("cooldown_s", "Cooldown (s)", "between entries", "1") +
-      '</div><div class="ag-toggle" style="margin-top:10px"><span>Ask before each entry</span><input type="checkbox" data-b="ask_before"' + (c.ask_before ? " checked" : "") + "></div></div>";
+      field("reentry_cooldown_s", "Re-entry cooldown (s)", "after a winning close", "1") +
+      '</div><div class="ag-toggle" style="margin-top:10px"><span>Ask before each entry</span><input type="checkbox" data-b="ask_before"' + (c.ask_before ? " checked" : "") + "></div>" +
+      '<div class="ag-toggle" style="margin-top:8px"><span>Re-entry</span><input type="checkbox" data-b="reentry"' + (c.reentry ? " checked" : "") + "></div></div>";
     var mf = '<details class="ag-card"><summary>Market filters</summary><div class="ag-fields">' +
       field("mc_min", "Min MC ($)", "0 = off") + field("mc_max", "Max MC ($)", "0 = off") +
       field("liq_min", "Min liquidity ($)", "0 = off") + field("min_holders", "Min holders", "0 = off", "1") +

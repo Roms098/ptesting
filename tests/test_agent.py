@@ -123,7 +123,57 @@ def test_writeoff_manual():
         print("PASS test_writeoff_manual")
         store.db.close()
 
+def test_reentry_winners_only():
+    """Re-entry (opt-in) allows a second buy only after a winning close and cooldown; losses and RUGs stay blocked."""
+    async def run():
+        with tempfile.TemporaryDirectory() as d:
+            store, feed = Store(os.path.join(d, "t.db")), FakeFeed()
+            uid = 9
+            store.user(uid)
+            eng = AgentEngine(store, feed)
+            eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
+            eng.save_cfg(uid, {"preset": "early", "reentry": True, "reentry_cooldown_s": 0, "cooldown_s": 0})
+            eng.set_running(uid, True)
+            await eng.tick()
+            assert store.positions(uid), eng.logs(uid)
+            feed.set_price(0.00001 * 3.0)
+            await eng.tick()
+            # cooldown 0: a winner may re-enter on the same tick as the close
+            if not store.positions(uid):
+                feed.set_price(0.00001)
+                await eng.tick()
+            assert len(store.positions(uid)) == 1, eng.logs(uid)
+            assert any("Re-entry: MOCK" in l["msg"] and "last trade" in l["msg"] and "+" in l["msg"] for l in eng.logs(uid)), eng.logs(uid)
+            # close at a loss (well under SL) — losers stay blocked, even with cooldown 0
+            px = feed.tokens[MINT]["price_usd"]
+            feed.set_price(px * 0.4)
+            await eng.tick()
+            assert not store.positions(uid), eng.logs(uid)
+            n = len([l for l in eng.logs(uid) if "Re-entry:" in l["msg"]])
+            await eng.tick()
+            assert not store.positions(uid), eng.logs(uid)
+            assert len([l for l in eng.logs(uid) if "Re-entry:" in l["msg"]]) == n
+            # RUG stays blocked even with re-entry on (fresh mint-less: use write_off path after a new token? same mint already lost)
+            # default OFF does not re-enter: already covered by one_entry test. Cooldown not elapsed:
+            store2, feed2 = Store(os.path.join(d, "t2.db")), FakeFeed()
+            store2.user(11)
+            eng2 = AgentEngine(store2, feed2)
+            eng2.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
+            eng2.save_cfg(11, {"preset": "early", "reentry": True, "reentry_cooldown_s": 120, "cooldown_s": 0})
+            eng2.set_running(11, True)
+            await eng2.tick()
+            feed2.set_price(0.00001 * 3.0)
+            await eng2.tick()
+            assert not store2.positions(11)
+            await eng2.tick()
+            assert not store2.positions(11), eng2.logs(11)  # still in 120s cooldown
+            print("PASS test_reentry_winners_only")
+            store.db.close()
+            store2.db.close()
+    asyncio.run(run())
+
 if __name__ == "__main__":
     test_agent_one_entry_one_exit()
     test_agent_rugs_on_drained_liquidity()
     test_writeoff_manual()
+    test_reentry_winners_only()

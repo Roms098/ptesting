@@ -58,15 +58,15 @@ PRESETS = {
                 "max_top10": 30, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
                 "require_socials": False, **_SAFE},
 }
-COMMON = {"ask_before": False, "rug_filter": True, "ai_gate": False}
-INT_KEYS = {"max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses"}
+COMMON = {"ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120}
+INT_KEYS = {"max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s"}
 NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
             "cooldown_s": (0, 3600), "mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12),
             "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
             "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
-            "max_bundlers": (0, 100), "budget_sol": (0.01, 1000), "day_loss_pct": (1, 100), "pause_losses": (0, 100)}
+            "max_bundlers": (0, 100), "budget_sol": (0.01, 1000), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
 
 
 def default_cfg(preset: str = "early") -> dict:
@@ -84,7 +84,7 @@ def sanitize(cfg: dict) -> dict:
                 continue
             v = max(lo, min(hi, v))
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
-        elif k in ("ask_before", "require_socials", "rug_filter", "ai_gate"):
+        elif k in ("ask_before", "require_socials", "rug_filter", "ai_gate", "reentry"):
             out[k] = bool(v)
         elif k == "sources":
             s = [x for x in (v or []) if x in ("new", "stretch", "migrated")]
@@ -398,6 +398,33 @@ class AgentEngine:
                 "ai": self.gemini.status(bool(cfg.get("ai_gate")))}
 
     # ------------------------------------------------------------ loop
+    def last_closed_round(self, uid: int, mint: str) -> dict | None:
+        """Net realized PnL of the last fully closed agent round on this mint. None if still open or never closed."""
+        if self.store.position(uid, mint):
+            return None
+        with self.store.lock:
+            rows = self.store.db.execute(
+                "SELECT side, sol, pnl_sol, ts, reason FROM trades WHERE user_id=? AND mint=? AND source='agent' "
+                "ORDER BY ts, rowid", (uid, mint)).fetchall()
+        buy_sol = pnl = 0.0
+        ts = None
+        rug = False
+        last = None
+        for r in rows:
+            if r["side"] == "buy":
+                if ts is not None:
+                    last = {"pnl_sol": pnl, "pnl_pct": (100.0 * pnl / buy_sol) if buy_sol else 0.0, "ts": ts, "rug": rug}
+                buy_sol = float(r["sol"] or 0)
+                pnl, ts, rug = 0.0, r["ts"], False
+            elif r["side"] == "sell" and buy_sol:
+                pnl += float(r["pnl_sol"] or 0)
+                ts = r["ts"]
+                if r["reason"] == "RUG":
+                    rug = True
+        if ts is not None:
+            last = {"pnl_sol": pnl, "pnl_pct": (100.0 * pnl / buy_sol) if buy_sol else 0.0, "ts": ts, "rug": rug}
+        return last
+
     def _clear_pos(self, uid, mint):
         with self.store.lock:
             self.store.db.execute("DELETE FROM agent_pos WHERE user_id=? AND mint=?", (uid, mint))
@@ -523,8 +550,16 @@ class AgentEngine:
                 continue
             with self.store.lock:
                 seen = self.store.db.execute("SELECT 1 FROM agent_seen WHERE user_id=? AND mint=?", (uid, m)).fetchone()
+            reentry = None
             if seen:
-                continue
+                if not cfg.get("reentry"):
+                    continue
+                closed = self.last_closed_round(uid, m)
+                if not closed or closed["rug"] or closed["pnl_sol"] <= 0:
+                    continue
+                if now - (closed["ts"] or 0) < (cfg.get("reentry_cooldown_s") or 0):
+                    continue
+                reentry = closed
             prev_liq = (self.feed.tokens.get(m) or {}).get("liq_usd")
             tok = await self.feed.quote(m, max_age=10)
             fresh = tok and tok.get("price_sol") and (
@@ -570,6 +605,8 @@ class AgentEngine:
                 self.store.db.execute("UPDATE agent_cfg SET last_entry=? WHERE user_id=?", (time.time(), uid))
                 self.store.db.commit()
             mc = c.get("mc_usd")
+            if reentry is not None:
+                self.log(uid, "enter", f"Re-entry: {c['symbol']} (last trade {reentry['pnl_pct']:+.0f}%)")
             self.log(uid, "enter", f"Entered {c['symbol']} with {r['sol']:.4f} SOL, score {c['score']}"
                                    + (f", MC ${mc:,.0f}" if mc else ""))
             return  # one entry per tick
