@@ -57,6 +57,43 @@ class RateLimiter:
                 await asyncio.sleep(60 - (now - self.calls[0]) + 0.05)
 
 
+
+def _push_spark(t: dict, px) -> None:
+    """Record a real price tick for Discover sparklines. Never invents points."""
+    try:
+        px = float(px)
+    except (TypeError, ValueError):
+        return
+    if px <= 0:
+        return
+    now = time.time()
+    hist = t.setdefault("spark", [])
+    if hist and now - hist[-1][0] < 20:
+        hist[-1] = [now, px]
+    else:
+        hist.append([now, px])
+        del hist[:-30]
+
+
+def _apply_windows(t: dict, chg, vol, txn) -> None:
+    for k in ("m5", "h1", "h6", "h24"):
+        if chg and chg.get(k) is not None:
+            try:
+                t[f"chg_{k}"] = float(chg[k])
+            except (TypeError, ValueError):
+                pass
+        if vol and vol.get(k) is not None:
+            try:
+                t[f"vol_{k}"] = float(vol[k])
+            except (TypeError, ValueError):
+                pass
+        bucket = (txn or {}).get(k) or {}
+        if bucket:
+            t[f"tx_{k}"] = int(bucket.get("buys") or 0) + int(bucket.get("sells") or 0)
+    if t.get("vol_h24") is not None:
+        t["vol_usd"] = t["vol_h24"]
+
+
 def _f(v, default=None):
     try:
         if v is None:
@@ -184,6 +221,8 @@ class Feed:
             "source": "live",
             "seen": time.time(),
         })
+        _apply_windows(t, a.get("price_change_percentage"), a.get("volume_usd"), a.get("transactions"))
+        _push_spark(t, t.get("price_usd"))
         if dex == "pump-fun":
             t["curve_pool"] = a.get("address")
             t.setdefault("created_ms", created)
@@ -441,8 +480,10 @@ class Feed:
         if (p.get("liquidity") or {}).get("usd"):
             t["liq_usd"] = p["liquidity"]["usd"]
         t["ds_pair"] = p.get("pairAddress")
-        t["chg_m5"] = (p.get("priceChange") or {}).get("m5", t.get("chg_m5"))
-        t["chg_h24"] = (p.get("priceChange") or {}).get("h24", t.get("chg_h24"))
+        _apply_windows(t, p.get("priceChange"), p.get("volume"), p.get("txns"))
+        t["chg_m5"] = t.get("chg_m5", (p.get("priceChange") or {}).get("m5"))
+        t["chg_h24"] = t.get("chg_h24", (p.get("priceChange") or {}).get("h24"))
+        _push_spark(t, t.get("price_usd"))
         t.setdefault("symbol", (p.get("baseToken") or {}).get("symbol"))
         t.setdefault("name", (p.get("baseToken") or {}).get("name"))
         if p.get("dexId") == "pumpswap":
@@ -694,6 +735,7 @@ class Feed:
 def public_token(t: dict) -> dict:
     keys = ("mint", "symbol", "name", "image", "price_usd", "mc_usd", "liq_usd", "vol_usd", "buys", "sells",
             "bonding", "bonding_est", "complete", "created_ms", "migrated_ms", "holders", "top10", "dev_pct",
-            "twitter", "website", "telegram", "pool", "ds_pair", "dex", "chg_m5", "chg_h24", "source", "quote",
+            "twitter", "website", "telegram", "pool", "ds_pair", "dex", "chg_m5", "chg_h1", "chg_h6", "chg_h24", "source", "quote",
+            "vol_m5", "vol_h1", "vol_h6", "vol_h24", "tx_m5", "tx_h1", "tx_h6", "tx_h24", "spark",
             "description")
     return {k: t.get(k) for k in keys}

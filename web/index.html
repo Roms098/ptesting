@@ -114,15 +114,44 @@
       </section>
 
       <section id="view-discover" class="view" aria-label="Discover">
-        <div class="section-head">
-          <h1>Discover</h1>
-          <div class="chips" id="discChips" role="tablist">
-            <button type="button" class="chip on" data-disc="all">All</button>
-            <button type="button" class="chip" data-disc="migrated">Migrated</button>
-            <button type="button" class="chip" data-disc="bonding">Bonding</button>
+        <h1>Discover</h1>
+        <div class="dc-tools">
+          <div class="dc-row">
+            <label class="dc-search"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <input id="dcQ" type="search" placeholder="Filter by name" autocomplete="off">
+            </label>
+            <div class="dc-seg" role="tablist" aria-label="List">
+              <button type="button" data-disc="all">All</button>
+              <button type="button" data-disc="migrated">Migrated</button>
+              <button type="button" class="on" data-disc="bonding">Bonding</button>
+            </div>
+          </div>
+          <div class="dc-row">
+            <div class="dc-seg dc-tf" role="tablist" aria-label="Timeframe">
+              <button type="button" data-tf="m5">5m</button>
+              <button type="button" class="on" data-tf="h1">1h</button>
+              <button type="button" data-tf="h6">6h</button>
+              <button type="button" data-tf="h24">24h</button>
+            </div>
+          </div>
+          <div class="dc-row dc-sortrow">
+            <span class="dc-sortlbl">Sort</span>
+            <select id="dcSort" aria-label="Sort by">
+              <option value="age">Age</option>
+              <option value="mc">Market cap</option>
+              <option value="liq" selected>Liquidity</option>
+              <option value="vol">Volume</option>
+              <option value="tx">Txns</option>
+              <option value="holders">Holders</option>
+              <option value="m5">5m</option>
+              <option value="h1">1h</option>
+              <option value="h6">6h</option>
+              <option value="h24">24h</option>
+            </select>
+            <button type="button" class="dc-dir" id="dcDir" aria-label="Sort direction">High → low</button>
           </div>
         </div>
-        <div class="panel table-wrap" id="discTable"></div>
+        <div id="discTable" class="dc-list"></div>
       </section>
 
       <section id="view-trade" class="view" aria-label="Trade">

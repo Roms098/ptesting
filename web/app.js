@@ -30,7 +30,7 @@
     pulse: null,
     list: "new",
     discover: null,
-    discFilter: "all",
+    discFilter: "bonding", discTf: "h1", discSort: "liq", discDir: "desc", discQ: "",
     token: null,
     position: null,
     portfolio: null,
@@ -468,19 +468,93 @@
     renderCandidates();
   }
 
+  function loadDiscPrefs() {
+    try {
+      var p = JSON.parse(localStorage.getItem("ddp_discover") || "{}");
+      if (p.filter) state.discFilter = p.filter;
+      if (p.tf) state.discTf = p.tf;
+      if (p.sort) state.discSort = p.sort;
+      if (p.dir) state.discDir = p.dir;
+      if (p.q != null) state.discQ = p.q;
+    } catch (e) {}
+  }
+  function saveDiscPrefs() {
+    localStorage.setItem("ddp_discover", JSON.stringify({
+      filter: state.discFilter, tf: state.discTf, sort: state.discSort, dir: state.discDir, q: state.discQ
+    }));
+  }
+  function discAge(created, now) {
+    if (!created) return "—";
+    var s = Math.max(0, Math.floor(((now || nowMs()) - Number(created)) / 1000));
+    if (s < 60) return s + "s";
+    var m = Math.floor(s / 60);
+    if (m < 60) return m + "m";
+    var h = Math.floor(m / 60);
+    if (h < 48) return h + "h";
+    var d = Math.floor(h / 24);
+    if (d < 30) return d + "d";
+    return Math.floor(d / 30) + "mo";
+  }
+  function discCount(n) {
+    if (n == null || !isFinite(Number(n))) return "—";
+    n = Number(n);
+    var a = Math.abs(n);
+    if (a >= 1e6) return (n / 1e6).toFixed(1) + "M";
+    if (a >= 1e3) return (n / 1e3).toFixed(1) + "K";
+    return String(Math.round(n));
+  }
+  function sparkSvg(pts) {
+    if (!pts || !pts.length) return "";
+    var ys = pts.map(function (p) { return Array.isArray(p) ? Number(p[1]) : Number(p); }).filter(isFinite);
+    if (!ys.length) return "";
+    var w = 88, h = 32, min = Math.min.apply(null, ys), max = Math.max.apply(null, ys);
+    var flat = max === min || ys.length === 1;
+    var d = "";
+    for (var i = 0; i < ys.length; i++) {
+      var x = ys.length === 1 ? w / 2 : i * (w / (ys.length - 1));
+      var y = flat ? h / 2 : 2 + (1 - (ys[i] - min) / (max - min)) * (h - 4);
+      d += (i ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+    }
+    if (flat && ys.length === 1) d = "M0 " + (h / 2) + "H" + w;
+    var up = ys[ys.length - 1] >= ys[0];
+    return '<svg class="dc-spark" viewBox="0 0 ' + w + " " + h + '" width="' + w + '" height="' + h + '" aria-hidden="true"><path d="' + d + '" fill="none" stroke="' + (flat ? "var(--teal)" : up ? "var(--teal)" : "var(--red)") + '" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+  }
   function discPool() {
     var d = state.discover;
-    var rows = [];
-    var seen = {};
-    var src = d ? (d.trending || []).concat(d.gainers || []) : PREVIEW.slice();
+    var rows = [], seen = {};
+    var src = (d && d.tokens && d.tokens.length) ? d.tokens
+      : (d ? (d.trending || []).concat(d.gainers || []) : PREVIEW.slice());
     src.forEach(function (t) {
-      if (!t || seen[t.mint]) return;
+      if (!t || seen[t.mint] || t.source === "sample") return;
       seen[t.mint] = 1;
       rows.push(t);
       cacheToken(t);
     });
     if (state.discFilter === "migrated") rows = rows.filter(function (t) { return !!t.complete; });
-    if (state.discFilter === "bonding") rows = rows.filter(function (t) { return !t.complete && Number(t.bonding) > 0; });
+    if (state.discFilter === "bonding") rows = rows.filter(function (t) { return !t.complete; });
+    var q = (state.discQ || "").trim().toLowerCase();
+    if (q) rows = rows.filter(function (t) {
+      return (t.symbol || "").toLowerCase().indexOf(q) >= 0 || (t.name || "").toLowerCase().indexOf(q) >= 0;
+    });
+    var tf = state.discTf || "h1";
+    var key = state.discSort || "liq";
+    rows.sort(function (a, b) {
+      function val(t) {
+        if (key === "age") return t.created_ms ? (nowMs() - Number(t.created_ms)) : -1;
+        if (key === "mc") return Number(t.mc_usd) || 0;
+        if (key === "liq") return Number(t.liq_usd) || 0;
+        if (key === "vol") return Number(t["vol_" + tf] != null ? t["vol_" + tf] : t.vol_usd) || 0;
+        if (key === "tx") return Number(t["tx_" + tf] != null ? t["tx_" + tf] : ((t.buys || 0) + (t.sells || 0))) || 0;
+        if (key === "holders") return t.holders == null ? -1 : Number(t.holders);
+        if (key === "m5" || key === "h1" || key === "h6" || key === "h24") {
+          var v = chgOf(t, ["chg_" + key]);
+          return v == null ? -Infinity : v;
+        }
+        return 0;
+      }
+      var dlt = val(a) - val(b);
+      return state.discDir === "asc" ? dlt : -dlt;
+    });
     return rows;
   }
   function renderDiscover() {
@@ -489,24 +563,35 @@
     document.querySelectorAll("[data-disc]").forEach(function (b) {
       b.classList.toggle("on", b.dataset.disc === state.discFilter);
     });
+    document.querySelectorAll("[data-tf]").forEach(function (b) {
+      b.classList.toggle("on", b.dataset.tf === state.discTf);
+    });
+    var sel = $("dcSort"); if (sel && sel.value !== state.discSort) sel.value = state.discSort;
+    var dir = $("dcDir"); if (dir) dir.textContent = state.discDir === "asc" ? "Low → high" : "High → low";
+    var q = $("dcQ"); if (q && q !== document.activeElement && q.value !== (state.discQ || "")) q.value = state.discQ || "";
+    var tf = state.discTf || "h1";
     var rows = discPool();
     if (!rows.length) {
       box.innerHTML = '<p class="empty">No tokens in this filter yet.</p>';
       return;
     }
-    var head = '<div class="dhead"><span>Token</span><span>MC</span><span>Liquidity</span><span>Volume</span><span>Txns</span><span>Holders</span><span>5m</span><span>1h</span><span>24h</span></div>';
-    box.innerHTML = head + rows.map(function (t) {
-      var tx = (Number(t.buys) || 0) + (Number(t.sells) || 0);
-      return '<button type="button" class="drow" data-open="' + esc(t.mint) + '"><span class="dtoken"><b>' +
-        esc(t.symbol || "—") + "</b><span>" + esc(t.name || "") + "</span></span>" +
-        '<span class="num">' + esc(fmtCompact(t.mc_usd)) + "</span>" +
-        '<span class="num">' + esc(fmtCompact(t.liq_usd)) + "</span>" +
-        '<span class="num">' + esc(fmtCompact(t.vol_usd)) + "</span>" +
-        '<span class="num">' + tx + "</span>" +
-        '<span class="num">' + (t.holders == null ? "—" : esc(String(t.holders))) + "</span>" +
-        "<span>" + chgHtml(chgOf(t, ["chg_m5", "change_m5"])) + "</span>" +
-        "<span>" + chgHtml(chgOf(t, ["chg_h1", "chg_1h", "change_h1"])) + "</span>" +
-        "<span>" + chgHtml(chgOf(t, ["chg_h24", "change_h24"])) + "</span></button>";
+    box.innerHTML = rows.map(function (t) {
+      var vol = t["vol_" + tf] != null ? t["vol_" + tf] : (tf === "h24" ? t.vol_usd : null);
+      var hold = t.holders != null ? t.holders : (t["tx_" + tf] != null ? t["tx_" + tf] : ((t.buys || 0) + (t.sells || 0) || null));
+      var holdKind = t.holders != null ? "holders" : "txns";
+      var chg = chgOf(t, ["chg_" + tf]);
+      var initials = String(t.symbol || "?").replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "?";
+      var img = '<span class="dc-logo">' + (t.image ? '<img src="' + esc(t.image) + '" alt="" onerror="this.remove()">' : "") + '<span class="dc-ph">' + esc(initials) + "</span></span>";
+      var spark = sparkSvg(t.spark);
+      return '<article class="dc-card" data-open="' + esc(t.mint) + '">' +
+        '<div class="dc-top">' + img +
+        '<div class="dc-id"><b>' + esc(t.symbol || "—") + "</b><span class=\"dc-name\">" + esc((t.name || "").toLowerCase()) + "</span><span class=\"dc-age\">" + esc(discAge(t.created_ms)) + "</span></div>" +
+        (spark || "<span class=\"dc-spark\"></span>") +
+        '<button type="button" class="qbuy dc-buy" data-buy="' + esc(t.mint) + '">⚡ ' + esc(fmtAmt(quickAmount())) + "</button></div>" +
+        '<div class="dc-metrics">' +
+        '<div><b>' + esc(fmtCompact(t.mc_usd)) + "</b>" + chgHtml(chg) + "</div>" +
+        "<div><b>" + (vol == null ? "—" : esc(fmtCompact(vol))) + "</b><span>—</span></div>" +
+        "<div><b>" + esc(discCount(hold)) + "</b><span>—</span></div></div></article>";
     }).join("");
   }
 
@@ -1293,9 +1378,36 @@
     document.querySelectorAll("[data-disc]").forEach(function (b) {
       b.addEventListener("click", function () {
         state.discFilter = b.dataset.disc;
+        saveDiscPrefs();
         renderDiscover();
       });
     });
+    document.querySelectorAll("[data-tf]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        state.discTf = b.dataset.tf;
+        saveDiscPrefs();
+        renderDiscover();
+      });
+    });
+    if ($("dcSort")) $("dcSort").addEventListener("change", function () {
+      state.discSort = $("dcSort").value;
+      saveDiscPrefs();
+      renderDiscover();
+    });
+    if ($("dcDir")) $("dcDir").addEventListener("click", function () {
+      state.discDir = state.discDir === "asc" ? "desc" : "asc";
+      saveDiscPrefs();
+      renderDiscover();
+    });
+    if ($("dcQ")) {
+      var dcTimer;
+      $("dcQ").addEventListener("input", function () {
+        state.discQ = $("dcQ").value;
+        saveDiscPrefs();
+        clearTimeout(dcTimer);
+        dcTimer = setTimeout(renderDiscover, 80);
+      });
+    }
     document.querySelectorAll("[data-pftab]").forEach(function (b) {
       b.addEventListener("click", function () {
         state.pfTab = b.dataset.pftab;
@@ -1463,6 +1575,7 @@
 
   function boot() {
     if (localStorage.getItem("ddp_chat_seen") == null) localStorage.setItem("ddp_chat_seen", String(Date.now()));
+    loadDiscPrefs();
     initTelegram();
     setTimeout(initTelegram, 400);
     setTimeout(initTelegram, 1200);

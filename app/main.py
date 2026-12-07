@@ -164,10 +164,19 @@ async def pulse(cu=Depends(current_user)):
 
 @app.get("/api/discover")
 async def discover(cu=Depends(current_user)):
-    toks = [public_token(feed.tokens[m]) for m in feed.lists.get("trending", []) if m in feed.tokens]
-    gainers = sorted([public_token(t) for t in feed.tokens.values() if t.get("chg_h24") is not None and (t.get("liq_usd") or 0) > 5000],
+    seen, toks = set(), []
+    for lst in ("new", "stretch", "migrated", "trending"):
+        for m in feed.lists.get(lst, []):
+            if m in seen or m not in feed.tokens:
+                continue
+            if feed.tokens[m].get("source") == "sample":
+                continue
+            seen.add(m)
+            toks.append(public_token(feed.tokens[m]))
+    gainers = sorted([t for t in toks if t.get("chg_h24") is not None and (t.get("liq_usd") or 0) > 5000],
                      key=lambda t: -(t["chg_h24"] or 0))[:15]
-    return {"trending": toks, "gainers": gainers, "source": feed.status.get("source"), "now_ms": int(time.time() * 1000)}
+    trending = [public_token(feed.tokens[m]) for m in feed.lists.get("trending", []) if m in feed.tokens and m in seen]
+    return {"tokens": toks, "trending": trending, "gainers": gainers, "source": feed.status.get("source"), "now_ms": int(time.time() * 1000)}
 
 
 @app.get("/api/search")
