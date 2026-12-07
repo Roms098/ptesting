@@ -830,3 +830,47 @@ body.real-mode #pfStats { display: none; }
   .dc-spark { width: 72px; }
 }
 .dc-logo { width: 40px; height: 40px; border-radius: 10px; flex: none; position: relative; background: #1a222e; overflow: hidden; } .dc-logo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; } .dc-logo .dc-ph { width: 100%; height: 100%; }
+
+/* ---------------- exchange badges + markets ---------------- */
+.dex { display: inline-block; font-size: 9px; font-weight: 800; letter-spacing: .02em; border-radius: 6px; padding: 1px 5px; line-height: 1.4; vertical-align: middle; margin: 0 4px 0 0; white-space: nowrap; }
+.dex.pumpfun { background: rgba(46,230,193,.16); color: var(--teal); }
+.dex.pumpswap { background: rgba(46,180,230,.16); color: #6ad0f0; }
+.dex.raydium { background: rgba(167,139,250,.18); color: #c4b5fd; }
+.dex.meteora { background: rgba(56,189,248,.16); color: #7dd3fc; }
+.dex.orca { background: rgba(251,191,36,.16); color: #fbbf24; }
+.dex.other { background: rgba(148,163,184,.16); color: #94a3b8; }
+.symline .dex, .dc-id .dex { margin-left: 6px; }
+.dc-id .dex { width: fit-content; margin: 2px 0; }
+#tDex { margin-left: 8px; display: inline-block; vertical-align: middle; }
+.dc-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px 6px; min-width: 0; }
+.dc-title h1 { padding: 0; }
+.dc-dexes, .dc-cats { flex-wrap: wrap; gap: 6px; }
+.dc-dexes button, .dc-cats button { border: 1px solid var(--line); background: var(--panel); color: var(--faint); border-radius: 99px; padding: 5px 9px; font-size: 11px; font-weight: 650; cursor: pointer; }
+.dc-dexes button.on, .dc-cats button.on { background: #1a222e; color: var(--text); border-color: #2a3344; }
+.mk-list { padding: 0 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.mk-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px; min-width: 0; cursor: pointer; }
+.mk-rank { width: 18px; flex: none; color: var(--faint); font-size: 11px; font-weight: 700; text-align: right; }
+.mk-row .dc-logo { width: 32px; height: 32px; }
+.mk-id { flex: 1; min-width: 0; }
+.mk-id b { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-id span { display: block; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-id .dex { display: inline-block; margin-top: 2px; }
+.mk-px { text-align: right; flex: none; min-width: 64px; }
+.mk-px b { display: block; font-size: 13px; }
+.mk-lq { text-align: right; flex: none; min-width: 72px; font-size: 11px; color: var(--muted); }
+.mk-lq span { display: block; }
+.mk-row .dc-spark { width: 64px; height: 24px; flex: none; }
+.mk-trade { flex: none; border: 0; border-radius: 99px; background: var(--teal); color: var(--teal-ink); font-weight: 800; padding: 6px 10px; font-size: 12px; }
+@media (max-width: 430px) {
+  .mk-lq { min-width: 0; }
+  .dc-title .dc-seg button { padding: 6px 10px; }
+}
+.mk-row { flex-wrap: nowrap; }
+.mk-main { flex: 1; min-width: 0; }
+.mk-line1, .mk-line2 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mk-line1 b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mk-px { margin-left: auto; text-align: right; flex: none; min-width: 0; }
+.mk-px b { display: block; font-size: 12px; }
+.mk-line2 { color: var(--muted); font-size: 11px; }
+.mk-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-line2 .dc-spark { width: 56px; height: 22px; }

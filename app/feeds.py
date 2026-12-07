@@ -58,6 +58,36 @@ class RateLimiter:
 
 
 
+
+def norm_dex(d) -> str:
+    """Canonical DexScreener-style dex id (pumpfun, pumpswap, raydium, meteora, orca, ...)."""
+    x = (d or "").lower().strip()
+    if not x:
+        return ""
+    if x in ("pump-fun", "pumpfun", "pump_fun", "pump"):
+        return "pumpfun"
+    if x in ("pumpswap", "pump-amm", "pumpfun-amm", "pump-fun-amm"):
+        return "pumpswap"
+    if x.startswith("raydium"):
+        return "raydium"
+    if x.startswith("meteora") or x.startswith("meteor"):
+        return "meteora"
+    if x in ("orca", "whirlpool", "orca-whirlpool"):
+        return "orca"
+    if x.startswith("phoenix"):
+        return "phoenix"
+    if x.startswith("lifinity"):
+        return "lifinity"
+    return x.replace("_", "-")
+
+
+def dex_family(d) -> str:
+    n = norm_dex(d)
+    if n in ("pumpfun", "pumpswap", "raydium", "meteora", "orca"):
+        return n
+    return "other" if n else ""
+
+
 def _push_spark(t: dict, px) -> None:
     """Record a real price tick for Discover sparklines. Never invents points."""
     try:
@@ -229,10 +259,10 @@ class Feed:
             if created and (not t.get("created_ms") or created < t["created_ms"]):
                 t["created_ms"] = created
             t["pool"] = t.get("pool") if t.get("complete") else a.get("address")
-            t["dex"] = t.get("dex") if t.get("complete") else "pump-fun"
+            t["dex"] = t.get("dex") if t.get("complete") else "pumpfun"
         else:
             t["pool"] = a.get("address")
-            t["dex"] = dex
+            t["dex"] = norm_dex(dex) or t.get("dex") or ""
             if dex in ("pumpswap", "raydium", "meteora-damm-v2", "raydium-clmm"):
                 t["migrated_ms"] = created
                 if dex == "pumpswap":
@@ -296,7 +326,7 @@ class Feed:
             t["mc_usd"] = t["price_usd"] * 1e9
         if kind == "create":
             t.setdefault("created_ms", int(time.time() * 1000))
-            t["dex"] = t.get("dex") or "pump-fun"
+            t["dex"] = t.get("dex") or "pumpfun"
             if not t.get("complete"):
                 t["complete"] = False
         if kind in ("buy", "sell"):
@@ -480,6 +510,8 @@ class Feed:
         if (p.get("liquidity") or {}).get("usd"):
             t["liq_usd"] = p["liquidity"]["usd"]
         t["ds_pair"] = p.get("pairAddress")
+        if p.get("dexId"):
+            t["dex"] = norm_dex(p.get("dexId"))
         _apply_windows(t, p.get("priceChange"), p.get("volume"), p.get("txns"))
         t["chg_m5"] = t.get("chg_m5", (p.get("priceChange") or {}).get("m5"))
         t["chg_h24"] = t.get("chg_h24", (p.get("priceChange") or {}).get("h24"))

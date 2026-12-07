@@ -30,7 +30,8 @@
     pulse: null,
     list: "new",
     discover: null,
-    discFilter: "bonding", discTf: "h1", discSort: "liq", discDir: "desc", discQ: "",
+    discFilter: "bonding", discTf: "h1", discSort: "liq", discDir: "desc", discQ: "", discDex: "all", dcView: "tokens",
+    mkCat: "all", mkSort: "gainers", mkQ: "", mkDex: "all", markets: null,
     token: null,
     position: null,
     portfolio: null,
@@ -88,6 +89,45 @@
     });
     return out;
   }
+  var DEX_META = {
+    pumpfun: { label: "Pump.fun", fam: "pumpfun" },
+    pumpswap: { label: "PumpSwap", fam: "pumpswap" },
+    raydium: { label: "Raydium", fam: "raydium" },
+    meteora: { label: "Meteora", fam: "meteora" },
+    orca: { label: "Orca", fam: "orca" },
+    phoenix: { label: "Phoenix", fam: "other" },
+    lifinity: { label: "Lifinity", fam: "other" }
+  };
+  function dexNorm(d) {
+    d = String(d || "").toLowerCase();
+    if (!d) return "";
+    if (d === "pump-fun" || d === "pumpfun" || d === "pump") return "pumpfun";
+    if (d.indexOf("pumpswap") >= 0 || d.indexOf("pump-amm") >= 0) return "pumpswap";
+    if (d.indexOf("raydium") >= 0) return "raydium";
+    if (d.indexOf("meteora") >= 0 || d.indexOf("meteor") >= 0) return "meteora";
+    if (d === "orca" || d.indexOf("whirlpool") >= 0) return "orca";
+    if (d.indexOf("phoenix") >= 0) return "phoenix";
+    if (d.indexOf("lifinity") >= 0) return "lifinity";
+    return d;
+  }
+  function dexFam(d) {
+    var n = dexNorm(d);
+    return (DEX_META[n] && DEX_META[n].fam) || (n ? "other" : "");
+  }
+  function dexLabel(d) {
+    var n = dexNorm(d);
+    if (DEX_META[n]) return DEX_META[n].label;
+    if (!n) return "";
+    return n.replace(/[-_]/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+  }
+  function dexBadge(t) {
+    var d = t && t.dex;
+    if (!d) return "";
+    var fam = dexFam(d), label = dexLabel(d);
+    if (!label) return "";
+    return '<span class="dex ' + esc(fam) + '">' + esc(label) + "</span>";
+  }
+
   function fmtAmt(n) {
     var x = Number(n);
     if (!isFinite(x)) return "0.5";
@@ -390,6 +430,7 @@
       '<div class="av"><div class="tile" style="background:' + tileColor(t.symbol) + '">' + letterOf(t) + imgHtml(t) +
       '</div><span class="' + bondCls + '">' + esc(bondLabel(t)) + "</span></div>" +
       '<div class="mid"><div class="symline"><span class="sym">' + esc(t.symbol || "—") + "</span>" +
+      dexBadge(t) +
       '<span class="name">' + esc(t.name || "") + "</span></div>" +
       '<div class="metaline"><span class="age" data-created="' + esc(t.created_ms || "") + '">' + esc(fmtAge(t.created_ms)) + "</span>" +
       socials(t) + '<span class="holders">' + ICONS.user + esc(hold) + "</span></div>" +
@@ -476,11 +517,13 @@
       if (p.sort) state.discSort = p.sort;
       if (p.dir) state.discDir = p.dir;
       if (p.q != null) state.discQ = p.q;
+      if (p.dex) state.discDex = p.dex;
+      if (p.view) state.dcView = p.view;
     } catch (e) {}
   }
   function saveDiscPrefs() {
     localStorage.setItem("ddp_discover", JSON.stringify({
-      filter: state.discFilter, tf: state.discTf, sort: state.discSort, dir: state.discDir, q: state.discQ
+      filter: state.discFilter, tf: state.discTf, sort: state.discSort, dir: state.discDir, q: state.discQ, dex: state.discDex, view: state.dcView
     }));
   }
   function discAge(created, now) {
@@ -536,6 +579,9 @@
     if (q) rows = rows.filter(function (t) {
       return (t.symbol || "").toLowerCase().indexOf(q) >= 0 || (t.name || "").toLowerCase().indexOf(q) >= 0;
     });
+    if (state.discDex && state.discDex !== "all") {
+      rows = rows.filter(function (t) { return dexFam(t.dex) === state.discDex; });
+    }
     var tf = state.discTf || "h1";
     var key = state.discSort || "liq";
     rows.sort(function (a, b) {
@@ -566,6 +612,18 @@
     document.querySelectorAll("[data-tf]").forEach(function (b) {
       b.classList.toggle("on", b.dataset.tf === state.discTf);
     });
+    document.querySelectorAll("[data-dex]").forEach(function (b) {
+      b.classList.toggle("on", b.dataset.dex === (state.discDex || "all"));
+    });
+    document.querySelectorAll("[data-dcview]").forEach(function (b) {
+      b.classList.toggle("on", b.dataset.dcview === (state.dcView || "tokens"));
+    });
+    var tools = $("dcTools"), table = $("discTable"), mk = $("mkPanel");
+    var markets = (state.dcView === "markets");
+    if (tools) tools.hidden = markets;
+    if (table) table.hidden = markets;
+    if (mk) mk.hidden = !markets;
+    if (markets) { renderMarkets(); return; }
     var sel = $("dcSort"); if (sel && sel.value !== state.discSort) sel.value = state.discSort;
     var dir = $("dcDir"); if (dir) dir.textContent = state.discDir === "asc" ? "Low → high" : "High → low";
     var q = $("dcQ"); if (q && q !== document.activeElement && q.value !== (state.discQ || "")) q.value = state.discQ || "";
@@ -585,7 +643,7 @@
       var spark = sparkSvg(t.spark);
       return '<article class="dc-card" data-open="' + esc(t.mint) + '">' +
         '<div class="dc-top">' + img +
-        '<div class="dc-id"><b>' + esc(t.symbol || "—") + "</b><span class=\"dc-name\">" + esc((t.name || "").toLowerCase()) + "</span><span class=\"dc-age\">" + esc(discAge(t.created_ms)) + "</span></div>" +
+        '<div class="dc-id"><b>' + esc(t.symbol || "—") + "</b>" + dexBadge(t) + "<span class=\"dc-name\">" + esc((t.name || "").toLowerCase()) + "</span><span class=\"dc-age\">" + esc(discAge(t.created_ms)) + "</span></div>" +
         (spark || "<span class=\"dc-spark\"></span>") +
         '<button type="button" class="qbuy dc-buy" data-buy="' + esc(t.mint) + '">⚡ ' + esc(fmtAmt(quickAmount())) + "</button></div>" +
         '<div class="dc-metrics">' +
@@ -726,7 +784,9 @@
       $("tTile").innerHTML = esc((t.symbol || "?").slice(0, 1).toUpperCase()) + (safeUrl(t.image) ? imgHtml(t) : "");
     }
     $("tSymbol").textContent = t.symbol || "Token";
+    if ($("tDex")) $("tDex").innerHTML = dexBadge(t);
     $("tName").textContent = t.name || "";
+    if ($("infoDex")) $("infoDex").textContent = dexLabel(t.dex) || "—";
     $("tMint").textContent = t.mint || state.mint;
     $("tPrice").textContent = fmtPrice(t.price_usd);
     $("tMc").textContent = fmtCompact(t.mc_usd);
@@ -1055,12 +1115,13 @@
       renderTrade(null, null);
       return;
     }
-    var name = h === "notes" ? "chat" : h;
+    var name = h === "notes" ? "chat" : (h === "markets" ? "discover" : h);
+    if (h === "markets") state.dcView = "markets";
     if (["discover", "agent", "portfolio", "chat"].indexOf(name) === -1) name = "pulse";
     state.mint = name === "trade" ? state.mint : state.mint;
     showView(name);
     if (name === "chat") { markChatSeen(); loadNotes(); }
-    if (name === "discover") loadDiscover();
+    if (name === "discover") { loadDiscover(); if (state.dcView === "markets") loadMarkets(); }
     if (name === "agent") { loadAgent(); loadPortfolio(); }
     if (name === "portfolio") loadPortfolio();
     if (name === "pulse") renderPulse();
@@ -1168,6 +1229,85 @@
       if (!state.apiOk) { state.offline = true; renderPulse(); renderBanner(); }
     });
   }
+  function loadMkPrefs() {
+    try {
+      var p = JSON.parse(localStorage.getItem("ddp_markets") || "{}");
+      if (p.cat) state.mkCat = p.cat;
+      if (p.sort) state.mkSort = p.sort;
+      if (p.q != null) state.mkQ = p.q;
+      if (p.dex) state.mkDex = p.dex;
+    } catch (e) {}
+  }
+  function saveMkPrefs() {
+    localStorage.setItem("ddp_markets", JSON.stringify({ cat: state.mkCat, sort: state.mkSort, q: state.mkQ, dex: state.mkDex }));
+  }
+  function mkPool() {
+    var d = state.markets;
+    var rows = (d && d.tokens) || (state.discover && state.discover.tokens) || [];
+    var cat = state.mkCat || "all";
+    var now = nowMs();
+    if (cat === "majors") rows = (d && d.majors) || rows.filter(function (t) { return t.major; });
+    else if (cat === "fresh") rows = rows.filter(function (t) { return t.created_ms && (now - Number(t.created_ms)) < 86400000; });
+    else if (cat === "meme") rows = rows.filter(function (t) {
+      var f = dexFam(t.dex);
+      return !t.major && (f === "pumpfun" || f === "pumpswap" || (t.mint || "").slice(-4) === "pump");
+    });
+    else if (cat === "momentum") {
+      rows = rows.filter(function (t) { return chgOf(t, ["chg_h1", "chg_m5"]) != null; });
+    }
+    if (state.mkDex && state.mkDex !== "all") {
+      rows = rows.filter(function (t) { return dexFam(t.dex) === state.mkDex; });
+    }
+    var q = (state.mkQ || "").trim().toLowerCase();
+    if (q) rows = rows.filter(function (t) {
+      return (t.symbol || "").toLowerCase().indexOf(q) >= 0 || (t.name || "").toLowerCase().indexOf(q) >= 0;
+    });
+    var key = state.mkSort || "gainers";
+    rows = rows.slice();
+    rows.sort(function (a, b) {
+      function val(t) {
+        if (key === "gainers") { var c = chgOf(t, ["chg_h1", "chg_h24", "chg_m5"]); return c == null ? -Infinity : c; }
+        if (key === "vol") return Number(t.vol_h24 != null ? t.vol_h24 : t.vol_usd) || 0;
+        if (key === "liq") return Number(t.liq_usd) || 0;
+        if (key === "mc") return Number(t.mc_usd) || 0;
+        if (key === "new") return Number(t.created_ms) || 0;
+        return 0;
+      }
+      return val(b) - val(a);
+    });
+    return rows;
+  }
+  function renderMarkets() {
+    var box = $("mkTable");
+    if (!box) return;
+    document.querySelectorAll("[data-mkcat]").forEach(function (b) { b.classList.toggle("on", b.dataset.mkcat === state.mkCat); });
+    document.querySelectorAll("[data-mkdex]").forEach(function (b) { b.classList.toggle("on", b.dataset.mkdex === (state.mkDex || "all")); });
+    var sel = $("mkSort"); if (sel && sel.value !== state.mkSort) sel.value = state.mkSort;
+    var q = $("mkQ"); if (q && q !== document.activeElement && q.value !== (state.mkQ || "")) q.value = state.mkQ || "";
+    var rows = mkPool();
+    if (!rows.length) { box.innerHTML = '<p class="empty">No markets in this filter yet.</p>'; return; }
+    box.innerHTML = rows.map(function (t, i) {
+      var chg = chgOf(t, ["chg_h1", "chg_h24", "chg_m5"]);
+      var initials = String(t.symbol || "?").replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "?";
+      var img = '<span class="dc-logo">' + (t.image ? '<img src="' + esc(t.image) + '" alt="" onerror="this.remove()">' : "") + '<span class="dc-ph">' + esc(initials) + "</span></span>";
+      return '<div class="mk-row" data-open="' + esc(t.mint) + '">' +
+        '<span class="mk-rank">' + (i + 1) + "</span>" + img +
+        '<div class="mk-main"><div class="mk-line1"><b>' + esc(t.symbol || "—") + "</b>" + dexBadge(t) +
+        '<div class="mk-px"><b>' + esc(fmtPrice(t.price_usd)) + "</b>" + chgHtml(chg) + "</div></div>" +
+        '<div class="mk-line2"><span class="mk-name">' + esc(t.name || "") + "</span>" +
+        "<span>Liq " + esc(fmtCompact(t.liq_usd)) + "</span><span>Vol " + esc(fmtCompact(t.vol_h24 != null ? t.vol_h24 : t.vol_usd)) + "</span>" +
+        (sparkSvg(t.spark) || '<span class="dc-spark"></span>') + "</div></div>" +
+        '<button type="button" class="mk-trade" data-open="' + esc(t.mint) + '">Trade</button></div>';
+    }).join("");
+  }
+  function loadMarkets() {
+    return api("/api/markets").then(function (d) {
+      state.markets = d;
+      if (d.sol_usd) state.solUsd = d.sol_usd;
+      if (state.dcView === "markets") renderMarkets();
+    }).catch(function () { if (state.dcView === "markets") renderMarkets(); });
+  }
+
   function loadDiscover() {
     return api("/api/discover").then(function (d) {
       state.discover = d;
@@ -1408,6 +1548,33 @@
         dcTimer = setTimeout(renderDiscover, 80);
       });
     }
+    document.querySelectorAll("[data-dex]").forEach(function (b) {
+      b.addEventListener("click", function () { state.discDex = b.dataset.dex; saveDiscPrefs(); renderDiscover(); });
+    });
+    document.querySelectorAll("[data-dcview]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        state.dcView = b.dataset.dcview;
+        saveDiscPrefs();
+        if (state.dcView === "markets") loadMarkets();
+        renderDiscover();
+      });
+    });
+    document.querySelectorAll("[data-mkcat]").forEach(function (b) {
+      b.addEventListener("click", function () { state.mkCat = b.dataset.mkcat; saveMkPrefs(); renderMarkets(); });
+    });
+    document.querySelectorAll("[data-mkdex]").forEach(function (b) {
+      b.addEventListener("click", function () { state.mkDex = b.dataset.mkdex; saveMkPrefs(); renderMarkets(); });
+    });
+    if ($("mkSort")) $("mkSort").addEventListener("change", function () {
+      state.mkSort = $("mkSort").value; saveMkPrefs(); renderMarkets();
+    });
+    if ($("mkQ")) {
+      var mkTimer;
+      $("mkQ").addEventListener("input", function () {
+        state.mkQ = $("mkQ").value; saveMkPrefs();
+        clearTimeout(mkTimer); mkTimer = setTimeout(renderMarkets, 80);
+      });
+    }
     document.querySelectorAll("[data-pftab]").forEach(function (b) {
       b.addEventListener("click", function () {
         state.pfTab = b.dataset.pftab;
@@ -1576,6 +1743,7 @@
   function boot() {
     if (localStorage.getItem("ddp_chat_seen") == null) localStorage.setItem("ddp_chat_seen", String(Date.now()));
     loadDiscPrefs();
+    loadMkPrefs();
     initTelegram();
     setTimeout(initTelegram, 400);
     setTimeout(initTelegram, 1200);
@@ -1594,7 +1762,7 @@
     setInterval(function () {
       loadPulse();
       if (state.route === "trade" && state.mint) loadToken(state.mint);
-      if (state.route === "discover") loadDiscover();
+      if (state.route === "discover") { loadDiscover(); if (state.dcView === "markets") loadMarkets(); }
       if (state.route === "portfolio") loadPortfolio();
       if (state.route === "agent") loadAgent();
       loadNotes();

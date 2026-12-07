@@ -10,6 +10,11 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from .feeds import norm_dex
+
+FEED = None  # set from main; used only to read public dexId, never keys
+
+
 WSOL = "So11111111111111111111111111111111111111112"
 PUMP_URL = os.environ.get("PUMPPORTAL_TRADE_URL", "https://pumpportal.fun/api/trade-local")
 JUP_KEY = (os.environ.get("JUPITER_API_KEY") or "").strip()  # optional; the keyless lite API is rate limited
@@ -32,6 +37,7 @@ class BuildReq(BaseModel):
     side: str = Field(pattern="^(buy|sell)$")
     mint: str
     pubkey: str
+    dex: str | None = None
     sol: float = 0          # buy amount in SOL
     pct: float = 100        # sell percent of the wallet's token balance
     slippage: float = 15    # percent
@@ -67,6 +73,19 @@ async def token_raw_balance(client, owner: str, mint: str) -> int:
     return sum(int(a["account"]["data"]["parsed"]["info"]["tokenAmount"]["amount"]) for a in res["value"])
 
 
+
+def is_pump_route(mint: str, dex: str | None = None) -> bool:
+    """PumpPortal only for pump.fun bonding curve and PumpSwap (pump-amm). Everything else uses Jupiter."""
+    d = norm_dex(dex)
+    if not d and FEED and mint in getattr(FEED, "tokens", {}):
+        d = norm_dex(FEED.tokens[mint].get("dex"))
+    if d in ("pumpfun", "pumpswap"):
+        return True
+    if d:
+        return False
+    return (mint or "").endswith("pump")
+
+
 async def build_tx(req: BuildReq, client: httpx.AsyncClient) -> dict:
     if not valid_pubkey(req.pubkey) or not valid_pubkey(req.mint):
         raise HTTPException(400, "Bad wallet or mint address")
@@ -76,21 +95,24 @@ async def build_tx(req: BuildReq, client: httpx.AsyncClient) -> dict:
             raise HTTPException(400, f"Amount {req.sol:g} SOL is over the per-trade cap of {cap:g} SOL")
     slip = max(0.1, min(req.slippage, 50))
     prio = max(0.0, min(req.priority_fee, 0.01))
-    # 1) PumpPortal local trade API (pump.fun bonding curve and pump-amm)
-    form = {"publicKey": req.pubkey, "action": req.side, "mint": req.mint, "slippage": str(slip),
-            "priorityFee": str(prio), "pool": "auto"}
-    if req.side == "buy":
-        form.update(amount=str(req.sol), denominatedInSol="true")
+    why = ""
+    # PumpPortal only for pump.fun bonding curve and PumpSwap. Meteora, Orca, Raydium and others use Jupiter.
+    if is_pump_route(req.mint, req.dex):
+        form = {"publicKey": req.pubkey, "action": req.side, "mint": req.mint, "slippage": str(slip),
+                "priorityFee": str(prio), "pool": "auto"}
+        if req.side == "buy":
+            form.update(amount=str(req.sol), denominatedInSol="true")
+        else:
+            form.update(amount=f"{max(1, min(req.pct, 100)):g}%", denominatedInSol="false")
+        try:
+            r = await client.post(PUMP_URL, data=form, timeout=15)
+            if r.status_code == 200 and len(r.content) > 100:
+                return {"tx": base64.b64encode(r.content).decode(), "via": "pumpportal"}
+            why = f"PumpPortal HTTP {r.status_code}"
+        except httpx.HTTPError as e:
+            why = f"PumpPortal {type(e).__name__}"
     else:
-        form.update(amount=f"{max(1, min(req.pct, 100)):g}%", denominatedInSol="false")
-    try:
-        r = await client.post(PUMP_URL, data=form, timeout=15)
-        if r.status_code == 200 and len(r.content) > 100:
-            return {"tx": base64.b64encode(r.content).decode(), "via": "pumpportal"}
-        why = f"PumpPortal HTTP {r.status_code}"
-    except httpx.HTTPError as e:
-        why = f"PumpPortal {type(e).__name__}"
-    # 2) Jupiter fallback
+        why = "jupiter route for " + (norm_dex(req.dex) or "non-pump")
     if req.side == "buy":
         inp, out, amount = WSOL, req.mint, int(req.sol * 1e9)
     else:
@@ -101,14 +123,16 @@ async def build_tx(req: BuildReq, client: httpx.AsyncClient) -> dict:
     q = await client.get(f"{JUP}/quote", params={"inputMint": inp, "outputMint": out, "amount": amount,
                                                   "slippageBps": int(slip * 100)}, headers=JUP_H, timeout=15)
     if q.status_code != 200:
-        raise HTTPException(502, f"No route ({why}; Jupiter: {q.json().get('error', q.status_code) if q.headers.get('content-type', '').startswith('application/json') else q.status_code})")
+        err = q.json().get("error", q.status_code) if q.headers.get("content-type", "").startswith("application/json") else q.status_code
+        raise HTTPException(502, f"No route ({why}; Jupiter: {err})")
     quote = q.json()
-    s = await client.post(f"{JUP}/swap", json={"quoteResponse": quote, "userPublicKey": req.pubkey, "wrapAndUnwrapSol": True,
+    sw = await client.post(f"{JUP}/swap", json={"quoteResponse": quote, "userPublicKey": req.pubkey, "wrapAndUnwrapSol": True,
                                                "dynamicComputeUnitLimit": True,
                                                "prioritizationFeeLamports": int(prio * 1e9)}, headers=JUP_H, timeout=20)
-    if s.status_code != 200 or "swapTransaction" not in s.json():
-        raise HTTPException(502, f"Jupiter swap build failed ({s.status_code}"+(", rate limited: set JUPITER_API_KEY" if s.status_code == 429 else "")+")")
-    return {"tx": s.json()["swapTransaction"], "via": "jupiter", "out_amount": quote.get("outAmount"), "note": why}
+    if sw.status_code != 200 or "swapTransaction" not in sw.json():
+        raise HTTPException(502, f"Jupiter swap build failed ({sw.status_code}"+(", rate limited: set JUPITER_API_KEY" if sw.status_code == 429 else "")+")")
+    return {"tx": sw.json()["swapTransaction"], "via": "jupiter", "out_amount": quote.get("outAmount"), "note": why}
+
 
 
 def make_router(current_user, store) -> APIRouter:

@@ -43,9 +43,12 @@ def webapp_url() -> str:
 # ----------------------------------------------------------------- agent
 from .agent import AgentEngine  # noqa: E402
 from .chat import DeskChat, PERSONAS  # noqa: E402
+from . import real as realmod  # noqa: E402
+from . import markets as marketsmod  # noqa: E402
 
 engine = AgentEngine(store, feed)
 chat = DeskChat(store, feed, engine)
+realmod.FEED = feed
 
 
 # --------------------------------------------------------------- lifespan
@@ -160,6 +163,12 @@ async def pulse(cu=Depends(current_user)):
            for k in ("new", "stretch", "migrated")}
     return {"lists": out, "counts": {k: len(v) for k, v in out.items()}, "source": feed.status.get("source"),
             "updated": feed.status.get("updated"), "sol_usd": feed.sol_usd, "now_ms": int(time.time() * 1000)}
+
+
+@app.get("/api/markets")
+async def markets(cu=Depends(current_user)):
+    store.user(cu["id"])
+    return await marketsmod.payload(feed)
 
 
 @app.get("/api/discover")

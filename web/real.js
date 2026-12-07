@@ -167,7 +167,7 @@
       return dialog('<h3 class="rm-red">REAL trade</h3><p>' + what + "</p><p class=\"rm-s\">Wallet " + esc(short(w)) + " · slippage " + (slip || c.slip) + "% · priority " + c.prio + " SOL · cap " + c.cap + " SOL. Phantom will ask you to approve.</p>", "Approve in Phantom").then(function (ok) {
         if (!ok) return;
         toast("Building transaction…");
-        return api("/api/real/build", { method: "POST", body: JSON.stringify({ side: side, mint: mint, pubkey: w, sol: side === "buy" ? amount : 0, pct: side === "sell" ? amount : 100, slippage: slip || c.slip, priority_fee: c.prio, cap: c.cap }) })
+        return api("/api/real/build", { method: "POST", body: JSON.stringify({ side: side, mint: mint, pubkey: w, sol: side === "buy" ? amount : 0, pct: side === "sell" ? amount : 100, slippage: slip || c.slip, priority_fee: c.prio, cap: c.cap, dex: (window.DD && DD.state && DD.state.token && DD.state.token.mint === mint && DD.state.token.dex) || undefined }) })
           .then(function (b) { return signAndSend(p, b.tx).then(function (sig) { return { sig: sig, via: b.via }; }); })
           .then(function (r) {
             var l = $("rbLast");

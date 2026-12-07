@@ -114,8 +114,14 @@
       </section>
 
       <section id="view-discover" class="view" aria-label="Discover">
-        <h1>Discover</h1>
-        <div class="dc-tools">
+        <div class="dc-title">
+          <h1>Discover</h1>
+          <div class="dc-seg" role="tablist" aria-label="Discover view">
+            <button type="button" class="on" data-dcview="tokens">Tokens</button>
+            <button type="button" data-dcview="markets">Markets</button>
+          </div>
+        </div>
+        <div class="dc-tools" id="dcTools">
           <div class="dc-row">
             <label class="dc-search"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
               <input id="dcQ" type="search" placeholder="Filter by name" autocomplete="off">
@@ -150,8 +156,50 @@
             </select>
             <button type="button" class="dc-dir" id="dcDir" aria-label="Sort direction">High → low</button>
           </div>
+          <div class="dc-row dc-dexes" id="dcDex" role="tablist" aria-label="Exchange">
+            <button type="button" class="on" data-dex="all">All</button>
+            <button type="button" data-dex="pumpfun">Pump.fun</button>
+            <button type="button" data-dex="pumpswap">PumpSwap</button>
+            <button type="button" data-dex="raydium">Raydium</button>
+            <button type="button" data-dex="meteora">Meteora</button>
+            <button type="button" data-dex="orca">Orca</button>
+            <button type="button" data-dex="other">Other</button>
+          </div>
         </div>
         <div id="discTable" class="dc-list"></div>
+        <div id="mkPanel" hidden>
+          <div class="dc-tools">
+            <div class="dc-row dc-cats" id="mkCats" role="tablist" aria-label="Markets category">
+              <button type="button" class="on" data-mkcat="all">All tokens</button>
+              <button type="button" data-mkcat="majors">Solana majors</button>
+              <button type="button" data-mkcat="fresh">Fresh</button>
+              <button type="button" data-mkcat="meme">Meme</button>
+              <button type="button" data-mkcat="momentum">Momentum</button>
+            </div>
+            <div class="dc-row">
+              <label class="dc-search"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                <input id="mkQ" type="search" placeholder="Search markets" autocomplete="off">
+              </label>
+              <select id="mkSort" aria-label="Sort markets">
+                <option value="gainers">Biggest gainers</option>
+                <option value="vol">Volume</option>
+                <option value="liq">Liquidity</option>
+                <option value="mc">Market cap</option>
+                <option value="new">Newest</option>
+              </select>
+            </div>
+            <div class="dc-row dc-dexes" id="mkDex" role="tablist" aria-label="Exchange">
+              <button type="button" class="on" data-mkdex="all">All</button>
+              <button type="button" data-mkdex="pumpfun">Pump.fun</button>
+              <button type="button" data-mkdex="pumpswap">PumpSwap</button>
+              <button type="button" data-mkdex="raydium">Raydium</button>
+              <button type="button" data-mkdex="meteora">Meteora</button>
+              <button type="button" data-mkdex="orca">Orca</button>
+              <button type="button" data-mkdex="other">Other</button>
+            </div>
+          </div>
+          <div id="mkTable" class="mk-list"></div>
+        </div>
       </section>
 
       <section id="view-trade" class="view" aria-label="Trade">
@@ -176,7 +224,7 @@
               <div class="thead">
                 <div class="tile" id="tTile">?</div>
                 <div class="tnames">
-                  <h2 id="tSymbol">—</h2>
+                  <h2 id="tSymbol">—</h2><span id="tDex"></span>
                   <span class="name" id="tName"></span>
                   <div class="mintline">
                     <span class="mint" id="tMint"></span>
@@ -233,6 +281,7 @@
                 <div><span>Holders</span><b id="infoHolders">—</b></div>
                 <div><span>Created</span><b id="infoCreated" data-created="">—</b></div>
                 <div><span>Migrated</span><b id="infoMigrated">—</b></div>
+                <div><span>Exchange</span><b id="infoDex">—</b></div>
               </div>
             </section>
             <section class="panel tape-card">
