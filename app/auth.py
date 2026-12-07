@@ -132,6 +132,24 @@ def check_password(pw: str) -> bool:
 
 
 # --------------------------------------------------------------- resolver
+LOCAL_NO_LOGIN = os.environ.get("LOCAL_NO_LOGIN", "1") == "1"
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
+
+
+def is_local_request(request: Request) -> bool:
+    """True only for a browser on this same device hitting 127.0.0.1 directly.
+    Anything through the Cloudflare tunnel carries cf-* headers (Cloudflare sets them; clients can't strip them)
+    and a trycloudflare Host, so it never counts as local."""
+    if not LOCAL_NO_LOGIN:
+        return False
+    h = request.headers
+    if h.get("cf-ray") or h.get("cf-connecting-ip") or h.get("cdn-loop") or h.get("x-forwarded-for") or h.get("x-forwarded-host"):
+        return False
+    host = (h.get("host") or "").rsplit(":", 1)[0].lower()
+    client = request.client.host if request.client else ""
+    return host in _LOCAL_HOSTS and client in {"127.0.0.1", "::1"}
+
+
 def user_from_request(request: Request) -> dict | None:
     """Return {'id','username','auth'} or None. Raises 403 for authenticated-but-not-allowed users."""
     init_data = request.headers.get("x-telegram-init-data")
@@ -144,6 +162,8 @@ def user_from_request(request: Request) -> dict | None:
     s = read_session(request.cookies.get(SESSION_COOKIE))
     if s:
         return {"id": int(s["uid"]), "username": s.get("u"), "auth": f"session:{s.get('m')}"}
+    if is_local_request(request):
+        return {"id": password_user_id(), "username": "owner", "auth": "local"}
     if DEV_AUTH:
         x = request.headers.get("x-dev-user") or ""
         return {"id": int(x) if x.isdigit() else DEV_USER_ID, "username": "dev", "auth": "dev"}
