@@ -244,3 +244,30 @@ def test_sniper_and_aggressive_presets():
         assert c["size"] * c["max_open"] <= c["budget_sol"]   # never plans past its own budget
     assert PRESETS["sniper"]["sources"] == ["new", "whale"]
     assert "volume" in PRESETS["aggressive"]["sources"]
+
+
+def test_per_source_logs_and_stats():
+    from app.agent import scan_summary
+    txt = scan_summary({"new": {"found": 5, "pass": 2}}, ["new", "whale"])
+    assert "new 5 found/2 pass" in txt and "whale 0 (" in txt
+
+    async def run():
+        with tempfile.TemporaryDirectory() as d:
+            store, feed = Store(os.path.join(d, "t.db")), FakeFeed()
+            uid = 11
+            store.user(uid)
+            eng = AgentEngine(store, feed)
+            eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
+            eng.save_cfg(uid, {"preset": "early"})
+            eng.set_running(uid, True)
+            await eng.tick()
+            logs = [l["msg"] for l in eng.logs(uid)]
+            assert any("Entered" in m and "via new (early)" in m for m in logs), logs
+            assert any(m.startswith("Agent started: early preset, scanning new") for m in logs), logs
+            assert any(m.startswith("early: new 1 found") for m in logs), logs
+            feed.set_price(0.00001 * 3.0)
+            await eng.tick()
+            st = {x["src"]: x for x in eng.view(uid)["src_stats"]}
+            assert st["new"]["trades"] == 1 and st["new"]["win_rate"] == 100 and st["new"]["pnl_sol"] > 0, st
+            store.db.close()
+    asyncio.run(run())

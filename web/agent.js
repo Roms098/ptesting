@@ -63,7 +63,14 @@
       }
       return row;
     }).join("") : '<div class="ag-empty">No candidates in the selected sources yet</div>';
-    return '<div class="ag-card"><h3>Positions <small>' + data.positions.length + " · " + num(s.deployed_sol, 2) + " / " + num(s.budget_sol, 2) + " SOL</small></h3>" + pos + "</div>" +
+    var ss = (data.src_stats || []).map(function (x) {
+      return '<div class="ag-row"><div class="nm"><b>' + esc(SRC_NAMES[x.src] || x.src) + (x.active ? "" : " (off)") + "</b><small>" +
+        x.found + " found · " + x.pass + " pass now</small></div>" +
+        '<div class="rt"><b class="' + cls(x.trades ? x.pnl_sol : null) + '">' + (x.trades ? sol(x.pnl_sol) : "—") + "</b><br><small>" +
+        x.trades + " trades · " + (x.win_rate == null ? "—" : x.win_rate + "% win") + "</small></div></div>";
+    }).join("");
+    return '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + "</div>" +
+      '<div class="ag-card"><h3>Positions <small>' + data.positions.length + " · " + num(s.deployed_sol, 2) + " / " + num(s.budget_sol, 2) + " SOL</small></h3>" + pos + "</div>" +
       '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>";
   }
 

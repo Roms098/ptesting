@@ -336,11 +336,35 @@ def evaluate(t: dict, cfg: dict) -> dict:
     return {"score": score, "pass": not fails, "fails": fails, "checks": checks}
 
 
+ZERO_HINT = {
+    "new": "no fresh launches in the list yet", "stretch": "no tokens near graduation",
+    "migrated": "no recent migrations", "trending": "trending list is empty",
+    "smart": "no smart-wallet signals (needs Helius key + tracked wallets)",
+    "whale": "no big buys seen (needs live PumpPortal trade stream)",
+    "volume": "no 5m volume spikes right now",
+    "liquidity": "no liquidity growth yet (needs a minute or more of history)",
+    "social": "no tokens with socials found",
+}
+
+
+def scan_summary(counts: dict, sources: list[str]) -> str:
+    """'new 12/3, whale 0 (no big buys...)': found/passing per source, with a reason when a node finds nothing."""
+    parts = []
+    for src in sources:
+        c = counts.get(src) or {"found": 0, "pass": 0}
+        if c["found"]:
+            parts.append(f"{src} {c['found']} found/{c['pass']} pass")
+        else:
+            parts.append(f"{src} 0 ({ZERO_HINT.get(src, 'nothing found')})")
+    return "; ".join(parts)
+
+
 class AgentEngine:
     def __init__(self, store: Store, feed):
         self.store, self.feed = store, feed
         self.notifier = None          # async (uid, text) -> None, set when the bot runs
         self._cands: dict[int, list] = {}
+        self._src_counts: dict[int, dict] = {}
         self._last_scan_log: dict[int, float] = {}
         self._pause_log: dict[int, float] = {}
         self._fail: dict[tuple, int] = {}
@@ -353,6 +377,8 @@ class AgentEngine:
               last_entry REAL DEFAULT 0, started_at REAL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS agent_pos(user_id INTEGER, mint TEXT, entry_usd REAL, peak_usd REAL,
               tp1_done INTEGER DEFAULT 0, opened_at REAL, PRIMARY KEY(user_id, mint));
+            CREATE TABLE IF NOT EXISTS agent_src(user_id INTEGER, mint TEXT, src TEXT, opened_at REAL,
+              PRIMARY KEY(user_id, mint));
             CREATE TABLE IF NOT EXISTS agent_log(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, ts REAL,
               kind TEXT, msg TEXT);
             """)
@@ -395,7 +421,7 @@ class AgentEngine:
                                   "ON CONFLICT(user_id) DO UPDATE SET running=excluded.running, started_at=excluded.started_at",
                                   (uid, json.dumps(cfg), int(on), time.time() if on else 0))
             self.store.db.commit()
-        self.log(uid, "start" if on else "stop", ("Agent started (" + cfg["preset"] + ")") if on else ("Agent stopped" + (f": {why}" if why else "")))
+        self.log(uid, "start" if on else "stop", ("Agent started: " + cfg["preset"] + " preset, scanning " + ", ".join(cfg["sources"])) if on else ("Agent stopped" + (f": {why}" if why else "")))
 
     def running_users(self) -> list[int]:
         with self.store.lock:
@@ -454,6 +480,29 @@ class AgentEngine:
         return {"realized_sol": sum((r["p"] or 0) for r in rows), "closed": len(rows),
                 "win_rate": round(100 * wins / len(rows)) if rows else None}
 
+    def src_stats(self, uid: int, sources: list[str]) -> list[dict]:
+        """Per scan source: tokens found now, closed trades, win rate and realised PnL (paper)."""
+        with self.store.lock:
+            rows = self.store.db.execute(
+                "SELECT s.src src, t.mint mint, SUM(t.pnl_sol) p FROM agent_src s JOIN trades t "
+                "ON t.user_id=s.user_id AND t.mint=s.mint AND t.source='agent' AND t.side='sell' AND t.ts>=s.opened_at "
+                "WHERE s.user_id=? GROUP BY s.src, t.mint", (uid,)).fetchall()
+        agg: dict[str, dict] = {}
+        for r in rows:
+            a = agg.setdefault(r["src"], {"trades": 0, "wins": 0, "pnl": 0.0})
+            a["trades"] += 1
+            a["wins"] += 1 if (r["p"] or 0) > 0 else 0
+            a["pnl"] += r["p"] or 0.0
+        counts = self._src_counts.get(uid, {})
+        out = []
+        for src in dict.fromkeys(list(sources) + list(agg)):
+            a = agg.get(src, {"trades": 0, "wins": 0, "pnl": 0.0})
+            c = counts.get(src) or {"found": 0, "pass": 0}
+            out.append({"src": src, "active": src in sources, "found": c["found"], "pass": c["pass"],
+                        "trades": a["trades"], "win_rate": round(100 * a["wins"] / a["trades"]) if a["trades"] else None,
+                        "pnl_sol": a["pnl"]})
+        return out
+
     def candidates(self, uid: int, cfg: dict | None = None) -> list[dict]:
         cfg = cfg or self.cfg(uid)[0]
         seen, out = set(), []
@@ -461,7 +510,9 @@ class AgentEngine:
         if bonus is not None:
             cfg = {**cfg, "smart_bonus": bonus}
         tr = getattr(self, "smart_tracker", None)
+        counts: dict[str, dict] = {}
         for src in cfg["sources"]:
+            counts[src] = {"found": 0, "pass": 0}
             if src == "smart":
                 mints = tr.window_mints() if tr else [m for m, t in self.feed.tokens.items()
                                                       if t.get("smart_last_ts") or t.get("smart")]
@@ -483,9 +534,12 @@ class AgentEngine:
                 if not t or t.get("source") == "sample":
                     continue
                 ev = evaluate(t, cfg)
+                counts[src]["found"] += 1
+                counts[src]["pass"] += 1 if ev["pass"] else 0
                 out.append({"mint": m, "symbol": t.get("symbol"), "name": t.get("name"), "image": t.get("image"),
                             "mc_usd": t.get("mc_usd"), "created_ms": t.get("created_ms"), "source": src, **ev})
         out.sort(key=lambda c: (not c["pass"], -c["score"]))
+        self._src_counts[uid] = counts
         return out
 
     def view(self, uid: int) -> dict:
@@ -508,7 +562,7 @@ class AgentEngine:
         cs = self.closed_stats(uid)
         cands = self._cands.get(uid) or self.candidates(uid, cfg)
         return {"cfg": cfg, "running": running, "presets": PRESETS, "positions": pos,
-                "candidates": cands[:25], "log": self.logs(uid),
+                "candidates": cands[:25], "log": self.logs(uid), "src_stats": self.src_stats(uid, cfg["sources"]),
                 "stats": {"pnl_sol": cs["realized_sol"] + unreal, "realized_sol": cs["realized_sol"], "unrealized_sol": unreal,
                           "win_rate": cs["win_rate"], "closed": cs["closed"], "open": len(pos), "max_open": cfg["max_open"],
                           "deployed_sol": sum(p["cost_sol"] for p in pos), "budget_sol": cfg["budget_sol"],
@@ -650,7 +704,8 @@ class AgentEngine:
         if now - self._last_scan_log.get(uid, 0) > SCAN_LOG_EVERY_S:
             self._last_scan_log[uid] = now
             npass = sum(1 for c in cands if c["pass"])
-            self.log(uid, "scan", f"Scanned {len(cands)} tokens in {', '.join(cfg['sources'])}: {npass} pass")
+            self.log(uid, "scan", f"{cfg['preset']}: {scan_summary(self._src_counts.get(uid, {}), cfg['sources'])} "
+                                  f"=> {npass} of {len(cands)} pass")
         open_now = [p for p in self.store.positions(uid) if p["source"] == "agent"]
         if len(open_now) >= cfg["max_open"]:
             return
@@ -721,12 +776,14 @@ class AgentEngine:
             with self.store.lock:
                 self.store.db.execute("INSERT OR REPLACE INTO agent_pos(user_id, mint, entry_usd, peak_usd, tp1_done, opened_at) "
                                       "VALUES(?,?,?,?,0,?)", (uid, m, entry_usd, entry_usd, time.time()))
+                self.store.db.execute("INSERT OR REPLACE INTO agent_src(user_id, mint, src, opened_at) VALUES(?,?,?,?)",
+                                      (uid, m, c.get("source") or "?", time.time()))
                 self.store.db.execute("UPDATE agent_cfg SET last_entry=? WHERE user_id=?", (time.time(), uid))
                 self.store.db.commit()
             mc = c.get("mc_usd")
             if reentry is not None:
                 self.log(uid, "enter", f"Re-entry: {c['symbol']} (last trade {reentry['pnl_pct']:+.0f}%)")
-            self.log(uid, "enter", f"Entered {c['symbol']} with {r['sol']:.4f} SOL, score {c['score']}"
+            self.log(uid, "enter", f"Entered {c['symbol']} via {c.get('source')} ({cfg['preset']}) with {r['sol']:.4f} SOL, score {c['score']}"
                                    + (f", MC ${mc:,.0f}" if mc else ""))
             return  # one entry per tick
 
