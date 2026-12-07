@@ -429,7 +429,7 @@ async def auth_telegram(request: Request):
 
 @app.post("/auth/password")
 async def auth_password(request: Request, password: str = Form("")):
-    if BOT_TOKEN or not auth.check_password(password):
+    if not auth.check_password(password):
         await asyncio.sleep(1)
         return RedirectResponse("/login?err=Wrong+password", 303)
     return _set_session(RedirectResponse("/", 303), request, auth.password_user_id(), "owner", "password")

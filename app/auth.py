@@ -158,5 +158,5 @@ async def current_user(request: Request) -> dict:
 
 
 def auth_mode() -> dict:
-    return {"telegram": bool(BOT_TOKEN), "password": bool(ACCESS_PASSWORD) and not BOT_TOKEN,
+    return {"telegram": bool(BOT_TOKEN), "password": bool(ACCESS_PASSWORD),
             "dev": DEV_AUTH, "allowlist": bool(ALLOWED_IDS), "bot_username": BOT_USERNAME}
