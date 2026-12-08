@@ -592,3 +592,62 @@ def test_dip_mode_enters_after_confirmed_bounce():
             assert [p for p in store.positions(uid) if p["source"] == "agent"], (eng._gate_why, eng.logs(uid))
             store.db.close()
     asyncio.run(run())
+
+
+# ---------------------------------------------------------------- pullback-in-an-uptrend mode
+def _uptrend_pullback(low=1.05, bounce_to=1.075, bounce_len=9, run=30, flat=12):
+    """flat 1.00, wiggly run-up to 1.10, pullback to `low`, then a wiggly bounce to `bounce_to`."""
+    s = [1.00] * flat
+    px = 1.00
+    for i in range(run):
+        px = 1.00 + 0.10 * (i + 1) / run + (-0.004 if i % 4 == 3 else 0.0)
+        s.append(px)
+    s[-1] = 1.10
+    s += [1.09 + (low - 1.09) * k / 3 for k in (1, 2, 3)]
+    for i in range(1, bounce_len + 1):
+        s.append(low + (bounce_to - low) * i / bounce_len + (-0.003 if i % 4 == 0 else 0.0))
+    s[-1] = bounce_to
+    return s
+
+
+def test_pullback_gate_decisions():
+    from app.indicators import pullback_gate, candle_closes
+    from app.agent import default_cfg
+    cfg = {**default_cfg("balanced"), "ind_gate": True, "ind_mode": "pullback"}
+
+    def run(series):
+        t = _ticks(series)
+        return pullback_gate(t, candle_closes(t, 15), cfg)
+    ok, why = run(_uptrend_pullback())
+    assert ok is True, why
+    assert "pullback" in why
+    ok, why = run([1.0 + 0.002 * i for i in range(60)])                    # straight up, no pullback
+    assert ok is False and "pullback" in why
+    ok, why = run(_uptrend_pullback(low=0.92, bounce_to=0.96))              # -16%: that is a deep dip, not a pullback
+    assert ok is False and "too deep" in why
+    ok, why = run([1.0] * 30 + [1.012, 1.0, 0.97, 0.95, 0.96, 0.965] + [0.965] * 24)  # flat, no real run-up
+    assert ok is False and "no uptrend" in why
+    ok, why = run(_uptrend_pullback(bounce_len=3, bounce_to=1.07))          # bounce too young
+    assert ok is None and "bounce" in why
+    ok, why = pullback_gate(_ticks([1.0, 0.9]), [1.0, 0.9], cfg)
+    assert ok is None                                                       # waits for history, never buys blind
+
+
+def test_pullback_mode_config_and_engine_entry():
+    from app.agent import sanitize
+    assert sanitize({"ind_mode": "pullback"})["ind_mode"] == "pullback"
+    c = sanitize({"pb_min_pct": 0, "pb_max_pct": 999, "pb_hold_s": 1})
+    assert c["pb_min_pct"] == 0.5 and c["pb_max_pct"] == 90 and c["pb_hold_s"] == 10
+
+    async def run():
+        with tempfile.TemporaryDirectory() as d:
+            store, feed, eng, uid = _gate_engine(d)
+            eng.save_cfg(uid, {"ind_mode": "pullback", "chg_m5_min": -50})
+            now = time.time()
+            series = _uptrend_pullback()
+            feed.set_price(1e-5 * series[-1])
+            feed.tokens[MINT]["spark"] = [[now - (len(series) - i) * 5, 1e-5 * p] for i, p in enumerate(series)]
+            await eng.tick()
+            assert [p for p in store.positions(uid) if p["source"] == "agent"], (eng._gate_why, eng.logs(uid))
+            store.db.close()
+    asyncio.run(run())

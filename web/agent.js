@@ -2,8 +2,8 @@
 (function () {
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
-  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive" };
-  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials" };
+  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", hall_of_fame: "Hall of Fame", librarian: "Quiet Librarian" };
+  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume" };
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function api(p, o) { return DD().api(p, o); }
@@ -69,7 +69,7 @@
       var mins = Math.max(0, Math.round((Date.now() / 1000 - w.added) / 60));
       return '<div class="ag-row"><img src="' + esc(w.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
         '<div class="nm"><b>' + esc(w.symbol || "?") + "</b><small>" + usd(w.mc_usd) + " · " + esc(SRC_NAMES[w.source] || w.source) +
-        (w.match ? " · matches search" : "") + " · on list " + mins + "m</small><small>" + esc(w.why || "") + "</small></div>" +
+        (w.match ? " · matches scanner" : "") + " · on list " + mins + "m</small><small>" + esc(w.why || "") + "</small></div>" +
         '<div class="rt"><span class="agb ' + cl + '">' + lab + "</span><br><small>" + w.score + "/100</small></div></div>";
     }).join("") || '<div class="ag-empty">' + (data.cfg.watch_max ? (data.running ? "No candidates worth waiting on yet" : "Press Start to build the watchlist") : "Watchlist is off (size 0)") + "</div>";
     var ss = (data.src_stats || []).map(function (x) {
@@ -149,7 +149,9 @@
   var PRESET_INFO = {
     calm: "Just-migrated tokens, small size, -8% stop, +15% take profit",
     balanced: "Final stretch + migrated, -8% stop, +15% take profit",
-    aggressive: "More sources, bigger size, $ take-profit + re-entry"
+    aggressive: "More sources, bigger size, $ take-profit + re-entry",
+    hall_of_fame: "Top 3 by 24h volume with positive 1h change, -20% stop, half off at +30%, rest at +60%, long hold",
+    librarian: "One bet on socials + $100k+ liquidity, AI checks the buzz, -15% stop, no take profit, long hold"
   };
   function presetOnly(c) {
     var P = (data && data.presets) || {};
@@ -176,9 +178,9 @@
   }
   function renderStrategy() {
     var c = draft;
-    var prompt = '<div class="ag-card"><h3>Search prompt</h3><textarea class="ag-prompt" data-p="prompt" rows="2" maxlength="200" ' +
-      'placeholder="e.g. socials, whale buys, volume breakout">' + esc(c.prompt || "") + '</textarea>' +
-      '<small class="ag-muted">Words are matched to scan sources: socials, whale, volume, liquidity, trending, new, final, migrated, smart. Press Save to apply.</small></div>';
+    var prompt = '<div class="ag-card"><h3>Coin scanner</h3><textarea class="ag-prompt" data-p="prompt" rows="2" maxlength="200" ' +
+      'placeholder="e.g. dog, pepe, socials, whale buys, volume breakout">' + esc(c.prompt || "") + '</textarea>' +
+      '<small class="ag-muted">Type what to scan for. Source words (socials, whale, volume, liquidity, trending, new, final, migrated, smart) pick the scan sources, other words (like dog or pepe) match coin names. Press Save to apply.</small></div>';
     var presets = '<div class="ag-card"><h3>Preset</h3><div class="ag-chipsel">' + Object.keys(PRESET_NAMES).map(function (k) {
       return '<button type="button" data-agpreset="' + k + '" class="' + (c.preset === k ? "on" : "") + '">' + PRESET_NAMES[k] + "</button>";
     }).join("") + '</div><h3 style="margin-top:10px">Scan source</h3><div class="ag-chipsel">' + Object.keys(SRC_NAMES).map(function (k) {
@@ -199,7 +201,7 @@
       field("mc_min", "Min MC ($)", "0 = off") + field("mc_max", "Max MC ($)", "0 = off") +
       field("liq_min", "Min liquidity ($)", "0 = off") + field("min_holders", "Min holders", "0 = off", "1") +
       field("min_vol_m5", "Min 5m volume ($)", "0 = off") + field("min_buy_ratio", "Min buy ratio 5m (%)", "buys/(buys+sells)") +
-      field("chg_m5_min", "Min 5m change %") + field("chg_m5_max", "Max 5m change %") +
+      field("chg_h1_min", "Min 1h change %", "-100 = off") + field("top_vol_n", "Top N by 24h volume", "Top 24h volume source", "1") + field("chg_m5_min", "Min 5m change %") + field("chg_m5_max", "Max 5m change %") +
       field("min_age_s", "Min age (sec)", "0 = off", "1") + field("max_age_min", "Max age (min)", "0 = off", "1") + "</div></details>";
     var sf = '<details class="ag-card"><summary>Safety</summary><div class="ag-fields">' +
       field("max_top10", "Max top 10 %", "unknown = not checked") + field("max_dev", "Max dev %", "unknown = not checked") +
@@ -211,10 +213,12 @@
       '<div class="ag-toggle" style="margin-top:8px"><span>AI gate (Gemini)' + aiHint() + "</span><input type=\"checkbox\" data-b=\"ai_gate\"" + (c.ai_gate ? " checked" : "") + "></div>" +
       (aiStatus() ? '<p class="ag-ai">' + aiStatus() + "</p>" : "") + "</details>";
     var mg = '<details class="ag-card"><summary>Momentum gate (EMA + RSI)</summary><div class="ag-toggle" style="margin-top:4px"><span>Use momentum gate</span><input type="checkbox" data-b="ind_gate"' + (c.ind_gate ? " checked" : "") + '></div>' +
-      '<label style="display:block;margin:8px 0">Mode<select data-m="ind_mode" style="width:100%;margin-top:4px"><option value="trend"' + (c.ind_mode !== "dip" ? " selected" : "") + '>Trend: fast EMA above slow EMA, RSI not overheated</option><option value="dip"' + (c.ind_mode === "dip" ? " selected" : "") + '>Dip recovery: buy a confirmed bounce after a dip</option></select></label>' +
-      '<p class="ag-muted" style="margin:8px 0">Dip tokens stay on the Watching list with their status. When the bounce is confirmed they turn Ready and the agent enters. Needs a little price history per token, so it waits before buying.</p><div class="ag-fields">' +
+      '<label style="display:block;margin:8px 0">Mode<select data-m="ind_mode" style="width:100%;margin-top:4px"><option value="trend"' + (c.ind_mode !== "dip" ? " selected" : "") + '>Trend: fast EMA above slow EMA, RSI not overheated</option><option value="dip"' + (c.ind_mode === "dip" ? " selected" : "") + '>Dip recovery: buy a confirmed bounce after a dip</option><option value="pullback"' + (c.ind_mode === "pullback" ? " selected" : "") + '>Pullback: small pullback in an uptrend, then a bounce</option></select></label>' +
+      '<p class="ag-muted" style="margin:8px 0">Dip and pullback tokens stay on the Watching list with their status. When the bounce is confirmed they turn Ready and the agent enters. Needs a little price history per token, so it waits before buying.</p><div class="ag-fields">' +
       field("dip_drop_pct", "Dip: min drop %", "from the recent high") + field("dip_bounce_pct", "Dip: min bounce %", "off the low") +
       field("dip_bounce_s", "Dip: bounce held (s)", "low must be this old", "1") + field("dip_window_min", "Dip: look-back (min)", "window for the high", "1") +
+      field("pb_min_pct", "Pullback: min %", "from the high") + field("pb_max_pct", "Pullback: max %", "deeper = dip mode") +
+      field("pb_bounce_pct", "Pullback: min bounce %", "off the low") + field("pb_hold_s", "Pullback: bounce held (s)", "low must be this old", "1") +
       field("ind_candle_s", "Candle size (s)", "5-300", "1") + field("ind_ema_fast", "Fast EMA", "candles", "1") + field("ind_ema_slow", "Slow EMA", "candles", "1") +
       field("ind_rsi_len", "RSI length", "candles", "1") + field("ind_rsi_max", "RSI max", "skip above this, 80 = default", "1") + "</div></details>";
     var rl = '<details class="ag-card"><summary>Risk limits</summary><div class="ag-fields">' +

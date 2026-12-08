@@ -146,7 +146,7 @@ class GeminiGate:
         prompt = (
             "You are an entry gate for a PAPER Solana memecoin desk. Use only these stats; never invent numbers. "
             "Reply with strict JSON only: {\"decision\":\"BUY\" or \"SKIP\",\"confidence\":0-100,\"reason\":\"<15 words\"}. "
-            "BUY only if the setup looks acceptable for this strategy.\n"
+            "BUY only if the setup looks acceptable for this strategy. If strategy_note is present, follow it strictly.\n"
             + json.dumps(payload, default=str)[:2000]
         )
         text, quota_hh = await self.generate(prompt, client=client, max_tokens=120)

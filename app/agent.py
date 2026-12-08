@@ -15,7 +15,7 @@ from datetime import datetime
 from .store import Store, TradeError
 from .rugfilter import RugFilter
 from .gemini import gate as gemini_gate
-from .indicators import TickBook, momentum_gate, dip_gate
+from .indicators import TickBook, momentum_gate, dip_gate, pullback_gate
 
 log = logging.getLogger("agent")
 
@@ -24,7 +24,7 @@ SLIPPAGE = 30.0           # fallback paper tolerance for agent fills; presets se
 PRICE_FRESH_S = 15        # skip tokens without a price at least this fresh
 SCAN_LOG_EVERY_S = 60
 
-# Three presets only: Calm, Balanced, Aggressive (sizes in SOL, percentages, minutes, seconds).
+# Presets: Calm, Balanced, Aggressive, plus two modelled on arena bots (Hall of Fame, Quiet Librarian). (sizes in SOL, percentages, minutes, seconds).
 # Rug filter and AI gate are not part of a preset (see COMMON).
 _SAFE = {"budget_sol": 5.0, "day_loss_pct": 20, "pause_losses": 4}
 DEFAULT_PRESET = "balanced"
@@ -54,25 +54,51 @@ PRESETS = {
                    "max_age_min": 120, "max_top10": 40, "max_dev": 10, "max_snipers": 18, "max_insiders": 20,
                    "max_bundlers": 24, "require_socials": False, "watch_max": 12, "slippage": 10.0, "exit_slippage": 20.0, **_SAFE,
                    "take_profit_usd": 4.5, "reentry": True, "reentry_cooldown_s": 30},
+    # Hall of Fame Holdings: the top 3 coins by 24h volume, only if the 1h change is positive. Small basket, moderate
+    # size, 20% stop, split exits (half off at +30%, rest at +60%), long hold (up to 2h) instead of scalping.
+    "hall_of_fame": {"sources": ["top_volume"], "top_vol_n": 3, "chg_h1_min": 0.1, "size": 0.2, "max_open": 3,
+                     "tp1": 30, "tp1_sell": 50, "tp2": 60, "sl": 20, "trail": 0, "max_hold_min": 120,
+                     "min_score": 55, "cooldown_s": 20,
+                     "mc_min": 100000, "mc_max": 0, "liq_min": 40000, "min_holders": 150, "min_vol_m5": 2000,
+                     "min_buy_ratio": 50, "chg_m5_min": -100, "chg_m5_max": 1000, "min_age_s": 60, "max_age_min": 0,
+                     "confirm_s": 30, "max_run_pct": 25, "max_drop_pct": 10,
+                     "max_top10": 35, "max_dev": 8, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
+                     "require_socials": False, "watch_max": 6, "slippage": 5.0, "exit_slippage": 10.0, **_SAFE},
+    # Quiet Librarian: one main bet on a token with real social buzz AND deep liquidity (>= $100k), cautious size,
+    # 15% stop, no take-profit target (full exit on the stop, the hold limit or a manual close), holds for hours.
+    "librarian": {"sources": ["social"], "size": 0.1, "max_open": 1, "tp1": 10000, "tp1_sell": 100,
+                  "tp2": 10000, "sl": 15, "trail": 0, "max_hold_min": 240, "min_score": 65, "cooldown_s": 30,
+                  "mc_min": 150000, "mc_max": 0, "liq_min": 100000, "min_holders": 200, "min_vol_m5": 3000,
+                  "min_buy_ratio": 50, "chg_m5_min": -5, "chg_m5_max": 60, "min_age_s": 300, "max_age_min": 0,
+                  "confirm_s": 45, "max_run_pct": 20, "max_drop_pct": 8,
+                  "max_top10": 30, "max_dev": 5, "max_snipers": 10, "max_insiders": 12, "max_bundlers": 15,
+                  "require_socials": True, "watch_max": 5, "slippage": 3.0, "exit_slippage": 6.0, **_SAFE,
+                  # Gemini judges "social buzz with substance" (needs GEMINI_API_KEY; without a key the rules above still apply).
+                  "ai_gate": True,
+                  "ai_note": "BUY only if there is real substance behind the social presence: an X/Twitter link plus a "
+                             "website or Telegram, healthy holders, genuine two-sided trading and liquidity of at least "
+                             "$100k. SKIP a bare single link, thin holders, or one-sided or bot-like trading."},
 }
-COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False,
+COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "ai_note": "", "reentry": False, "reentry_cooldown_s": 120, "smart_only": False,
+          # Top-volume source size, and a 1h price-change floor (-100 = off; unknown 1h change fails when the floor is on).
+          "top_vol_n": 3, "chg_h1_min": -100,
           # Optional momentum gate (off): EMA fast>slow + price over slow EMA, and an RSI "do not chase" veto, on 15s candles.
           "ind_gate": False, "ind_candle_s": 15, "ind_ema_fast": 5, "ind_ema_slow": 13, "ind_rsi_len": 7, "ind_rsi_max": 80,
-          # Gate mode: "trend" (EMA cross) or "dip" (buy a confirmed bounce after a dip).
-          "ind_mode": "trend", "dip_drop_pct": 8, "dip_bounce_pct": 3, "dip_bounce_s": 60, "dip_window_min": 5}
-INT_KEYS = {"dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s", "watch_max"}
-NUM_KEYS = {"dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
+          # Gate mode: "trend" (EMA cross), "dip" (confirmed bounce after a deep dip) or "pullback" (small pullback in an uptrend).
+          "ind_mode": "trend", "pb_min_pct": 3, "pb_max_pct": 7, "pb_bounce_pct": 1.5, "pb_hold_s": 30, "dip_drop_pct": 8, "dip_bounce_pct": 3, "dip_bounce_s": 60, "dip_window_min": 5}
+INT_KEYS = {"pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s", "watch_max", "top_vol_n"}
+NUM_KEYS = {"pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
             "ind_candle_s": (5, 300), "ind_ema_fast": (2, 50), "ind_ema_slow": (3, 100), "ind_rsi_len": (3, 50), "ind_rsi_max": (50, 100),
             "size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
             "cooldown_s": (0, 3600), "mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12),
             "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
-            "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
+            "top_vol_n": (1, 50), "chg_h1_min": (-100, 1e6), "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
             "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
 
 
-SOURCES = ("new", "stretch", "migrated", "smart", "trending", "whale", "volume", "liquidity", "social")
+SOURCES = ("new", "stretch", "migrated", "smart", "trending", "whale", "volume", "liquidity", "social", "top_volume")
 # Words in the search prompt -> scan source. First match order is kept; no network or AI needed.
 PROMPT_WORDS = (
     (("social", "socials", "twitter", "telegram", "website", "community"), "social"),
@@ -200,6 +226,15 @@ def volume_breakout_mints(tokens: dict) -> list[str]:
     return [m for m, _ in sorted(hits, key=lambda x: -x[1])]
 
 
+def top_volume_mints(tokens: dict, n: int = 3) -> list[str]:
+    """The n tokens with the highest 24h volume among everything the feed has seen (biggest first).
+    Whether each is also green on 1h is decided by the 'Min 1h change' market filter."""
+    ranked = [(m, t["vol_h24"]) for m, t in tokens.items()
+              if t.get("vol_h24") and t.get("source") != "sample"]
+    ranked.sort(key=lambda x: -x[1])
+    return [m for m, _ in ranked[:max(1, int(n or 3))]]
+
+
 def liquidity_inflow_mints(tokens: dict, now: float | None = None) -> list[str]:
     """Liquidity grew >= LIQ_INFLOW_PCT across the recorded history (needs >=2 readings over >=LIQ_INFLOW_MIN_S)."""
     now = time.time() if now is None else now
@@ -248,7 +283,7 @@ def sanitize(cfg: dict) -> dict:
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate"):
             out[k] = bool(v)
         elif k == "ind_mode":
-            out[k] = v if v in ("trend", "dip") else "trend"
+            out[k] = v if v in ("trend", "dip", "pullback") else "trend"
         elif k == "prompt":
             out[k] = str(v or "")[:200]
         elif k == "sources":
@@ -376,6 +411,17 @@ def evaluate(t: dict, cfg: dict) -> dict:
         chk("chg5", "Change 5m", c5, ok)
         if not ok:
             hard_fail.append("5m change out of range")
+    lo1 = cfg.get("chg_h1_min")
+    if lo1 is not None and lo1 > -100:
+        c1 = t.get("chg_h1")
+        if c1 is None:
+            chk("chg1", "Change 1h", None, False)
+            hard_fail.append("1h change unknown")
+        else:
+            ok = c1 >= lo1
+            chk("chg1", "Change 1h", c1, ok)
+            if not ok:
+                hard_fail.append("1h change too low")
     mint_on, freeze_on = t.get("mint_auth"), t.get("freeze_auth")
     if mint_on is not None or t.get("rug_ok") is not None:
         ok = (mint_on is not True) and (t.get("rug_ok") is not False)
@@ -423,6 +469,7 @@ ZERO_HINT = {
     "volume": "no 5m volume spikes right now",
     "liquidity": "no liquidity growth yet (needs a minute or more of history)",
     "social": "no tokens with socials found",
+    "top_volume": "no tokens with 24h volume data yet",
 }
 
 
@@ -468,7 +515,7 @@ def watch_update(w: dict | None, px: float | None, has_stats: bool, cfg: dict, n
     drop = (1 - px / w["hi"]) * 100
     if cfg.get("max_run_pct") and run > cfg["max_run_pct"]:
         return {"t0": now, "px0": px, "hi": px, "n": 1, "last": now, "liq0": liq}, "restart", f"spiked +{run:.0f}% while watched"
-    dip_mode = bool(cfg.get("ind_gate")) and cfg.get("ind_mode") == "dip"   # dip mode wants to see the dip, not restart on it
+    dip_mode = bool(cfg.get("ind_gate")) and cfg.get("ind_mode") in ("dip", "pullback")   # dip mode wants to see the dip, not restart on it
     if cfg.get("max_drop_pct") and drop > cfg["max_drop_pct"] and not dip_mode:
         return {"t0": now, "px0": px, "hi": px, "n": 1, "last": now, "liq0": liq}, "restart", f"dropped -{drop:.0f}% from watch high"
     need = cfg.get("confirm_s") or 0
@@ -652,6 +699,8 @@ class AgentEngine:
                 mints = volume_breakout_mints(self.feed.tokens)[:40]
             elif src == "liquidity":
                 mints = liquidity_inflow_mints(self.feed.tokens)[:40]
+            elif src == "top_volume":
+                mints = top_volume_mints(self.feed.tokens, cfg.get("top_vol_n", 3))
             else:  # new, stretch, migrated, trending
                 mints = self.feed.lists.get(src, [])[:80]
             for m in mints:
@@ -872,6 +921,8 @@ class AgentEngine:
             closes = self.book.closes(m, cfg["ind_candle_s"])
             if cfg.get("ind_mode") == "dip":
                 ok, why = dip_gate(self.book.ticks(m), closes, cfg)
+            elif cfg.get("ind_mode") == "pullback":
+                ok, why = pullback_gate(self.book.ticks(m), closes, cfg)
             else:
                 ok, why = momentum_gate(closes, cfg)
             self._gate_why[(uid, m)] = why
@@ -895,6 +946,10 @@ class AgentEngine:
                 "top10": t.get("top10"), "dev_pct": t.get("dev_pct"), "dex": t.get("dex") or c.get("dex"),
                 "mint_auth": t.get("mint_auth"), "freeze_auth": t.get("freeze_auth"), "rugcheck": t.get("rug_ok"), "snipers": t.get("snipers"), "insiders": t.get("insiders"), "bundlers": t.get("bundlers"),
                 "vol_m5": t.get("vol_m5"), "buys_m5": t.get("buys_m5"), "sells_m5": t.get("sells_m5"),
+                "name": t.get("name") or c.get("name"), "has_twitter": bool(t.get("twitter")),
+                "has_website": bool(t.get("website")), "has_telegram": bool(t.get("telegram")),
+                "tx_h1": t.get("tx_h1"), "tx_h24": t.get("tx_h24"), "vol_h24": t.get("vol_h24"),
+                "strategy_note": cfg.get("ai_note") or None,
                 "strategy": {"preset": cfg.get("preset"), "min_score": cfg.get("min_score"),
                              "tp1": cfg.get("tp1"), "tp2": cfg.get("tp2"), "sl": cfg.get("sl")}}
 
