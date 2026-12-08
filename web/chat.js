@@ -38,6 +38,36 @@
     }
     return t;
   }
+  var LABEL = { min_vol: "Min volume $", min_mc: "Min MC $", max_mc: "Max MC $", min_fees: "Min fees SOL (est.)",
+    mc_min: "Min MC $", mc_max: "Max MC $", liq_min: "Min liquidity $", min_holders: "Min holders", min_vol_m5: "Min 5m volume $",
+    min_buy_ratio: "Min buy ratio %", chg_m5_min: "Min 5m change %", chg_m5_max: "Max 5m change %", max_top10: "Max top-10 %",
+    min_age_s: "Min age (s)", max_age_min: "Max age (min)" };
+  var COLN = { "new": "New Pairs", stretch: "Final Stretch", migrated: "Migrated" };
+  function suggHtml(m) {
+    var list = (m.data && m.data.suggestions) || [];
+    return list.map(function (s, i) {
+      var vals = Object.keys(s.filters).map(function (k) {
+        return esc(LABEL[k] || k) + " " + Number(s.filters[k]).toLocaleString();
+      }).join(" · ");
+      var head = s.target === "pulse" ? "Pulse · " + (COLN[s.column] || s.column) : "Agent filters";
+      return '<div class="chat-sugg"><b>' + esc(head) + '</b><div class="sg-vals">' + vals + "</div>" +
+        (s.why ? '<div class="sg-why">' + esc(s.why) + "</div>" : "") +
+        '<button type="button" data-apply="' + m.id + ":" + i + '">Apply</button></div>';
+    }).join("");
+  }
+  function applySugg(btn) {
+    var parts = btn.dataset.apply.split(":"), id = Number(parts[0]), i = Number(parts[1]);
+    var m = msgs.filter(function (x) { return x.id === id; })[0];
+    var s = m && m.data && m.data.suggestions && m.data.suggestions[i]; if (!s) return;
+    var done = function () { btn.textContent = "Applied ✓"; btn.disabled = true; if (DD().toast) DD().toast("Filters applied"); };
+    if (s.target === "pulse") {
+      var cf = {}; cf[s.column] = s.filters;
+      Promise.resolve(DD().patchSettings({ col_filters: cf })).then(function () { if (DD().renderPulse) DD().renderPulse(); done(); });
+    } else {
+      DD().api("/api/agent/settings", { method: "POST", body: JSON.stringify(s.filters) }).then(done)
+        .catch(function (err) { if (DD().toast) DD().toast(err.message, "bad"); });
+    }
+  }
   function render(scroll) {
     logEl = $("chatLog"); if (!logEl) return;
     if (!msgs.length) {
@@ -53,7 +83,7 @@
         '<div class="chat-body"><div class="chat-meta"><b>' + esc(p.name) + "</b>" +
         (p.role ? '<span class="chat-role ' + esc(p.tint) + '">' + esc(p.role) + "</span>" : "") +
         "<time>" + hhmm(m.ts) + "</time></div>" +
-        '<div class="chat-bub">' + bubbleText(m) + "</div></div></div>";
+        '<div class="chat-bub">' + bubbleText(m) + "</div>" + suggHtml(m) + "</div></div>";
     }).join("");
     if (scroll || near || onChat()) logEl.scrollTop = logEl.scrollHeight;
     renderBadge();
@@ -68,18 +98,22 @@
       if (onChat()) markSeen();
     }).catch(function () { renderBadge(); });
   }
-  function send(e) {
+  function send(e, gem) {
     if (e) e.preventDefault();
     var inp = $("chatText"); if (!inp) return;
     var text = inp.value.trim(); if (!text) return;
     inp.value = "";
-    DD().api("/api/chat", { method: "POST", body: JSON.stringify({ text: text }) }).then(function (d) {
+    DD().api("/api/chat", { method: "POST", body: JSON.stringify({ text: text, gemini: !!gem }) }).then(function (d) {
       msgs = d.messages || msgs; render(true); markSeen();
     }).catch(function (err) { if (DD().toast) DD().toast(err.message, "bad"); });
   }
   function boot() {
     logEl = $("chatLog");
-    var f = $("chatForm"); if (f) f.addEventListener("submit", send);
+    var f = $("chatForm"); if (f) f.addEventListener("submit", function (e) { send(e, false); });
+    var g = $("chatGem"); if (g) g.addEventListener("click", function (e) { send(e, true); });
+    if (logEl) logEl.addEventListener("click", function (e) {
+      var b = e.target.closest && e.target.closest("[data-apply]"); if (b && !b.disabled) applySugg(b);
+    });
     var box = $("chatBanter");
     if (box) box.addEventListener("change", function () {
       DD().api("/api/chat/banter", { method: "POST", body: JSON.stringify({ banter: box.checked }) })

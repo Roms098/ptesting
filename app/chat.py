@@ -5,6 +5,7 @@ Optional XAI_API_KEY for free-form answers. The key is never logged.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import random
@@ -38,8 +39,23 @@ PERSONAS = {
     "echo": {"name": "Echo", "role": "Research", "tint": "teal", "icon": "search"},
     "atlas": {"name": "Atlas", "role": "Networks", "tint": "gold", "icon": "globe"},
     "ori": {"name": "Ori", "role": "Strategy", "tint": "purple", "icon": "shield"},
+    "gemini": {"name": "Gemini", "role": "Advisor", "tint": "purple", "icon": "search"},
     "you": {"name": "You", "role": "", "tint": "you"},
 }
+
+
+# Questions that go to the Gemini filter advisor even without pressing the Gemini button.
+FILTER_RE = re.compile(r"\b(filters?|recommend\w*|suggest\w*|market ?cap|mc range|volume range|liquidity range|settings?)\b", re.I)
+# What Gemini may suggest, with hard limits. Anything else it returns is dropped.
+PULSE_KEYS = {"min_vol": (0, 1e9), "min_mc": (0, 1e12), "max_mc": (0, 1e12), "min_fees": (0, 1000)}
+AGENT_KEYS = {"mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12), "min_holders": (0, 1e9),
+              "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100), "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6),
+              "max_top10": (0, 100), "min_age_s": (0, 1e7), "max_age_min": (0, 10080)}
+PULSE_COLS = ("new", "stretch", "migrated")
+
+
+def _pctl(vals: list, p: float):
+    return vals[min(len(vals) - 1, int(p * (len(vals) - 1) + 0.5))]
 
 
 def _usd(n):
@@ -70,11 +86,13 @@ class DeskChat:
             store.db.executescript("""
             CREATE TABLE IF NOT EXISTS chat_msg(
               id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, ts REAL,
-              who TEXT, text TEXT, mint TEXT, symbol TEXT);
+              who TEXT, text TEXT, mint TEXT, symbol TEXT, data TEXT);
             CREATE TABLE IF NOT EXISTS chat_posted(k TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS chat_cfg(
               user_id INTEGER PRIMARY KEY, banter INTEGER NOT NULL DEFAULT 1);
             """)
+            if "data" not in [r[1] for r in store.db.execute("PRAGMA table_info(chat_msg)").fetchall()]:
+                store.db.execute("ALTER TABLE chat_msg ADD COLUMN data TEXT")  # older databases
             store.db.commit()
 
     def _posted(self, k: str) -> bool:
@@ -85,27 +103,33 @@ class DeskChat:
             self.store.db.commit()
             return False
 
-    def post(self, uid: int, who: str, text: str, mint: str | None = None, symbol: str | None = None, ts: float | None = None) -> dict:
+    def post(self, uid: int, who: str, text: str, mint: str | None = None, symbol: str | None = None, ts: float | None = None, data: dict | None = None) -> dict:
         ts = time.time() if ts is None else ts
+        blob = json.dumps(data) if data else None
         with self.store.lock:
             cur = self.store.db.execute(
-                "INSERT INTO chat_msg(user_id, ts, who, text, mint, symbol) VALUES(?,?,?,?,?,?)",
-                (uid, ts, who, text[:500], mint, symbol))
+                "INSERT INTO chat_msg(user_id, ts, who, text, mint, symbol, data) VALUES(?,?,?,?,?,?,?)",
+                (uid, ts, who, text[:500], mint, symbol, blob))
             self.store.db.execute(
                 "DELETE FROM chat_msg WHERE user_id=? AND id NOT IN "
                 "(SELECT id FROM chat_msg WHERE user_id=? ORDER BY id DESC LIMIT ?)",
                 (uid, uid, KEEP))
             self.store.db.commit()
             mid = cur.lastrowid
-        return {"id": mid, "user_id": uid, "ts": ts, "who": who, "text": text[:500], "mint": mint, "symbol": symbol}
+        return {"id": mid, "user_id": uid, "ts": ts, "who": who, "text": text[:500], "mint": mint, "symbol": symbol, "data": data}
 
     def messages(self, uid: int) -> list[dict]:
         with self.store.lock:
             rows = self.store.db.execute(
-                "SELECT id, user_id, ts, who, text, mint, symbol FROM chat_msg "
+                "SELECT id, user_id, ts, who, text, mint, symbol, data FROM chat_msg "
                 "WHERE user_id IN (?, ?) ORDER BY id DESC LIMIT ?", (GLOBAL, uid, KEEP)
             ).fetchall()
         out = [dict(r) for r in rows]
+        for m in out:
+            try:
+                m["data"] = json.loads(m["data"]) if m.get("data") else None
+            except ValueError:
+                m["data"] = None
         out.reverse()
         return out
 
@@ -522,11 +546,106 @@ class DeskChat:
             return "flux", "Right now: " + ", ".join(f"{s} {c.get('found', 0)}" for s, c in counts.items()) + " found."
         return None
 
-    async def ask(self, uid: int, text: str) -> list[dict]:
+    # ------------------------------------------------------------ Gemini filter advisor
+    def market_stats(self) -> dict:
+        """Real distribution of what each Pulse column holds right now (nothing invented, samples excluded)."""
+        out = {}
+        for lst in PULSE_COLS:
+            toks = [self.feed.tokens[m] for m in self.feed.lists.get(lst, [])
+                    if m in self.feed.tokens and self.feed.tokens[m].get("source") != "sample"]
+            row = {"tokens": len(toks)}
+            for label, key in (("mc_usd", "mc_usd"), ("volume_usd", "vol_usd"), ("liquidity_usd", "liq_usd"), ("holders", "holders")):
+                vals = sorted(float(t[key]) for t in toks if t.get(key) is not None)
+                if vals:
+                    row[label] = {"p10": round(_pctl(vals, .1)), "median": round(_pctl(vals, .5)),
+                                  "p90": round(_pctl(vals, .9)), "with_data": len(vals)}
+            out[lst] = row
+        return out
+
+    def _advice_ctx(self, uid: int) -> str:
+        u = self.store.user(uid)
+        cfg, running = self.engine.cfg(uid)
+        keep = ("preset", "sources", "mc_min", "mc_max", "liq_min", "min_holders", "min_vol_m5", "min_buy_ratio",
+                "chg_m5_min", "chg_m5_max", "chg_h1_min", "max_top10", "min_age_s", "max_age_min", "sl", "tp1", "tp2")
+        ctx = {"pulse_market_now": self.market_stats(),
+               "pulse_filters_now": (u.get("settings") or {}).get("col_filters"),
+               "agent_filters_now": {k: cfg.get(k) for k in keep if k in cfg}, "agent_running": running}
+        try:
+            scan = next((l["msg"] for l in self.engine.logs(uid, 40) if l["kind"] == "scan"), None)
+            if scan:
+                ctx["last_agent_scan"] = scan[:300]
+            st = self.engine.view(uid)["stats"]
+            ctx["agent_stats"] = {"pnl_sol": st["pnl_sol"], "win_rate_pct": st["win_rate"], "open": st["open"]}
+        except Exception:  # noqa: BLE001
+            pass
+        return json.dumps(ctx, default=str)[:3500]
+
+    @staticmethod
+    def clean_suggestions(raw) -> list[dict]:
+        """Keep only known filters with numbers inside hard limits, at most 3 suggestions. Gemini cannot set anything else."""
+        out = []
+        for s in (raw if isinstance(raw, list) else [])[:3]:
+            if not isinstance(s, dict) or not isinstance(s.get("filters"), dict):
+                continue
+            target = s.get("target")
+            allowed = PULSE_KEYS if target == "pulse" else AGENT_KEYS if target == "agent" else None
+            if not allowed:
+                continue
+            col = s.get("column")
+            if target == "pulse" and col not in PULSE_COLS:
+                continue
+            f = {}
+            for k, v in s["filters"].items():
+                if k not in allowed or isinstance(v, bool):
+                    continue
+                try:
+                    v = float(v)
+                except (TypeError, ValueError):
+                    continue
+                lo, hi = allowed[k]
+                f[k] = round(max(lo, min(hi, v)), 4)
+            lo_k, hi_k = ("min_mc", "max_mc") if target == "pulse" else ("mc_min", "mc_max")
+            if f.get(lo_k) and f.get(hi_k) and f[lo_k] > f[hi_k]:
+                continue  # impossible range
+            if f:
+                item = {"target": target, "filters": f, "why": " ".join(str(s.get("why") or "").split())[:140]}
+                if target == "pulse":
+                    item["column"] = col
+                out.append(item)
+        return out
+
+    async def advise(self, uid: int, text: str) -> list[dict]:
+        """Gemini answers about the desk and may propose market filters (shown as Apply cards, never applied by itself)."""
+        if not gemini_has_key():
+            return [self.post(uid, "gemini", "Gemini isn't set up. Add GEMINI_API_KEY to your .env file and restart the server.")]
+        system = (
+            "You are Gemini, the filter advisor on DualDesk Paper, a PAPER Solana memecoin trading desk. "
+            "Use ONLY the desk data below; never invent prices, market caps or results. If the data is thin or missing, say so. "
+            "When asked to recommend market filters, base every number on the pulse_market_now percentiles and the agent state, "
+            "and explain briefly why. Pulse filter keys (per column new|stretch|migrated): min_vol, min_mc, max_mc (USD), min_fees (SOL, estimated). "
+            "Agent filter keys: mc_min, mc_max, liq_min, min_holders, min_vol_m5, min_buy_ratio, chg_m5_min, chg_m5_max, max_top10. "
+            "Reply as JSON only: {\"text\":\"<under 350 characters>\",\"suggestions\":[{\"target\":\"pulse\"|\"agent\","
+            "\"column\":\"new|stretch|migrated (pulse only)\",\"filters\":{...},\"why\":\"<under 100 characters>\"}]}. "
+            "At most 3 suggestions; use an empty list when the user is not asking for filters. This is paper trading, not financial advice. "
+            "Desk data: " + self._advice_ctx(uid))
+        data = None
+        try:
+            data = await gemini_gate().advise(system, "Question: " + text[:400])
+        except Exception:  # noqa: BLE001
+            log.warning("gemini advise failed")
+        if not data or not str(data.get("text") or "").strip():
+            return [self.post(uid, "gemini", "Gemini didn't answer (rate limit or quota). Try again in a minute.")]
+        sugg = self.clean_suggestions(data.get("suggestions"))
+        reply = " ".join(str(data["text"]).split())[:480]
+        return [self.post(uid, "gemini", reply, data={"suggestions": sugg} if sugg else None)]
+
+    async def ask(self, uid: int, text: str, gemini: bool = False) -> list[dict]:
         text = text.strip()[:2000]
         if not text:
             return []
         self.post(uid, "you", text)
+        if gemini or FILTER_RE.search(text):
+            return await self.advise(uid, text)
         self._topic = None
         who, reply, mint, sym = self.rule_answer(uid, text)
         topic = self._topic

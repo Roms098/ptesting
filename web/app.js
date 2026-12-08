@@ -678,7 +678,7 @@
     var up = ys[ys.length - 1] >= ys[0];
     return '<svg class="dc-spark" viewBox="0 0 ' + w + " " + h + '" width="' + w + '" height="' + h + '" aria-hidden="true"><path d="' + d + '" fill="none" stroke="' + (flat ? "var(--teal)" : up ? "var(--teal)" : "var(--red)") + '" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>';
   }
-  function discPool() {
+  function discPool(ignoreDex) {
     var d = state.discover;
     var rows = [], seen = {};
     var src = (d && d.tokens && d.tokens.length) ? d.tokens
@@ -695,7 +695,7 @@
     if (q) rows = rows.filter(function (t) {
       return (t.symbol || "").toLowerCase().indexOf(q) >= 0 || (t.name || "").toLowerCase().indexOf(q) >= 0;
     });
-    if (state.discDex && state.discDex !== "all") {
+    if (!ignoreDex && state.discDex && state.discDex !== "all") {
       rows = rows.filter(function (t) { return dexFam(t.dex) === state.discDex; });
     }
     var tf = state.discTf || "h1";
@@ -744,6 +744,13 @@
     var dir = $("dcDir"); if (dir) dir.textContent = state.discDir === "asc" ? "Low → high" : "High → low";
     var q = $("dcQ"); if (q && q !== document.activeElement && q.value !== (state.discQ || "")) q.value = state.discQ || "";
     var tf = state.discTf || "h1";
+    // Exchange chips show how many tokens each one has under the current Migrated/Bonding filter and search.
+    var counts = { all: 0 };
+    discPool(true).forEach(function (t) { var f = dexFam(t.dex) || "other"; counts[f] = (counts[f] || 0) + 1; counts.all++; });
+    document.querySelectorAll("[data-dex]").forEach(function (b) {
+      if (!b.dataset.label) b.dataset.label = b.textContent;
+      b.textContent = b.dataset.label + " " + (counts[b.dataset.dex] || 0);
+    });
     var rows = discPool();
     if (!rows.length) {
       box.innerHTML = '<p class="empty">No tokens in this filter yet.</p>';
@@ -1957,5 +1964,5 @@
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
-  window.DD = { api: api, toast: toast, esc: esc, state: state, symbolFor: function () { return state.token && state.token.symbol; } };
+  window.DD = { api: api, toast: toast, esc: esc, state: state, patchSettings: patchSettings, renderPulse: renderPulse, symbolFor: function () { return state.token && state.token.symbol; } };
 })();

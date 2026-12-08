@@ -187,3 +187,18 @@ class GeminiGate:
         except Exception:  # noqa: BLE001
             pass
         return text[:500]
+
+    async def advise(self, system: str, question: str) -> dict | None:
+        """Longer structured answer for the filter advisor: a JSON object, or None (no key, quota, rate limit, bad reply)."""
+        async with httpx.AsyncClient(timeout=18) as c:
+            text, _ = await self.generate(system + "\n\n" + question, client=c, max_tokens=900)
+        if not text:
+            return None
+        m = re.search(r"\{.*\}", text, re.S)
+        if not m:
+            return {"text": text[:480], "suggestions": []}
+        try:
+            data = json.loads(m.group(0))
+        except json.JSONDecodeError:
+            return {"text": text[:480], "suggestions": []}
+        return data if isinstance(data, dict) else None

@@ -383,7 +383,7 @@ async def chat_ask(body: dict, cu=Depends(current_user)):
     if not text:
         raise HTTPException(400, "Empty question")
     store.user(cu["id"])
-    added = await chat.ask(cu["id"], text)
+    added = await chat.ask(cu["id"], text, gemini=bool((body or {}).get("gemini")))
     return {"messages": chat.messages(cu["id"]), "added": added}
 
 
