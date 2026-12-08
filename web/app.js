@@ -370,6 +370,7 @@
     }
   }
   function colOf(el) {
+    if (el && el.id === "listFilterBtn") return state.list || "new";   // phone layout: filter the open tab
     var c = el && el.closest ? el.closest("[data-col]") : null;
     return c ? c.dataset.col : "new";
   }

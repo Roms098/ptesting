@@ -215,6 +215,7 @@ h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 650; }
 }
 .sub.on, .chip.on { color: var(--teal); border-color: var(--teal); }
 .sub .cnt, .colhead .cnt { color: var(--teal); font-family: var(--mono); }
+.metarow { display: flex; align-items: center; justify-content: space-between; padding-right: 10px; }
 .listmeta { margin: 0; padding: 0 12px 6px; color: var(--faint); font-size: 11px; }
 
 .pulse-cols { display: flex; flex-direction: column; min-height: 0; flex: 1; }
@@ -610,7 +611,7 @@ h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 650; }
   }
   .bottomnav { display: none; }
   .subtabs { display: none; }
-  .listmeta { display: none; }
+  .listmeta, .metarow { display: none; }
   .pulse-head { padding: 12px 12px 8px; }
   .pulse-cols {
     flex-direction: row;
