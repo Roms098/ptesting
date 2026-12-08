@@ -210,10 +210,14 @@
       '<div class="ag-toggle" style="margin-top:8px"><span>Rug filter</span><input type="checkbox" data-b="rug_filter"' + (c.rug_filter !== false ? " checked" : "") + "></div>" +
       '<div class="ag-toggle" style="margin-top:8px"><span>AI gate (Gemini)' + aiHint() + "</span><input type=\"checkbox\" data-b=\"ai_gate\"" + (c.ai_gate ? " checked" : "") + "></div>" +
       (aiStatus() ? '<p class="ag-ai">' + aiStatus() + "</p>" : "") + "</details>";
+    var mg = '<details class="ag-card"><summary>Momentum gate (EMA + RSI)</summary><div class="ag-toggle" style="margin-top:4px"><span>Use momentum gate</span><input type="checkbox" data-b="ind_gate"' + (c.ind_gate ? " checked" : "") + '></div>' +
+      '<p class="ag-muted" style="margin:8px 0">Entry only when fast EMA is above slow EMA and RSI is not overheated. Needs a few minutes of price history per token, so it waits before buying.</p><div class="ag-fields">' +
+      field("ind_candle_s", "Candle size (s)", "5-300", "1") + field("ind_ema_fast", "Fast EMA", "candles", "1") + field("ind_ema_slow", "Slow EMA", "candles", "1") +
+      field("ind_rsi_len", "RSI length", "candles", "1") + field("ind_rsi_max", "RSI max", "skip above this, 80 = default", "1") + "</div></details>";
     var rl = '<details class="ag-card"><summary>Risk limits</summary><div class="ag-fields">' +
       field("budget_sol", "Strategy budget (SOL)", "max deployed") + field("day_loss_pct", "Daily loss limit (%)", "of budget, then Stop") + field("pause_losses", "Pause after N losses", "in a row; Start or next day", "1") + "</div></details>";
     if (!ADVANCED) return presetOnly(c);
-    return prompt + presets + summary(c) + entries + mf + sf + rl +
+    return prompt + presets + summary(c) + entries + mf + sf + mg + rl +
       '<div class="ag-actions"><button type="button" data-ag="adv">Presets only</button><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
   }
 
