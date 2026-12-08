@@ -25,6 +25,12 @@ DEFAULT_SETTINGS = {
         "P3": {"amount": 2.0, "slippage": 30},
     },
     "filters": {"min_mc": 0, "max_mc": 0, "min_holders": 0, "max_age_min": 0, "socials": False},
+    # Per Pulse column. min_fees is SOL and is estimated as 1% of volume (the feed has no fee data).
+    "col_filters": {
+        "new": {"min_vol": 70, "min_mc": 0, "max_mc": 50000, "min_fees": 0},
+        "stretch": {"min_vol": 70, "min_mc": 6000, "max_mc": 0, "min_fees": 0.5},
+        "migrated": {"min_vol": 0, "min_mc": 0, "max_mc": 0, "min_fees": 0},
+    },
     "agent": {
         "enabled": False, "tab": "new", "amount": 0.2, "min_mc": 4000, "max_mc": 40000,
         "min_holders": 10, "max_age_min": 15, "require_socials": True, "max_top10": 60,

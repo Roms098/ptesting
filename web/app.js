@@ -17,6 +17,11 @@
       P3: { amount: 2, slippage: 30 }
     },
     filters: { min_mc: 0, max_mc: 0, min_holders: 0, max_age_min: 0, socials: false },
+    col_filters: {
+      "new": { min_vol: 70, min_mc: 0, max_mc: 50000, min_fees: 0 },
+      stretch: { min_vol: 70, min_mc: 6000, max_mc: 0, min_fees: 0.5 },
+      migrated: { min_vol: 0, min_mc: 0, max_mc: 0, min_fees: 0 }
+    },
     agent: {
       enabled: false, tab: "new", amount: 0.2, min_mc: 4000, max_mc: 40000,
       min_holders: 10, max_age_min: 15, require_socials: true, max_top10: 60,
@@ -364,15 +369,43 @@
       b.textContent = "";
     }
   }
-  function filtersOn() {
-    var f = settings().filters || {};
-    return !!(f.min_mc || f.max_mc || f.min_holders || f.max_age_min || f.socials);
+  function colOf(el) {
+    var c = el && el.closest ? el.closest("[data-col]") : null;
+    return c ? c.dataset.col : "new";
+  }
+  function colFilter(list) {
+    var all = settings().col_filters || {};
+    return all[list] || {};
+  }
+  function filtersOn(list) {
+    var f = settings().filters || {}, c = colFilter(list);
+    return !!(f.min_mc || f.max_mc || f.min_holders || f.max_age_min || f.socials ||
+      c.min_vol || c.min_mc || c.max_mc || c.min_fees);
   }
   function markFilters() {
-    var on = filtersOn();
-    document.querySelectorAll(".filter-btn").forEach(function (b) { b.classList.toggle("has", on); });
+    document.querySelectorAll(".filter-btn").forEach(function (b) { b.classList.toggle("has", filtersOn(colOf(b))); });
   }
-  function passFilter(t) {
+  // Total fees is not in the live feeds, so it is estimated as 1% of traded volume (pump.fun's trade fee) in SOL.
+  function estFeesSol(t) {
+    var v = Number(t.vol_usd);
+    if (!isFinite(v) || !state.solUsd) return null;
+    return v * 0.01 / state.solUsd;
+  }
+  function passColFilter(t, list) {
+    var c = colFilter(list);
+    var mc = Number(t.mc_usd) || 0;
+    if (c.min_mc && mc < c.min_mc) return false;
+    if (c.max_mc && mc > c.max_mc) return false;
+    // Unknown volume/fees (no data yet) is not hidden, so a missing feed never empties the list.
+    if (c.min_vol && t.vol_usd != null && Number(t.vol_usd) < c.min_vol) return false;
+    if (c.min_fees) {
+      var fees = estFeesSol(t);
+      if (fees != null && fees < c.min_fees) return false;
+    }
+    return true;
+  }
+  function passFilter(t, list) {
+    if (!passColFilter(t, list)) return false;
     var f = settings().filters || {};
     var mc = Number(t.mc_usd) || 0;
     if (f.min_mc && mc < f.min_mc) return false;
@@ -510,7 +543,7 @@
   }
   function rowsFor(list, haveLive, lists) {
     var raw = (lists && lists[list]) || [];
-    if (haveLive) return { raw: raw, rows: raw.filter(passFilter) };
+    if (haveLive) return { raw: raw, rows: raw.filter(function (t) { return passFilter(t, list); }) };
     return { raw: raw, rows: previewRows(list) };
   }
   function applyPulseLayout() {
@@ -1495,10 +1528,19 @@
       paintList(box, d.results || [], "No matches.");
     }).catch(function (e) { if (box.isConnected) box.innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
   }
-  function openFilter() {
-    var f = settings().filters || {};
+  var COL_NAMES = { "new": "New Pairs", stretch: "Final Stretch", migrated: "Migrated", smart: "Smart buys" };
+  function openFilter(list) {
+    list = list || "new";
+    var f = settings().filters || {}, c = colFilter(list);
     openSheet(
       '<h3 id="sheetTitle">Filters</h3>' +
+      '<h4 class="hint" style="margin:6px 0">' + esc(COL_NAMES[list] || list) + ' only</h4>' +
+      '<div class="fields"><label class="field">Min volume ($)<input id="cVol" type="number" min="0" step="10" value="' + Number(c.min_vol || 0) + '"></label>' +
+      '<label class="field">Min total fees (SOL, est.)<input id="cFees" type="number" min="0" step="0.1" value="' + Number(c.min_fees || 0) + '"></label>' +
+      '<label class="field">Min MC ($)<input id="cMin" type="number" min="0" step="100" value="' + Number(c.min_mc || 0) + '"></label>' +
+      '<label class="field">Max MC ($)<input id="cMax" type="number" min="0" step="100" value="' + Number(c.max_mc || 0) + '"></label></div>' +
+      '<p class="hint">Fees are estimated as 1% of volume (not in the live feed). Applies to this column only.</p>' +
+      '<h4 class="hint" style="margin:10px 0 6px">All columns</h4>' +
       '<div class="fields"><label class="field">Min MC<input id="fMin" type="number" min="0" step="100" value="' + Number(f.min_mc || 0) + '"></label>' +
       '<label class="field">Max MC<input id="fMax" type="number" min="0" step="100" value="' + Number(f.max_mc || 0) + '"></label>' +
       '<label class="field">Min holders<input id="fHold" type="number" min="0" step="1" value="' + Number(f.min_holders || 0) + '"></label>' +
@@ -1509,11 +1551,17 @@
     );
     $("fClear").onclick = function () {
       closeSheet();
-      patchSettings({ filters: { min_mc: 0, max_mc: 0, min_holders: 0, max_age_min: 0, socials: false } });
+      var cl = {}; cl[list] = { min_vol: 0, min_mc: 0, max_mc: 0, min_fees: 0 };
+      patchSettings({ filters: { min_mc: 0, max_mc: 0, min_holders: 0, max_age_min: 0, socials: false }, col_filters: cl });
       renderPulse();
     };
     $("fSave").onclick = function () {
+      var cf = {}; cf[list] = {
+        min_vol: Number($("cVol").value) || 0, min_fees: Number($("cFees").value) || 0,
+        min_mc: Number($("cMin").value) || 0, max_mc: Number($("cMax").value) || 0
+      };
       var patch = {
+        col_filters: cf,
         filters: {
           min_mc: Number($("fMin").value) || 0,
           max_mc: Number($("fMax").value) || 0,
@@ -1565,7 +1613,7 @@
     initTelegram();
     $("searchBtn").addEventListener("click", openSearch);
     $("tradeSearch").addEventListener("click", openSearch);
-    document.querySelectorAll(".filter-btn").forEach(function (b) { b.addEventListener("click", openFilter); });
+    document.querySelectorAll(".filter-btn").forEach(function (b) { b.addEventListener("click", function () { openFilter(colOf(b)); }); });
     $("backdrop").addEventListener("click", closeSheet);
     $("balPill").addEventListener("click", function () {
       state.showSol = !state.showSol;
