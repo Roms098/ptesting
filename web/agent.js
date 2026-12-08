@@ -63,6 +63,15 @@
       }
       return row;
     }).join("") : '<div class="ag-empty">No candidates in the selected sources yet</div>';
+    var wl = (data.watchlist || []).map(function (w) {
+      var lab = w.state === "ready" ? "READY" : w.state === "confirming" ? "WATCHING" : "WAITING";
+      var cl = w.state === "ready" ? "pass" : w.state === "waiting" ? "fail" : "";
+      var mins = Math.max(0, Math.round((Date.now() / 1000 - w.added) / 60));
+      return '<div class="ag-row"><img src="' + esc(w.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
+        '<div class="nm"><b>' + esc(w.symbol || "?") + "</b><small>" + usd(w.mc_usd) + " · " + esc(SRC_NAMES[w.source] || w.source) +
+        (w.match ? " · matches search" : "") + " · on list " + mins + "m</small><small>" + esc(w.why || "") + "</small></div>" +
+        '<div class="rt"><span class="agb ' + cl + '">' + lab + "</span><br><small>" + w.score + "/100</small></div></div>";
+    }).join("") || '<div class="ag-empty">' + (data.cfg.watch_max ? (data.running ? "No candidates worth waiting on yet" : "Press Start to build the watchlist") : "Watchlist is off (size 0)") + "</div>";
     var ss = (data.src_stats || []).map(function (x) {
       return '<div class="ag-row"><div class="nm"><b>' + esc(SRC_NAMES[x.src] || x.src) + (x.active ? "" : " (off)") + "</b><small>" +
         x.found + " found · " + x.pass + " pass now</small></div>" +
@@ -71,12 +80,13 @@
     }).join("");
     return '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + "</div>" +
       '<div class="ag-card"><h3>Positions <small>' + data.positions.length + " · " + num(s.deployed_sol, 2) + " / " + num(s.budget_sol, 2) + " SOL</small></h3>" + pos + "</div>" +
+      '<div class="ag-card"><h3>Watchlist <small>' + (data.cfg.prompt ? "best match for \u201c" + esc(data.cfg.prompt) + "\u201d" : "best scores") + "</small></h3>" + wl + "</div>" +
       '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>";
   }
 
   function renderLog() {
     if (!data.log.length) return '<div class="ag-card"><div class="ag-empty">No decisions yet. Press Start.</div></div>';
-    var col = { enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down" };
+    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down" };
     return '<div class="ag-card ag-log">' + data.log.map(function (l) {
       return "<div><time>" + t(l.ts) + '</time><i class="' + (col[l.kind] || "") + '">' + esc(l.kind) + "</i><span>" + esc(l.msg) + "</span></div>";
     }).join("") + "</div>";
@@ -133,7 +143,9 @@
     if (ai.status === "quota") return "AI quota reached (rules only)";
     return "AI active";
   }
-  var ADVANCED = false;   // true brings back the manual fields (prompt, sources, entries, filters, limits)
+  var ADVANCED = false;   // true shows the manual fields (prompt, sources, entries, filters, limits); toggled by the Edit settings button
+  try { ADVANCED = localStorage.getItem("ag_adv") === "1"; } catch (e) {}
+  function setAdvanced(v) { ADVANCED = v; try { localStorage.setItem("ag_adv", v ? "1" : "0"); } catch (e) {} }
   var PRESET_INFO = {
     calm: "Just-migrated tokens, small size, -8% stop, +15% take profit",
     balanced: "Final stretch + migrated, -8% stop, +15% take profit",
@@ -159,7 +171,8 @@
       '<h3 style="margin-top:12px">Scan source</h3><div class="ag-chipsel">' + Object.keys(SRC_NAMES).map(function (k) {
         return '<button type="button" data-agsrc="' + k + '" class="' + ((c.sources || []).indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
       }).join("") + '</div><small class="ag-muted">Tap to add or remove. Choosing a preset again resets these.</small></div>' +
-      '<div class="ag-card"><div class="ag-sum" style="grid-template-columns:1fr">' + rows + "</div></div>";
+      '<div class="ag-card"><div class="ag-sum" style="grid-template-columns:1fr">' + rows + "</div></div>" +
+      '<div class="ag-actions"><button type="button" data-ag="adv">Edit settings (stop loss, take profit, slippage...)</button></div>';
   }
   function renderStrategy() {
     var c = draft;
@@ -177,7 +190,7 @@
       field("tp2", "TP2 %", "sell the rest") + field("sl", "Stop loss %", "from entry") +
       field("take_profit_usd", "Take profit ($)", "sell all at this USD gain, 0 = off") + field("trail", "Trailing %", "off peak, after TP1") + field("max_hold_min", "Max hold (min)", "then exit", "1") +
       field("min_score", "Min score", "0–100", "1") + field("cooldown_s", "Cooldown (s)", "between entries", "1") +
-      field("slippage", "Buy slippage %", "max price impact on entry") + field("exit_slippage", "Sell slippage %", "max price impact on exit") +
+      field("watch_max", "Watchlist size", "best matches to wait on, 0 = off", "1") + field("slippage", "Buy slippage %", "max price impact on entry") + field("exit_slippage", "Sell slippage %", "max price impact on exit") +
       field("reentry_cooldown_s", "Re-entry cooldown (s)", "after a winning close", "1") +
       field("confirm_s", "Watch before buy (s)", "must hold filters this long, 0 = off", "1") + field("max_run_pct", "Max run while watched %", "spiked = restart") + field("max_drop_pct", "Max drop from high %", "dumping = restart") +
       '</div><div class="ag-toggle" style="margin-top:10px"><span>Ask before each entry</span><input type="checkbox" data-b="ask_before"' + (c.ask_before ? " checked" : "") + "></div>" +
@@ -201,7 +214,7 @@
       field("budget_sol", "Strategy budget (SOL)", "max deployed") + field("day_loss_pct", "Daily loss limit (%)", "of budget, then Stop") + field("pause_losses", "Pause after N losses", "in a row; Start or next day", "1") + "</div></details>";
     if (!ADVANCED) return presetOnly(c);
     return prompt + presets + summary(c) + entries + mf + sf + rl +
-      '<div class="ag-actions"><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
+      '<div class="ag-actions"><button type="button" data-ag="adv">Presets only</button><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
   }
 
   function saveDraft() {
@@ -241,6 +254,7 @@
       render(); return;
     }
     var a = b.dataset.ag;
+    if (a === "adv") { setAdvanced(!ADVANCED); draft = JSON.parse(JSON.stringify(data.cfg)); render(); return; }
     if (a === "toggle") {
       var go = function () {
         return api("/api/agent/" + (data.running ? "stop" : "start"), { method: "POST" }).then(function (d) {

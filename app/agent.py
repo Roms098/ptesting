@@ -35,7 +35,7 @@ PRESETS = {
              "min_buy_ratio": 55, "chg_m5_min": 0, "chg_m5_max": 30, "min_age_s": 120, "max_age_min": 600,
              "confirm_s": 60, "max_run_pct": 12, "max_drop_pct": 5,
              "max_top10": 25, "max_dev": 4, "max_snipers": 8, "max_insiders": 10, "max_bundlers": 12,
-             "require_socials": True, "slippage": 3.0, "exit_slippage": 6.0, **_SAFE},
+             "require_socials": True, "watch_max": 5, "slippage": 3.0, "exit_slippage": 6.0, **_SAFE},
     # Balanced: final stretch + migrated, middle-of-the-road size, stops and filters.
     "balanced": {"sources": ["stretch", "migrated"], "size": 0.25, "max_open": 4, "tp1": 15, "tp1_sell": 100,
                  "tp2": 20, "sl": 8, "trail": 0, "max_hold_min": 20, "min_score": 62, "cooldown_s": 15,
@@ -43,7 +43,7 @@ PRESETS = {
                  "min_buy_ratio": 52, "chg_m5_min": -5, "chg_m5_max": 80, "min_age_s": 30, "max_age_min": 360,
                  "confirm_s": 45, "max_run_pct": 20, "max_drop_pct": 8,
                  "max_top10": 32, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
-                 "require_socials": True, "slippage": 5.0, "exit_slippage": 10.0, **_SAFE},
+                 "require_socials": True, "watch_max": 8, "slippage": 5.0, "exit_slippage": 10.0, **_SAFE},
     # Aggressive: more sources, bigger size, looser filters, wider stops. Higher variance; budget and day-loss limits still apply.
     "aggressive": {"sources": ["new", "stretch", "whale", "volume"], "size": 0.3, "max_open": 6, "tp1": 50,
                    "tp1_sell": 40, "tp2": 200, "sl": 30, "trail": 25, "max_hold_min": 15, "min_score": 55,
@@ -51,18 +51,18 @@ PRESETS = {
                    "min_vol_m5": 1500, "min_buy_ratio": 52, "chg_m5_min": -10, "chg_m5_max": 150, "min_age_s": 10,
                    "confirm_s": 30, "max_run_pct": 40, "max_drop_pct": 15,
                    "max_age_min": 120, "max_top10": 40, "max_dev": 10, "max_snipers": 18, "max_insiders": 20,
-                   "max_bundlers": 24, "require_socials": False, "slippage": 10.0, "exit_slippage": 20.0, **_SAFE,
+                   "max_bundlers": 24, "require_socials": False, "watch_max": 12, "slippage": 10.0, "exit_slippage": 20.0, **_SAFE,
                    "take_profit_usd": 4.5, "reentry": True, "reentry_cooldown_s": 30},
 }
 COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False}
-INT_KEYS = {"min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s"}
+INT_KEYS = {"min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s", "watch_max"}
 NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
             "cooldown_s": (0, 3600), "mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12),
             "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
             "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
-            "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
+            "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
 
 
 SOURCES = ("new", "stretch", "migrated", "smart", "trending", "whale", "volume", "liquidity", "social")
@@ -97,6 +97,37 @@ def parse_prompt(text: str) -> dict:
     return out
 
 
+WATCHLIST_TTL_S = 600    # a watched token stays on the list this long after it last appeared in a scan list
+WATCH_NEAR_PTS = 15      # near-miss: a token this many score points under min_score is still worth waiting on
+_PROMPT_SRC_WORDS = {x for words, _ in PROMPT_WORDS for w in words for x in w.split()}
+_PROMPT_STOP = {"and", "the", "with", "for", "coin", "coins", "token", "tokens", "meme", "memes", "good", "best", "that", "this", "from"}
+
+
+def prompt_terms(text: str) -> list[str]:
+    """Free-text theme words in the search prompt ('dog', 'pepe') that are not scan-source keywords."""
+    import re
+    return [w for w in dict.fromkeys(re.findall(r"[a-z0-9]+", (text or "").lower()))
+            if len(w) >= 3 and w not in _PROMPT_STOP and w not in _PROMPT_SRC_WORDS and not w.startswith("migrat")]
+
+
+def relevance(c: dict, t: dict, psrc: set, terms: list[str], sig: dict) -> int:
+    """How well a candidate matches the search prompt: wanted source / signal / socials / theme words."""
+    r = 0
+    if psrc and c.get("source") in psrc:
+        r += 2
+    for k in (sig or {}):
+        if k in psrc:
+            r += 2
+    if "social" in psrc and (t.get("twitter") or t.get("website") or t.get("telegram")):
+        r += 1
+    if "smart" in psrc and t.get("smart"):
+        r += 2
+    if terms:
+        hay = " ".join(str(t.get(k) or "") for k in ("symbol", "name", "description")).lower()
+        r += 3 * sum(1 for w in terms if w in hay)
+    return r
+
+
 def social_mints(tokens: dict) -> list[str]:
     """Tokens that have at least one social link (X, website or Telegram), newest first."""
     hits = [(m, t.get("created_ms") or 0) for m, t in tokens.items()
@@ -109,12 +140,44 @@ LIQ_INFLOW_MIN_S = 60    # ...measured over at least this span so one noisy tick
 WHALE_FRESH_S = 900
 
 
+# Free fallback when PumpPortal's trade stream is unavailable (it needs a paid key): estimate whale-style buying from
+# DexScreener 5m data. This is NOT single-buy detection; it flags big average buys with strong, rising buy flow.
+import os as _os
+WHALE_APPROX_AVG_USD = float(_os.environ.get("WHALE_APPROX_AVG_USD", "150"))        # average buy size, about 1 SOL
+WHALE_APPROX_BUYVOL_USD = float(_os.environ.get("WHALE_APPROX_BUYVOL_USD", "750"))  # total estimated buy volume in 5m
+WHALE_APPROX_MIN_BUYS = 3
+WHALE_APPROX_MIN_RATIO = 0.55
+
+
+def _usd_short(v: float) -> str:
+    return f"${v / 1000:.1f}K" if v >= 1000 else f"${v:.0f}"
+
+
+def approx_whale(tokens: dict) -> dict[str, float]:
+    """{mint: estimated 5m buy volume in USD} for tokens with big average buys and rising buy flow."""
+    out = {}
+    for m, t in tokens.items():
+        if t.get("whale_last_ts"):
+            continue                      # real whale data wins
+        v5, b, s = t.get("vol_m5"), t.get("buys_m5"), t.get("sells_m5") or 0
+        if not v5 or not b or b < WHALE_APPROX_MIN_BUYS or (t.get("chg_m5") or 0) < 0:
+            continue
+        ratio = b / (b + s)
+        buy_vol = v5 * ratio
+        if ratio >= WHALE_APPROX_MIN_RATIO and buy_vol / b >= WHALE_APPROX_AVG_USD and buy_vol >= WHALE_APPROX_BUYVOL_USD:
+            out[m] = buy_vol
+    return out
+
+
 def whale_mints(tokens: dict, now: float | None = None) -> list[str]:
-    """Tokens with a recent single large buy (feed marks whale_sol/whale_last_ts), biggest first."""
+    """Tokens with a recent single large buy (feed marks whale_sol/whale_last_ts), biggest first, then tokens whose
+    5m data suggests whale-style buying (estimated, used when the trade stream is off)."""
     now = time.time() if now is None else now
     hits = [(m, t["whale_sol"]) for m, t in tokens.items()
             if t.get("whale_last_ts") and now - t["whale_last_ts"] <= WHALE_FRESH_S and t.get("whale_sol")]
-    return [m for m, _ in sorted(hits, key=lambda x: -x[1])]
+    exact = [m for m, _ in sorted(hits, key=lambda x: -x[1])]
+    est = approx_whale(tokens)
+    return exact + [m for m, _ in sorted(est.items(), key=lambda x: -x[1]) if m not in exact]
 
 
 def volume_breakout_mints(tokens: dict) -> list[str]:
@@ -148,8 +211,9 @@ def compute_signals(tokens: dict, now: float | None = None) -> dict[str, dict[st
     """{mint: {"whale": "8.0 SOL", "volume": "6x", "liquidity": "+40%"}} for the Pulse badges (real data only)."""
     now = time.time() if now is None else now
     out: dict[str, dict[str, str]] = {}
+    est = approx_whale(tokens)
     for m in whale_mints(tokens, now):
-        out.setdefault(m, {})["whale"] = f"{tokens[m]['whale_sol']:.1f} SOL"
+        out.setdefault(m, {})["whale"] = f"{tokens[m]['whale_sol']:.1f} SOL" if m not in est else f"~{_usd_short(est[m])} buys"
     for m in volume_breakout_mints(tokens):
         t = tokens[m]
         out.setdefault(m, {})["volume"] = f"{t['vol_m5'] / (t['vol_h1'] / 12.0):.0f}x"
@@ -346,7 +410,7 @@ ZERO_HINT = {
     "new": "no fresh launches in the list yet", "stretch": "no tokens near graduation",
     "migrated": "no recent migrations", "trending": "trending list is empty",
     "smart": "no smart-wallet signals (needs Helius key + tracked wallets)",
-    "whale": "no big buys seen (needs live PumpPortal trade stream)",
+    "whale": "no big buys seen (exact buys need the PumpPortal trade stream; otherwise estimated from 5m data)",
     "volume": "no 5m volume spikes right now",
     "liquidity": "no liquidity growth yet (needs a minute or more of history)",
     "social": "no tokens with socials found",
@@ -418,6 +482,7 @@ class AgentEngine:
         self._fail_sev: dict[tuple, float] = {}
         self._skip_until: dict[tuple, float] = {}
         self._watch_log: dict[tuple, float] = {}
+        self._wl: dict[int, dict[str, dict]] = {}   # per-user watchlist: mint -> entry
         self.rugs = RugFilter()
         self.gemini = gemini_gate()
         self._task: asyncio.Task | None = None
@@ -466,6 +531,7 @@ class AgentEngine:
 
     def set_running(self, uid: int, on: bool, why: str = ""):
         cfg, _ = self.cfg(uid)
+        self._wl.pop(uid, None)
         with self.store.lock:
             self.store.db.execute("INSERT INTO agent_cfg(user_id, cfg, running, started_at) VALUES(?,?,?,?) "
                                   "ON CONFLICT(user_id) DO UPDATE SET running=excluded.running, started_at=excluded.started_at",
@@ -592,6 +658,85 @@ class AgentEngine:
         self._src_counts[uid] = counts
         return out
 
+    # ------------------------------------------------------------ watchlist
+    @staticmethod
+    def _watchable(c: dict, cfg: dict) -> bool:
+        """Passing tokens, plus near-misses (score close to min_score, few fails, not rugged) that may qualify soon."""
+        if c["pass"]:
+            return True
+        if c["score"] < cfg["min_score"] - WATCH_NEAR_PTS or len(c["fails"]) > 2:
+            return False
+        return not any(k["k"] == "rug" and k["ok"] is False for k in c["checks"])
+
+    def _wl_annotate(self, uid: int, cfg: dict, confirmed: set | None, now: float):
+        need = cfg.get("confirm_s") or 0
+        for m, e in self._wl.get(uid, {}).items():
+            if e["pass"]:
+                w = self._watch.get((uid, m))
+                if confirmed is not None and m in confirmed:
+                    e["state"], e["why"] = "ready", "passes and confirmed, entering when a slot is free"
+                elif w:
+                    e["state"], e["why"] = "confirming", f"holding the filters {now - w['t0']:.0f}/{need}s"
+                else:
+                    e["state"], e["why"] = "confirming", "waiting for the first price"
+            else:
+                e["state"], e["why"] = "waiting", (e.get("fails") or ["not passing yet"])[0]
+
+    def _watchlist(self, uid: int, cfg: dict, cands: list, held: set, now: float) -> None:
+        """Keep the best matches for the search prompt on a watchlist and wait for them to qualify.
+        Ranking: passing first, then relevance to the prompt (source, signals, socials, theme words), then score.
+        Tokens stay on the list for WATCHLIST_TTL_S after they leave the scan lists. Entries still go through the
+        normal filters, confirmation watch and rug checks; the list only decides who we keep waiting on."""
+        wl = self._wl.setdefault(uid, {})
+        n = int(cfg.get("watch_max") or 0)
+        if n <= 0:
+            wl.clear()
+            return
+        prompt = cfg.get("prompt") or ""
+        psrc = set(parse_prompt(prompt).get("sources") or [])
+        terms = prompt_terms(prompt)
+        sig = compute_signals(self.feed.tokens, now) if psrc else {}
+        pool: dict[str, tuple] = {}
+        listed = set()
+        for c in cands:
+            if c["mint"] in held or not self._watchable(c, cfg):
+                continue
+            listed.add(c["mint"])
+            t = self.feed.tokens.get(c["mint"]) or {}
+            pool[c["mint"]] = (c, relevance(c, t, psrc, terms, sig.get(c["mint"], {})), False)
+        for m, e in list(wl.items()):          # sticky: still-fresh tokens that dropped out of the lists
+            t = self.feed.tokens.get(m)
+            if m in pool or m in held or not t or now - e["seen"] > WATCHLIST_TTL_S or t.get("source") == "sample":
+                continue
+            c = {"mint": m, "symbol": t.get("symbol"), "name": t.get("name"), "image": t.get("image"),
+                 "mc_usd": t.get("mc_usd"), "created_ms": t.get("created_ms"), "source": e["source"], **evaluate(t, cfg)}
+            if self._watchable(c, cfg):
+                pool[m] = (c, relevance(c, t, psrc, terms, sig.get(m, {})), True)
+        ranked = sorted(pool.values(), key=lambda p: (not p[0]["pass"], -p[1], -p[0]["score"]))[:n]
+        new, logged = {}, 0
+        for rank, (c, rel, sticky) in enumerate(ranked):
+            m = c["mint"]
+            old = wl.get(m)
+            new[m] = {"mint": m, "symbol": c.get("symbol"), "image": c.get("image"), "source": c.get("source"),
+                      "mc_usd": c.get("mc_usd"), "created_ms": c.get("created_ms"), "score": c["score"], "pass": c["pass"],
+                      "fails": c["fails"], "rel": rel, "match": bool(rel and (psrc or terms)), "rank": rank,
+                      "added": old["added"] if old else now, "seen": old["seen"] if (old and m not in listed) else now,
+                      "state": "waiting", "why": ""}
+            if sticky:
+                cands.append(c)                 # keep evaluating it for entry even though the lists dropped it
+            if not old and logged < 3:
+                logged += 1
+                self.log(uid, "watch", f"Watching {c.get('symbol') or '?'} (score {c['score']}"
+                         + (", matches your search" if new[m]["match"] else "")
+                         + ("" if c["pass"] else f", waiting for: {c['fails'][0]}") + ")")
+        wl.clear()
+        wl.update(new)
+        cands.sort(key=lambda c: (not c["pass"], -c["score"]))
+        self._wl_annotate(uid, cfg, None, now)
+
+    def watchlist(self, uid: int) -> list[dict]:
+        return sorted(self._wl.get(uid, {}).values(), key=lambda e: e["rank"])
+
     def view(self, uid: int) -> dict:
         cfg, running = self.cfg(uid)
         apos = self._apos(uid)
@@ -612,7 +757,7 @@ class AgentEngine:
         cs = self.closed_stats(uid)
         cands = self._cands.get(uid) or self.candidates(uid, cfg)
         return {"cfg": cfg, "running": running, "presets": PRESETS, "positions": pos,
-                "candidates": cands[:25], "log": self.logs(uid), "src_stats": self.src_stats(uid, cfg["sources"]),
+                "candidates": cands[:25], "watchlist": self.watchlist(uid), "log": self.logs(uid), "src_stats": self.src_stats(uid, cfg["sources"]),
                 "stats": {"pnl_sol": cs["realized_sol"] + unreal, "realized_sol": cs["realized_sol"], "unrealized_sol": unreal,
                           "win_rate": cs["win_rate"], "closed": cs["closed"], "open": len(pos), "max_open": cfg["max_open"],
                           "deployed_sol": sum(p["cost_sol"] for p in pos), "budget_sol": cfg["budget_sol"],
@@ -764,8 +909,9 @@ class AgentEngine:
             return
         # ---- entries
         cands = self.candidates(uid, cfg)
-        self._cands[uid] = cands
         now = time.time()
+        self._watchlist(uid, cfg, cands, {p["mint"] for p in positions}, now)
+        self._cands[uid] = cands
         n = int(cfg.get("pause_losses") or 0)
         if n and self.loss_streak(uid) >= n:
             if now - self._pause_log.get(uid, 0) > 60:
@@ -800,6 +946,7 @@ class AgentEngine:
             self._watch.pop(key, None)
         if not cfg.get("confirm_s"):
             confirmed = {c["mint"] for c in cands if c["pass"]}
+        self._wl_annotate(uid, cfg, confirmed, now)
         open_now = [p for p in self.store.positions(uid) if p["source"] == "agent"]
         if len(open_now) >= cfg["max_open"]:
             return
@@ -872,6 +1019,11 @@ class AgentEngine:
                 self.log(uid, "skip", f"Skipped {c['symbol']}: {e}")
                 continue
             entry_usd = r["fill_price_usd"]
+            ent = self._wl.get(uid, {}).pop(m, None)
+            waited = ""
+            if ent:
+                secs = now - ent["added"]
+                waited = f", after watching {secs:.0f}s" if secs < 90 else f", after watching {secs / 60:.0f}m"
             with self.store.lock:
                 self.store.db.execute("INSERT OR REPLACE INTO agent_pos(user_id, mint, entry_usd, peak_usd, tp1_done, opened_at) "
                                       "VALUES(?,?,?,?,0,?)", (uid, m, entry_usd, entry_usd, time.time()))
@@ -883,7 +1035,7 @@ class AgentEngine:
             if reentry is not None:
                 self.log(uid, "enter", f"Re-entry: {c['symbol']} (last trade {reentry['pnl_pct']:+.0f}%)")
             self.log(uid, "enter", f"Entered {c['symbol']} via {c.get('source')} ({cfg['preset']}) with {r['sol']:.4f} SOL, score {c['score']}"
-                                   + (f", MC ${mc:,.0f}" if mc else ""))
+                                   + (f", MC ${mc:,.0f}" if mc else "") + waited)
             return  # one entry per tick
 
     async def tick(self):

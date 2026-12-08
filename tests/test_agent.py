@@ -243,6 +243,30 @@ def test_search_prompt_sets_sources():
         store.db.close()
 
 
+def test_watchlist_keeps_best_match_and_waits_for_opportunity():
+    with tempfile.TemporaryDirectory() as d:
+        store, feed = Store(os.path.join(d, "t.db")), FakeFeed()
+        eng = AgentEngine(store, feed)
+        eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
+        # a near-miss token (too few holders) and a second token that matches the search words
+        near = dict(feed.tokens[MINT], mint="NearMiss", symbol="NEAR", name="Near", holders=2, description="")
+        doge = dict(feed.tokens[MINT], mint="DogeMint", symbol="DOGEX", name="Doge Extra", description="dog coin")
+        feed.tokens.update({"NearMiss": near, "DogeMint": doge})
+        feed.lists["new"] = [MINT, "NearMiss", "DogeMint"]
+        uid = 21
+        store.user(uid)
+        eng.save_cfg(uid, {**EARLY, "confirm_s": 60, "watch_max": 2, "prompt": "dog"})
+        eng.set_running(uid, True)
+        asyncio.run(eng.tick())
+        wl = eng.view(uid)["watchlist"]
+        assert len(wl) == 2 and wl[0]["symbol"] == "DOGEX" and wl[0]["match"], wl      # best match to the prompt first
+        assert wl[0]["state"] == "confirming" and not store.positions(uid)            # waiting, not buying yet
+        eng.save_cfg(uid, {"watch_max": 0})
+        asyncio.run(eng.tick())
+        assert eng.view(uid)["watchlist"] == []                                        # size 0 turns it off
+        store.db.close()
+
+
 def test_preset_slippage_scales_with_risk():
     from app.agent import PRESETS
     b = [PRESETS[k]["slippage"] for k in ("calm", "balanced", "aggressive")]
@@ -288,6 +312,21 @@ def test_per_source_logs_and_stats():
             assert st["new"]["trades"] == 1 and st["new"]["win_rate"] == 100 and st["new"]["pnl_sol"] > 0, st
             store.db.close()
     asyncio.run(run())
+
+
+def test_whale_estimate_without_trade_stream():
+    from app.agent import whale_mints, compute_signals
+    now = time.time()
+    toks = {
+        "Big": {"vol_m5": 3000, "buys_m5": 10, "sells_m5": 4, "chg_m5": 6},      # ~2.1K buys, ~214 avg buy
+        "Small": {"vol_m5": 3000, "buys_m5": 60, "sells_m5": 40, "chg_m5": 6},   # lots of small buys
+        "Dump": {"vol_m5": 3000, "buys_m5": 10, "sells_m5": 4, "chg_m5": -8},    # price falling
+        "Sells": {"vol_m5": 3000, "buys_m5": 5, "sells_m5": 20, "chg_m5": 2},    # sell-heavy
+        "Exact": {"whale_sol": 8.0, "whale_last_ts": now - 10, "vol_m5": 3000, "buys_m5": 10, "sells_m5": 4, "chg_m5": 6},
+    }
+    assert whale_mints(toks, now) == ["Exact", "Big"]                            # real whale data ranks first
+    sg = compute_signals(toks, now)
+    assert sg["Exact"]["whale"] == "8.0 SOL" and sg["Big"]["whale"].startswith("~$")
 
 
 def test_compute_signals_for_pulse_badges():

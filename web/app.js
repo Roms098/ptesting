@@ -430,7 +430,7 @@
     if (s < 86400) return Math.floor(s / 3600) + "h ago";
     return Math.floor(s / 86400) + "d ago";
   }
-  var SIG_ICON = { whale: ["🐋", "Whale buy"], volume: ["📈", "Volume vs hourly pace"], liquidity: ["💧", "Liquidity growth"] };
+  var SIG_ICON = { whale: ["🐋", "Whale buy (~ = estimated from 5m buy size and flow)"], volume: ["📈", "Volume vs hourly pace"], liquidity: ["💧", "Liquidity growth"] };
   function sigBadges(t) {
     var s = t.sig || {}, out = "";
     ["whale", "volume", "liquidity"].forEach(function (k) {
@@ -495,7 +495,7 @@
   var ALL_LISTS = ["new", "stretch", "migrated"].concat(NODE_LISTS);
   var NODE_EMPTY = {
     smart: "No smart-wallet buys yet",
-    whale: "No whale buys yet (needs live PumpPortal trades)",
+    whale: "No whale-style buying right now",
     volume: "No volume breakouts right now",
     liquidity: "No liquidity inflow yet (needs a minute of history)",
     social: "No tokens with socials yet"
