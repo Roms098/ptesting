@@ -381,7 +381,7 @@
   function filtersOn(list) {
     var f = settings().filters || {}, c = colFilter(list);
     return !!(f.min_mc || f.max_mc || f.min_holders || f.max_age_min || f.socials ||
-      c.min_vol || c.min_mc || c.max_mc || c.min_fees);
+      c.min_vol || c.min_mc || c.max_mc || c.min_fees || (c.protocols && c.protocols.length));
   }
   function markFilters() {
     document.querySelectorAll(".filter-btn").forEach(function (b) { b.classList.toggle("has", filtersOn(colOf(b))); });
@@ -397,6 +397,9 @@
     var mc = Number(t.mc_usd) || 0;
     if (c.min_mc && mc < c.min_mc) return false;
     if (c.max_mc && mc > c.max_mc) return false;
+    // Protocols: none selected = all. A token with no protocol info is not hidden.
+    if (c.protocols && c.protocols.length && t.dex &&
+        c.protocols.indexOf(dexFam(t.dex)) < 0 && c.protocols.indexOf(dexNorm(t.dex)) < 0) return false;
     // Unknown volume/fees (no data yet) is not hidden, so a missing feed never empties the list.
     if (c.min_vol && t.vol_usd != null && Number(t.vol_usd) < c.min_vol) return false;
     if (c.min_fees) {
@@ -1529,6 +1532,23 @@
       paintList(box, d.results || [], "No matches.");
     }).catch(function (e) { if (box.isConnected) box.innerHTML = '<p class="empty">' + esc(e.message) + "</p>"; });
   }
+  var PROTOCOLS = [["pumpfun", "Pump.fun"], ["pumpswap", "PumpSwap"], ["raydium", "Raydium"], ["meteora", "Meteora"], ["orca", "Orca"], ["other", "Other"]];
+  // The six known families, plus any other protocol the feed is actually reporting right now (or already saved).
+  function protocolChips(c) {
+    var out = PROTOCOLS.slice(), have = {};
+    out.forEach(function (p) { have[p[0]] = 1; });
+    var lists = (state.pulse && state.pulse.lists) || {};
+    var extra = (c.protocols || []).slice();
+    Object.keys(lists).forEach(function (k) {
+      (lists[k] || []).forEach(function (t) { if (t && t.dex) extra.push(dexNorm(t.dex)); });
+    });
+    extra.forEach(function (id) {
+      if (!id || have[id]) return;
+      have[id] = 1;
+      out.splice(out.length - 1, 0, [id, dexLabel(id) || id]);   // keep "Other" last
+    });
+    return out;
+  }
   var COL_NAMES = { "new": "New Pairs", stretch: "Final Stretch", migrated: "Migrated", smart: "Smart buys" };
   function openFilter(list) {
     list = list || "new";
@@ -1541,6 +1561,10 @@
       '<label class="field">Min MC ($)<input id="cMin" type="number" min="0" step="100" value="' + Number(c.min_mc || 0) + '"></label>' +
       '<label class="field">Max MC ($)<input id="cMax" type="number" min="0" step="100" value="' + Number(c.max_mc || 0) + '"></label></div>' +
       '<p class="hint">Fees are estimated as 1% of volume (not in the live feed). Applies to this column only.</p>' +
+      '<h4 class="hint" style="margin:10px 0 6px">Protocols <small>(none selected = all)</small></h4>' +
+      '<div class="chips" id="fProto">' + protocolChips(c).map(function (p) {
+        return '<button type="button" data-proto="' + p[0] + '" class="' + ((c.protocols || []).indexOf(p[0]) >= 0 ? "on" : "") + '">' + p[1] + "</button>";
+      }).join("") + "</div>" +
       '<h4 class="hint" style="margin:10px 0 6px">All columns</h4>' +
       '<div class="fields"><label class="field">Min MC<input id="fMin" type="number" min="0" step="100" value="' + Number(f.min_mc || 0) + '"></label>' +
       '<label class="field">Max MC<input id="fMax" type="number" min="0" step="100" value="' + Number(f.max_mc || 0) + '"></label>' +
@@ -1550,16 +1574,20 @@
       '<p class="hint">Zero means no limit. Saved on this paper account.</p>' +
       '<div class="rowgap"><button type="button" class="btn" id="fClear">Clear</button><button type="button" class="btn solid" id="fSave">Save</button></div>'
     );
+    document.querySelectorAll("#fProto button").forEach(function (b) {
+      b.onclick = function () { b.classList.toggle("on"); };
+    });
     $("fClear").onclick = function () {
       closeSheet();
-      var cl = {}; cl[list] = { min_vol: 0, min_mc: 0, max_mc: 0, min_fees: 0 };
+      var cl = {}; cl[list] = { min_vol: 0, min_mc: 0, max_mc: 0, min_fees: 0, protocols: [] };
       patchSettings({ filters: { min_mc: 0, max_mc: 0, min_holders: 0, max_age_min: 0, socials: false }, col_filters: cl });
       renderPulse();
     };
     $("fSave").onclick = function () {
       var cf = {}; cf[list] = {
         min_vol: Number($("cVol").value) || 0, min_fees: Number($("cFees").value) || 0,
-        min_mc: Number($("cMin").value) || 0, max_mc: Number($("cMax").value) || 0
+        min_mc: Number($("cMin").value) || 0, max_mc: Number($("cMax").value) || 0,
+        protocols: Array.prototype.map.call(document.querySelectorAll("#fProto button.on"), function (b) { return b.dataset.proto; })
       };
       var patch = {
         col_filters: cf,
