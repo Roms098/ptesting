@@ -398,3 +398,104 @@ def test_choosing_a_preset_loads_exactly_its_defaults():
         assert c["take_profit_usd"] == 4.5 and c["reentry"] is True
         c = eng.save_cfg(1, {"preset": "calm"})           # nothing left over from the previous preset
         assert c["take_profit_usd"] == 0 and c["reentry"] is False and c["sources"] == ["migrated"]
+
+
+# ---------------------------------------------------------------- optional momentum gate (EMA cross + RSI)
+def test_indicator_math():
+    from app.indicators import ema, rsi_series, candle_closes
+    assert ema([], 5) == [] and ema([2.0], 5) == [2.0]
+    e = ema([1, 2, 3, 4, 5], 3)
+    assert len(e) == 5 and all(e[i] < e[i + 1] for i in range(4))
+    up = rsi_series([float(i) for i in range(1, 20)], 7)
+    assert up[:7] == [None] * 7 and up[-1] == 100.0
+    down = rsi_series([float(i) for i in range(20, 1, -1)], 7)
+    assert down[-1] == 0.0
+    flat = rsi_series([1.0] * 12, 7)
+    assert flat[-1] == 50.0
+    # last tick of each 15s bucket is the close
+    ticks = [(0, 1.0), (5, 1.1), (14, 1.2), (15, 2.0), (31, 3.0)]
+    assert candle_closes(ticks, 15) == [1.2, 2.0, 3.0]
+
+
+def test_momentum_gate_decisions():
+    from app.indicators import momentum_gate
+    from app.agent import default_cfg
+    cfg = default_cfg("balanced")
+    ok, why = momentum_gate([1.0, 1.1, 1.2], cfg)
+    assert ok is None and "candles" in why          # waits, never buys blind
+    steady = [1.0]
+    for i in range(1, 40):
+        steady.append(steady[-1] + (-0.01 if i % 3 == 0 else 0.02))  # grinding up with regular pullbacks
+    assert momentum_gate(steady, cfg)[0] is True
+    falling = [2.0 - 0.02 * i for i in range(40)]
+    ok, why = momentum_gate(falling, cfg)
+    assert ok is False and "EMA" in why
+    pump = [1.0] * 30 + [1.0 + 0.2 * i for i in range(1, 8)]  # straight-line spike: RSI pinned near 100
+    ok, why = momentum_gate(pump, cfg)
+    assert ok is False and "overheated" in why
+    rolled = pump + [pump[-1] * 0.97, pump[-1] * 0.94]         # spike then rolling over, still above slow EMA
+    ok, why = momentum_gate(rolled, cfg)
+    assert ok is False and ("rolling over" in why or "overheated" in why)
+
+
+def test_gate_defaults_off_and_sanitized():
+    from app.agent import default_cfg, sanitize, PRESETS
+    for p in PRESETS:
+        assert default_cfg(p)["ind_gate"] is False
+    c = sanitize({"ind_gate": 1, "ind_ema_fast": 1, "ind_ema_slow": 9999, "ind_rsi_max": "abc", "ind_candle_s": 1})
+    assert c["ind_gate"] is True and c["ind_ema_fast"] == 2 and c["ind_ema_slow"] == 100
+    assert c["ind_rsi_max"] == 80 and c["ind_candle_s"] == 5
+
+
+def _gate_engine(d):
+    store, feed = Store(os.path.join(d, "g.db")), FakeFeed()
+    uid = 7
+    store.user(uid)
+    eng = AgentEngine(store, feed)
+    eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
+    eng.save_cfg(uid, {**EARLY, "confirm_s": 0, "ind_gate": True})
+    eng.set_running(uid, True)
+    return store, feed, eng, uid
+
+
+def _preload(eng, closes, candle_s=15):
+    now = time.time()
+    n = len(closes)
+    for i, px in enumerate(closes):
+        eng.book.record(MINT, px, now - (n - i) * candle_s)
+
+
+def test_gate_blocks_entry_without_momentum_then_allows_it():
+    async def run():
+        with tempfile.TemporaryDirectory() as d:
+            store, feed, eng, uid = _gate_engine(d)
+            await eng.tick()  # no history yet: gate waits, no entry
+            assert not [p for p in store.positions(uid) if p["source"] == "agent"], eng.logs(uid)
+            assert "candles" in eng._gate_why.get((uid, MINT), "")
+            eng.book.clear()
+            _preload(eng, [2e-5 - 2e-7 * i for i in range(40)])  # downtrend history, then a new tick
+            await eng.tick()
+            assert not [p for p in store.positions(uid) if p["source"] == "agent"]
+            assert "EMA" in eng._gate_why[(uid, MINT)]
+            eng.book.clear()
+            up = [1e-5]
+            for i in range(1, 40):
+                up.append(up[-1] * (0.99 if i % 3 == 0 else 1.02))
+            _preload(eng, up)
+            feed.set_price(up[-1])
+            await eng.tick()
+            assert [p for p in store.positions(uid) if p["source"] == "agent"], (eng.logs(uid), eng._gate_why)
+            store.db.close()
+    asyncio.run(run())
+
+
+def test_gate_off_does_not_record_or_block():
+    async def run():
+        with tempfile.TemporaryDirectory() as d:
+            store, feed, eng, uid = _gate_engine(d)
+            eng.save_cfg(uid, {"ind_gate": False})
+            await eng.tick()
+            assert [p for p in store.positions(uid) if p["source"] == "agent"], eng.logs(uid)
+            assert not eng.book._t
+            store.db.close()
+    asyncio.run(run())

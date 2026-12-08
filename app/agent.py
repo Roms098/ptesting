@@ -15,6 +15,7 @@ from datetime import datetime
 from .store import Store, TradeError
 from .rugfilter import RugFilter
 from .gemini import gate as gemini_gate
+from .indicators import TickBook, momentum_gate
 
 log = logging.getLogger("agent")
 
@@ -54,9 +55,12 @@ PRESETS = {
                    "max_bundlers": 24, "require_socials": False, "watch_max": 12, "slippage": 10.0, "exit_slippage": 20.0, **_SAFE,
                    "take_profit_usd": 4.5, "reentry": True, "reentry_cooldown_s": 30},
 }
-COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False}
-INT_KEYS = {"min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s", "watch_max"}
-NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
+COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False,
+          # Optional momentum gate (off): EMA fast>slow + price over slow EMA, and an RSI "do not chase" veto, on 15s candles.
+          "ind_gate": False, "ind_candle_s": 15, "ind_ema_fast": 5, "ind_ema_slow": 13, "ind_rsi_len": 7, "ind_rsi_max": 80}
+INT_KEYS = {"ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s", "watch_max"}
+NUM_KEYS = {"ind_candle_s": (5, 300), "ind_ema_fast": (2, 50), "ind_ema_slow": (3, 100), "ind_rsi_len": (3, 50), "ind_rsi_max": (50, 100),
+            "size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
             "cooldown_s": (0, 3600), "mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12),
             "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
@@ -238,7 +242,7 @@ def sanitize(cfg: dict) -> dict:
                 continue
             v = max(lo, min(hi, v))
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
-        elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only"):
+        elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate"):
             out[k] = bool(v)
         elif k == "prompt":
             out[k] = str(v or "")[:200]
@@ -483,6 +487,8 @@ class AgentEngine:
         self._skip_until: dict[tuple, float] = {}
         self._watch_log: dict[tuple, float] = {}
         self._wl: dict[int, dict[str, dict]] = {}   # per-user watchlist: mint -> entry
+        self.book = TickBook()                      # price history for the optional momentum gate
+        self._gate_why: dict[tuple, str] = {}
         self.rugs = RugFilter()
         self.gemini = gemini_gate()
         self._task: asyncio.Task | None = None
@@ -675,6 +681,8 @@ class AgentEngine:
                 w = self._watch.get((uid, m))
                 if confirmed is not None and m in confirmed:
                     e["state"], e["why"] = "ready", "passes and confirmed, entering when a slot is free"
+                elif cfg.get("ind_gate") and self._gate_why.get((uid, m)):
+                    e["state"], e["why"] = "confirming", "momentum gate: " + self._gate_why[(uid, m)]
                 elif w:
                     e["state"], e["why"] = "confirming", f"holding the filters {now - w['t0']:.0f}/{need}s"
                 else:
@@ -843,6 +851,22 @@ class AgentEngine:
             self._clear_pos(uid, mint)
         return True
 
+    def _apply_gate(self, uid: int, cfg: dict, cands: list, confirmed: set, now: float) -> set:
+        """Momentum gate: record a price tick for every candidate (no network), then keep only confirmed tokens
+        whose candles show fast EMA over slow EMA and an RSI that is not overheated. Waits while candles build."""
+        for c in cands:
+            t = self.feed.tokens.get(c["mint"]) or {}
+            self.book.record(c["mint"], t.get("price_usd"), now)
+        self.book.prune(now)
+        out = set()
+        self._gate_why = {k: v for k, v in self._gate_why.items() if k[0] != uid}
+        for m in confirmed:
+            ok, why = momentum_gate(self.book.closes(m, cfg["ind_candle_s"]), cfg)
+            self._gate_why[(uid, m)] = why
+            if ok:
+                out.add(m)
+        return out
+
     def _skip(self, uid, mint, sym, msg, secs=SKIP_COOLDOWN_S):
         self._skip_until[(uid, mint)] = time.time() + secs
         self.log(uid, "skip", f"Skipped {sym}: {msg} (ignoring {secs}s)")
@@ -946,6 +970,10 @@ class AgentEngine:
             self._watch.pop(key, None)
         if not cfg.get("confirm_s"):
             confirmed = {c["mint"] for c in cands if c["pass"]}
+        if cfg.get("ind_gate"):
+            confirmed = self._apply_gate(uid, cfg, cands, confirmed, now)
+        else:
+            self._gate_why = {k: v for k, v in self._gate_why.items() if k[0] != uid}
         self._wl_annotate(uid, cfg, confirmed, now)
         open_now = [p for p in self.store.positions(uid) if p["source"] == "agent"]
         if len(open_now) >= cfg["max_open"]:
