@@ -27,7 +27,7 @@ class FakeFeed:
         t = {"mint": MINT, "symbol": "MOCK", "name": "Mock", "image": None, "price_usd": usd,
              "price_sol": usd / self.sol_usd, "price_ts": time.time(), "mc_usd": usd * 1e9, "liq_usd": 20000,
              "holders": 60, "top10": 20, "dev_pct": 2, "twitter": "x", "buys": 80, "sells": 20,
-             "vol_usd": 5000, "chg_m5": 12, "created_ms": time.time() * 1000 - 120000, "source": "pumpportal",
+             "vol_usd": 5000, "vol_m5": 5000, "buys_m5": 80, "sells_m5": 20, "chg_m5": 12, "created_ms": time.time() * 1000 - 120000, "source": "pumpportal",
              "bonding": 40, "complete": False}
         self.tokens[MINT] = t
         self.lists["new"] = [MINT]
@@ -307,3 +307,38 @@ def test_aggressive_takes_usd_profit_and_reenters():
     c = sanitize(default_cfg("aggressive"))
     assert c["take_profit_usd"] == 4.5 and c["reentry"] is True and c["reentry_cooldown_s"] == 30
     assert sanitize(default_cfg("early"))["take_profit_usd"] == 0
+
+
+def test_rug_writeoff_needs_a_sustained_failure_and_watch_restarts_on_liquidity_drop():
+    import time as _t
+    from app.agent import AgentEngine, watch_update, default_cfg
+    e = AgentEngine.__new__(AgentEngine)
+    e._fail, e._fail_sev = {}, {}
+    k = (1, "X")
+    assert e._rug_due(k, False) is False            # a feed blip is not a rug
+    e._fail[k] = _t.time() - 130
+    assert e._rug_due(k, False) is True             # no price for 2+ minutes is
+    w, _, _ = watch_update(None, 1.0, True, default_cfg("aggressive"), 0, 10000)
+    _, st, why = watch_update(w, 1.0, True, default_cfg("aggressive"), 10, 7000)
+    assert st == "restart" and "liquidity" in why
+
+
+def test_entry_needs_more_buys_than_sells():
+    from app.agent import evaluate, default_cfg
+    cfg = default_cfg("early")
+    base = {"mc_usd": 20000, "liq_usd": 20000, "holders": 60, "top10": 20, "twitter": "x", "vol_m5": 3000,
+            "chg_m5": 10, "created_ms": time.time() * 1000 - 120000}
+    assert evaluate({**base, "buys_m5": 40, "sells_m5": 20}, cfg)["pass"]
+    assert not evaluate({**base, "buys_m5": 20, "sells_m5": 20}, cfg)["pass"]      # tie is not enough
+    assert not evaluate({**base, "buys_m5": 30, "sells_m5": 40}, cfg)["pass"]
+    assert not evaluate({**base, "buys_m5": 6, "sells_m5": 1}, cfg)["pass"]        # too few txns
+    assert not evaluate(dict(base), cfg)["pass"]                                    # unknown = no entry
+
+
+def test_choosing_a_preset_loads_exactly_its_defaults():
+    with tempfile.TemporaryDirectory() as d:
+        eng = AgentEngine(Store(os.path.join(d, "t.db")), FakeFeed())
+        c = eng.save_cfg(1, {"preset": "aggressive"})
+        assert c["take_profit_usd"] == 4.5 and c["reentry"] is True
+        c = eng.save_cfg(1, {"preset": "early"})          # nothing left over from the previous preset
+        assert c["take_profit_usd"] == 0 and c["reentry"] is False and c["sources"] == ["new"]

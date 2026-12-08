@@ -133,6 +133,34 @@
     if (ai.status === "quota") return "AI quota reached (rules only)";
     return "AI active";
   }
+  var ADVANCED = false;   // true brings back the manual fields (prompt, sources, entries, filters, limits)
+  var PRESET_INFO = {
+    early: "Fresh launches, small size, quick exits", final: "Tokens near graduation, steady",
+    migration: "Just-migrated tokens, bigger and safer", balanced: "Final stretch + migrated, middle ground",
+    scalper: "Fast small wins, tight stop", sniper: "First minutes of a launch plus big buys",
+    aggressive: "More sources, bigger size, $ take-profit + re-entry"
+  };
+  function presetOnly(c) {
+    var P = (data && data.presets) || {};
+    var chips = Object.keys(PRESET_NAMES).map(function (k) {
+      return '<button type="button" data-agpreset="' + k + '" class="' + (c.preset === k ? "on" : "") + '">' + PRESET_NAMES[k] + "</button>";
+    }).join("");
+    var p = P[c.preset] || {};
+    var rows = [
+      ["Scans", (c.sources || []).map(function (s) { return SRC_NAMES[s] || s; }).join(", ")],
+      ["Size", c.size + " SOL, max " + c.max_open + " open"],
+      ["Take profit", "+" + c.tp1 + "% (sell " + c.tp1_sell + "%), +" + c.tp2 + "% rest" + (c.take_profit_usd ? ", or $" + c.take_profit_usd + " gain" : "")],
+      ["Stop loss", "-" + c.sl + "%, trail " + c.trail + "%, max hold " + c.max_hold_min + "m"],
+      ["Entry", "watch " + c.confirm_s + "s, more buys than sells, score " + c.min_score + "+"],
+      ["Re-entry", c.reentry ? "on after a win (" + c.reentry_cooldown_s + "s)" : "off"]
+    ].map(function (r) { return "<div><span>" + r[0] + "</span><b>" + esc(r[1]) + "</b></div>"; }).join("");
+    return '<div class="ag-card"><h3>Choose a preset</h3><div class="ag-chipsel">' + chips + "</div>" +
+      '<p class="ag-muted" style="margin:10px 0 0">' + esc(PRESET_INFO[c.preset] || "") + "</p>" +
+      '<h3 style="margin-top:12px">Scan source</h3><div class="ag-chipsel">' + Object.keys(SRC_NAMES).map(function (k) {
+        return '<button type="button" data-agsrc="' + k + '" class="' + ((c.sources || []).indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
+      }).join("") + '</div><small class="ag-muted">Tap to add or remove. Choosing a preset again resets these.</small></div>' +
+      '<div class="ag-card"><div class="ag-sum" style="grid-template-columns:1fr">' + rows + "</div></div>";
+  }
   function renderStrategy() {
     var c = draft;
     var prompt = '<div class="ag-card"><h3>Search prompt</h3><textarea class="ag-prompt" data-p="prompt" rows="2" maxlength="200" ' +
@@ -162,14 +190,15 @@
     var sf = '<details class="ag-card"><summary>Safety</summary><div class="ag-fields">' +
       field("max_top10", "Max top 10 %", "unknown = not checked") + field("max_dev", "Max dev %", "unknown = not checked") +
       field("max_snipers", "Max snipers %", "unknown = not checked") + field("max_insiders", "Max insiders %", "unknown = not checked") +
-      field("max_bundlers", "Max bundlers %", "unknown = not checked") +
-      '</div><div class="ag-toggle" style="margin-top:10px"><span>Require socials</span><input type="checkbox" data-b="require_socials"' + (c.require_socials ? " checked" : "") + '></div>' +
+      field("max_bundlers", "Max bundlers %", "unknown = not checked") + field("min_txns_m5", "Min 5m transactions", "buys + sells, 0 = off", "1") +
+      '</div><div class="ag-toggle" style="margin-top:10px"><span>Need more buys than sells (5m)</span><input type="checkbox" data-b="require_more_buys"' + (c.require_more_buys ? " checked" : "") + '></div><div class="ag-toggle" style="margin-top:8px"><span>Require socials</span><input type="checkbox" data-b="require_socials"' + (c.require_socials ? " checked" : "") + '></div>' +
       '<div class="ag-toggle" style="margin-top:8px"><span>Smart wallets only</span><input type="checkbox" data-b="smart_only"' + (c.smart_only ? " checked" : "") + "></div>" +
       '<div class="ag-toggle" style="margin-top:8px"><span>Rug filter</span><input type="checkbox" data-b="rug_filter"' + (c.rug_filter !== false ? " checked" : "") + "></div>" +
       '<div class="ag-toggle" style="margin-top:8px"><span>AI gate (Gemini)' + aiHint() + "</span><input type=\"checkbox\" data-b=\"ai_gate\"" + (c.ai_gate ? " checked" : "") + "></div>" +
       (aiStatus() ? '<p class="ag-ai">' + aiStatus() + "</p>" : "") + "</details>";
     var rl = '<details class="ag-card"><summary>Risk limits</summary><div class="ag-fields">' +
       field("budget_sol", "Strategy budget (SOL)", "max deployed") + field("day_loss_pct", "Daily loss limit (%)", "of budget, then Stop") + field("pause_losses", "Pause after N losses", "in a row; Start or next day", "1") + "</div></details>";
+    if (!ADVANCED) return presetOnly(c);
     return prompt + presets + summary(c) + entries + mf + sf + rl +
       '<div class="ag-actions"><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
   }
@@ -187,13 +216,27 @@
     if (b.dataset.agtab) { tab = b.dataset.agtab; render(); return; }
     if (b.dataset.cand) { open[b.dataset.cand] = !open[b.dataset.cand]; render(); return; }
     if (b.dataset.agpreset) {
+      if (!ADVANCED) {
+        api("/api/agent/settings", { method: "POST", body: JSON.stringify({ preset: b.dataset.agpreset }) }).then(function (r) {
+          draft = r.cfg; toast(PRESET_NAMES[r.cfg.preset] + " preset applied."); return load(true);
+        }).catch(function (er) { toast(er.message, "error"); });
+        return;
+      }
       var p = data.presets[b.dataset.agpreset];
       draft = Object.assign({}, draft, JSON.parse(JSON.stringify(p)), { preset: b.dataset.agpreset });
       render(); return;
     }
     if (b.dataset.agsrc) {
       var k = b.dataset.agsrc, i = draft.sources.indexOf(k);
-      if (i >= 0) draft.sources.splice(i, 1); else draft.sources.push(k);
+      if (i >= 0) { if (draft.sources.length > 1) draft.sources.splice(i, 1); else { toast("Keep at least one source.", "error"); return; } }
+      else draft.sources.push(k);
+      if (!ADVANCED) {
+        render();
+        api("/api/agent/settings", { method: "POST", body: JSON.stringify({ sources: draft.sources }) }).then(function (r) {
+          draft = r.cfg; return load(true);
+        }).catch(function (er) { toast(er.message, "error"); });
+        return;
+      }
       render(); return;
     }
     var a = b.dataset.ag;

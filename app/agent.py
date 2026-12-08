@@ -80,15 +80,15 @@ PRESETS = {
                    "max_bundlers": 24, "require_socials": False, **_SAFE,
                    "take_profit_usd": 4.5, "reentry": True, "reentry_cooldown_s": 30},
 }
-COMMON = {"take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False}
-INT_KEYS = {"confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s"}
+COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False}
+INT_KEYS = {"min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s"}
 NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
             "cooldown_s": (0, 3600), "mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12),
             "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
             "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
-            "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
+            "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
 
 
 SOURCES = ("new", "stretch", "migrated", "smart", "trending", "whale", "volume", "liquidity", "social")
@@ -200,7 +200,7 @@ def sanitize(cfg: dict) -> dict:
                 continue
             v = max(lo, min(hi, v))
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
-        elif k in ("ask_before", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only"):
+        elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only"):
             out[k] = bool(v)
         elif k == "prompt":
             out[k] = str(v or "")[:200]
@@ -296,6 +296,15 @@ def evaluate(t: dict, cfg: dict) -> dict:
     else:
         bm, sm = bm or 0, sm or 0
         ratio = (100.0 * bm / (bm + sm)) if (bm + sm) else None
+    if cfg.get("require_more_buys"):
+        # Hard rule: known 5m data, strictly more buy than sell transactions, and enough activity to mean something.
+        if ratio is None:
+            hard_fail.append("no 5m buy/sell data yet")
+        else:
+            if bm <= sm:
+                hard_fail.append(f"buys {bm} not above sells {sm}")
+            if cfg.get("min_txns_m5") and bm + sm < cfg["min_txns_m5"]:
+                hard_fail.append(f"only {bm + sm} txns in 5m")
     if ratio is None:
         chk("buyratio", "Buy ratio 5m", None, None)
     else:
@@ -383,10 +392,16 @@ def scan_summary(counts: dict, sources: list[str]) -> str:
 
 
 WATCH_MIN_SAMPLES = 3
+LIQ_DROP_PCT = 20          # restart the watch if liquidity falls this much while we watch
+RUG_NOQUOTE_S = 120        # no price at all for this long before a position is written off as a rug
+RUG_DRAINED_S = 20         # pool drained (sell impact >= 95%) for this long before write-off
+SKIP_COOLDOWN_S = 45       # after skipping a token, ignore it this long (and log once, not every tick)
+RUG_SKIP_COOLDOWN_S = 300
 WATCH_STALE_S = 45        # a watch not refreshed this long is dropped (token stopped passing)
 
 
-def watch_update(w: dict | None, px: float | None, has_stats: bool, cfg: dict, now: float) -> tuple[dict | None, str, str]:
+def watch_update(w: dict | None, px: float | None, has_stats: bool, cfg: dict, now: float,
+                 liq: float | None = None) -> tuple[dict | None, str, str]:
     """Entry confirmation. A token must keep passing the filters for `confirm_s` seconds before we buy,
     with real 5m stats loaded, not dumping (drop from the watch high <= max_drop_pct) and not already
     spiking (rise since the watch began <= max_run_pct). If it spikes or dumps the watch restarts from the
@@ -395,16 +410,19 @@ def watch_update(w: dict | None, px: float | None, has_stats: bool, cfg: dict, n
     if not px or px <= 0:
         return w, "wait", "no price"
     if w is None:
-        return {"t0": now, "px0": px, "hi": px, "n": 1, "last": now}, "wait", "watching"
+        return {"t0": now, "px0": px, "hi": px, "n": 1, "last": now, "liq0": liq}, "wait", "watching"
     w["hi"] = max(w["hi"], px)
     w["n"] += 1
     w["last"] = now
+    if liq and w.get("liq0") and liq < w["liq0"] * (1 - LIQ_DROP_PCT / 100):
+        return ({"t0": now, "px0": px, "hi": px, "n": 1, "last": now, "liq0": liq}, "restart",
+                f"liquidity fell {100 * (1 - liq / w['liq0']):.0f}% while watched")
     run = (px / w["px0"] - 1) * 100
     drop = (1 - px / w["hi"]) * 100
     if cfg.get("max_run_pct") and run > cfg["max_run_pct"]:
-        return {"t0": now, "px0": px, "hi": px, "n": 1, "last": now}, "restart", f"spiked +{run:.0f}% while watched"
+        return {"t0": now, "px0": px, "hi": px, "n": 1, "last": now, "liq0": liq}, "restart", f"spiked +{run:.0f}% while watched"
     if cfg.get("max_drop_pct") and drop > cfg["max_drop_pct"]:
-        return {"t0": now, "px0": px, "hi": px, "n": 1, "last": now}, "restart", f"dropped -{drop:.0f}% from watch high"
+        return {"t0": now, "px0": px, "hi": px, "n": 1, "last": now, "liq0": liq}, "restart", f"dropped -{drop:.0f}% from watch high"
     need = cfg.get("confirm_s") or 0
     if now - w["t0"] < need or w["n"] < min(WATCH_MIN_SAMPLES, max(1, need)):
         return w, "wait", f"watching {now - w['t0']:.0f}/{need}s"
@@ -423,6 +441,8 @@ class AgentEngine:
         self._pause_log: dict[int, float] = {}
         self._fail: dict[tuple, int] = {}
         self._watch: dict[tuple, dict] = {}
+        self._fail_sev: dict[tuple, float] = {}
+        self._skip_until: dict[tuple, float] = {}
         self._watch_log: dict[tuple, float] = {}
         self.rugs = RugFilter()
         self.gemini = gemini_gate()
@@ -450,8 +470,8 @@ class AgentEngine:
 
     def save_cfg(self, uid: int, patch: dict) -> dict:
         cur, running = self.cfg(uid)
-        if patch.get("preset") in PRESETS and patch.get("preset") != cur.get("preset") and len(patch) <= 2:
-            cur = default_cfg(patch["preset"])  # switching preset loads its defaults
+        if patch.get("preset") in PRESETS and len(patch) <= 1:
+            cur = default_cfg(patch["preset"])  # choosing a preset loads exactly its defaults, nothing left over
         cfg = sanitize({**cur, **patch})
         if "prompt" in patch and cfg.get("prompt", "") != cur.get("prompt", ""):
             cfg = sanitize({**cfg, **parse_prompt(cfg["prompt"])})  # a new prompt picks the sources
@@ -659,6 +679,7 @@ class AgentEngine:
             self.store.db.execute("DELETE FROM agent_pos WHERE user_id=? AND mint=?", (uid, mint))
             self.store.db.commit()
         self._fail.pop((uid, mint), None)
+        self._fail_sev.pop((uid, mint), None)
 
     def _rug(self, uid, mint, sym, tok):
         tok = dict(tok or {})
@@ -670,28 +691,45 @@ class AgentEngine:
         self.log(uid, "rug", f"RUG {sym}: liquidity gone, wrote off {r['pnl_sol']:+.4f} SOL")
         return True
 
+    def _rug_due(self, key, severe: bool) -> bool:
+        """A position is only written off as a rug after the problem lasts: no price at all for RUG_NOQUOTE_S,
+        or the pool drained (sell impact >= 95%) for RUG_DRAINED_S. A short feed hiccup must never zero a position."""
+        now = time.time()
+        first = self._fail.setdefault(key, now)
+        if severe:
+            self._fail_sev.setdefault(key, now)
+        else:
+            self._fail_sev.pop(key, None)
+        return now - first >= RUG_NOQUOTE_S or (key in self._fail_sev and now - self._fail_sev[key] >= RUG_DRAINED_S)
+
     async def _sell(self, uid, mint, sym, pct, kind, why):
         tok = await self.feed.quote(mint, max_age=10)
         key = (uid, mint)
         if not tok or not tok.get("price_sol"):
-            self._fail[key] = self._fail.get(key, 0) + 1
-            if self._fail[key] >= 3:
+            if self._rug_due(key, False):
                 return self._rug(uid, mint, sym, tok)
             return False
         try:
             r = self.store.sell(uid, tok, pct, SLIPPAGE * 2, self.feed.sol_usd, source="agent")
         except TradeError as e:
-            self._fail[key] = self._fail.get(key, 0) + 1
-            impact = e.impact_pct
-            if (impact is not None and impact >= 95) or self._fail[key] >= 3:
+            severe = e.impact_pct is not None and e.impact_pct >= 95
+            if self._rug_due(key, severe):
                 return self._rug(uid, mint, sym, tok)
             self.log(uid, "error", f"{kind.upper()} sell failed on {sym}: {e}")
             return False
         self._fail.pop(key, None)
+        self._fail_sev.pop(key, None)
         self.log(uid, kind, f"{why} {sym}: sold {pct:g}% for {r['sol']:.4f} SOL (PnL {r['pnl_sol']:+.4f} SOL)")
         if pct >= 99.999:
             self._clear_pos(uid, mint)
         return True
+
+    def _skip(self, uid, mint, sym, msg, secs=SKIP_COOLDOWN_S):
+        self._skip_until[(uid, mint)] = time.time() + secs
+        self.log(uid, "skip", f"Skipped {sym}: {msg} (ignoring {secs}s)")
+        if len(self._skip_until) > 500:
+            now = time.time()
+            self._skip_until = {k: v for k, v in self._skip_until.items() if v > now}
 
     def _ai_payload(self, c, tok, cfg):
         t = tok or {}
@@ -776,7 +814,7 @@ class AgentEngine:
                 continue
             live.add(key)
             t = self.feed.tokens.get(c["mint"]) or {}
-            w, state, why = watch_update(self._watch.get(key), t.get("price_usd"), t.get("vol_m5") is not None, cfg, now)
+            w, state, why = watch_update(self._watch.get(key), t.get("price_usd"), t.get("vol_m5") is not None, cfg, now, t.get("liq_usd"))
             if w is not None:
                 self._watch[key] = w
             if state == "ok":
@@ -802,7 +840,7 @@ class AgentEngine:
             if not c["pass"]:
                 continue
             m = c["mint"]
-            if m not in confirmed:
+            if m not in confirmed or self._skip_until.get((uid, m), 0) > now:
                 continue
             if self.store.position(uid, m):
                 continue
@@ -823,19 +861,21 @@ class AgentEngine:
             fresh = tok and tok.get("price_sol") and (
                 time.time() - max(tok.get("price_ts") or 0, (self.feed.quote_cache.get(m) or (0,))[0]) < PRICE_FRESH_S)
             if not fresh:
-                self.log(uid, "skip", f"Skipped {c['symbol']}: no fresh price")
+                self._skip(uid, m, c["symbol"], "no fresh price", 15)
                 continue
             if cfg.get("liq_min") and (tok.get("liq_usd") or 0) < cfg["liq_min"]:
-                self.log(uid, "skip", f"Skipped {c['symbol']}: liquidity under minimum")
+                self._skip(uid, m, c["symbol"], "liquidity under minimum")
+                self._watch.pop((uid, m), None)
                 continue
             if prev_liq and tok.get("liq_usd") is not None and tok["liq_usd"] < prev_liq * 0.5:
-                self.log(uid, "skip", f"Skipped {c['symbol']}: liquidity dropped more than 50%")
+                self._skip(uid, m, c["symbol"], "liquidity dropped more than 50%", RUG_SKIP_COOLDOWN_S)
+                self._watch.pop((uid, m), None)
                 continue
             if cfg.get("rug_filter", True):
                 info = await self.rugs.inspect(m, tok)
                 why = self.rugs.verdict(info, cfg)
                 if why:
-                    self.log(uid, "skip", f"SKIP {c['symbol']}: rug filter ({why})")
+                    self._skip(uid, m, c["symbol"], f"rug filter ({why})", RUG_SKIP_COOLDOWN_S)
                     continue
             if cfg.get("ask_before"):
                 self.log(uid, "skip", f"{c['symbol']} passes (score {c['score']}), but 'Ask before each entry' is on")
