@@ -4,7 +4,7 @@
 
   // Pulse layout switch (easy to flip while Romz decides):
   //   "replace-new" — 🧠 Smart buys sits in the first slot; the New pairs column is hidden
-  //                   (the New feed still runs for the Early scan source).
+  //                   (the New feed still runs for the New scan source).
   //   "own-column"  — Smart is a 4th tab/column after Migrated.
   var PULSE_SMART_LAYOUT = "own-column";
 

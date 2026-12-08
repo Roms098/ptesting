@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
-  var PRESET_NAMES = { early: "Early", final: "Final stretch", migration: "Migration", balanced: "Balanced", scalper: "Scalper", sniper: "Sniper", aggressive: "Aggressive" };
+  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive" };
   var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials" };
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -135,9 +135,8 @@
   }
   var ADVANCED = false;   // true brings back the manual fields (prompt, sources, entries, filters, limits)
   var PRESET_INFO = {
-    early: "Fresh launches, small size, quick exits", final: "Tokens near graduation, steady",
-    migration: "Just-migrated tokens, bigger and safer", balanced: "Final stretch + migrated, middle ground",
-    scalper: "Fast small wins, tight stop", sniper: "First minutes of a launch plus big buys",
+    calm: "Just-migrated tokens, small size, -8% stop, +15% take profit",
+    balanced: "Final stretch + migrated, -8% stop, +15% take profit",
     aggressive: "More sources, bigger size, $ take-profit + re-entry"
   };
   function presetOnly(c) {
@@ -150,6 +149,7 @@
       ["Scans", (c.sources || []).map(function (s) { return SRC_NAMES[s] || s; }).join(", ")],
       ["Size", c.size + " SOL, max " + c.max_open + " open"],
       ["Take profit", "+" + c.tp1 + "% (sell " + c.tp1_sell + "%), +" + c.tp2 + "% rest" + (c.take_profit_usd ? ", or $" + c.take_profit_usd + " gain" : "")],
+      ["Slippage", "buy " + c.slippage + "%, sell " + c.exit_slippage + "%"],
       ["Stop loss", "-" + c.sl + "%, trail " + c.trail + "%, max hold " + c.max_hold_min + "m"],
       ["Entry", "watch " + c.confirm_s + "s, more buys than sells, score " + c.min_score + "+"],
       ["Re-entry", c.reentry ? "on after a win (" + c.reentry_cooldown_s + "s)" : "off"]
@@ -177,6 +177,7 @@
       field("tp2", "TP2 %", "sell the rest") + field("sl", "Stop loss %", "from entry") +
       field("take_profit_usd", "Take profit ($)", "sell all at this USD gain, 0 = off") + field("trail", "Trailing %", "off peak, after TP1") + field("max_hold_min", "Max hold (min)", "then exit", "1") +
       field("min_score", "Min score", "0–100", "1") + field("cooldown_s", "Cooldown (s)", "between entries", "1") +
+      field("slippage", "Buy slippage %", "max price impact on entry") + field("exit_slippage", "Sell slippage %", "max price impact on exit") +
       field("reentry_cooldown_s", "Re-entry cooldown (s)", "after a winning close", "1") +
       field("confirm_s", "Watch before buy (s)", "must hold filters this long, 0 = off", "1") + field("max_run_pct", "Max run while watched %", "spiked = restart") + field("max_drop_pct", "Max drop from high %", "dumping = restart") +
       '</div><div class="ag-toggle" style="margin-top:10px"><span>Ask before each entry</span><input type="checkbox" data-b="ask_before"' + (c.ask_before ? " checked" : "") + "></div>" +

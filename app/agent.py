@@ -19,57 +19,31 @@ from .gemini import gate as gemini_gate
 log = logging.getLogger("agent")
 
 TICK_S = 3
-SLIPPAGE = 30.0           # paper tolerance for agent fills
+SLIPPAGE = 30.0           # fallback paper tolerance for agent fills; presets set "slippage" (buys) and "exit_slippage" (sells)
 PRICE_FRESH_S = 15        # skip tokens without a price at least this fresh
 SCAN_LOG_EVERY_S = 60
 
-# Presets match DualDex (sizes in SOL, percentages, minutes, seconds).
+# Three presets only: Calm, Balanced, Aggressive (sizes in SOL, percentages, minutes, seconds).
 # Rug filter and AI gate are not part of a preset (see COMMON).
 _SAFE = {"budget_sol": 5.0, "day_loss_pct": 20, "pause_losses": 4}
+DEFAULT_PRESET = "balanced"
 PRESETS = {
-    "early": {"sources": ["new"], "size": 0.1, "max_open": 5, "tp1": 60, "tp1_sell": 50, "tp2": 160, "sl": 25,
-              "trail": 22, "max_hold_min": 8, "min_score": 60, "cooldown_s": 8,
-              "mc_min": 5520, "mc_max": 45000, "liq_min": 6000, "min_holders": 12, "min_vol_m5": 700,
-              "min_buy_ratio": 56, "chg_m5_min": 0, "chg_m5_max": 100, "min_age_s": 20, "max_age_min": 12,
-              "confirm_s": 40, "max_run_pct": 35, "max_drop_pct": 12,
-              "max_top10": 38, "max_dev": 9, "max_snipers": 16, "max_insiders": 18, "max_bundlers": 22,
-              "require_socials": False, **_SAFE},
-    "final": {"sources": ["stretch"], "size": 0.25, "max_open": 4, "tp1": 35, "tp1_sell": 50, "tp2": 90, "sl": 16,
-              "trail": 14, "max_hold_min": 20, "min_score": 62, "cooldown_s": 15,
-              "mc_min": 37500, "mc_max": 74250, "liq_min": 15000, "min_holders": 90, "min_vol_m5": 3000,
-              "min_buy_ratio": 54, "chg_m5_min": -3, "chg_m5_max": 60, "min_age_s": 60, "max_age_min": 120,
-              "confirm_s": 45, "max_run_pct": 20, "max_drop_pct": 8,
-              "max_top10": 30, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
-              "require_socials": True, **_SAFE},
-    "migration": {"sources": ["migrated"], "size": 0.5, "max_open": 4, "tp1": 25, "tp1_sell": 50, "tp2": 70,
-                  "sl": 12, "trail": 10, "max_hold_min": 45, "min_score": 64, "cooldown_s": 20,
-                  "mc_min": 75000, "mc_max": 2500000, "liq_min": 25000, "min_holders": 250, "min_vol_m5": 5000,
-                  "min_buy_ratio": 52, "chg_m5_min": 1, "chg_m5_max": 40, "min_age_s": 120, "max_age_min": 600,
-                  "confirm_s": 60, "max_run_pct": 15, "max_drop_pct": 6,
-                  "max_top10": 28, "max_dev": 5, "max_snipers": 10, "max_insiders": 12, "max_bundlers": 15,
-                  "require_socials": True, **_SAFE},
-    "balanced": {"sources": ["stretch", "migrated"], "size": 0.25, "max_open": 4, "tp1": 35, "tp1_sell": 50,
-                 "tp2": 100, "sl": 18, "trail": 15, "max_hold_min": 20, "min_score": 62, "cooldown_s": 15,
+    # Calm: just-migrated tokens only, small size, few positions, tight stops, strict filters. Fewer trades, lower variance.
+    "calm": {"sources": ["migrated"], "size": 0.1, "max_open": 3, "tp1": 15, "tp1_sell": 100, "tp2": 20,
+             "sl": 8, "trail": 0, "max_hold_min": 30, "min_score": 68, "cooldown_s": 30,
+             "mc_min": 75000, "mc_max": 2500000, "liq_min": 25000, "min_holders": 250, "min_vol_m5": 5000,
+             "min_buy_ratio": 55, "chg_m5_min": 0, "chg_m5_max": 30, "min_age_s": 120, "max_age_min": 600,
+             "confirm_s": 60, "max_run_pct": 12, "max_drop_pct": 5,
+             "max_top10": 25, "max_dev": 4, "max_snipers": 8, "max_insiders": 10, "max_bundlers": 12,
+             "require_socials": True, "slippage": 3.0, "exit_slippage": 6.0, **_SAFE},
+    # Balanced: final stretch + migrated, middle-of-the-road size, stops and filters.
+    "balanced": {"sources": ["stretch", "migrated"], "size": 0.25, "max_open": 4, "tp1": 15, "tp1_sell": 100,
+                 "tp2": 20, "sl": 8, "trail": 0, "max_hold_min": 20, "min_score": 62, "cooldown_s": 15,
                  "mc_min": 30000, "mc_max": 3000000, "liq_min": 15000, "min_holders": 80, "min_vol_m5": 2500,
                  "min_buy_ratio": 52, "chg_m5_min": -5, "chg_m5_max": 80, "min_age_s": 30, "max_age_min": 360,
                  "confirm_s": 45, "max_run_pct": 20, "max_drop_pct": 8,
                  "max_top10": 32, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
-                 "require_socials": True, **_SAFE},
-    "scalper": {"sources": ["stretch", "migrated"], "size": 0.2, "max_open": 5, "tp1": 20, "tp1_sell": 60, "tp2": 40,
-                "sl": 8, "trail": 6, "max_hold_min": 3, "min_score": 60, "cooldown_s": 5,
-                "mc_min": 30000, "mc_max": 1500000, "liq_min": 15000, "min_holders": 80, "min_vol_m5": 4000,
-                "min_buy_ratio": 58, "chg_m5_min": 0, "chg_m5_max": 40, "min_age_s": 60, "max_age_min": 240,
-                "confirm_s": 20, "max_run_pct": 12, "max_drop_pct": 5,
-                "max_top10": 30, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
-                "require_socials": False, **_SAFE},
-    # Sniper: first seconds/minutes of a launch, plus big-buy confirmation. Small size, many tries, quick exits.
-    "sniper": {"sources": ["new", "whale"], "size": 0.1, "max_open": 6, "tp1": 40, "tp1_sell": 60, "tp2": 120,
-               "sl": 20, "trail": 18, "max_hold_min": 5, "min_score": 58, "cooldown_s": 4,
-               "mc_min": 4000, "mc_max": 40000, "liq_min": 5000, "min_holders": 0, "min_vol_m5": 500,
-               "min_buy_ratio": 58, "chg_m5_min": 0, "chg_m5_max": 120, "min_age_s": 15, "max_age_min": 6,
-               "confirm_s": 25, "max_run_pct": 35, "max_drop_pct": 12,
-               "max_top10": 40, "max_dev": 10, "max_snipers": 20, "max_insiders": 20, "max_bundlers": 24,
-               "require_socials": False, **_SAFE},
+                 "require_socials": True, "slippage": 5.0, "exit_slippage": 10.0, **_SAFE},
     # Aggressive: more sources, bigger size, looser filters, wider stops. Higher variance; budget and day-loss limits still apply.
     "aggressive": {"sources": ["new", "stretch", "whale", "volume"], "size": 0.3, "max_open": 6, "tp1": 50,
                    "tp1_sell": 40, "tp2": 200, "sl": 30, "trail": 25, "max_hold_min": 15, "min_score": 55,
@@ -77,7 +51,7 @@ PRESETS = {
                    "min_vol_m5": 1500, "min_buy_ratio": 52, "chg_m5_min": -10, "chg_m5_max": 150, "min_age_s": 10,
                    "confirm_s": 30, "max_run_pct": 40, "max_drop_pct": 15,
                    "max_age_min": 120, "max_top10": 40, "max_dev": 10, "max_snipers": 18, "max_insiders": 20,
-                   "max_bundlers": 24, "require_socials": False, **_SAFE,
+                   "max_bundlers": 24, "require_socials": False, "slippage": 10.0, "exit_slippage": 20.0, **_SAFE,
                    "take_profit_usd": 4.5, "reentry": True, "reentry_cooldown_s": 30},
 }
 COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False}
@@ -88,7 +62,7 @@ NUM_KEYS = {"size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_s
             "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
             "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
-            "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
+            "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
 
 
 SOURCES = ("new", "stretch", "migrated", "smart", "trending", "whale", "volume", "liquidity", "social")
@@ -185,12 +159,12 @@ def compute_signals(tokens: dict, now: float | None = None) -> dict[str, dict[st
     return out
 
 
-def default_cfg(preset: str = "early") -> dict:
+def default_cfg(preset: str = DEFAULT_PRESET) -> dict:
     return {"preset": preset, **COMMON, **json.loads(json.dumps(PRESETS[preset]))}
 
 
 def sanitize(cfg: dict) -> dict:
-    out = default_cfg(cfg.get("preset") if cfg.get("preset") in PRESETS else "early")
+    out = default_cfg(cfg.get("preset") if cfg.get("preset") in PRESETS else DEFAULT_PRESET)
     for k, v in cfg.items():
         if k in NUM_KEYS:
             lo, hi = NUM_KEYS[k]
@@ -483,7 +457,7 @@ class AgentEngine:
 
     def reset_cfg(self, uid: int) -> dict:
         cur, _ = self.cfg(uid)
-        cfg = default_cfg(cur.get("preset", "early"))
+        cfg = default_cfg(cur.get("preset", DEFAULT_PRESET))
         with self.store.lock:
             self.store.db.execute("INSERT INTO agent_cfg(user_id, cfg) VALUES(?,?) "
                                   "ON CONFLICT(user_id) DO UPDATE SET cfg=excluded.cfg", (uid, json.dumps(cfg)))
@@ -710,7 +684,7 @@ class AgentEngine:
                 return self._rug(uid, mint, sym, tok)
             return False
         try:
-            r = self.store.sell(uid, tok, pct, SLIPPAGE * 2, self.feed.sol_usd, source="agent")
+            r = self.store.sell(uid, tok, pct, float(self.cfg(uid)[0].get("exit_slippage") or SLIPPAGE * 2), self.feed.sol_usd, source="agent")
         except TradeError as e:
             severe = e.impact_pct is not None and e.impact_pct >= 95
             if self._rug_due(key, severe):
@@ -893,7 +867,7 @@ class AgentEngine:
             self.store.agent_seen(uid, m)
             self._watch.pop((uid, m), None)
             try:
-                r = self.store.buy(uid, tok, cfg["size"], SLIPPAGE, self.feed.sol_usd, source="agent")
+                r = self.store.buy(uid, tok, cfg["size"], float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd, source="agent")
             except TradeError as e:
                 self.log(uid, "skip", f"Skipped {c['symbol']}: {e}")
                 continue

@@ -73,9 +73,9 @@ def test_smart():
         # outside the 30m window
         tr.record_buy(W1, "OldMint11111111111111111111111111111111", now - 31 * 60)
         assert "OldMint11111111111111111111111111111111" not in tr.window_mints(now=now)
-        cfg = sanitize({"preset": "early", "sources": ["smart"]})
+        cfg = sanitize({"preset": "aggressive", "sources": ["smart"]})
         assert cfg["sources"] == ["smart"]
-        assert "smart" not in sanitize({"preset": "early"})["sources"]
+        assert "smart" not in sanitize({"preset": "aggressive"})["sources"]
         f.lists = {"new": [], "stretch": [], "migrated": []}
         eng = AgentEngine(st, f)
         eng.smart_tracker = tr
@@ -85,10 +85,10 @@ def test_smart():
                              "top10": 20, "dev_pct": 2, "twitter": "x", "chg_m5": 12, "vol_m5": 2000,
                              "buys_m5": 80, "sells_m5": 20, "created_ms": now * 1000 - 120000})
         st.user(1)
-        eng.save_cfg(1, {"preset": "early", "sources": ["smart"]})
+        eng.save_cfg(1, {"preset": "aggressive", "sources": ["smart"]})
         cands = eng.candidates(1)
         assert any(c["mint"] == M2 and c["source"] == "smart" for c in cands), cands
-        eng.save_cfg(1, {"preset": "early", "sources": ["new"]})  # Early default, no Smart source
+        eng.save_cfg(1, {"preset": "aggressive", "sources": ["new"]})  # no Smart source
         cands2 = eng.candidates(1)
         assert not any(c["source"] == "smart" for c in cands2), cands2
         tr.record_trade(W1, "buy", MINT, now - 60, "sigb", 2.10, 1000)

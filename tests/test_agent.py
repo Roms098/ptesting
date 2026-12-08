@@ -11,6 +11,14 @@ os.environ["TELEGRAM_BOT_TOKEN"] = ""
 from app.agent import AgentEngine  # noqa: E402
 from app.store import Store  # noqa: E402
 
+# Fixture config for the mock token (fresh launch, loose filters). Presets themselves are only Calm/Balanced/Aggressive.
+EARLY = {"sources": ["new"], "size": 0.1, "max_open": 5, "tp1": 60, "tp1_sell": 50, "tp2": 160, "sl": 25,
+         "trail": 22, "max_hold_min": 8, "min_score": 60, "cooldown_s": 8, "mc_min": 5520, "mc_max": 45000,
+         "liq_min": 6000, "min_holders": 12, "min_vol_m5": 700, "min_buy_ratio": 56, "chg_m5_min": 0,
+         "chg_m5_max": 100, "min_age_s": 20, "max_age_min": 12, "max_top10": 38, "max_dev": 9,
+         "max_snipers": 16, "max_insiders": 18, "max_bundlers": 22, "require_socials": False,
+         "take_profit_usd": 0, "reentry": False}
+
 MINT = "MockMint1111111111111111111111111111111pump"
 
 
@@ -48,7 +56,7 @@ def test_agent_one_entry_one_exit():
             store.user(uid)
             eng = AgentEngine(store, feed)
             eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng.save_cfg(uid, {"preset": "early", "confirm_s": 0})
+            eng.save_cfg(uid, {**EARLY, "confirm_s": 0})
             eng.set_running(uid, True)
             await eng.tick()
             pos = [p for p in store.positions(uid) if p["source"] == "agent"]
@@ -78,7 +86,7 @@ def test_agent_rugs_on_drained_liquidity():
             store.user(uid)
             eng = AgentEngine(store, feed)
             eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng.save_cfg(uid, {"preset": "early", "confirm_s": 0})
+            eng.save_cfg(uid, {**EARLY, "confirm_s": 0})
             eng.set_running(uid, True)
             await eng.tick()
             pos = [p for p in store.positions(uid) if p["source"] == "agent"]
@@ -132,7 +140,7 @@ def test_reentry_winners_only():
             store.user(uid)
             eng = AgentEngine(store, feed)
             eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng.save_cfg(uid, {"preset": "early", "confirm_s": 0, "reentry": True, "reentry_cooldown_s": 0, "cooldown_s": 0})
+            eng.save_cfg(uid, {**EARLY, "confirm_s": 0, "reentry": True, "reentry_cooldown_s": 0, "cooldown_s": 0})
             eng.set_running(uid, True)
             await eng.tick()
             assert store.positions(uid), eng.logs(uid)
@@ -159,7 +167,7 @@ def test_reentry_winners_only():
             store2.user(11)
             eng2 = AgentEngine(store2, feed2)
             eng2.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng2.save_cfg(11, {"preset": "early", "confirm_s": 0, "reentry": True, "reentry_cooldown_s": 120, "cooldown_s": 0})
+            eng2.save_cfg(11, {**EARLY, "confirm_s": 0, "reentry": True, "reentry_cooldown_s": 120, "cooldown_s": 0})
             eng2.set_running(11, True)
             await eng2.tick()
             feed2.set_price(0.00001 * 3.0)
@@ -209,7 +217,7 @@ def test_agent_scans_whale_source():
             uid = 9
             store.user(uid)
             eng = AgentEngine(store, feed)
-            eng.save_cfg(uid, {"preset": "early", "sources": ["whale"]})
+            eng.save_cfg(uid, {**EARLY, "sources": ["whale"]})
             assert [c["mint"] for c in eng.candidates(uid)] == [MINT]
             eng.save_cfg(uid, {"sources": ["new"]})
             assert eng.candidates(uid) == []
@@ -235,14 +243,23 @@ def test_search_prompt_sets_sources():
         store.db.close()
 
 
-def test_sniper_and_aggressive_presets():
+def test_preset_slippage_scales_with_risk():
+    from app.agent import PRESETS
+    b = [PRESETS[k]["slippage"] for k in ("calm", "balanced", "aggressive")]
+    x = [PRESETS[k]["exit_slippage"] for k in ("calm", "balanced", "aggressive")]
+    assert b == [3.0, 5.0, 10.0] and all(e >= 2 * s for s, e in zip(b, x))
+
+
+def test_calm_balanced_aggressive_presets():
     from app.agent import PRESETS, default_cfg, sanitize
-    for k in ("sniper", "aggressive"):
+    for k in ("calm", "balanced", "aggressive"):
         c = sanitize(default_cfg(k))
         assert c["preset"] == k and c["sources"] and c["budget_sol"] == 5.0 and c["day_loss_pct"] == 20
         assert c["rug_filter"] is True                       # safety defaults stay on
         assert c["size"] * c["max_open"] <= c["budget_sol"]   # never plans past its own budget
-    assert PRESETS["sniper"]["sources"] == ["new", "whale"]
+    assert PRESETS["calm"]["sources"] == ["migrated"] and PRESETS["calm"]["size"] < PRESETS["aggressive"]["size"]
+    assert PRESETS["calm"]["sl"] == PRESETS["balanced"]["sl"] == 8 and PRESETS["calm"]["sl"] < PRESETS["aggressive"]["sl"]
+    assert PRESETS["calm"]["tp1"] == PRESETS["balanced"]["tp1"] == 15 and PRESETS["calm"]["tp1_sell"] == PRESETS["balanced"]["tp1_sell"] == 100
     assert "volume" in PRESETS["aggressive"]["sources"]
 
 
@@ -258,13 +275,13 @@ def test_per_source_logs_and_stats():
             store.user(uid)
             eng = AgentEngine(store, feed)
             eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng.save_cfg(uid, {"preset": "early", "confirm_s": 0})
+            eng.save_cfg(uid, {**EARLY, "confirm_s": 0})
             eng.set_running(uid, True)
             await eng.tick()
             logs = [l["msg"] for l in eng.logs(uid)]
-            assert any("Entered" in m and "via new (early)" in m for m in logs), logs
-            assert any(m.startswith("Agent started: early preset, scanning new") for m in logs), logs
-            assert any(m.startswith("early: new 1 found") for m in logs), logs
+            assert any("Entered" in m and "via new (balanced)" in m for m in logs), logs
+            assert any(m.startswith("Agent started: balanced preset, scanning new") for m in logs), logs
+            assert any(m.startswith("balanced: new 1 found") for m in logs), logs
             feed.set_price(0.00001 * 3.0)
             await eng.tick()
             st = {x["src"]: x for x in eng.view(uid)["src_stats"]}
@@ -287,7 +304,7 @@ def test_compute_signals_for_pulse_badges():
 
 def test_entry_watch_waits_then_confirms_and_restarts_on_spike():
     from app.agent import watch_update, default_cfg
-    cfg = default_cfg("early")
+    cfg = default_cfg("aggressive")
     w, st, _ = watch_update(None, 1.0, True, cfg, 100.0)
     assert st == "wait"
     w, st, _ = watch_update(w, 1.02, True, cfg, 110.0)
@@ -306,7 +323,7 @@ def test_aggressive_takes_usd_profit_and_reenters():
     from app.agent import default_cfg, sanitize
     c = sanitize(default_cfg("aggressive"))
     assert c["take_profit_usd"] == 4.5 and c["reentry"] is True and c["reentry_cooldown_s"] == 30
-    assert sanitize(default_cfg("early"))["take_profit_usd"] == 0
+    assert sanitize(default_cfg("balanced"))["take_profit_usd"] == 0
 
 
 def test_rug_writeoff_needs_a_sustained_failure_and_watch_restarts_on_liquidity_drop():
@@ -325,7 +342,7 @@ def test_rug_writeoff_needs_a_sustained_failure_and_watch_restarts_on_liquidity_
 
 def test_entry_needs_more_buys_than_sells():
     from app.agent import evaluate, default_cfg
-    cfg = default_cfg("early")
+    cfg = default_cfg("aggressive")
     base = {"mc_usd": 20000, "liq_usd": 20000, "holders": 60, "top10": 20, "twitter": "x", "vol_m5": 3000,
             "chg_m5": 10, "created_ms": time.time() * 1000 - 120000}
     assert evaluate({**base, "buys_m5": 40, "sells_m5": 20}, cfg)["pass"]
@@ -340,5 +357,5 @@ def test_choosing_a_preset_loads_exactly_its_defaults():
         eng = AgentEngine(Store(os.path.join(d, "t.db")), FakeFeed())
         c = eng.save_cfg(1, {"preset": "aggressive"})
         assert c["take_profit_usd"] == 4.5 and c["reentry"] is True
-        c = eng.save_cfg(1, {"preset": "early"})          # nothing left over from the previous preset
-        assert c["take_profit_usd"] == 0 and c["reentry"] is False and c["sources"] == ["new"]
+        c = eng.save_cfg(1, {"preset": "calm"})           # nothing left over from the previous preset
+        assert c["take_profit_usd"] == 0 and c["reentry"] is False and c["sources"] == ["migrated"]

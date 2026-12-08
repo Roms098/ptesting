@@ -13,7 +13,7 @@ class F:
     tokens, lists, status = {}, {"new": [], "stretch": [], "migrated": [], "trending": []}, {"source": "mock"}
 
 class E:
-    def cfg(self, uid): return {"preset": "early", "size": 0.1, "max_open": 5, "tp1": 60, "tp1_sell": 50, "tp2": 160, "sl": 25, "trail": 22}, False
+    def cfg(self, uid): return {"preset": "aggressive", "size": 0.1, "max_open": 5, "tp1": 60, "tp1_sell": 50, "tp2": 160, "sl": 25, "trail": 22}, False
     def logs(self, uid, limit=20): return []
     def view(self, uid): return {"stats": {"pnl_sol": 0, "win_rate": None, "open": 0}}
 
@@ -25,7 +25,7 @@ def test():
         who, text, _, _ = ch.rule_answer(1, "what's my balance?")
         assert who == "vega" and "10" in text, text  # START_SOL
         who, text, _, _ = ch.rule_answer(1, "is the agent running?")
-        assert "stopped" in text and "early" in text
+        assert "stopped" in text and "aggressive" in text
         who, text, _, _ = ch.rule_answer(1, "open positions")
         assert "No open" in text
         # token lookup uses only real fields; missing liq is omitted

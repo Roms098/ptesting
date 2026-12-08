@@ -93,7 +93,7 @@ def test_agent_skips_when_on():
             uid = 9
             store.user(uid)
             eng = AgentEngine(store, feed)
-            eng.save_cfg(uid, {"preset": "early", "rug_filter": True})
+            eng.save_cfg(uid, {"preset": "aggressive", "rug_filter": True})
             # inject a preloaded fail (mint auth on) so no real RPC
             eng.rugs._cache[ta.MINT] = (time.time(), {"mint_auth": True, "freeze_auth": False, "top10": 5, "whale_pct": 2, "rugcheck": "ok"})
             eng.set_running(uid, True)
