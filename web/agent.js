@@ -211,7 +211,10 @@
       '<div class="ag-toggle" style="margin-top:8px"><span>AI gate (Gemini)' + aiHint() + "</span><input type=\"checkbox\" data-b=\"ai_gate\"" + (c.ai_gate ? " checked" : "") + "></div>" +
       (aiStatus() ? '<p class="ag-ai">' + aiStatus() + "</p>" : "") + "</details>";
     var mg = '<details class="ag-card"><summary>Momentum gate (EMA + RSI)</summary><div class="ag-toggle" style="margin-top:4px"><span>Use momentum gate</span><input type="checkbox" data-b="ind_gate"' + (c.ind_gate ? " checked" : "") + '></div>' +
-      '<p class="ag-muted" style="margin:8px 0">Entry only when fast EMA is above slow EMA and RSI is not overheated. Needs a few minutes of price history per token, so it waits before buying.</p><div class="ag-fields">' +
+      '<label style="display:block;margin:8px 0">Mode<select data-m="ind_mode" style="width:100%;margin-top:4px"><option value="trend"' + (c.ind_mode !== "dip" ? " selected" : "") + '>Trend: fast EMA above slow EMA, RSI not overheated</option><option value="dip"' + (c.ind_mode === "dip" ? " selected" : "") + '>Dip recovery: buy a confirmed bounce after a dip</option></select></label>' +
+      '<p class="ag-muted" style="margin:8px 0">Dip tokens stay on the Watching list with their status. When the bounce is confirmed they turn Ready and the agent enters. Needs a little price history per token, so it waits before buying.</p><div class="ag-fields">' +
+      field("dip_drop_pct", "Dip: min drop %", "from the recent high") + field("dip_bounce_pct", "Dip: min bounce %", "off the low") +
+      field("dip_bounce_s", "Dip: bounce held (s)", "low must be this old", "1") + field("dip_window_min", "Dip: look-back (min)", "window for the high", "1") +
       field("ind_candle_s", "Candle size (s)", "5-300", "1") + field("ind_ema_fast", "Fast EMA", "candles", "1") + field("ind_ema_slow", "Slow EMA", "candles", "1") +
       field("ind_rsi_len", "RSI length", "candles", "1") + field("ind_rsi_max", "RSI max", "skip above this, 80 = default", "1") + "</div></details>";
     var rl = '<details class="ag-card"><summary>Risk limits</summary><div class="ag-fields">' +
@@ -274,6 +277,7 @@
     if (!root || !root.contains(e.target) || !draft) return;
     var el = e.target;
     if (el.dataset.p) { draft[el.dataset.p] = el.value; return; }
+    if (el.dataset.m) { draft[el.dataset.m] = el.value; return; }
     if (el.dataset.f) { var v = parseFloat(el.value); if (!isNaN(v)) draft[el.dataset.f] = v; }
     else if (el.dataset.b) draft[el.dataset.b] = el.checked;
     else return;

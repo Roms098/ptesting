@@ -499,3 +499,96 @@ def test_gate_off_does_not_record_or_block():
             assert not eng.book._t
             store.db.close()
     asyncio.run(run())
+
+
+# ---------------------------------------------------------------- spark seeding + dip-recovery mode
+def _ticks(series, end=1000.0, step=5.0):
+    """(ts, px) ticks, one every `step` s, the last one at `end`."""
+    n = len(series)
+    return [(end - (n - 1 - i) * step, p) for i, p in enumerate(series)]
+
+
+def _v_shape(rec_to=0.99, bounce_len=24):
+    """flat 1.00, peak 1.02, drop to 0.90, then a wiggly climb to rec_to (the wiggles keep RSI realistic)."""
+    s = [1.00] * 10 + [1.02] + [0.98, 0.95, 0.92, 0.90]
+    step = (rec_to - 0.90) / bounce_len
+    px = 0.90
+    for i in range(1, bounce_len + 1):
+        px = 0.90 + step * i + (-0.006 if i % 3 == 0 else 0.0)
+        s.append(px)
+    s[-1] = rec_to
+    return s
+
+
+def test_dip_gate_decisions():
+    from app.indicators import dip_gate, candle_closes
+    from app.agent import default_cfg
+    cfg = {**default_cfg("balanced"), "ind_gate": True, "ind_mode": "dip"}
+
+    def run(series):
+        t = _ticks(series)
+        return dip_gate(t, candle_closes(t, 15), cfg)
+    ok, why = run(_v_shape())
+    assert ok is True, why
+    assert "recovered" in why
+    ok, why = run([1.0 + 0.001 * i for i in range(60)])                  # climbing, never dipped
+    assert ok is False and "no dip" in why
+    ok, why = run([1.0] * 10 + [1.02] + [0.98, 0.95, 0.92, 0.90] + [0.90 - 0.002 * i for i in range(1, 25)])  # falling knife
+    assert ok is False
+    ok, why = run(_v_shape(rec_to=0.94))                                  # dead-cat: only ~1/3 of the drop back
+    assert ok is False and ("recovered only" in why or "bounce" in why)
+    ok, why = run(_v_shape(bounce_len=6))                                 # bounce is too young
+    assert ok is None and "bounce" in why
+    ok, why = dip_gate(_ticks([1.0, 0.9]), [1.0, 0.9], cfg)
+    assert ok is None                                                     # waits for history, never buys blind
+
+
+def test_tickbook_seeds_from_spark_once():
+    from app.indicators import TickBook
+    b = TickBook()
+    spark = [[100.0 + 20 * i, 1.0 + 0.01 * i] for i in range(30)]
+    b.seed("M", spark)
+    assert len(b.ticks("M")) == 30
+    b.seed("M", [[5000.0, 9.9]])           # already has history: ignored
+    assert len(b.ticks("M")) == 30
+    b.seed("X", [["bad", None]])           # junk never raises or leaves a half-built entry
+    assert b.ticks("X") == []
+
+
+def test_dip_mode_config_and_watch_does_not_restart_on_dip():
+    from app.agent import default_cfg, sanitize, watch_update
+    c = sanitize({"ind_mode": "nope", "dip_drop_pct": 0, "dip_bounce_s": 99999})
+    assert c["ind_mode"] == "trend" and c["dip_drop_pct"] == 1 and c["dip_bounce_s"] == 900
+    assert sanitize({"ind_mode": "dip"})["ind_mode"] == "dip"
+    cfg = default_cfg("balanced")
+    w, _, _ = watch_update(None, 1.0, True, cfg, 0.0)
+    w, st, why = watch_update(w, 0.80, True, cfg, 10.0)                  # -20% from the watch high
+    assert st == "restart" and "dropped" in why                          # normal mode restarts the clock
+    cfg = {**cfg, "ind_gate": True, "ind_mode": "dip"}
+    w, _, _ = watch_update(None, 1.0, True, cfg, 0.0)
+    w, st, _ = watch_update(w, 0.80, True, cfg, 10.0)
+    assert st != "restart"                                               # dip mode keeps watching the dip
+
+
+def test_dip_mode_enters_after_confirmed_bounce():
+    async def run():
+        with tempfile.TemporaryDirectory() as d:
+            store, feed, eng, uid = _gate_engine(d)
+            eng.save_cfg(uid, {"ind_mode": "dip", "chg_m5_min": -50})
+            now = time.time()
+            series = _v_shape()
+            # 1) still falling / young bounce: seeded via the token's spark list, no entry, shown on the watchlist
+            young = series[:17]
+            feed.tokens[MINT]["spark"] = [[now - (len(young) - i) * 5, 1e-5 * p] for i, p in enumerate(young)]
+            feed.set_price(1e-5 * young[-1])
+            feed.tokens[MINT]["spark"] = [[now - (len(young) - i) * 5, 1e-5 * p] for i, p in enumerate(young)]
+            await eng.tick()
+            assert not [p for p in store.positions(uid) if p["source"] == "agent"], eng._gate_why
+            # 2) full V with a held bounce: Ready -> enters
+            eng.book.clear()
+            feed.set_price(1e-5 * series[-1])
+            feed.tokens[MINT]["spark"] = [[now - (len(series) - i) * 5, 1e-5 * p] for i, p in enumerate(series)]
+            await eng.tick()
+            assert [p for p in store.positions(uid) if p["source"] == "agent"], (eng._gate_why, eng.logs(uid))
+            store.db.close()
+    asyncio.run(run())

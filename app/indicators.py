@@ -14,6 +14,8 @@ from collections import deque
 MAX_TICKS = 1200          # per token: ~1h of 3s ticks
 HISTORY_TTL_S = 900       # forget a token this long after we last saw it
 RSI_ROLLOVER_PTS = 10     # RSI this far under its recent peak while the peak was overheated = rolling over
+DIP_RSI_MAX = 90          # dip mode: a clean bounce legitimately pushes RSI up, so only veto a true spike
+DIP_MIN_RECOVERY = 0.5    # dip mode: price must win back at least this share of the drop
 
 
 def ema(values: list[float], n: int) -> list[float]:
@@ -86,6 +88,21 @@ class TickBook:
         d.append((ts, float(px)))
         self._seen[mint] = ts
 
+    def seed(self, mint: str, points) -> None:
+        """Start a token's history from the feed's own recent [ts, price] points (its Discover sparkline),
+        so the gate can judge it right away. Only used while we hold no history for that mint."""
+        if mint in self._t:
+            return
+        try:
+            for ts, px in sorted((float(a), float(b)) for a, b in (points or [])):
+                self.record(mint, px, ts)
+        except (TypeError, ValueError):
+            self._t.pop(mint, None)
+            self._seen.pop(mint, None)
+
+    def ticks(self, mint: str) -> list:
+        return list(self._t.get(mint) or [])
+
     def prune(self, now: float) -> None:
         for m in [m for m, s in self._seen.items() if now - s > HISTORY_TTL_S]:
             self._t.pop(m, None)
@@ -113,13 +130,70 @@ def momentum_gate(closes: list[float], cfg: dict) -> tuple[bool | None, str]:
         return False, f"EMA{fast} not above EMA{slow}"
     if closes[-1] < es[-1]:
         return False, f"price under EMA{slow}"
-    rmax = float(cfg.get("ind_rsi_max") or 0)
-    rs = [r for r in rsi_series(closes, rlen) if r is not None]
-    if rmax and rs:
-        now_r = rs[-1]
-        if now_r > rmax:
-            return False, f"RSI{rlen} {now_r:.0f} overheated (> {rmax:g})"
-        peak = max(rs[-3:])
-        if peak > rmax and now_r < peak - RSI_ROLLOVER_PTS:
-            return False, f"RSI{rlen} rolling over ({peak:.0f} -> {now_r:.0f})"
+    veto = _rsi_veto(closes, cfg, float(cfg.get("ind_rsi_max") or 0), rollover=True)
+    if veto:
+        return False, veto
     return True, "momentum ok"
+
+
+def _rsi_veto(closes: list[float], cfg: dict, rmax: float, rollover: bool) -> str | None:
+    rlen = int(cfg.get("ind_rsi_len") or 7)
+    rs = [r for r in rsi_series(closes, rlen) if r is not None]
+    if not (rmax and rs):
+        return None
+    now_r = rs[-1]
+    if now_r > rmax:
+        return f"RSI{rlen} {now_r:.0f} overheated (> {rmax:g})"
+    peak = max(rs[-3:])
+    if rollover and peak > rmax and now_r < peak - RSI_ROLLOVER_PTS:
+        return f"RSI{rlen} rolling over ({peak:.0f} -> {now_r:.0f})"
+    return None
+
+
+def dip_gate(ticks: list, closes: list[float], cfg: dict) -> tuple[bool | None, str]:
+    """Dip-recovery entry on raw (ts, price) ticks. Go only when, inside the last dip_window_min minutes:
+      1. price fell at least dip_drop_pct from its high,
+      2. it has bounced at least dip_bounce_pct off the low, and the low is at least dip_bounce_s old,
+      3. it won back at least half of the drop and the bounce is holding above the floor,
+      4. the last candle close is back above the fast EMA, and RSI is not a straight-line spike.
+    Returns (ok, reason): True = go, False = no (not a dip / falling knife / dead-cat), None = still waiting."""
+    drop_min = float(cfg.get("dip_drop_pct") or 8)
+    bounce_min = float(cfg.get("dip_bounce_pct") or 3)
+    bounce_s = float(cfg.get("dip_bounce_s") or 60)
+    win = float(cfg.get("dip_window_min") or 5) * 60
+    if len(ticks) < 4:
+        return None, "building history"
+    end = ticks[-1][0]
+    w = [(t, p) for t, p in ticks if end - t <= win]
+    span = (w[-1][0] - w[0][0]) if len(w) >= 2 else 0
+    if len(w) < 4 or span < bounce_s + 10:
+        return None, f"building history {span:.0f}/{bounce_s + 10:.0f}s"
+    n = len(w)
+    hi_i = max(range(n), key=lambda i: (w[i][1], i))
+    if hi_i == n - 1:
+        return False, "no dip (price at its high)"
+    lo_i = min(range(hi_i, n), key=lambda i: (w[i][1], i))
+    hi, lo, last = w[hi_i][1], w[lo_i][1], w[-1][1]
+    drop = (1 - lo / hi) * 100
+    if drop < drop_min:
+        return False, f"no dip (max drop {drop:.1f}% < {drop_min:g}%)"
+    bounce = (last / lo - 1) * 100
+    if bounce < bounce_min:
+        return False, f"dip -{drop:.0f}%, waiting for bounce ({bounce:.1f}% < {bounce_min:g}%)"
+    age = end - w[lo_i][0]
+    if age < bounce_s:
+        return None, f"dip -{drop:.0f}%, bounce {age:.0f}/{bounce_s:.0f}s"
+    rec = (last - lo) / (hi - lo) if hi > lo else 0.0
+    if rec < DIP_MIN_RECOVERY:
+        return False, f"dip -{drop:.0f}%, recovered only {rec * 100:.0f}% (need {DIP_MIN_RECOVERY * 100:.0f}%)"
+    floor = lo * (1 + bounce_min / 200)
+    recent = [p for t, p in w if end - t <= min(30.0, bounce_s / 2)]
+    if recent and min(recent) < floor:
+        return False, "bounce not holding above the low"
+    fast = int(cfg.get("ind_ema_fast") or 5)
+    if len(closes) > fast and closes[-1] < ema(closes, fast)[-1]:
+        return False, f"price under EMA{fast}"
+    veto = _rsi_veto(closes, cfg, DIP_RSI_MAX, rollover=False)
+    if veto:
+        return False, veto
+    return True, f"dip -{drop:.0f}% recovered {rec * 100:.0f}%"

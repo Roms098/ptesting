@@ -15,7 +15,7 @@ from datetime import datetime
 from .store import Store, TradeError
 from .rugfilter import RugFilter
 from .gemini import gate as gemini_gate
-from .indicators import TickBook, momentum_gate
+from .indicators import TickBook, momentum_gate, dip_gate
 
 log = logging.getLogger("agent")
 
@@ -57,9 +57,12 @@ PRESETS = {
 }
 COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "reentry": False, "reentry_cooldown_s": 120, "smart_only": False,
           # Optional momentum gate (off): EMA fast>slow + price over slow EMA, and an RSI "do not chase" veto, on 15s candles.
-          "ind_gate": False, "ind_candle_s": 15, "ind_ema_fast": 5, "ind_ema_slow": 13, "ind_rsi_len": 7, "ind_rsi_max": 80}
-INT_KEYS = {"ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s", "watch_max"}
-NUM_KEYS = {"ind_candle_s": (5, 300), "ind_ema_fast": (2, 50), "ind_ema_slow": (3, 100), "ind_rsi_len": (3, 50), "ind_rsi_max": (50, 100),
+          "ind_gate": False, "ind_candle_s": 15, "ind_ema_fast": 5, "ind_ema_slow": 13, "ind_rsi_len": 7, "ind_rsi_max": 80,
+          # Gate mode: "trend" (EMA cross) or "dip" (buy a confirmed bounce after a dip).
+          "ind_mode": "trend", "dip_drop_pct": 8, "dip_bounce_pct": 3, "dip_bounce_s": 60, "dip_window_min": 5}
+INT_KEYS = {"dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s", "watch_max"}
+NUM_KEYS = {"dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
+            "ind_candle_s": (5, 300), "ind_ema_fast": (2, 50), "ind_ema_slow": (3, 100), "ind_rsi_len": (3, 50), "ind_rsi_max": (50, 100),
             "size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
             "cooldown_s": (0, 3600), "mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12),
@@ -244,6 +247,8 @@ def sanitize(cfg: dict) -> dict:
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate"):
             out[k] = bool(v)
+        elif k == "ind_mode":
+            out[k] = v if v in ("trend", "dip") else "trend"
         elif k == "prompt":
             out[k] = str(v or "")[:200]
         elif k == "sources":
@@ -463,7 +468,8 @@ def watch_update(w: dict | None, px: float | None, has_stats: bool, cfg: dict, n
     drop = (1 - px / w["hi"]) * 100
     if cfg.get("max_run_pct") and run > cfg["max_run_pct"]:
         return {"t0": now, "px0": px, "hi": px, "n": 1, "last": now, "liq0": liq}, "restart", f"spiked +{run:.0f}% while watched"
-    if cfg.get("max_drop_pct") and drop > cfg["max_drop_pct"]:
+    dip_mode = bool(cfg.get("ind_gate")) and cfg.get("ind_mode") == "dip"   # dip mode wants to see the dip, not restart on it
+    if cfg.get("max_drop_pct") and drop > cfg["max_drop_pct"] and not dip_mode:
         return {"t0": now, "px0": px, "hi": px, "n": 1, "last": now, "liq0": liq}, "restart", f"dropped -{drop:.0f}% from watch high"
     need = cfg.get("confirm_s") or 0
     if now - w["t0"] < need or w["n"] < min(WATCH_MIN_SAMPLES, max(1, need)):
@@ -856,12 +862,18 @@ class AgentEngine:
         whose candles show fast EMA over slow EMA and an RSI that is not overheated. Waits while candles build."""
         for c in cands:
             t = self.feed.tokens.get(c["mint"]) or {}
+            if t.get("spark"):
+                self.book.seed(c["mint"], t["spark"])     # start from the feed's recent points, no warm-up
             self.book.record(c["mint"], t.get("price_usd"), now)
         self.book.prune(now)
         out = set()
         self._gate_why = {k: v for k, v in self._gate_why.items() if k[0] != uid}
         for m in confirmed:
-            ok, why = momentum_gate(self.book.closes(m, cfg["ind_candle_s"]), cfg)
+            closes = self.book.closes(m, cfg["ind_candle_s"])
+            if cfg.get("ind_mode") == "dip":
+                ok, why = dip_gate(self.book.ticks(m), closes, cfg)
+            else:
+                ok, why = momentum_gate(closes, cfg)
             self._gate_why[(uid, m)] = why
             if ok:
                 out.add(m)
