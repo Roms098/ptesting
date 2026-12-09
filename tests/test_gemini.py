@@ -42,7 +42,8 @@ def _eng(store, feed, client):
     eng.gemini = GeminiGate()
     eng._gemini_client = client
     eng.rugs._cache[ta.MINT] = (time.time(), CLEAN)
-    eng.save_cfg(42, {"preset": "aggressive", "ai_gate": True, "rug_filter": True})
+    eng.save_cfg(42, {"preset": "aggressive"})  # a lone preset loads exactly its defaults
+    eng.save_cfg(42, {"sources": ["new"], "confirm_s": 0, "ai_gate": True, "rug_filter": True})
     eng.set_running(42, True)
     return eng
 

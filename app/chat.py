@@ -276,7 +276,7 @@ class DeskChat:
         u = self.store.user(uid)
         cfg, running = self.engine.cfg(uid)
         pos = self.store.positions(uid)
-        names = {"calm": "Calm", "balanced": "Balanced", "aggressive": "Aggressive", "hall_of_fame": "Hall of Fame", "librarian": "Quiet Librarian"}
+        names = {"calm": "Calm", "balanced": "Balanced", "aggressive": "Aggressive", "hall_of_fame": "Hall of Fame", "librarian": "Quiet Librarian", "alert": "Alert"}
         facts = {
             "n_open": len(pos),
             "max_open": int(cfg.get("max_open") or 0),
@@ -485,7 +485,7 @@ class DeskChat:
         u = self.store.user(uid)
         cfg, running = self.engine.cfg(uid)
         bits = [f"Paper balance {u['balance_sol']:.4f} SOL.",
-                f"Agent {'running' if running else 'stopped'}, preset {cfg['preset']}, scanning {', '.join(cfg.get('sources') or [])}."]
+                f"Agent {'running' if running else 'stopped'}, preset {cfg['preset']}, scanning {', '.join(cfg.get('sources') or []) or 'nothing'}{', trading on alerts' if cfg.get('alert_mode') else ''}."]
         try:
             st = self.engine.view(uid)["stats"]
             bits.append(f"Agent PnL {st['pnl_sol']:+.4f} SOL, win rate {st['win_rate'] if st['win_rate'] is not None else 'n/a'}%, {st['open']} open.")

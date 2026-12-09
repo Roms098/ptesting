@@ -18,6 +18,8 @@ os.environ["HELIUS_API_KEY"] = ""
 os.environ["DEV_AUTH"] = "1"
 os.environ["DB_PATH"] = "/tmp/ddp-portal-test.db"
 
+_LOOP = asyncio.new_event_loop()  # own loop: asyncio.run() in earlier tests leaves no current loop
+
 from app import helius as helius_mod
 from app.feeds import Feed
 from app.helius import Helius
@@ -80,7 +82,7 @@ def test_feed_lists_and_quote():
     feed.apply_portal_event(ev)
     assert ev["mint"] in feed.lists["new"]
     assert ev["mint"] not in feed.lists["stretch"]
-    q = asyncio.get_event_loop().run_until_complete(feed.quote(ev["mint"], max_age=5))
+    q = _LOOP.run_until_complete(feed.quote(ev["mint"], max_age=5))
     assert q and q["price_sol"] == ev["_price_sol"]
     ev2 = {**STRETCH_TRADE, "_kind": "buy", "_bonding": bonding_from_event(STRETCH_TRADE),
            "_price_sol": price_sol_from_event(STRETCH_TRADE)}
@@ -91,13 +93,13 @@ def test_feed_lists_and_quote():
     assert ev["mint"] in feed.lists["migrated"]
     assert ev["mint"] not in feed.lists["new"]
     # paper fill uses portal price
-    tok = asyncio.get_event_loop().run_until_complete(feed.quote(ev2["mint"]))
+    tok = _LOOP.run_until_complete(feed.quote(ev2["mint"]))
     st = Store("/tmp/ddp-portal-test.db")
     r = st.buy(1000, tok, 0.2, slippage=50, sol_usd=60.0)
     assert r["side"] == "buy" and r["tokens"] > 0
     print("lists+paper buy ok", r["sol"], r["impact_pct"], "lists", {k: len(v) for k, v in feed.lists.items()})
-    asyncio.get_event_loop().run_until_complete(feed.client.aclose())
-    asyncio.get_event_loop().run_until_complete(feed.helius.close())
+    _LOOP.run_until_complete(feed.client.aclose())
+    _LOOP.run_until_complete(feed.helius.close())
 
 
 def _helius(env=None, handler=None, calls=None):
@@ -133,10 +135,10 @@ def _helius(env=None, handler=None, calls=None):
 
 def test_helius_mock_cheap_path():
     h, calls = _helius()
-    info = asyncio.get_event_loop().run_until_complete(h.holders("Mint111"))
+    info = _LOOP.run_until_complete(h.holders("Mint111"))
     # cache hit: no more HTTP
-    info2 = asyncio.get_event_loop().run_until_complete(h.holders("Mint111"))
-    asyncio.get_event_loop().run_until_complete(h.close())
+    info2 = _LOOP.run_until_complete(h.holders("Mint111"))
+    _LOOP.run_until_complete(h.close())
     assert info["top10"] == 55.0
     assert info["holders"] is None  # DAS off by default
     assert info2 == info
@@ -147,11 +149,11 @@ def test_helius_mock_cheap_path():
 
 def test_helius_daily_cap():
     h, calls = _helius(env={"HELIUS_DAILY_CAP": "2"})
-    info = asyncio.get_event_loop().run_until_complete(h.holders("Mint111"))
+    info = _LOOP.run_until_complete(h.holders("Mint111"))
     assert info and info["top10"] == 55.0
     h._cache.clear()  # pretend we need a refresh
-    missed = asyncio.get_event_loop().run_until_complete(h.holders("Mint222"))
-    asyncio.get_event_loop().run_until_complete(h.close())
+    missed = _LOOP.run_until_complete(h.holders("Mint222"))
+    _LOOP.run_until_complete(h.close())
     assert missed is None
     assert h._used == 2
     assert "Mint222" not in "".join(calls) and calls.count("getTokenSupply") == 1
@@ -163,8 +165,8 @@ def test_helius_429_silent():
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(429, json={"error": "rate limited"})
     h, _ = _helius(handler=handler)
-    out = asyncio.get_event_loop().run_until_complete(h.holders("Mint111"))
-    asyncio.get_event_loop().run_until_complete(h.close())
+    out = _LOOP.run_until_complete(h.holders("Mint111"))
+    _LOOP.run_until_complete(h.close())
     assert out is None
     assert h._cooldown_until > time.time()
     print("helius 429 silent ok")
@@ -175,7 +177,7 @@ def test_helius_unset_is_quiet():
     # reload enable flag
     h = helius_mod.Helius()
     assert h.enabled is False
-    out = asyncio.get_event_loop().run_until_complete(h.holders("Mint111"))
+    out = _LOOP.run_until_complete(h.holders("Mint111"))
     assert out is None
     print("helius unset skips quietly")
 
@@ -250,8 +252,8 @@ def main():
     test_helius_429_silent()
     test_helius_unset_is_quiet()
     test_secret_filter()
-    asyncio.get_event_loop().run_until_complete(test_mock_ws_and_reconnect())
-    st, ev = asyncio.get_event_loop().run_until_complete(test_real_portal_briefly())
+    _LOOP.run_until_complete(test_mock_ws_and_reconnect())
+    st, ev = _LOOP.run_until_complete(test_real_portal_briefly())
     print("DONE")
 
 

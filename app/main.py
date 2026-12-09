@@ -338,7 +338,10 @@ async def portfolio_data(uid: int) -> dict:
 
 @app.get("/api/alerts/hitrate")
 async def alerts_hitrate(cu=Depends(current_user)):
-    return alerts.stats()
+    d = alerts.stats()
+    # the agent's own paper PnL for trades it opened on an alert (Trade on alerts)
+    d["agent_pnl"] = [x for x in engine.src_stats(cu["id"], []) if x["src"].startswith("alert:") and x["trades"]]
+    return d
 
 
 @app.get("/api/alerts/feed")

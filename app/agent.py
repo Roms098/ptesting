@@ -16,6 +16,7 @@ from .store import Store, TradeError
 from .rugfilter import RugFilter
 from .heaters import rank_heaters
 from .early import early_mints
+from .alerts import SRC_LABEL as ALERT_LABEL, fmt_usd
 from .gemini import gate as gemini_gate
 from .indicators import TickBook, momentum_gate, dip_gate, pullback_gate
 
@@ -81,15 +82,34 @@ PRESETS = {
                              "website or Telegram, healthy holders, genuine two-sided trading and liquidity of at least "
                              "$100k. SKIP a bare single link, thin holders, or one-sided or bot-like trading."},
 }
+PRESETS["alert"] = {
+    # Alert: no scan sources of its own. Buys the moment a 💎 Early / 🔥 Heaters / 🧠 Smart alert fires (within alert_window_s),
+    # small size, wide stop (new coins are volatile), TP ladder 2x (sell half) then 3x (rest), trailing stop after TP1.
+    "sources": [], "alert_mode": True, "alert_sources": ["early", "heaters", "smart"], "alert_min_score": 60, "alert_window_s": 60,
+    "size": 0.1, "max_open": 4, "tp1": 100, "tp1_sell": 50, "tp2": 200, "sl": 30, "trail": 25, "max_hold_min": 60,
+    "min_score": 0, "cooldown_s": 5, "mc_min": 0, "mc_max": 150000, "liq_min": 4000, "min_holders": 0, "min_vol_m5": 0,
+    "min_buy_ratio": 0, "chg_m5_min": -100, "chg_m5_max": 1000, "min_age_s": 0, "max_age_min": 0, "confirm_s": 0,
+    "max_run_pct": 100, "max_drop_pct": 30, "max_top10": 60, "max_dev": 15, "max_snipers": 30, "max_insiders": 30,
+    "max_bundlers": 30, "require_socials": False, "watch_max": 0, "slippage": 10.0, "exit_slippage": 20.0, **_SAFE,
+}
+ALERT_SRCS = ("early", "heaters", "smart")
+ALERT_SCAN_S = 5           # how often the agent asks the alert tracker to look for new signals while Trade on alerts is on
+# Alert candidates skip the preset's entry-quality filters (age, holders, volume, buy ratio, score...): the alert already
+# says "now". They still obey the preset's Max MC, Min liquidity, safety caps (top10, dev, snipers...), and the rug filter.
+ALERT_RELAX = {"mc_min": 0, "min_holders": 0, "min_vol_m5": 0, "min_buy_ratio": 0, "chg_m5_min": -100, "chg_m5_max": 1e9,
+               "min_age_s": 0, "max_age_min": 0, "min_score": 0, "min_txns_m5": 0, "require_more_buys": False,
+               "require_socials": False, "chg_h1_min": -100, "smart_only": False}
 COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "ai_note": "", "reentry": False, "reentry_cooldown_s": 120, "smart_only": False,
+          # Trade on alerts: buy right when a selected alert source fires (see alert_candidates).
+          "alert_mode": False, "alert_sources": ["early", "heaters", "smart"], "alert_min_score": 60, "alert_window_s": 60,
           # Top-volume source size, and a 1h price-change floor (-100 = off; unknown 1h change fails when the floor is on).
           "top_vol_n": 3, "chg_h1_min": -100,
           # Optional momentum gate (off): EMA fast>slow + price over slow EMA, and an RSI "do not chase" veto, on 15s candles.
           "ind_gate": False, "ind_candle_s": 15, "ind_ema_fast": 5, "ind_ema_slow": 13, "ind_rsi_len": 7, "ind_rsi_max": 80,
           # Gate mode: "trend" (EMA cross), "dip" (confirmed bounce after a deep dip) or "pullback" (small pullback in an uptrend).
           "ind_mode": "trend", "pb_min_pct": 3, "pb_max_pct": 7, "pb_bounce_pct": 1.5, "pb_hold_s": 30, "dip_drop_pct": 8, "dip_bounce_pct": 3, "dip_bounce_s": 60, "dip_window_min": 5}
-INT_KEYS = {"pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s", "watch_max", "top_vol_n"}
-NUM_KEYS = {"pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
+INT_KEYS = {"pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s", "watch_max", "top_vol_n", "alert_window_s", "alert_min_score"}
+NUM_KEYS = {"alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
             "ind_candle_s": (5, 300), "ind_ema_fast": (2, 50), "ind_ema_slow": (3, 100), "ind_rsi_len": (3, 50), "ind_rsi_max": (50, 100),
             "size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
@@ -282,7 +302,7 @@ def sanitize(cfg: dict) -> dict:
                 continue
             v = max(lo, min(hi, v))
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
-        elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate"):
+        elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode"):
             out[k] = bool(v)
         elif k == "ind_mode":
             out[k] = v if v in ("trend", "dip", "pullback") else "trend"
@@ -290,7 +310,9 @@ def sanitize(cfg: dict) -> dict:
             out[k] = str(v or "")[:200]
         elif k == "sources":
             s = [x for x in dict.fromkeys(v or []) if x in SOURCES]
-            out[k] = s or ["new"]
+            out[k] = s or ([] if cfg.get("alert_mode") else ["new"])  # Trade on alerts may run with no scan sources
+        elif k == "alert_sources":
+            out[k] = [x for x in dict.fromkeys(v or []) if x in ALERT_SRCS]
         elif k == "preset" and v in PRESETS:
             out[k] = v
     return out
@@ -559,7 +581,12 @@ class AgentEngine:
             CREATE TABLE IF NOT EXISTS agent_log(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, ts REAL,
               kind TEXT, msg TEXT);
             """)
+            have = {r[1] for r in store.db.execute("PRAGMA table_info(agent_src)")}
+            for col, typ in (("alert_src", "TEXT"), ("alert_mc", "REAL"), ("alert_ts", "REAL")):
+                if col not in have:
+                    store.db.execute(f"ALTER TABLE agent_src ADD COLUMN {col} {typ}")
             store.db.commit()
+        self._alert_scan_ts = 0.0
 
     # ---------------------------------------------------------- config
     def cfg(self, uid: int) -> tuple[dict, bool]:
@@ -599,7 +626,8 @@ class AgentEngine:
                                   "ON CONFLICT(user_id) DO UPDATE SET running=excluded.running, started_at=excluded.started_at",
                                   (uid, json.dumps(cfg), int(on), time.time() if on else 0))
             self.store.db.commit()
-        self.log(uid, "start" if on else "stop", ("Agent started: " + cfg["preset"] + " preset, scanning " + ", ".join(cfg["sources"])) if on else ("Agent stopped" + (f": {why}" if why else "")))
+        self.log(uid, "start" if on else "stop", ("Agent started: " + cfg["preset"] + " preset, scanning " + (", ".join(cfg["sources"]) or "nothing")
+                                          + ((" + trading " + ", ".join(ALERT_LABEL.get(x, x) for x in cfg["alert_sources"]) + " alerts") if cfg.get("alert_mode") else "")) if on else ("Agent stopped" + (f": {why}" if why else "")))
 
     def running_users(self) -> list[int]:
         with self.store.lock:
@@ -679,6 +707,40 @@ class AgentEngine:
             out.append({"src": src, "active": src in sources, "found": c["found"], "pass": c["pass"],
                         "trades": a["trades"], "win_rate": round(100 * a["wins"] / a["trades"]) if a["trades"] else None,
                         "pnl_sol": a["pnl"]})
+        return out
+
+    def alert_candidates(self, uid: int, cfg: dict, now: float) -> list[dict]:
+        """Trade on alerts: tokens whose selected-source alert fired within alert_window_s and scored >= alert_min_score.
+        Evaluated with the preset's Max MC / Min liquidity / safety caps only (ALERT_RELAX drops the entry-quality filters)."""
+        tr = getattr(self, "alerts_tracker", None)
+        srcs = [x for x in cfg.get("alert_sources") or [] if x in ALERT_SRCS]
+        if not cfg.get("alert_mode") or tr is None:
+            return []
+        if now - self._alert_scan_ts >= ALERT_SCAN_S:  # alerts normally come from the tracker's 30s loop; poll faster for entries
+            self._alert_scan_ts = now
+            try:
+                tr.scan_signals(now)
+            except Exception:  # noqa: BLE001
+                log.exception("alert scan")
+        counts = self._src_counts.setdefault(uid, {})
+        for x in srcs:
+            counts["alert:" + x] = {"found": 0, "pass": 0}
+        if not srcs:
+            return []
+        relaxed = {**cfg, **ALERT_RELAX}
+        out = []
+        for r in tr.fresh(srcs, cfg.get("alert_min_score") or 0, cfg.get("alert_window_s") or 60, now):
+            t = self.feed.tokens.get(r["mint"])
+            if not t or t.get("source") == "sample":
+                continue
+            ev = evaluate(t, relaxed)
+            key = "alert:" + r["source"]
+            counts[key]["found"] += 1
+            counts[key]["pass"] += 1 if ev["pass"] else 0
+            out.append({"mint": r["mint"], "symbol": t.get("symbol") or r["symbol"], "name": t.get("name"), "image": t.get("image"),
+                        "mc_usd": t.get("mc_usd"), "created_ms": t.get("created_ms"), "source": key,
+                        "alert_mc": r["alert_mc"], "alert_ts": r["alert_ts"], "alert_score": r["score"], **ev})
+        out.sort(key=lambda c: (not c["pass"], -c["alert_ts"]))
         return out
 
     def candidates(self, uid: int, cfg: dict | None = None) -> list[dict]:
@@ -812,6 +874,9 @@ class AgentEngine:
         apos = self._apos(uid)
         pos = []
         unreal = 0.0
+        with self.store.lock:
+            asrc = {r["mint"]: (r["alert_src"], r["alert_mc"]) for r in self.store.db.execute(
+                "SELECT mint, alert_src, alert_mc FROM agent_src WHERE user_id=?", (uid,))}
         for p in self.store.positions(uid):
             if p["source"] != "agent":
                 continue
@@ -823,11 +888,12 @@ class AgentEngine:
                 unreal += val - p["cost_sol"]
             pos.append({"mint": p["mint"], "symbol": p["symbol"], "image": p["image"], "cost_sol": p["cost_sol"],
                         "value_sol": val, "pnl_pct": ((px / a["entry_usd"] - 1) * 100) if px and a.get("entry_usd") else None,
-                        "tp1_done": bool(a.get("tp1_done")), "opened_at": a.get("opened_at") or p["opened_at"]})
+                        "tp1_done": bool(a.get("tp1_done")), "opened_at": a.get("opened_at") or p["opened_at"],
+                        "alert": (asrc.get(p["mint"]) or (None, None))[0], "alert_mc": (asrc.get(p["mint"]) or (None, None))[1]})
         cs = self.closed_stats(uid)
         cands = self._cands.get(uid) or self.candidates(uid, cfg)
         return {"cfg": cfg, "running": running, "presets": PRESETS, "positions": pos,
-                "candidates": cands[:25], "watchlist": self.watchlist(uid), "log": self.logs(uid), "src_stats": self.src_stats(uid, cfg["sources"]),
+                "candidates": cands[:25], "watchlist": self.watchlist(uid), "log": self.logs(uid), "src_stats": self.src_stats(uid, list(cfg["sources"]) + (["alert:" + x for x in cfg.get("alert_sources") or []] if cfg.get("alert_mode") else [])),
                 "stats": {"pnl_sol": cs["realized_sol"] + unreal, "realized_sol": cs["realized_sol"], "unrealized_sol": unreal,
                           "win_rate": cs["win_rate"], "closed": cs["closed"], "open": len(pos), "max_open": cfg["max_open"],
                           "deployed_sol": sum(p["cost_sol"] for p in pos), "budget_sol": cfg["budget_sol"],
@@ -1059,6 +1125,11 @@ class AgentEngine:
         else:
             self._gate_why = {k: v for k, v in self._gate_why.items() if k[0] != uid}
         self._wl_annotate(uid, cfg, confirmed, now)
+        acands = self.alert_candidates(uid, cfg, now)
+        if acands:  # alert entries are time-critical: first in line, no watch period or momentum gate
+            confirmed |= {c["mint"] for c in acands if c["pass"]}
+            cands = acands + cands
+            self._cands[uid] = cands
         open_now = [p for p in self.store.positions(uid) if p["source"] == "agent"]
         if len(open_now) >= cfg["max_open"]:
             return
@@ -1140,15 +1211,22 @@ class AgentEngine:
             with self.store.lock:
                 self.store.db.execute("INSERT OR REPLACE INTO agent_pos(user_id, mint, entry_usd, peak_usd, tp1_done, opened_at) "
                                       "VALUES(?,?,?,?,0,?)", (uid, m, entry_usd, entry_usd, time.time()))
-                self.store.db.execute("INSERT OR REPLACE INTO agent_src(user_id, mint, src, opened_at) VALUES(?,?,?,?)",
-                                      (uid, m, c.get("source") or "?", time.time()))
+                self.store.db.execute("INSERT OR REPLACE INTO agent_src(user_id, mint, src, opened_at, alert_src, alert_mc, alert_ts) VALUES(?,?,?,?,?,?,?)",
+                                      (uid, m, c.get("source") or "?", time.time(),
+                                       c["source"][6:] if str(c.get("source")).startswith("alert:") else None, c.get("alert_mc"), c.get("alert_ts")))
                 self.store.db.execute("UPDATE agent_cfg SET last_entry=? WHERE user_id=?", (time.time(), uid))
                 self.store.db.commit()
             mc = c.get("mc_usd")
             if reentry is not None:
                 self.log(uid, "enter", f"Re-entry: {c['symbol']} (last trade {reentry['pnl_pct']:+.0f}%)")
-            self.log(uid, "enter", f"Entered {c['symbol']} via {c.get('source')} ({cfg['preset']}) with {r['sol']:.4f} SOL, score {c['score']}"
-                                   + (f", MC ${mc:,.0f}" if mc else "") + waited)
+            if str(c.get("source")).startswith("alert:"):
+                a_src = c["source"][6:]
+                self.log(uid, "enter", f"Bought {c['symbol']} on {ALERT_LABEL.get(a_src, a_src)} alert {fmt_usd(c.get('alert_mc') or mc)}"
+                                       f" with {r['sol']:.4f} SOL ({cfg['preset']}, alert score {c.get('alert_score') or 0:.0f})"
+                                       + (f", MC now {fmt_usd(mc)}" if mc else ""))
+            else:
+                self.log(uid, "enter", f"Entered {c['symbol']} via {c.get('source')} ({cfg['preset']}) with {r['sol']:.4f} SOL, score {c['score']}"
+                                       + (f", MC ${mc:,.0f}" if mc else "") + waited)
             tr = getattr(self, "alerts_tracker", None)
             if tr:
                 try:

@@ -2,8 +2,9 @@
 (function () {
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
-  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", hall_of_fame: "Hall of Fame", librarian: "Quiet Librarian" };
-  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early" };
+  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", hall_of_fame: "Hall of Fame", librarian: "Quiet Librarian", alert: "⚡ Alert" };
+  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
+  var ALERT_SRC = { early: "💎 Early", heaters: "🔥 Heaters", smart: "🧠 Smart" };
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function api(p, o) { return DD().api(p, o); }
@@ -23,7 +24,7 @@
       data = d;
       var first = !draft;
       if (!draft) draft = JSON.parse(JSON.stringify(d.cfg));
-      if (force || first || tab !== "strategy") render();
+      if (force || first || (tab !== "strategy" && tab !== "traders")) render();
     }).catch(function (e) { root.innerHTML = '<div class="ag-empty">' + esc(e.message || "Could not load agent") + "</div>"; });
   }
 
@@ -36,18 +37,19 @@
       "<div><span>Open</span><b>" + s.open + "/" + s.max_open + "</b></div>" +
       "<div><span>Status</span><b class=\"" + (run ? "up" : "") + "\">" + (run ? "Running" : "Stopped") + "</b></div></div>" +
       '<button type="button" class="ag-go' + (run ? " stop" : "") + '" data-ag="toggle">' + (run ? "Stop" : "Start") + "</button></div>" +
-      '<div class="ag-tabs">' + ["live", "strategy", "log", "hitrate"].map(function (k) {
-        return '<button type="button" data-agtab="' + k + '" class="' + (tab === k ? "on" : "") + '">' + (k === "hitrate" ? "💎 Alerts" : k[0].toUpperCase() + k.slice(1)) + "</button>";
+      '<div class="ag-tabs">' + ["live", "strategy", "log", "hitrate", "traders"].map(function (k) {
+        return '<button type="button" data-agtab="' + k + '" class="' + (tab === k ? "on" : "") + '">' + (k === "traders" ? "🏆 Top" : k === "hitrate" ? "💎 Alerts" : k[0].toUpperCase() + k.slice(1)) + "</button>";
       }).join("") + "</div>";
-    var body = tab === "live" ? renderLive() : tab === "log" ? renderLog() : tab === "hitrate" ? renderHitrate() : renderStrategy();
+    var body = tab === "live" ? renderLive() : tab === "log" ? renderLog() : tab === "hitrate" ? renderHitrate() : tab === "traders" ? '<div id="ldRoot"></div>' : renderStrategy();
     root.innerHTML = head + '<div class="ag-body">' + body + "</div>";
+    if (tab === "traders" && window.DDLeaders) window.DDLeaders.mount(document.getElementById("ldRoot"));
   }
 
   function renderLive() {
     var s = data.stats;
     var pos = data.positions.length ? data.positions.map(function (p) {
       return '<div class="ag-row"><img src="' + esc(p.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
-        '<div class="nm"><b>' + esc(p.symbol || "?") + "</b><small>" + num(p.cost_sol) + " SOL in · " + age(p.opened_at * 1000) + (p.tp1_done ? " · TP1 done" : "") + "</small></div>" +
+        '<div class="nm"><b>' + esc(p.symbol || "?") + "</b><small>" + num(p.cost_sol) + " SOL in · " + age(p.opened_at * 1000) + (p.tp1_done ? " · TP1 done" : "") + (p.alert ? " · ⚡ " + esc(ALERT_SRC[p.alert] || p.alert) + " alert" + (p.alert_mc ? " " + usd(p.alert_mc) : "") : "") + "</small></div>" +
         '<div class="rt"><b class="' + cls(p.pnl_pct) + '">' + (p.pnl_pct == null ? "—" : (p.pnl_pct >= 0 ? "+" : "") + p.pnl_pct.toFixed(1) + "%") + "</b><br><small>" + num(p.value_sol) + " SOL</small></div></div>";
     }).join("") : '<div class="ag-empty">' + (data.running ? "Watching for entries…" : "Press Start to run the agent") + "</div>";
     var cands = data.candidates.length ? data.candidates.map(function (c) {
@@ -176,6 +178,9 @@
         '<span>' + esc(s.label) + '</span><small>' + (w.n || 0) + (w.n === 1 ? ' alert' : ' alerts') + ' · 2x+</small></div>';
     }).join("");
     var cols = ["x1.5", "x2", "x5", "x10"];
+    var apnl = (hit.agent_pnl || []).map(function (x) {
+      return '<div class="ag-row"><div class="nm"><b>' + esc(SRC_NAMES[x.src] || x.src) + "</b><small>" + x.trades + " closed · " + (x.win_rate == null ? "–" : x.win_rate + "% wins") + '</small></div><div class="rt"><b class="' + cls(x.pnl_sol) + '">' + sol(x.pnl_sol) + " SOL</b></div></div>";
+    }).join("");
     var tbl = '<table class="hr-tbl"><thead><tr><th>Source</th><th>Alerts</th><th>1.5x</th><th>2x</th><th>5x</th><th>10x</th><th>Median peak</th><th>Rugged</th></tr></thead><tbody>' +
       Object.keys(hit.sources).map(function (k) {
         var s = hit.sources[k], w = s[hitWin] || {};
@@ -214,7 +219,7 @@
     }).join("") || '<div class="ag-empty">' + ((hit.recent || []).length ? "No alerts match these filters." :
       "No alerts yet. Alerts are recorded when a token enters 🔥 Heaters (score ≥ " + hit.heat_alert_min + "), shows up in 🧠 Smart buys, or the agent makes a paper buy.") + "</div>";
     return '<div class="ag-card"><h3>🎯 Hit rate <small>peak MC ÷ alert MC · each alert tracked 24h</small></h3>' +
-      '<div class="hr-rings">' + rings + "</div>" + '<div class="hr-scroll">' + tbl + "</div></div>" +
+      '<div class="hr-rings">' + rings + "</div>" + '<div class="hr-scroll">' + tbl + "</div>" + (apnl ? '<h3 style="margin-top:12px">🤖 Agent PnL on alerts <small>paper</small></h3>' + apnl : "") + "</div>" +
       '<div class="ag-card"><h3>Alerts <small>' + list.length + ' · tap a row for details</small></h3>' + filt + '<div class="hr-list">' + rows + "</div></div>";
   }
   function renderLog() {
@@ -239,7 +244,8 @@
     if (c.size * c.max_open > c.budget_sol) warn.push("size × max positions exceeds budget");
     if (c.trail && c.trail >= c.tp1) warn.push("trail is wider than TP1 gain");
     if (rr < 1) warn.push("reward:risk below 1");
-    if (!c.sources.length) warn.push("pick at least one scan source");
+    if (!c.sources.length && !c.alert_mode) warn.push("pick at least one scan source or turn on Trade on alerts");
+    if (c.alert_mode && !(c.alert_sources || []).length) warn.push("Trade on alerts needs an alert source");
     return '<div class="ag-card"><div class="ag-sum">' +
       "<div><span>Per entry</span><b>" + per.toFixed(4) + "</b></div>" +
       '<div><span>Loss at SL</span><b class="down">-' + loss.toFixed(4) + "</b></div>" +
@@ -284,8 +290,26 @@
     balanced: "Final stretch + migrated, -8% stop, +15% take profit",
     aggressive: "More sources, bigger size, $ take-profit + re-entry",
     hall_of_fame: "Top 3 by 24h volume with positive 1h change, -20% stop, half off at +30%, rest at +60%, long hold",
+    alert: "Buys right when a 💎 Early / 🔥 Heaters / 🧠 Smart alert fires. 0.1 SOL, -30% stop, half off at 2x, rest at 3x, 25% trail, 60m hold",
     librarian: "One bet on socials + $100k+ liquidity, AI checks the buzz, -15% stop, no take profit, long hold"
   };
+  function alertCard(c) {
+    var chips = Object.keys(ALERT_SRC).map(function (k) {
+      return '<button type="button" data-aalsrc="' + k + '" class="' + ((c.alert_sources || []).indexOf(k) >= 0 ? "on" : "") + '">' + ALERT_SRC[k] + "</button>";
+    }).join("");
+    return '<div class="ag-card"><h3>⚡ Trade on alerts</h3>' +
+      '<div class="ag-toggle"><span>Buy when an alert fires</span><input type="checkbox" data-aal="alert_mode"' + (c.alert_mode ? " checked" : "") + "></div>" +
+      '<div class="ag-chipsel" style="margin-top:8px">' + chips + "</div>" +
+      '<div class="ag-fields" style="margin-top:8px"><label>Min alert score<input type="number" inputmode="numeric" step="1" data-aaln="alert_min_score" value="' + esc(c.alert_min_score) + '"><em>0–100</em></label>' +
+      '<label>Alert window (s)<input type="number" inputmode="numeric" step="1" data-aaln="alert_window_s" value="' + esc(c.alert_window_s) + '"><em>buy only this soon after the alert</em></label></div>' +
+      '<small class="ag-muted">Saves as you change it. Entries still use the preset size, exits, Max MC, Min liquidity, safety caps, rug filter and re-entry rules.</small></div>';
+  }
+  function saveAlert(patch) {
+    return api("/api/agent/settings", { method: "POST", body: JSON.stringify(patch) }).then(function (r) {
+      Object.keys(patch).forEach(function (k) { draft[k] = r.cfg[k]; });
+      draft.sources = r.cfg.sources; return load(true);
+    }).catch(function (er) { toast(er.message, "error"); return load(true); });
+  }
   function presetOnly(c) {
     var P = (data && data.presets) || {};
     var chips = Object.keys(PRESET_NAMES).map(function (k) {
@@ -293,7 +317,8 @@
     }).join("");
     var p = P[c.preset] || {};
     var rows = [
-      ["Scans", (c.sources || []).map(function (s) { return SRC_NAMES[s] || s; }).join(", ")],
+      ["Scans", (c.sources || []).map(function (s) { return SRC_NAMES[s] || s; }).join(", ") || "none"],
+      ["Alerts", c.alert_mode ? "buy on " + (c.alert_sources || []).map(function (s) { return ALERT_SRC[s] || s; }).join(", ") + " alerts, score " + c.alert_min_score + "+, within " + c.alert_window_s + "s" : "off"],
       ["Size", c.size + " SOL, max " + c.max_open + " open"],
       ["Take profit", "+" + c.tp1 + "% (sell " + c.tp1_sell + "%), +" + c.tp2 + "% rest" + (c.take_profit_usd ? ", or $" + c.take_profit_usd + " gain" : "")],
       ["Slippage", "buy " + c.slippage + "%, sell " + c.exit_slippage + "%"],
@@ -305,7 +330,7 @@
       '<p class="ag-muted" style="margin:10px 0 0">' + esc(PRESET_INFO[c.preset] || "") + "</p>" +
       '<h3 style="margin-top:12px">Scan source</h3><div class="ag-chipsel">' + Object.keys(SRC_NAMES).map(function (k) {
         return '<button type="button" data-agsrc="' + k + '" class="' + ((c.sources || []).indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
-      }).join("") + '</div><small class="ag-muted">Tap to add or remove. Choosing a preset again resets these.</small></div>' +
+      }).join("") + '</div><small class="ag-muted">Tap to add or remove. Choosing a preset again resets these.</small></div>' + alertCard(c) +
       '<div class="ag-card"><div class="ag-sum" style="grid-template-columns:1fr">' + rows + "</div></div>" +
       '<div class="ag-actions"><button type="button" data-ag="adv">Edit settings (stop loss, take profit, slippage...)</button></div>';
   }
@@ -318,7 +343,7 @@
       return '<button type="button" data-agpreset="' + k + '" class="' + (c.preset === k ? "on" : "") + '">' + PRESET_NAMES[k] + "</button>";
     }).join("") + '</div><h3 style="margin-top:10px">Scan source</h3><div class="ag-chipsel">' + Object.keys(SRC_NAMES).map(function (k) {
       return '<button type="button" data-agsrc="' + k + '" class="' + (c.sources.indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
-    }).join("") + "</div></div>";
+    }).join("") + "</div></div>" + alertCard(c);
     var entries = '<div class="ag-card"><h3>Entries &amp; exits</h3><div class="ag-fields">' +
       field("size", "Size (SOL)", "per entry") + field("max_open", "Max positions", "open at once", "1") +
       field("tp1", "TP1 %", "first take profit") + field("tp1_sell", "TP1 sell %", "of the bag at TP1") +
@@ -387,8 +412,13 @@
       if (d.hitdetail) hitOpen[d.hitdetail] = !hitOpen[d.hitdetail];
       render(false); return;
     }
-    var b = e.target.closest("[data-ag],[data-agtab],[data-agpreset],[data-agsrc],[data-cand]");
+    var b = e.target.closest("[data-ag],[data-agtab],[data-agpreset],[data-agsrc],[data-cand],[data-aalsrc]");
     if (!b) return;
+    if (b.dataset.aalsrc) {
+      var as = (draft.alert_sources || []).slice(), ai = as.indexOf(b.dataset.aalsrc);
+      if (ai >= 0) as.splice(ai, 1); else as.push(b.dataset.aalsrc);
+      draft.alert_sources = as; render(); saveAlert({ alert_sources: as }); return;
+    }
     if (b.dataset.agtab) { tab = b.dataset.agtab; render(); return; }
     if (b.dataset.cand) { open[b.dataset.cand] = !open[b.dataset.cand]; render(); return; }
     if (b.dataset.agpreset) {
@@ -399,12 +429,12 @@
         return;
       }
       var p = data.presets[b.dataset.agpreset];
-      draft = Object.assign({}, draft, JSON.parse(JSON.stringify(p)), { preset: b.dataset.agpreset });
+      draft = Object.assign({}, draft, { alert_mode: false, alert_sources: ["early", "heaters", "smart"], alert_min_score: 60, alert_window_s: 60 }, JSON.parse(JSON.stringify(p)), { preset: b.dataset.agpreset });
       render(); return;
     }
     if (b.dataset.agsrc) {
       var k = b.dataset.agsrc, i = draft.sources.indexOf(k);
-      if (i >= 0) { if (draft.sources.length > 1) draft.sources.splice(i, 1); else { toast("Keep at least one source.", "error"); return; } }
+      if (i >= 0) { if (draft.sources.length > 1 || draft.alert_mode) draft.sources.splice(i, 1); else { toast("Keep at least one source.", "error"); return; } }
       else draft.sources.push(k);
       if (!ADVANCED) {
         render();
@@ -428,6 +458,12 @@
     } else if (a === "save") saveDraft();
     else if (a === "reset") api("/api/agent/reset", { method: "POST" }).then(function (r) { draft = r.cfg; toast("Reset to preset defaults."); load(true); });
   });
+  document.addEventListener("change", function (e) {
+    if (!root || !root.contains(e.target) || !draft) return;
+    var el = e.target;
+    if (el.dataset.aal) { draft[el.dataset.aal] = el.checked; var p = {}; p[el.dataset.aal] = el.checked; saveAlert(p); }
+    else if (el.dataset.aaln) { var v = parseFloat(el.value); if (isNaN(v)) return; var q = {}; q[el.dataset.aaln] = v; saveAlert(q); }
+  });
   document.addEventListener("input", function (e) {
     if (!root || !root.contains(e.target) || !draft) return;
     var el = e.target;
@@ -441,7 +477,7 @@
   });
 
   window.DDAgent = { load: load };
-  timer = setInterval(function () { if (visible() && tab !== "strategy") load(); }, 4000);
+  timer = setInterval(function () { if (visible() && tab !== "strategy" && tab !== "traders") load(); }, 4000);
   document.addEventListener("DOMContentLoaded", function () {
     var m = /[?&]agtab=(\w+)/.exec(location.search); if (m) tab = m[1];
     if (visible() || /agent/.test(location.hash)) load();

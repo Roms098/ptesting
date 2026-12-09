@@ -8,6 +8,7 @@ from app import real
 
 PK = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin"
 USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+PUMP = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9Puspump"  # pump.fun-style mint: only these route via PumpPortal
 W3 = os.environ.get("W3_DIR", "/tmp/w3")
 
 
@@ -37,7 +38,7 @@ async def main():
         return httpx.Response(200, content=raw) if "pumpportal" in str(req.url) else httpx.Response(500)
     async with httpx.AsyncClient(transport=httpx.MockTransport(pump)) as c:
         for side, kw in (("buy", {"sol": 0.01}), ("sell", {"pct": 50})):
-            m = await real.build_tx(real.BuildReq(side=side, mint=USDC, pubkey=PK, **kw), c)
+            m = await real.build_tx(real.BuildReq(side=side, mint=PUMP, pubkey=PK, **kw), c)
             info = check_tx(m["tx"]); assert m["via"] == "pumpportal" and info["payer"] == PK and info["sigs"] == 1
             print("pumpportal", side, "->", info)
     # Jupiter fallback path (mocked quote + swap) when PumpPortal fails
@@ -47,7 +48,7 @@ async def main():
         if u.endswith("/swap") or "/swap?" in u: return httpx.Response(200, json={"swapTransaction": tx})
         return httpx.Response(200, json={"outAmount": "123"})
     async with httpx.AsyncClient(transport=httpx.MockTransport(jup)) as c:
-        m = await real.build_tx(real.BuildReq(side="buy", mint=USDC, pubkey=PK, sol=0.01), c)
+        m = await real.build_tx(real.BuildReq(side="buy", mint=PUMP, pubkey=PK, sol=0.01), c)
         assert m["via"] == "jupiter" and check_tx(m["tx"])["payer"] == PK; print("jupiter fallback ->", m["via"], m["note"])
     # live Jupiter (optional; keyless API may 429)
     async with httpx.AsyncClient() as c:
@@ -57,4 +58,5 @@ async def main():
             print("live build skipped:", e.detail)
     print("PASS")
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

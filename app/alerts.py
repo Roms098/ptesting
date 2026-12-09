@@ -116,6 +116,9 @@ class AlertTracker:
                     pass
         if mc:
             pts.append([0, round(mc)])
+        src_score = {"smart": min(100.0, 50 + 15 * (t.get("smart_n") or 1)),  # more wallets = stronger
+                     "early": (t.get("early") or {}).get("score"), "heaters": (t.get("heat") or {}).get("score")}.get(source) \
+            or (t.get("heat") or {}).get("score") or (t.get("early") or {}).get("score")
         with self.store.lock:
             dup = self.store.db.execute("SELECT 1 FROM alerts WHERE mint=? AND source=? AND alert_ts>=? LIMIT 1",
                                         (mint, source, now - TRACK_S)).fetchone()
@@ -125,9 +128,26 @@ class AlertTracker:
                 "INSERT INTO alerts(mint, symbol, source, alert_ts, alert_mc, alert_price, alert_liq, peak_mc, peak_ts, last_mc, status, "
                 "alert_buys, alert_sells, heat_score, pts) VALUES(?,?,?,?,?,?,?,?,?,?,'tracking',?,?,?,?)",
                 (mint, symbol, source, now, mc, price, liq, mc, now, mc, t.get("buys_m5"), t.get("sells_m5"),
-                 (t.get("heat") or {}).get("score") or (t.get("early") or {}).get("score"), json.dumps(pts)))
+                 src_score, json.dumps(pts)))
             self.store.db.commit()
         return True
+
+    def fresh(self, sources, min_score: float, window_s: float, now: float | None = None) -> list[dict]:
+        """Alerts of these sources recorded within the last window_s seconds with score >= min_score (rugged ones skipped), newest first."""
+        now = time.time() if now is None else now
+        srcs = [x for x in sources if x in ("early", "heaters", "smart")]
+        if not srcs:
+            return []
+        with self.store.lock:
+            rows = [dict(r) for r in self.store.db.execute(
+                f"SELECT mint, symbol, source, alert_ts, alert_mc, heat_score FROM alerts WHERE source IN ({','.join('?' * len(srcs))}) "
+                "AND alert_ts>=? AND alert_ts<=? AND status!='rug' ORDER BY alert_ts DESC", (*srcs, now - window_s, now + 1))]
+        out = []
+        for r in rows:
+            r["score"] = r["heat_score"] if r["heat_score"] is not None else 100.0  # old rows without a stored score: no filtering
+            if r["score"] >= (min_score or 0):
+                out.append(r)
+        return out
 
     def scan_signals(self, now: float | None = None) -> int:
         """Heaters (score >= HEAT_ALERT_MIN) and Smart buys from the desk's own lists."""

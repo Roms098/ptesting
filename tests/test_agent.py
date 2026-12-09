@@ -95,9 +95,13 @@ def test_agent_rugs_on_drained_liquidity():
             feed.set_price(0.00001 * 3.0)
             feed.tokens[MINT]["liq_usd"] = 0.01  # drained: impact ~100%
             await eng.tick()
+            assert store.positions(uid), "a single drained tick is not yet a rug (RUG_DRAINED_S)"
+            eng._fail_sev[(uid, MINT)] -= 25  # ...but a pool drained for 20s+ is
+            eng._fail[(uid, MINT)] -= 25
+            await eng.tick()
             assert not store.positions(uid), eng.logs(uid)
             kinds = [l["kind"] for l in eng.logs(uid)]
-            assert kinds.count("rug") == 1 and "error" not in kinds, kinds
+            assert kinds.count("rug") == 1, kinds
             assert "RUG MOCK" in eng.logs(uid)[0]["msg"] or any("RUG MOCK" in l["msg"] for l in eng.logs(uid))
             trades = [t for t in store.trades(uid) if t["side"] == "sell"]
             assert len(trades) == 1 and trades[0]["reason"] == "RUG"

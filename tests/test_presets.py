@@ -13,7 +13,7 @@ EXPECT = {name: {k: v for k, v in PRESETS[name].items()} for name in ("calm", "b
 
 
 def test_presets_and_filter():
-    assert list(PRESETS) == ["calm", "balanced", "aggressive", "hall_of_fame", "librarian"]
+    assert list(PRESETS) == ["calm", "balanced", "aggressive", "hall_of_fame", "librarian", "alert"]
     assert default_cfg()["preset"] == "balanced" and sanitize({"preset": "early"})["preset"] == "balanced"
     for name, exp in EXPECT.items():
         cfg = default_cfg(name)
