@@ -205,6 +205,9 @@
     var rug = r.status ? '<b class="' + (r.status === "Clean" ? "up" : "down") + '">' + (r.status === "Clean" ? "✓ " : "⚠ ") + r.status + "</b>" +
       (r.reasons && r.reasons.length ? "<small>" + esc(r.reasons.join(", ")) + "</small>" : "") : "<b>—</b>";
     var h = '<div class="cd-card"><span>Rug check</span>' + rug + "</div>";
+    var rn = ov.runner;
+    if (rn && rn.score != null) h += '<div class="cd-card wide cd-runner' + (rn.tag ? " hot" : "") + '"><span>🚀 Runner score' + (rn.tier === "ultra" ? " · 🔭 Ultra early" : "") + (rn.at_alert ? " (at alert)" : " (live)") +
+      '</span><b>' + Math.round(rn.score) + '/100' + (rn.tag ? " · Runner-like" : "") + "</b><small>" + esc(rn.why || "") + "</small></div>";
     if (ov.fees_sol != null) h += '<div class="cd-card"><span>Fees paid</span><b>' + Number(ov.fees_sol).toFixed(1) + " SOL</b></div>";
     if (ov.track_record != null) h += '<div class="cd-card"><span>Track record</span><b>' + pct(ov.track_record, 0) + " of wallets winning</b></div>";
     h += '<div class="cd-card wide"><span>Supply held by</span><div class="cd-5">' +

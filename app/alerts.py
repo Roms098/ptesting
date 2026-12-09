@@ -15,6 +15,7 @@ import time
 
 from .heaters import rank_heaters
 from .early import early_mints
+from . import runner as rn
 
 log = logging.getLogger("alerts")
 
@@ -102,6 +103,7 @@ class AlertTracker:
         self.status = {"last_pass": 0, "checked": 0, "errors": 0}
         self.drop_cfg = drop_defaults()
         self._dropped_now: list[dict] = []
+        self.model: dict | None = None
         with store.lock:
             store.db.execute(
                 "CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY AUTOINCREMENT, mint TEXT NOT NULL, symbol TEXT, "
@@ -111,15 +113,61 @@ class AlertTracker:
             have = {r[1] for r in store.db.execute("PRAGMA table_info(alerts)")}
             for col, typ in (("alert_buys", "INTEGER"), ("alert_sells", "INTEGER"), ("heat_score", "REAL"), ("t2x_ts", "REAL"), ("pts", "TEXT"),
                              ("dropped", "INTEGER"), ("drop_reason", "TEXT"), ("recovering", "INTEGER"), ("drop_strikes", "INTEGER"),
-                             ("dropped_mc", "REAL"), ("dropped_ts", "REAL")):
+                             ("dropped_mc", "REAL"), ("dropped_ts", "REAL"),
+                             ("runner_score", "REAL"), ("runner_why", "TEXT"), ("feat", "TEXT"), ("tier", "TEXT")):
                 if col not in have:
                     store.db.execute(f"ALTER TABLE alerts ADD COLUMN {col} {typ}")
             store.db.execute("CREATE INDEX IF NOT EXISTS alerts_mint_src ON alerts(mint, source, alert_ts)")
+            store.db.execute("CREATE TABLE IF NOT EXISTS runner_model(k TEXT PRIMARY KEY, v TEXT)")
             store.db.commit()
+        self.load_model()
+        self.backfill()
 
     # ------------------------------------------------------------- record
+    # ------------------------------------------------------------- runner model
+    def load_model(self):
+        with self.store.lock:
+            row = self.store.db.execute("SELECT v FROM runner_model WHERE k='model'").fetchone()
+        try:
+            self.model = json.loads(row[0]) if row else None
+        except (ValueError, TypeError):
+            self.model = None
+
+    def weights(self) -> dict | None:
+        return (self.model or {}).get("weights")
+
+    def refit(self, now: float | None = None, force: bool = False) -> dict | None:
+        """Re-learn the runner fingerprint from the alert history (daily), then score any alert rows that have no runner score yet."""
+        now = time.time() if now is None else now
+        if not force and self.model and now - (self.model.get("fit_ts") or 0) < rn.REFIT_S:
+            return self.model
+        with self.store.lock:
+            rows = [dict(r) for r in self.store.db.execute("SELECT * FROM alerts WHERE source IN ('early','heaters','smart')")]
+        self.model = rn.fit(rows, now)
+        with self.store.lock:
+            self.store.db.execute("INSERT OR REPLACE INTO runner_model(k, v) VALUES('model', ?)", (json.dumps(self.model),))
+            self.store.db.commit()
+        self.backfill(rows)
+        return self.model
+
+    def backfill(self, rows: list[dict] | None = None):
+        """Score old alert rows from the columns they already have (marked partial)."""
+        if rows is None:
+            with self.store.lock:
+                rows = [dict(r) for r in self.store.db.execute("SELECT * FROM alerts WHERE runner_score IS NULL")]
+        w = self.weights()
+        with self.store.lock:
+            for r in rows:
+                if r.get("runner_score") is not None or not _f(r.get("alert_mc")):
+                    continue
+                f = rn.legacy_features(r)
+                sc = rn.score(f, w)
+                self.store.db.execute("UPDATE alerts SET runner_score=?, runner_why=?, feat=? WHERE id=?",
+                                      (sc["score"], sc["why"], json.dumps(f), r["id"]))
+            self.store.db.commit()
+
     def record(self, mint: str, source: str, symbol: str | None = None, mc=None, price=None, liq=None,
-               now: float | None = None) -> bool:
+               now: float | None = None, tier: str | None = None) -> bool:
         """Add an alert unless this mint+source already alerted in the last 24h."""
         if not mint or source not in SOURCES:
             return False
@@ -144,6 +192,11 @@ class AlertTracker:
         src_score = {"smart": min(100.0, 50 + 15 * (t.get("smart_n") or 1)),  # more wallets = stronger
                      "early": (t.get("early") or {}).get("score"), "heaters": (t.get("heat") or {}).get("score")}.get(source) \
             or (t.get("heat") or {}).get("score") or (t.get("early") or {}).get("score")
+        feat = rn.snapshot(t, now, mc=mc, liq=liq)   # full alert-time feature snapshot: the fingerprint learns from it
+        feat["tier"] = tier
+        rs = rn.score(feat, self.weights())
+        if tier == "ultra":
+            src_score = rs["score"]
         with self.store.lock:
             dup = self.store.db.execute("SELECT 1 FROM alerts WHERE mint=? AND source=? AND alert_ts>=? LIMIT 1",
                                         (mint, source, now - TRACK_S)).fetchone()
@@ -151,9 +204,9 @@ class AlertTracker:
                 return False
             self.store.db.execute(
                 "INSERT INTO alerts(mint, symbol, source, alert_ts, alert_mc, alert_price, alert_liq, peak_mc, peak_ts, last_mc, status, "
-                "alert_buys, alert_sells, heat_score, pts) VALUES(?,?,?,?,?,?,?,?,?,?,'tracking',?,?,?,?)",
+                "alert_buys, alert_sells, heat_score, pts, runner_score, runner_why, feat, tier) VALUES(?,?,?,?,?,?,?,?,?,?,'tracking',?,?,?,?,?,?,?,?)",
                 (mint, symbol, source, now, mc, price, liq, mc, now, mc, t.get("buys_m5"), t.get("sells_m5"),
-                 src_score, json.dumps(pts)))
+                 src_score, json.dumps(pts), rs["score"], rs["why"], json.dumps(feat), tier))
             self.store.db.commit()
         return True
 
@@ -165,7 +218,7 @@ class AlertTracker:
             return []
         with self.store.lock:
             rows = [dict(r) for r in self.store.db.execute(
-                f"SELECT mint, symbol, source, alert_ts, alert_mc, heat_score FROM alerts WHERE source IN ({','.join('?' * len(srcs))}) "
+                f"SELECT mint, symbol, source, alert_ts, alert_mc, heat_score, runner_score, tier FROM alerts WHERE source IN ({','.join('?' * len(srcs))}) "
                 "AND alert_ts>=? AND alert_ts<=? AND status!='rug' ORDER BY alert_ts DESC", (*srcs, now - window_s, now + 1))]
         out = []
         for r in rows:
@@ -181,6 +234,8 @@ class AlertTracker:
         n = 0
         for m in early_mints(live, now):
             n += self.record(m, "early", now=now)
+        for m in rn.ultra_mints(live, now, self.weights()):   # 🔭 Ultra early: $2.5K-$8K, only on a strong runner score + safety
+            n += self.record(m, "early", now=now, tier="ultra")
         for m in rank_heaters(dict(live), self._heat_seen, now):
             h = live[m].get("heat") or {}
             if (h.get("score") or 0) >= HEAT_ALERT_MIN and (_f(live[m].get("mc_usd")) or 0) >= ALERT_MIN_MC:
@@ -354,6 +409,10 @@ class AlertTracker:
         with self.store.lock:  # repair liquidity-only rug flags where the market cap never dropped >50%
             self.store.db.execute("UPDATE alerts SET status='tracking', dropped=0, drop_reason=NULL WHERE status='rug' AND alert_mc>0 AND last_mc > alert_mc*0.5")
             self.store.db.commit()
+        try:
+            self.refit(now)
+        except Exception:  # noqa: BLE001
+            log.exception("runner refit")
         self.scan_signals(now)
         rows = self.due(now)
         mints = list(dict.fromkeys(r["mint"] for r in rows))[:MAX_MINTS]
@@ -404,11 +463,42 @@ class AlertTracker:
             "cur_mult": peak_mult(r["alert_mc"], r["last_mc"]), "t2x_s": int(r["t2x_ts"] - r["alert_ts"]) if r.get("t2x_ts") else None,
             "buys": r.get("alert_buys"), "sells": r.get("alert_sells"), "heat_score": r.get("heat_score"),
             "state": "dropped" if r.get("dropped") else ("recovering" if r.get("recovering") else None), "drop_reason": r.get("drop_reason"),
+            "runner_score": r.get("runner_score"), "runner_why": r.get("runner_why"), "tier": r.get("tier"),
         } for r in rows[:150]]
         return out
 
+    def runner_report(self, now: float | None = None) -> dict:
+        now = time.time() if now is None else now
+        m = dict(self.model or {})
+        top = self.feed_view(sort="runner", now=now, show_dropped=False)["rows"][:10]
+        with self.store.lock:
+            ur = [dict(r) for r in self.store.db.execute("SELECT alert_mc, peak_mc FROM alerts WHERE tier='ultra' AND alert_mc>0")]
+        mults = [peak_mult(r["alert_mc"], r["peak_mc"]) or 1.0 for r in ur]
+        m["top"] = [{k: r[k] for k in ("mint", "symbol", "runner_score", "runner_why", "mc", "best", "tier")} for r in top]
+        m["ultra"] = {"n": len(ur), "x2": sum(x >= 2 for x in mults), "x5": sum(x >= 5 for x in mults),
+                      "min_score": rn.ultra_cfg()["min_score"], "min_mc": rn.ultra_cfg()["min_mc"], "max_mc": rn.ultra_cfg()["max_mc"]}
+        m["tag_min"] = rn.TAG_MIN
+        return m
+
+    def coin_runner(self, mint: str, now: float | None = None) -> dict | None:
+        """Runner score for the coin page: the stored at-alert score when it alerted, else a live score from the feed token."""
+        now = time.time() if now is None else now
+        with self.store.lock:
+            r = self.store.db.execute(
+                "SELECT runner_score, runner_why, tier, alert_ts FROM alerts WHERE mint=? AND runner_score IS NOT NULL "
+                "AND source IN ('early','heaters','smart') ORDER BY runner_score DESC LIMIT 1", (mint,)).fetchone()
+        if r:
+            return {"score": r["runner_score"], "why": r["runner_why"], "tag": r["runner_score"] >= rn.TAG_MIN,
+                    "tier": r["tier"], "at_alert": True, "ts": int(r["alert_ts"])}
+        t = self.feed.tokens.get(mint)
+        if not t or t.get("source") == "sample":
+            return None
+        sc = rn.score(rn.snapshot(t, now), self.weights())
+        return {"score": sc["score"], "why": sc["why"], "tag": sc["tag"], "tier": None, "at_alert": False, "ts": int(now)}
+
     # ------------------------------------------------------------- feed (Alerts table)
-    def feed_view(self, src: str = "all", sort: str = "new", now: float | None = None, show_dropped: bool = False) -> dict:
+    def feed_view(self, src: str = "all", sort: str = "new", now: float | None = None, show_dropped: bool = False,
+                  min_runner: float = 0) -> dict:
         """One row per token: 💎 Early multiple + ⚡ regular (Heaters/Smart) multiple, sparkline, top strip."""
         now = time.time() if now is None else now
         with self.store.lock:
@@ -436,6 +526,10 @@ class AlertTracker:
                 n_hidden += 1
                 continue
             first = min(x["alert_ts"] for x in d["rows"])
+            rr = max((x for x in d["rows"] if x.get("runner_score") is not None), key=lambda x: x["runner_score"], default=None)
+            rscore = rr["runner_score"] if rr else None
+            if min_runner and (rscore or 0) < min_runner:
+                continue
             tok = self.feed.tokens.get(m) or {}
             try:
                 pts = json.loads(base.get("pts") or "[]")
@@ -455,9 +549,15 @@ class AlertTracker:
                         "reg_src": d["reg"]["source"] if d["reg"] else None,
                         "vol": vol, "vol_label": "5m" if vol is not None else None,
                         "pts": pts, "rug": any(x["status"] == "rug" for x in d["rows"]), "last_mc": base["last_mc"],
+                        "runner_score": rscore, "runner_why": rr.get("runner_why") if rr else None,
+                        "runner_tag": bool(rscore is not None and rscore >= rn.TAG_MIN),
+                        "tier": "ultra" if any(x.get("tier") == "ultra" for x in d["rows"]) else None,
                         "state": "dropped" if is_dropped else ("recovering" if any(x.get("recovering") for x in d["rows"]) else None),
                         "drop_reason": next((x.get("drop_reason") for x in d["rows"] if x.get("dropped")), None) if is_dropped else None})
-        out.sort(key=(lambda x: -x["best"]) if sort == "best" else (lambda x: -x["first_ts"]))
+        if sort == "runner":
+            out.sort(key=lambda x: (-(x["runner_score"] if x["runner_score"] is not None else -1), -x["first_ts"]))
+        else:
+            out.sort(key=(lambda x: -x["best"]) if sort == "best" else (lambda x: -x["first_ts"]))
         # top strip: today = since local midnight
         lt = time.localtime(now)
         midnight = now - (lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec)

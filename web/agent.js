@@ -96,7 +96,7 @@
   }
 
   var showAllCands = false;
-  var feedD = null, feedAt = 0, feedKey = "", feedSrc = "all", feedSort = "new", feedDrop = 0, hitView = "feed";
+  var feedD = null, feedAt = 0, feedKey = "", feedSrc = "all", feedSort = "new", feedDrop = 0, feedRun = 0, hitView = "feed";
   var hit = null, hitAt = 0, hitWin = "24h", hitSrc = "all", hitMin = 0, hitSort = "new", hitOpen = {};
   function usd(v) {
     v = Number(v); if (!v) return "$?";
@@ -143,11 +143,15 @@
     if (m == null) return '<span class="al-pill none">' + icon + " —</span>";
     return '<span class="al-pill' + (m >= 2 ? " hot" : "") + '">' + icon + " " + m.toFixed(1) + "x</span>";
   }
+  function runnerLine(r) {
+    if (r.runner_score == null) return "";
+    return '<small class="al-rwhy' + (r.runner_tag ? " hot" : "") + '">🚀 ' + Math.round(r.runner_score) + "/100" + (r.runner_why ? " · " + esc(r.runner_why) : "") + "</small>";
+  }
   function loadFeed() {
-    var key = feedSrc + "|" + feedSort + "|" + feedDrop;
+    var key = feedSrc + "|" + feedSort + "|" + feedDrop + "|" + feedRun;
     if (key === feedKey && Date.now() - feedAt < 30000) return;
     feedKey = key; feedAt = Date.now();
-    api("/api/alerts/feed?src=" + feedSrc + "&sort=" + feedSort + "&dropped=" + feedDrop).then(function (d) { feedD = d; if (tab === "hitrate" && hitView === "feed") render(false); }).catch(function () {});
+    api("/api/alerts/feed?src=" + feedSrc + "&sort=" + feedSort + "&dropped=" + feedDrop + (feedRun ? "&min_runner=" + feedRun : "")).then(function (d) { feedD = d; if (tab === "hitrate" && hitView === "feed") render(false); }).catch(function () {});
   }
   function renderFeed() {
     loadFeed();
@@ -159,12 +163,13 @@
       "<span>💎 Early <b>" + pct(st.early_pct) + "</b></span><span>⚡ Regular <b>" + pct(st.reg_pct) + "</b></span>" +
       '<span class="al-top"' + (st.top_mint ? ' data-open="' + esc(st.top_mint) + '"' : "") + ">Top alert <b>" + (st.top_symbol ? esc(st.top_symbol) + " " + st.top_mult.toFixed(1) + "x" : "–") + "</b></span></div>";
     var filt = '<div class="hr-filters"><div class="hr-win">' + chips("data-feedsrc", feedSrc, [["all", "All"], ["early", "💎 Early"], ["heaters", "🔥 Heaters"], ["smart", "🧠 Smart"]]) + "</div>" +
-      '<div class="hr-win">' + chips("data-feedsort", feedSort, [["new", "Newest"], ["best", "Best"]]) + "</div>" +
+      '<div class="hr-win">' + chips("data-feedsort", feedSort, [["new", "Newest"], ["best", "Best"], ["runner", "🚀 Runner score"]]) + "</div>" +
+      '<div class="hr-win"><button type="button" data-feedrun="' + (feedRun ? 0 : 70) + '" class="' + (feedRun ? "on" : "") + '">🚀 Runner-like only</button></div>' +
       '<div class="hr-win"><button type="button" data-feeddrop="' + (feedDrop ? 0 : 1) + '" class="' + (feedDrop ? "on" : "") + '">Show dropped' + (!feedDrop && feedD.hidden_dropped ? " (" + feedD.hidden_dropped + ")" : "") + "</button></div></div>";
     var rows = feedD.rows.map(function (r) {
       var ages = (r.early_ts ? "💎 " + ago(r.early_ts).replace(" ago", "") : "") + (r.early_ts && r.reg_ts ? " " : "") + (r.reg_ts ? "⚡ " + ago(r.reg_ts).replace(" ago", "") : "");
       return '<div class="al-row" data-open="' + esc(r.mint) + '" role="link" tabindex="0">' +
-        '<div class="al-tok"><b>' + esc(r.symbol) + (r.rug ? ' <span class="hr-rug">rug</span>' : "") + (r.state === "dropped" ? ' <span class="hr-rug" title="' + esc(r.drop_reason || "") + '">Dropped (dead)</span>' : r.state === "recovering" ? ' <span style="color:#4ade80;font-size:10px;font-weight:700">Recovering ↗</span>' : "") + "</b><span>" + usd(r.mc) + "</span><small>" + ages + "</small></div>" +
+        '<div class="al-tok"><b>' + esc(r.symbol) + (r.rug ? ' <span class="hr-rug">rug</span>' : "") + (r.tier === "ultra" ? ' <span class="al-ultra" title="Ultra early: $2.5K-$8K, only on a strong runner score">🔭 Ultra</span>' : "") + (r.runner_tag ? ' <span class="al-runner">🚀 Runner-like</span>' : "") + (r.state === "dropped" ? ' <span class="hr-rug" title="' + esc(r.drop_reason || "") + '">Dropped (dead)</span>' : r.state === "recovering" ? ' <span style="color:#4ade80;font-size:10px;font-weight:700">Recovering ↗</span>' : "") + "</b><span>" + usd(r.mc) + "</span><small>" + ages + "</small>" + runnerLine(r) + "</div>" +
         '<div class="al-vol">' + (r.vol == null ? "–" : usd(r.vol)) + "</div>" +
         '<div class="al-pk">' + pill("💎", r.early_mult) + pill("⚡", r.reg_mult) + "</div>" +
         '<div class="al-ch">' + spark(r.pts) + "</div></div>";
@@ -418,12 +423,13 @@
 
   document.addEventListener("click", function (e) {
     if (!root || !root.contains(e.target)) return;
-    var af = e.target.closest("[data-hitview],[data-feedsrc],[data-feedsort],[data-feeddrop]");
+    var af = e.target.closest("[data-hitview],[data-feedsrc],[data-feedsort],[data-feeddrop],[data-feedrun]");
     if (af) {
       var q = af.dataset;
       if (q.hitview) hitView = q.hitview;
       if (q.feedsrc) { feedSrc = q.feedsrc; feedD = null; }
       if (q.feedsort) { feedSort = q.feedsort; feedD = null; }
+      if (q.feedrun != null) { feedRun = Number(q.feedrun); feedD = null; }
       if (q.feeddrop != null) { feedDrop = Number(q.feeddrop); feedD = null; }
       render(false); return;
     }

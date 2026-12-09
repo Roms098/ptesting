@@ -350,8 +350,15 @@ async def alerts_hitrate(cu=Depends(current_user)):
 
 
 @app.get("/api/alerts/feed")
-async def alerts_feed(src: str = "all", sort: str = "new", dropped: int = 0, cu=Depends(current_user)):
-    return alerts.feed_view(src if src in ("early", "heaters", "smart") else "all", "best" if sort == "best" else "new", show_dropped=bool(dropped))
+async def alerts_feed(src: str = "all", sort: str = "new", dropped: int = 0, min_runner: float = 0, cu=Depends(current_user)):
+    return alerts.feed_view(src if src in ("early", "heaters", "smart") else "all", sort if sort in ("best", "runner") else "new",
+                            show_dropped=bool(dropped), min_runner=max(0.0, min(100.0, min_runner)))
+
+
+@app.get("/api/alerts/runner")
+async def alerts_runner(cu=Depends(current_user)):
+    """The runner fingerprint: learned weights, how many runners/duds it was fit on, and what separates them."""
+    return alerts.runner_report()
 
 
 def _coin_mint(mint: str) -> str:
@@ -362,7 +369,10 @@ def _coin_mint(mint: str) -> str:
 
 @app.get("/api/coin/{mint}")
 async def coin_overview(mint: str, cu=Depends(current_user)):
-    return await coin.overview(_coin_mint(mint))
+    d = await coin.overview(_coin_mint(mint))
+    if isinstance(d, dict):
+        d = {**d, "runner": alerts.coin_runner(mint)}   # not cached with the overview: live score for coins that never alerted
+    return d
 
 
 @app.get("/api/coin/{mint}/chart")

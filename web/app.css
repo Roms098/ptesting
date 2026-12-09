@@ -1075,3 +1075,11 @@ body.real-mode #pfStats { display: none; }
 .cd-note { margin: 2px 0 6px; font-size: 11px; color: #f5c451; }
 .cd-alertchip { display: inline-block; margin: 0 0 6px; padding: 2px 8px; border: 1px dashed #f5c451; border-radius: 99px; font-size: 11px; color: #f5c451; }
 #cdChart[hidden], #cdEmbed[hidden], .cd-note[hidden], .cd-alertchip[hidden] { display: none; }
+
+/* runner score */
+.al-runner { color: #0b0f14; background: #f5c451; border-radius: 99px; padding: 0 6px; font-size: 10px; font-weight: 800; }
+.al-ultra { color: #7dd3fc; font-size: 10px; font-weight: 700; }
+.al-rwhy { color: var(--muted); font-size: 10px; line-height: 1.25; white-space: normal; }
+.al-rwhy.hot { color: #f5c451; }
+.cd-runner small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.cd-runner.hot b { color: #f5c451; }
