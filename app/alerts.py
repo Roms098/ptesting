@@ -35,6 +35,26 @@ SRC_ICON = {"early": "💎", "heaters": "🔥", "smart": "🧠", "agent_entry": 
 MULTS = (1.5, 2, 5, 10)
 
 
+def _envf(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+def drop_defaults() -> dict:
+    """Auto-drop of dying alerts (all overridable by env): a coin is only dropped after it fell well under its alert market cap
+    AND shows no recovery signs on two checks in a row. Dropped alerts still count as misses in the hit-rate stats."""
+    return {"ratio": _envf("ALERT_DROP_RATIO", 0.50),              # dead zone: market cap <= 50% of the alert market cap
+            "stale_ratio": _envf("ALERT_DROP_STALE_RATIO", 0.60),  # ...or <= 60% with no new high for stale_min minutes
+            "stale_min": _envf("ALERT_DROP_STALE_MIN", 30),
+            "min_age_s": _envf("ALERT_DROP_MIN_AGE_S", 180),       # never drop in the first minutes (noise)
+            "strikes": int(_envf("ALERT_DROP_STRIKES", 2)),         # consecutive no-recovery checks before dropping
+            "recover_min": int(_envf("ALERT_RECOVER_MIN", 2)),      # recovery signs needed to keep it ("Recovering")
+            "recover_buy_pct": _envf("ALERT_RECOVER_BUY_PCT", 55),  # 5m buy share counted as buys returning
+            "bounce_pct": _envf("ALERT_RECOVER_BOUNCE_PCT", 15)}    # up this much off the low since the alert
+
+
 def _f(v):
     try:
         v = float(v)
@@ -80,6 +100,8 @@ class AlertTracker:
         self._task = None
         self._heat_seen: dict = {}
         self.status = {"last_pass": 0, "checked": 0, "errors": 0}
+        self.drop_cfg = drop_defaults()
+        self._dropped_now: list[dict] = []
         with store.lock:
             store.db.execute(
                 "CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY AUTOINCREMENT, mint TEXT NOT NULL, symbol TEXT, "
@@ -87,7 +109,9 @@ class AlertTracker:
                 "peak_mc REAL, peak_ts REAL, last_mc REAL, last_check REAL, status TEXT DEFAULT 'tracking', "
                 "hit2x INTEGER DEFAULT 0)")
             have = {r[1] for r in store.db.execute("PRAGMA table_info(alerts)")}
-            for col, typ in (("alert_buys", "INTEGER"), ("alert_sells", "INTEGER"), ("heat_score", "REAL"), ("t2x_ts", "REAL"), ("pts", "TEXT")):
+            for col, typ in (("alert_buys", "INTEGER"), ("alert_sells", "INTEGER"), ("heat_score", "REAL"), ("t2x_ts", "REAL"), ("pts", "TEXT"),
+                             ("dropped", "INTEGER"), ("drop_reason", "TEXT"), ("recovering", "INTEGER"), ("drop_strikes", "INTEGER"),
+                             ("dropped_mc", "REAL"), ("dropped_ts", "REAL")):
                 if col not in have:
                     store.db.execute(f"ALTER TABLE alerts ADD COLUMN {col} {typ}")
             store.db.execute("CREATE INDEX IF NOT EXISTS alerts_mint_src ON alerts(mint, source, alert_ts)")
@@ -193,8 +217,45 @@ class AlertTracker:
                 continue
             liq = _f((p.get("liquidity") or {}).get("usd")) or 0.0
             if m not in best or liq > best[m]["liq"]:
-                best[m] = {"mc": _f(p.get("marketCap")) or _f(p.get("fdv")), "price": _f(p.get("priceUsd")), "liq": liq}
+                m5 = (p.get("txns") or {}).get("m5") or {}
+                vol = p.get("volume") or {}
+                best[m] = {"mc": _f(p.get("marketCap")) or _f(p.get("fdv")), "price": _f(p.get("priceUsd")), "liq": liq,
+                           "buys": m5.get("buys"), "sells": m5.get("sells"), "vol_m5": _f(vol.get("m5")), "vol_h1": _f(vol.get("h1"))}
         return best
+
+    def below_alert(self, mc, alert_mc, alert_ts, peak_ts, now) -> bool:
+        c = self.drop_cfg
+        if not mc or not alert_mc or now - alert_ts < c["min_age_s"]:
+            return False
+        if mc <= alert_mc * c["ratio"]:
+            return True
+        stale = c["stale_min"] * 60
+        return mc <= alert_mc * c["stale_ratio"] and now - alert_ts >= stale and now - (peak_ts or alert_ts) >= stale
+
+    def recovery_signs(self, mc, pts_json, q: dict | None, t: dict, now: float) -> list[str]:
+        """Chart-aware: what does the last 5-15 minutes look like? Uses DexScreener's 5m/1h windows, the stored mc path and smart-wallet flags."""
+        c, q, out = self.drop_cfg, q or {}, []
+        b = q.get("buys") if q.get("buys") is not None else t.get("buys_m5")
+        sl = q.get("sells") if q.get("sells") is not None else t.get("sells_m5")
+        if b is not None and sl is not None and (b + sl) >= 5 and 100.0 * b / (b + sl) >= c["recover_buy_pct"]:
+            out.append("buys returning")
+        v5 = q.get("vol_m5") if q.get("vol_m5") is not None else _f(t.get("vol_m5"))
+        v1 = q.get("vol_h1") if q.get("vol_h1") is not None else _f(t.get("vol_h1"))
+        if v5 and v1 and v5 >= 100 and v5 >= 1.2 * max(0.0, v1 - v5) / 11.0:
+            out.append("volume rising")
+        try:
+            mcs = [p[1] for p in json.loads(pts_json or "[]") if p and p[1]]
+        except (ValueError, TypeError, IndexError):
+            mcs = []
+        if len(mcs) >= 3 and mc:
+            low = min(mcs[:-1])
+            if low > 0 and mc >= low * (1 + c["bounce_pct"] / 100.0) and mcs.index(low) < len(mcs) - 1:
+                out.append("up off the low")
+        if (_f(t.get("buyers_m5")) or 0) >= 5:
+            out.append("new buyers")
+        if t.get("smart_n") or (t.get("smart_last_ts") and now - t["smart_last_ts"] <= 900):
+            out.append("smart wallets buying")
+        return out if len(out) >= c["recover_min"] else []
 
     def apply(self, rows: list[dict], quotes: dict[str, dict], now: float) -> list[str]:
         """Update peak/last/status; returns log lines for alerts that hit 2x for the first time."""
@@ -223,25 +284,43 @@ class AlertTracker:
                 if (q is not None and (liq or 0) < RUG_LIQ and (r["alert_liq"] or 0) >= 5000
                         and mc and alert_mc and mc <= alert_mc * 0.5):
                     rugged = True
+                pts = _add_pt(r.get("pts"), now - r["alert_ts"], mc)
+                dropped, reason = int(r.get("dropped") or 0), r.get("drop_reason")
+                rec, strikes = int(r.get("recovering") or 0), int(r.get("drop_strikes") or 0)
+                dropped_mc, dropped_ts = r.get("dropped_mc"), r.get("dropped_ts")
                 if rugged:
                     status = "rug"
+                    if not dropped:
+                        dropped, reason, dropped_mc, dropped_ts = 1, "rug", mc, now
+                        self._dropped_now.append({"mint": r["mint"], "symbol": r["symbol"], "reason": "rug", "alert_mc": alert_mc, "mc": mc})
+                elif not dropped and mc and self.below_alert(mc, alert_mc, r["alert_ts"], peak_ts, now):
+                    signs = self.recovery_signs(mc, pts, q, t, now)
+                    if signs:
+                        rec, strikes = 1, 0
+                    else:
+                        rec, strikes = 0, strikes + 1
+                        if strikes >= self.drop_cfg["strikes"]:
+                            dropped, reason, dropped_mc, dropped_ts, status = 1, "dead: no recovery signs", mc, now, "dropped"
+                            self._dropped_now.append({"mint": r["mint"], "symbol": r["symbol"], "reason": "dead", "alert_mc": alert_mc, "mc": mc})
+                elif not dropped:
+                    rec, strikes = 0, 0   # back above the dead zone
                 hit2x = r["hit2x"]
                 mult = peak_mult(alert_mc, peak)
                 if mult and mult >= 2 and not hit2x:
                     hit2x = 1
                     lines.append(f"🎯 {r['symbol']} hit 2x since {SRC_LABEL.get(r['source'], r['source']).split(' ', 1)[-1]} alert "
                                  f"({fmt_usd(alert_mc)} → {fmt_usd(peak)})")
-                pts = _add_pt(r.get("pts"), now - r["alert_ts"], mc)
                 t2x = r.get("t2x_ts")
                 if hit2x and not t2x:
                     t2x = now  # first check that saw 2x (resolution = check interval)
                 self.store.db.execute(
-                    "UPDATE alerts SET alert_mc=?, last_mc=COALESCE(?, last_mc), peak_mc=?, peak_ts=?, last_check=?, status=?, hit2x=?, t2x_ts=?, pts=? WHERE id=?",
-                    (alert_mc, mc, peak, peak_ts, now, status, hit2x, t2x, pts, r["id"]))
+                    "UPDATE alerts SET alert_mc=?, last_mc=COALESCE(?, last_mc), peak_mc=?, peak_ts=?, last_check=?, status=?, hit2x=?, t2x_ts=?, pts=?, "
+                    "dropped=?, drop_reason=?, recovering=?, drop_strikes=?, dropped_mc=?, dropped_ts=? WHERE id=?",
+                    (alert_mc, mc, peak, peak_ts, now, status, hit2x, t2x, pts, dropped, reason, rec, strikes, dropped_mc, dropped_ts, r["id"]))
             self.store.db.commit()
         return lines
 
-    def log_lines(self, lines: list[str]):
+    def log_lines(self, lines: list[str], kind: str = "hit"):
         if not lines or not self.engine:
             return
         uids = set(self.engine.running_users())
@@ -250,12 +329,30 @@ class AlertTracker:
                 uids = {r[0] for r in self.store.db.execute("SELECT user_id FROM agent_cfg")}
         for uid in uids:
             for msg in lines:
-                self.engine.log(uid, "hit", msg)
+                self.engine.log(uid, kind, msg)
+
+    def log_drops(self):
+        """One log line per alert that was just dropped; if the agent still holds that coin, say so (its own exits handle it)."""
+        drops, self._dropped_now = self._dropped_now, []
+        drops = list({(d["mint"], d["reason"]): d for d in drops}.values())   # one line per coin even if two alert sources dropped
+        if not drops or not self.engine:
+            return
+        uids = set(self.engine.running_users())
+        for d in drops:
+            why = "confirmed rug" if d["reason"] == "rug" else "no recovery signs"
+            self.log_lines([f"💀 {d['symbol']} alert dropped ({why}): {fmt_usd(d['alert_mc'])} → {fmt_usd(d['mc'])}"], "drop")
+            for uid in uids:
+                try:
+                    held = self.store.position(uid, d["mint"])
+                except Exception:  # noqa: BLE001
+                    held = None
+                if held:
+                    self.engine.log(uid, "skip", f"⚠ Still holding {d['symbol']} after its alert was dropped ({why}); strategy exits (stop/timeout) apply")
 
     async def step(self, now: float | None = None):
         now = time.time() if now is None else now
         with self.store.lock:  # repair liquidity-only rug flags where the market cap never dropped >50%
-            self.store.db.execute("UPDATE alerts SET status='tracking' WHERE status='rug' AND alert_mc>0 AND last_mc > alert_mc*0.5")
+            self.store.db.execute("UPDATE alerts SET status='tracking', dropped=0, drop_reason=NULL WHERE status='rug' AND alert_mc>0 AND last_mc > alert_mc*0.5")
             self.store.db.commit()
         self.scan_signals(now)
         rows = self.due(now)
@@ -263,6 +360,7 @@ class AlertTracker:
         rows = [r for r in rows if r["mint"] in mints]
         quotes = await self.fetch(mints) if mints else {}
         self.log_lines(self.apply(rows, quotes, now))
+        self.log_drops()
         self.status.update(last_pass=int(now), checked=len(rows))
 
     async def run(self):
@@ -305,11 +403,12 @@ class AlertTracker:
             "mult": peak_mult(r["alert_mc"], r["peak_mc"]), "status": r["status"],
             "cur_mult": peak_mult(r["alert_mc"], r["last_mc"]), "t2x_s": int(r["t2x_ts"] - r["alert_ts"]) if r.get("t2x_ts") else None,
             "buys": r.get("alert_buys"), "sells": r.get("alert_sells"), "heat_score": r.get("heat_score"),
+            "state": "dropped" if r.get("dropped") else ("recovering" if r.get("recovering") else None), "drop_reason": r.get("drop_reason"),
         } for r in rows[:150]]
         return out
 
     # ------------------------------------------------------------- feed (Alerts table)
-    def feed_view(self, src: str = "all", sort: str = "new", now: float | None = None) -> dict:
+    def feed_view(self, src: str = "all", sort: str = "new", now: float | None = None, show_dropped: bool = False) -> dict:
         """One row per token: 💎 Early multiple + ⚡ regular (Heaters/Smart) multiple, sparkline, top strip."""
         now = time.time() if now is None else now
         with self.store.lock:
@@ -325,12 +424,17 @@ class AlertTracker:
             if r["source"] in REGULAR and not d["reg"]:
                 d["reg"] = r
         out = []
+        n_hidden = 0
         for m, d in by.items():
             if src == "early" and not d["early"]:
                 continue
             if src in REGULAR and not any(x["source"] == src for x in d["rows"]):
                 continue
             base = d["early"] or d["reg"]
+            is_dropped = all(x.get("dropped") for x in d["rows"])
+            if is_dropped and not show_dropped:
+                n_hidden += 1
+                continue
             first = min(x["alert_ts"] for x in d["rows"])
             tok = self.feed.tokens.get(m) or {}
             try:
@@ -350,7 +454,9 @@ class AlertTracker:
                         "early_mult": em, "reg_mult": rm, "best": max(x for x in (em, rm, 0) if x is not None),
                         "reg_src": d["reg"]["source"] if d["reg"] else None,
                         "vol": vol, "vol_label": "5m" if vol is not None else None,
-                        "pts": pts, "rug": any(x["status"] == "rug" for x in d["rows"]), "last_mc": base["last_mc"]})
+                        "pts": pts, "rug": any(x["status"] == "rug" for x in d["rows"]), "last_mc": base["last_mc"],
+                        "state": "dropped" if is_dropped else ("recovering" if any(x.get("recovering") for x in d["rows"]) else None),
+                        "drop_reason": next((x.get("drop_reason") for x in d["rows"] if x.get("dropped")), None) if is_dropped else None})
         out.sort(key=(lambda x: -x["best"]) if sort == "best" else (lambda x: -x["first_ts"]))
         # top strip: today = since local midnight
         lt = time.localtime(now)
@@ -367,4 +473,4 @@ class AlertTracker:
                  "top_symbol": top["symbol"] if top else None,
                  "top_mult": peak_mult(top["alert_mc"], top["peak_mc"]) if top else None,
                  "top_mint": top["mint"] if top else None}
-        return {"rows": out[:100], "strip": strip, "now": int(now)}
+        return {"rows": out[:100], "strip": strip, "now": int(now), "hidden_dropped": n_hidden}

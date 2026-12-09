@@ -51,7 +51,7 @@ PRESETS = {
                  "max_top10": 32, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
                  "require_socials": False, "watch_max": 8, "slippage": 5.0, "exit_slippage": 10.0, **_SAFE},
     # Aggressive: more sources, bigger size, looser filters, wider stops. Higher variance; budget and day-loss limits still apply.
-    "aggressive": {"sources": ["new", "stretch", "whale", "volume"], "size": 0.3, "max_open": 6, "tp1": 50,
+    "aggressive": {"sources": ["new", "stretch", "momentum"], "size": 0.3, "max_open": 6, "tp1": 50,
                    "tp1_sell": 40, "tp2": 200, "sl": 30, "trail": 25, "max_hold_min": 15, "min_score": 55,
                    "cooldown_s": 5, "mc_min": 5000, "mc_max": 500000, "liq_min": 8000, "min_holders": 30,
                    "min_vol_m5": 1500, "min_buy_ratio": 52, "chg_m5_min": -10, "chg_m5_max": 150, "min_age_s": 10,
@@ -59,30 +59,6 @@ PRESETS = {
                    "max_age_min": 120, "max_top10": 40, "max_dev": 10, "max_snipers": 18, "max_insiders": 20,
                    "max_bundlers": 24, "require_socials": False, "watch_max": 12, "slippage": 10.0, "exit_slippage": 20.0, **_SAFE,
                    "take_profit_usd": 4.5, "reentry": True, "reentry_cooldown_s": 30},
-    # Hall of Fame Holdings: the top 3 coins by 24h volume, only if the 1h change is positive. Small basket, moderate
-    # size, 20% stop, split exits (half off at +30%, rest at +60%), long hold (up to 2h) instead of scalping.
-    "hall_of_fame": {"sources": ["top_volume"], "top_vol_n": 3, "chg_h1_min": 0.1, "size": 0.2, "max_open": 3,
-                     "tp1": 30, "tp1_sell": 50, "tp2": 60, "sl": 20, "trail": 0, "max_hold_min": 120,
-                     "min_score": 55, "cooldown_s": 20,
-                     "mc_min": 100000, "mc_max": 0, "liq_min": 40000, "min_holders": 150, "min_vol_m5": 2000,
-                     "min_buy_ratio": 50, "chg_m5_min": -100, "chg_m5_max": 1000, "min_age_s": 60, "max_age_min": 0,
-                     "confirm_s": 30, "max_run_pct": 25, "max_drop_pct": 10,
-                     "max_top10": 35, "max_dev": 8, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
-                     "require_socials": False, "watch_max": 6, "slippage": 5.0, "exit_slippage": 10.0, **_SAFE},
-    # Quiet Librarian: one main bet on a token with real social buzz AND deep liquidity (>= $100k), cautious size,
-    # 15% stop, no take-profit target (full exit on the stop, the hold limit or a manual close), holds for hours.
-    "librarian": {"sources": ["social"], "size": 0.1, "max_open": 1, "tp1": 10000, "tp1_sell": 100,
-                  "tp2": 10000, "sl": 15, "trail": 0, "max_hold_min": 240, "min_score": 65, "cooldown_s": 30,
-                  "mc_min": 150000, "mc_max": 0, "liq_min": 100000, "min_holders": 200, "min_vol_m5": 3000,
-                  "min_buy_ratio": 50, "chg_m5_min": -5, "chg_m5_max": 60, "min_age_s": 300, "max_age_min": 0,
-                  "confirm_s": 45, "max_run_pct": 20, "max_drop_pct": 8,
-                  "max_top10": 30, "max_dev": 5, "max_snipers": 10, "max_insiders": 12, "max_bundlers": 15,
-                  "require_socials": True, "watch_max": 5, "slippage": 3.0, "exit_slippage": 6.0, **_SAFE,
-                  # Gemini judges "social buzz with substance" (needs GEMINI_API_KEY; without a key the rules above still apply).
-                  "ai_gate": True,
-                  "ai_note": "BUY only if there is real substance behind the social presence: an X/Twitter link plus a "
-                             "website or Telegram, healthy holders, genuine two-sided trading and liquidity of at least "
-                             "$100k. SKIP a bare single link, thin holders, or one-sided or bot-like trading."},
 }
 PRESETS["alert"] = {
     # Alert: no scan sources of its own. Buys the moment a 💎 Early / 🔥 Heaters / 🧠 Smart alert fires (within alert_window_s),
@@ -104,25 +80,30 @@ ALERT_RELAX = {"mc_min": 0, "min_holders": 0, "min_vol_m5": 0, "min_buy_ratio": 
 COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "ai_note": "", "reentry": False, "reentry_cooldown_s": 120, "smart_only": False, "usd_scale": True,
           # Trade on alerts: buy right when a selected alert source fires (see alert_candidates).
           "alert_mode": False, "alert_sources": ["early", "heaters", "smart"], "alert_min_score": 60, "alert_window_s": 60,
-          # Top-volume source size, and a 1h price-change floor (-100 = off; unknown 1h change fails when the floor is on).
-          "top_vol_n": 3, "chg_h1_min": -100,
+          # A 1h price-change floor (-100 = off; unknown 1h change fails when the floor is on).
+          "chg_h1_min": -100,
           # Optional momentum gate (off): EMA fast>slow + price over slow EMA, and an RSI "do not chase" veto, on 15s candles.
           "ind_gate": False, "ind_candle_s": 15, "ind_ema_fast": 5, "ind_ema_slow": 13, "ind_rsi_len": 7, "ind_rsi_max": 80,
           # Gate mode: "trend" (EMA cross), "dip" (confirmed bounce after a deep dip) or "pullback" (small pullback in an uptrend).
           "ind_mode": "trend", "pb_min_pct": 3, "pb_max_pct": 7, "pb_bounce_pct": 1.5, "pb_hold_s": 30, "dip_drop_pct": 8, "dip_bounce_pct": 3, "dip_bounce_s": 60, "dip_window_min": 5}
-INT_KEYS = {"pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s", "watch_max", "top_vol_n", "alert_window_s", "alert_min_score"}
+INT_KEYS = {"pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
 NUM_KEYS = {"alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
             "ind_candle_s": (5, 300), "ind_ema_fast": (2, 50), "ind_ema_slow": (3, 100), "ind_rsi_len": (3, 50), "ind_rsi_max": (50, 100),
             "size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
             "cooldown_s": (0, 3600), "mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12),
             "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
-            "top_vol_n": (1, 50), "chg_h1_min": (-100, 1e6), "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
+            "chg_h1_min": (-100, 1e6), "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
             "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
 
 
-SOURCES = ("new", "stretch", "migrated", "smart", "trending", "whale", "volume", "liquidity", "social", "top_volume", "heaters", "early")
+# Scan sources shown as chips. "momentum" = big buys (whale) + 5m volume breakouts, which overlapped almost completely.
+ACTIVE_SOURCES = ("new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "early")
+# Removed sources (they almost never produced a candidate that passed): saved configs are migrated, not rejected.
+SOURCE_MIGRATE = {"whale": "momentum", "volume": "momentum", "liquidity": None, "social": None, "top_volume": None}
+SOURCES = ACTIVE_SOURCES
+REMOVED_PRESETS = ("hall_of_fame", "librarian")   # needed the removed top_volume / social sources
 # Words in the search prompt -> scan source. First match order is kept; no network or AI needed.
 PROMPT_WORDS = (
     (("social", "socials", "twitter", "telegram", "website", "community"), "social"),
@@ -137,18 +118,24 @@ PROMPT_WORDS = (
 )
 
 
+def prompt_found(text: str) -> list[str]:
+    """Raw keyword groups found in a search prompt (includes social/whale/volume/liquidity, used to rank the watchlist)."""
+    import re
+    low = " " + re.sub(r"[^a-z0-9 ]+", " ", (text or "").lower()) + " "
+    return [src for words, src in PROMPT_WORDS
+            if any((" " + w + " " in low) or (w == "migrat" and "migrat" in low) for w in words)]
+
+
 def parse_prompt(text: str) -> dict:
     """Turn a short search prompt ('socials, whale buys, volume breakout') into config changes.
     Returns {} when nothing is recognised. Mentioning socials also turns on 'Require socials'."""
-    import re
-    low = " " + re.sub(r"[^a-z0-9 ]+", " ", (text or "").lower()) + " "
-    found = []
-    for words, src in PROMPT_WORDS:
-        if any((" " + w + " " in low) or (w == "migrat" and "migrat" in low) for w in words):
-            found.append(src)
+    found = prompt_found(text)
     if not found:
         return {}
-    out = {"sources": found}
+    out = {}
+    srcs = [x for x in dict.fromkeys(SOURCE_MIGRATE.get(f, f) if f in SOURCE_MIGRATE else f for f in found) if x]
+    if srcs:
+        out["sources"] = srcs
     if "social" in found:
         out["require_socials"] = True
     return out
@@ -250,15 +237,6 @@ def volume_breakout_mints(tokens: dict) -> list[str]:
     return [m for m, _ in sorted(hits, key=lambda x: -x[1])]
 
 
-def top_volume_mints(tokens: dict, n: int = 3) -> list[str]:
-    """The n tokens with the highest 24h volume among everything the feed has seen (biggest first).
-    Whether each is also green on 1h is decided by the 'Min 1h change' market filter."""
-    ranked = [(m, t["vol_h24"]) for m, t in tokens.items()
-              if t.get("vol_h24") and t.get("source") != "sample"]
-    ranked.sort(key=lambda x: -x[1])
-    return [m for m, _ in ranked[:max(1, int(n or 3))]]
-
-
 def liquidity_inflow_mints(tokens: dict, now: float | None = None) -> list[str]:
     """Liquidity grew >= LIQ_INFLOW_PCT across the recorded history (needs >=2 readings over >=LIQ_INFLOW_MIN_S)."""
     now = time.time() if now is None else now
@@ -297,6 +275,8 @@ def usd_scale(sol_usd) -> float:
     """Pump.fun coins graduate at a fixed SOL size, so their USD market cap, liquidity and volume shrink with the SOL price.
     Below SOL_REF the USD limits shrink with it (never below 25%); above it they stay as set."""
     try:
+        if not sol_usd or float(sol_usd) <= 0:
+            return 1.0   # price not loaded yet: leave the limits as set
         return max(0.25, min(1.0, float(sol_usd) / SOL_REF_USD))
     except (TypeError, ValueError):
         return 1.0
@@ -314,6 +294,8 @@ def default_cfg(preset: str = DEFAULT_PRESET) -> dict:
 
 
 def sanitize(cfg: dict) -> dict:
+    if cfg.get("preset") in REMOVED_PRESETS:   # saved config on a removed preset: back to the default preset's settings
+        cfg = {"preset": DEFAULT_PRESET}
     out = default_cfg(cfg.get("preset") if cfg.get("preset") in PRESETS else DEFAULT_PRESET)
     for k, v in cfg.items():
         if k in NUM_KEYS:
@@ -331,7 +313,7 @@ def sanitize(cfg: dict) -> dict:
         elif k == "prompt":
             out[k] = str(v or "")[:200]
         elif k == "sources":
-            s = [x for x in dict.fromkeys(v or []) if x in SOURCES]
+            s = [x for x in dict.fromkeys(SOURCE_MIGRATE[y] if y in SOURCE_MIGRATE else y for y in (v or [])) if x in SOURCES]
             out[k] = s or ([] if cfg.get("alert_mode") else ["new"])  # Trade on alerts may run with no scan sources
         elif k == "alert_sources":
             out[k] = [x for x in dict.fromkeys(v or []) if x in ALERT_SRCS]
@@ -518,11 +500,8 @@ ZERO_HINT = {
     "new": "no fresh launches in the list yet", "stretch": "no tokens near graduation",
     "migrated": "no recent migrations", "trending": "trending list is empty",
     "smart": "no smart-wallet signals (needs Helius key + tracked wallets)",
-    "whale": "no big buys seen (exact buys need the PumpPortal trade stream; otherwise estimated from 5m data)",
-    "volume": "no 5m volume spikes right now",
-    "liquidity": "no liquidity growth yet (needs a minute or more of history)",
-    "social": "no tokens with socials found",
-    "top_volume": "no tokens with 24h volume data yet",
+    "momentum": "no big buys or 5m volume spikes right now",
+    "heaters": "no heating tokens (needs 5m volume 1.5x the 1h pace)", "early": "no young coins with real traction yet",
 }
 
 
@@ -805,16 +784,8 @@ class AgentEngine:
             if src == "smart":
                 mints = tr.window_mints() if tr else [m for m, t in self.feed.tokens.items()
                                                       if t.get("smart_last_ts") or t.get("smart")]
-            elif src == "social":
-                mints = social_mints(self.feed.tokens)[:40]
-            elif src == "whale":
-                mints = whale_mints(self.feed.tokens)[:40]
-            elif src == "volume":
-                mints = volume_breakout_mints(self.feed.tokens)[:40]
-            elif src == "liquidity":
-                mints = liquidity_inflow_mints(self.feed.tokens)[:40]
-            elif src == "top_volume":
-                mints = top_volume_mints(self.feed.tokens, cfg.get("top_vol_n", 3))
+            elif src == "momentum":
+                mints = list(dict.fromkeys(whale_mints(self.feed.tokens)[:40] + volume_breakout_mints(self.feed.tokens)[:40]))[:60]
             elif src == "heaters":
                 mints = rank_heaters(self.feed.tokens)[:40]
             elif src == "early":
@@ -874,7 +845,7 @@ class AgentEngine:
             wl.clear()
             return
         prompt = cfg.get("prompt") or ""
-        psrc = set(parse_prompt(prompt).get("sources") or [])
+        psrc = set(prompt_found(prompt))
         terms = prompt_terms(prompt)
         sig = compute_signals(self.feed.tokens, now) if psrc else {}
         pool: dict[str, tuple] = {}
@@ -1185,13 +1156,16 @@ class AgentEngine:
         if last and now - (last["last_entry"] or 0) < cfg["cooldown_s"]:
             return
         deployed = sum(p["cost_sol"] for p in open_now)
-        if deployed + cfg["size"] > cfg["budget_sol"] + 1e-9:
-            return
+        # Entry size: the preset size, shrunk to what the paper balance and the strategy budget still allow (a small
+        # balance like 1 SOL keeps trading with smaller bets), but never under half the preset size.
+        want = float(cfg["size"])
         bal = float(self.store.user(uid).get("balance_sol") or 0)
-        if bal < cfg["size"] + 0.001 and any(c["pass"] for c in cands):
-            if now - self._bal_log.get(uid, 0) > 60:
+        room = min(bal - 0.003, cfg["budget_sol"] - deployed)
+        size = want if room >= want else (round(room, 4) if room >= max(0.02, want * 0.5) else None)
+        if size is None:
+            if bal - 0.003 < max(0.02, want * 0.5) and any(c["pass"] for c in cands) and now - self._bal_log.get(uid, 0) > 60:
                 self._bal_log[uid] = now
-                self.log(uid, "skip", f"Not enough paper SOL: {bal:.3f} < {cfg['size']:g} — tap Get SOL (top right) or Top up in Agent")
+                self.log(uid, "skip", f"Not enough paper SOL: {bal:.3f} < {want:g} - tap Get SOL (top right) or Top up in Agent")
             return
         for c in cands:
             if not c["pass"]:
@@ -1251,7 +1225,7 @@ class AgentEngine:
             self.store.agent_seen(uid, m)
             self._watch.pop((uid, m), None)
             try:
-                r = self.store.buy(uid, tok, cfg["size"], float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd, source="agent")
+                r = self.store.buy(uid, tok, size, float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd, source="agent")
             except TradeError as e:
                 self.log(uid, "skip", f"Skipped {c['symbol']}: {e}")
                 continue

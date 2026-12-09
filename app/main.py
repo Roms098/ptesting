@@ -350,8 +350,8 @@ async def alerts_hitrate(cu=Depends(current_user)):
 
 
 @app.get("/api/alerts/feed")
-async def alerts_feed(src: str = "all", sort: str = "new", cu=Depends(current_user)):
-    return alerts.feed_view(src if src in ("early", "heaters", "smart") else "all", "best" if sort == "best" else "new")
+async def alerts_feed(src: str = "all", sort: str = "new", dropped: int = 0, cu=Depends(current_user)):
+    return alerts.feed_view(src if src in ("early", "heaters", "smart") else "all", "best" if sort == "best" else "new", show_dropped=bool(dropped))
 
 
 def _coin_mint(mint: str) -> str:

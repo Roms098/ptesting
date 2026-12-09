@@ -64,3 +64,24 @@ def test_low_balance_logs_one_clear_line():
             assert store.positions(3), eng.logs(3)
             store.db.close()
     asyncio.run(run())
+
+
+def test_entry_size_shrinks_to_small_balance():
+    async def run():
+        for bal, size, expect in ((1.0, 0.3, 0.3), (0.2, 0.3, 0.197), (0.1, 0.3, None)):
+            with tempfile.TemporaryDirectory() as d:
+                store, feed = Store(os.path.join(d, "t.db")), ta.FakeFeed()
+                store.user(4)
+                store.db.execute("UPDATE users SET balance_sol=? WHERE id=4", (bal,)); store.db.commit()
+                eng = AgentEngine(store, feed)
+                eng.rugs._cache[ta.MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
+                eng.save_cfg(4, {**ta.EARLY, "confirm_s": 0, "size": size})
+                eng.set_running(4, True)
+                await eng.tick()
+                pos = store.positions(4)
+                if expect is None:
+                    assert not pos and any("Not enough paper SOL" in l["msg"] for l in eng.logs(4))
+                else:
+                    assert len(pos) == 1 and abs(pos[0]["cost_sol"] - expect) < 0.01, (bal, pos and pos[0]["cost_sol"], eng.logs(4))
+                store.db.close()
+    asyncio.run(run())

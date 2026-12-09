@@ -207,9 +207,9 @@ def test_new_search_nodes():
     assert whale_mints(toks, now) == ["W"]
     assert volume_breakout_mints(toks) == ["V"]
     assert liquidity_inflow_mints(toks, now) == ["L"]
-    assert sanitize({"sources": ["whale", "bogus", "whale", "volume"]})["sources"] == ["whale", "volume"]
+    assert sanitize({"sources": ["whale", "bogus", "whale", "volume"]})["sources"] == ["momentum"]
     assert sanitize({"sources": ["bogus"]})["sources"] == ["new"]
-    assert set(SOURCES) >= {"trending", "whale", "volume", "liquidity"}
+    assert set(SOURCES) >= {"trending", "momentum"}
 
 
 def test_agent_scans_whale_source():
@@ -221,7 +221,7 @@ def test_agent_scans_whale_source():
             uid = 9
             store.user(uid)
             eng = AgentEngine(store, feed)
-            eng.save_cfg(uid, {**EARLY, "sources": ["whale"]})
+            eng.save_cfg(uid, {**EARLY, "sources": ["momentum"]})
             assert [c["mint"] for c in eng.candidates(uid)] == [MINT]
             eng.save_cfg(uid, {"sources": ["new"]})
             assert eng.candidates(uid) == []
@@ -232,7 +232,7 @@ def test_agent_scans_whale_source():
 def test_search_prompt_sets_sources():
     from app.agent import parse_prompt, social_mints
     r = parse_prompt("Socials, whale buys and volume breakout")
-    assert r["sources"] == ["social", "whale", "volume"] and r["require_socials"] is True
+    assert r["sources"] == ["momentum"] and r["require_socials"] is True
     assert parse_prompt("hello") == {}
     assert parse_prompt("dex migration")["sources"] == ["migrated"]
     assert social_mints({"A": {"twitter": "x", "created_ms": 1}, "B": {}, "C": {"telegram": "t", "created_ms": 5}}) == ["C", "A"]
@@ -241,7 +241,7 @@ def test_search_prompt_sets_sources():
         eng = AgentEngine(store, FakeFeed())
         store.user(5)
         cfg = eng.save_cfg(5, {"prompt": "socials, whale"})
-        assert cfg["sources"] == ["social", "whale"] and cfg["require_socials"] is True
+        assert cfg["sources"] == ["momentum"] and cfg["require_socials"] is True
         cfg = eng.save_cfg(5, {**cfg, "sources": ["new"]})   # prompt unchanged: manual chips win
         assert cfg["sources"] == ["new"]
         store.db.close()
@@ -288,13 +288,13 @@ def test_calm_balanced_aggressive_presets():
     assert PRESETS["calm"]["sources"] == ["migrated"] and PRESETS["calm"]["size"] < PRESETS["aggressive"]["size"]
     assert PRESETS["calm"]["sl"] == PRESETS["balanced"]["sl"] == 8 and PRESETS["calm"]["sl"] < PRESETS["aggressive"]["sl"]
     assert PRESETS["calm"]["tp1"] == PRESETS["balanced"]["tp1"] == 15 and PRESETS["calm"]["tp1_sell"] == PRESETS["balanced"]["tp1_sell"] == 100
-    assert "volume" in PRESETS["aggressive"]["sources"]
+    assert "momentum" in PRESETS["aggressive"]["sources"]
 
 
 def test_per_source_logs_and_stats():
     from app.agent import scan_summary
-    txt = scan_summary({"new": {"found": 5, "pass": 2}}, ["new", "whale"])
-    assert "new 5 found/2 pass" in txt and "whale 0 (" in txt
+    txt = scan_summary({"new": {"found": 5, "pass": 2}}, ["new", "momentum"])
+    assert "new 5 found/2 pass" in txt and "momentum 0 (" in txt
 
     async def run():
         with tempfile.TemporaryDirectory() as d:

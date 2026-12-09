@@ -111,11 +111,11 @@ def test_review_posts_only_when_notable_and_not_repeated():
         st.user(1)
         eng = AgentEngine(st, f)
         ch = DeskChat(st, f, eng)
-        eng.save_cfg(1, {"preset": "aggressive", "sources": ["new", "whale"]})
+        eng.save_cfg(1, {"preset": "aggressive", "sources": ["new", "momentum"]})
         assert ch.post_review(1) == []                       # agent stopped: silent
         eng.set_running(1, True)
-        eng._src_counts[1] = {"new": {"found": 2, "pass": 0}, "whale": {"found": 0, "pass": 0}}
+        eng._src_counts[1] = {"new": {"found": 2, "pass": 0}, "momentum": {"found": 0, "pass": 0}}
         out = ch.post_review(1)
-        assert out and out[0]["who"] == "atlas" and "whale is silent" in out[0]["text"]
+        assert out and out[0]["who"] == "atlas" and "momentum is silent" in out[0]["text"]
         assert ch.post_review(1) == []                       # identical review is not repeated
         st.db.close()

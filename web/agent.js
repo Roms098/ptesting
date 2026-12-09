@@ -2,8 +2,9 @@
 (function () {
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
-  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", hall_of_fame: "Hall of Fame", librarian: "Quiet Librarian", alert: "⚡ Alert" };
-  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
+  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert" };
+  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
+  var SCAN_SRC = ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "early"];   // chips (alert:* rows are not scan sources)
   var ALERT_SRC = { early: "💎 Early", heaters: "🔥 Heaters", smart: "🧠 Smart" };
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -88,7 +89,7 @@
       '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>";
   }
 
-  var feedD = null, feedAt = 0, feedKey = "", feedSrc = "all", feedSort = "new", hitView = "feed";
+  var feedD = null, feedAt = 0, feedKey = "", feedSrc = "all", feedSort = "new", feedDrop = 0, hitView = "feed";
   var hit = null, hitAt = 0, hitWin = "24h", hitSrc = "all", hitMin = 0, hitSort = "new", hitOpen = {};
   function usd(v) {
     v = Number(v); if (!v) return "$?";
@@ -136,10 +137,10 @@
     return '<span class="al-pill' + (m >= 2 ? " hot" : "") + '">' + icon + " " + m.toFixed(1) + "x</span>";
   }
   function loadFeed() {
-    var key = feedSrc + "|" + feedSort;
+    var key = feedSrc + "|" + feedSort + "|" + feedDrop;
     if (key === feedKey && Date.now() - feedAt < 30000) return;
     feedKey = key; feedAt = Date.now();
-    api("/api/alerts/feed?src=" + feedSrc + "&sort=" + feedSort).then(function (d) { feedD = d; if (tab === "hitrate" && hitView === "feed") render(false); }).catch(function () {});
+    api("/api/alerts/feed?src=" + feedSrc + "&sort=" + feedSort + "&dropped=" + feedDrop).then(function (d) { feedD = d; if (tab === "hitrate" && hitView === "feed") render(false); }).catch(function () {});
   }
   function renderFeed() {
     loadFeed();
@@ -151,11 +152,12 @@
       "<span>💎 Early <b>" + pct(st.early_pct) + "</b></span><span>⚡ Regular <b>" + pct(st.reg_pct) + "</b></span>" +
       '<span class="al-top"' + (st.top_mint ? ' data-open="' + esc(st.top_mint) + '"' : "") + ">Top alert <b>" + (st.top_symbol ? esc(st.top_symbol) + " " + st.top_mult.toFixed(1) + "x" : "–") + "</b></span></div>";
     var filt = '<div class="hr-filters"><div class="hr-win">' + chips("data-feedsrc", feedSrc, [["all", "All"], ["early", "💎 Early"], ["heaters", "🔥 Heaters"], ["smart", "🧠 Smart"]]) + "</div>" +
-      '<div class="hr-win">' + chips("data-feedsort", feedSort, [["new", "Newest"], ["best", "Best"]]) + "</div></div>";
+      '<div class="hr-win">' + chips("data-feedsort", feedSort, [["new", "Newest"], ["best", "Best"]]) + "</div>" +
+      '<div class="hr-win"><button type="button" data-feeddrop="' + (feedDrop ? 0 : 1) + '" class="' + (feedDrop ? "on" : "") + '">Show dropped' + (!feedDrop && feedD.hidden_dropped ? " (" + feedD.hidden_dropped + ")" : "") + "</button></div></div>";
     var rows = feedD.rows.map(function (r) {
       var ages = (r.early_ts ? "💎 " + ago(r.early_ts).replace(" ago", "") : "") + (r.early_ts && r.reg_ts ? " " : "") + (r.reg_ts ? "⚡ " + ago(r.reg_ts).replace(" ago", "") : "");
       return '<div class="al-row" data-open="' + esc(r.mint) + '" role="link" tabindex="0">' +
-        '<div class="al-tok"><b>' + esc(r.symbol) + (r.rug ? ' <span class="hr-rug">rug</span>' : "") + "</b><span>" + usd(r.mc) + "</span><small>" + ages + "</small></div>" +
+        '<div class="al-tok"><b>' + esc(r.symbol) + (r.rug ? ' <span class="hr-rug">rug</span>' : "") + (r.state === "dropped" ? ' <span class="hr-rug" title="' + esc(r.drop_reason || "") + '">Dropped (dead)</span>' : r.state === "recovering" ? ' <span style="color:#4ade80;font-size:10px;font-weight:700">Recovering ↗</span>' : "") + "</b><span>" + usd(r.mc) + "</span><small>" + ages + "</small></div>" +
         '<div class="al-vol">' + (r.vol == null ? "–" : usd(r.vol)) + "</div>" +
         '<div class="al-pk">' + pill("💎", r.early_mult) + pill("⚡", r.reg_mult) + "</div>" +
         '<div class="al-ch">' + spark(r.pts) + "</div></div>";
@@ -291,9 +293,7 @@
     calm: "Just-migrated tokens, small size, -8% stop, +15% take profit",
     balanced: "Final stretch + migrated, -8% stop, +15% take profit",
     aggressive: "More sources, bigger size, $ take-profit + re-entry",
-    hall_of_fame: "Top 3 by 24h volume with positive 1h change, -20% stop, half off at +30%, rest at +60%, long hold",
     alert: "Buys right when a 💎 Early / 🔥 Heaters / 🧠 Smart alert fires. 0.1 SOL, -30% stop, half off at 2x, rest at 3x, 25% trail, 60m hold",
-    librarian: "One bet on socials + $100k+ liquidity, AI checks the buzz, -15% stop, no take profit, long hold"
   };
   function alertCard(c) {
     var chips = Object.keys(ALERT_SRC).map(function (k) {
@@ -330,7 +330,7 @@
     ].map(function (r) { return "<div><span>" + r[0] + "</span><b>" + esc(r[1]) + "</b></div>"; }).join("");
     return '<div class="ag-card"><h3>Choose a preset</h3><div class="ag-chipsel">' + chips + "</div>" +
       '<p class="ag-muted" style="margin:10px 0 0">' + esc(PRESET_INFO[c.preset] || "") + "</p>" +
-      '<h3 style="margin-top:12px">Scan source</h3><div class="ag-chipsel">' + Object.keys(SRC_NAMES).map(function (k) {
+      '<h3 style="margin-top:12px">Scan source</h3><div class="ag-chipsel">' + SCAN_SRC.map(function (k) {
         return '<button type="button" data-agsrc="' + k + '" class="' + ((c.sources || []).indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
       }).join("") + '</div><small class="ag-muted">Tap to add or remove. Choosing a preset again resets these.</small></div>' + alertCard(c) +
       '<div class="ag-card"><div class="ag-sum" style="grid-template-columns:1fr">' + rows + "</div></div>" +
@@ -340,10 +340,10 @@
     var c = draft;
     var prompt = '<div class="ag-card"><h3>Coin scanner</h3><textarea class="ag-prompt" data-p="prompt" rows="2" maxlength="200" ' +
       'placeholder="e.g. dog, pepe, socials, whale buys, volume breakout">' + esc(c.prompt || "") + '</textarea>' +
-      '<small class="ag-muted">Type what to scan for. Source words (socials, whale, volume, liquidity, trending, new, final, migrated, smart) pick the scan sources, other words (like dog or pepe) match coin names. Press Save to apply.</small></div>';
+      '<small class="ag-muted">Type what to scan for. Source words (trending, new, final, migrated, smart; whale or volume = Momentum) pick the scan sources, "socials" turns on Require socials, other words (like dog or pepe) match coin names. Applies when you press Save at the bottom.</small></div>';
     var presets = '<div class="ag-card"><h3>Preset</h3><div class="ag-chipsel">' + Object.keys(PRESET_NAMES).map(function (k) {
       return '<button type="button" data-agpreset="' + k + '" class="' + (c.preset === k ? "on" : "") + '">' + PRESET_NAMES[k] + "</button>";
-    }).join("") + '</div><h3 style="margin-top:10px">Scan source</h3><div class="ag-chipsel">' + Object.keys(SRC_NAMES).map(function (k) {
+    }).join("") + '</div><h3 style="margin-top:10px">Scan source</h3><div class="ag-chipsel">' + SCAN_SRC.map(function (k) {
       return '<button type="button" data-agsrc="' + k + '" class="' + (c.sources.indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
     }).join("") + "</div></div>" + alertCard(c);
     var entries = '<div class="ag-card"><h3>Entries &amp; exits</h3><div class="ag-fields">' +
@@ -361,7 +361,7 @@
       field("mc_min", "Min MC ($)", "0 = off") + field("mc_max", "Max MC ($)", "0 = off") +
       field("liq_min", "Min liquidity ($)", "0 = off") + field("min_holders", "Min holders", "0 = off", "1") +
       field("min_vol_m5", "Min 5m volume ($)", "0 = off") + field("min_buy_ratio", "Min buy ratio 5m (%)", "buys/(buys+sells)") +
-      field("chg_h1_min", "Min 1h change %", "-100 = off") + field("top_vol_n", "Top N by 24h volume", "Top 24h volume source", "1") + field("chg_m5_min", "Min 5m change %") + field("chg_m5_max", "Max 5m change %") +
+      field("chg_h1_min", "Min 1h change %", "-100 = off") + field("chg_m5_min", "Min 5m change %") + field("chg_m5_max", "Max 5m change %") +
       field("min_age_s", "Min age (sec)", "0 = off", "1") + field("max_age_min", "Max age (min)", "0 = off", "1") + "</div></details>";
     var sf = '<details class="ag-card"><summary>Safety</summary><div class="ag-fields">' +
       field("max_top10", "Max top 10 %", "unknown = not checked") + field("max_dev", "Max dev %", "unknown = not checked") +
@@ -385,7 +385,7 @@
       field("budget_sol", "Strategy budget (SOL)", "max deployed") + field("day_loss_pct", "Daily loss limit (%)", "of budget, then Stop") + field("pause_losses", "Pause after N losses", "in a row; Start or next day", "1") + "</div></details>";
     if (!ADVANCED) return presetOnly(c);
     return prompt + presets + summary(c) + entries + mf + sf + mg + rl +
-      '<div class="ag-actions"><button type="button" data-ag="adv">Presets only</button><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
+      '<p class="ag-muted" style="margin:6px 2px">Everything here applies when you press Save. Preset-only view and the Trade on alerts card save instantly.</p><div class="ag-actions"><button type="button" data-ag="adv">Presets only</button><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
   }
 
   function saveDraft() {
@@ -396,12 +396,13 @@
 
   document.addEventListener("click", function (e) {
     if (!root || !root.contains(e.target)) return;
-    var af = e.target.closest("[data-hitview],[data-feedsrc],[data-feedsort]");
+    var af = e.target.closest("[data-hitview],[data-feedsrc],[data-feedsort],[data-feeddrop]");
     if (af) {
       var q = af.dataset;
       if (q.hitview) hitView = q.hitview;
       if (q.feedsrc) { feedSrc = q.feedsrc; feedD = null; }
       if (q.feedsort) { feedSort = q.feedsort; feedD = null; }
+      if (q.feeddrop != null) { feedDrop = Number(q.feeddrop); feedD = null; }
       render(false); return;
     }
     var hf = e.target.closest("[data-hitwin],[data-hitsrc],[data-hitmin],[data-hitsort],[data-hitdetail]");
