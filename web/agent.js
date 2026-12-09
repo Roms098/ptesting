@@ -120,7 +120,7 @@
     var rings = Object.keys(hit.sources).map(function (k) {
       var s = hit.sources[k], w = s[hitWin] || {}, v = w.x2 == null ? 0 : w.x2;
       return '<div class="hr-ring-card"><div class="hr-ring" style="--p:' + v + '"><b>' + (w.x2 == null ? "–" : Math.round(w.x2) + "%") + '</b></div>' +
-        '<span>' + esc(s.label) + '</span><small>' + (w.n || 0) + (w.n === 1 ? ' alert' : ' alerts') + ' · 2x+'</small></div>';
+        '<span>' + esc(s.label) + '</span><small>' + (w.n || 0) + (w.n === 1 ? ' alert' : ' alerts') + ' · 2x+</small></div>';
     }).join("");
     var cols = ["x1.5", "x2", "x5", "x10"];
     var tbl = '<table class="hr-tbl"><thead><tr><th>Source</th><th>Alerts</th><th>1.5x</th><th>2x</th><th>5x</th><th>10x</th><th>Median peak</th><th>Rugged</th></tr></thead><tbody>' +
