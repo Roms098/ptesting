@@ -1065,3 +1065,11 @@ body.real-mode #pfStats { display: none; }
 .smartw .sw-w { flex-wrap: nowrap; } .smartw .sw-id { flex: 1 1 auto; } .smartw .sw-weak { align-self: flex-start; margin-top: 2px; }
 .smartw label.sw-tg { flex-direction: row; flex: none; font-size: 12px; } .smartw .sw-tg input { width: auto; margin: 0; }
 .smartw .sw-acts label.sw-tg { white-space: nowrap; width: auto; flex: none; gap: 6px; } .smartw .sw-acts .sw-tg input { width: 16px; height: 16px; padding: 0; flex: none; }
+
+/* Desk / GeckoTerminal chart switch */
+.cd-bar-r { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.cd-embed { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #090c12; height: 380px; }
+.cd-embed iframe { width: 100%; height: 100%; border: 0; }
+.cd-note { margin: 2px 0 6px; font-size: 11px; color: #f5c451; }
+.cd-alertchip { display: inline-block; margin: 0 0 6px; padding: 2px 8px; border: 1px dashed #f5c451; border-radius: 99px; font-size: 11px; color: #f5c451; }
+#cdChart[hidden], #cdEmbed[hidden], .cd-note[hidden], .cd-alertchip[hidden] { display: none; }

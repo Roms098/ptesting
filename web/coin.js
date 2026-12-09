@@ -16,7 +16,11 @@
   function pct(v, d) { return v == null || !isFinite(v) ? "—" : Number(v).toFixed(d == null ? 1 : d) + "%"; }
 
   // ---------------------------------------------------------------- chart (live + interactive)
-  var view = { count: 80, right: null, touch: false };   // right = index of the rightmost visible candle; null = follow latest
+  var view = { count: 80, right: null, touch: false };
+  // Desk vs GeckoTerminal chart switch
+  var PREF_KEY = "ddp_chart_src";
+  function pref() { try { return localStorage.getItem(PREF_KEY) === "gt" ? "gt" : "desk"; } catch (e) { return "desk"; } }
+  var viewSrc = pref(), autoWhy = "", loadStart = 0, lastOk = 0, chErr = false, loaded = false, autoOff = false;
   var gestures = [];
   function allCandles() { return (ch && ch.candles) || []; }
   function liveMc() {
@@ -45,7 +49,7 @@
     var box = $("cdChart"); if (!box) return;
     var body = $("tradeBody");
     var cs = series();
-    if (body) body.classList.toggle("has-cd", cs.length > 0);
+    if (body) body.classList.toggle("has-cd", viewSrc === "gt" || cs.length > 0);
     if (!cs.length) { box.innerHTML = '<div class="cd-empty">' + (ch ? "No candle data yet" : "Loading chart…") + "</div>"; geo = null; return; }
     var W = box.clientWidth || 320, H = 280, PR = 58, PT = 10, PB = 18, VH = 46, dpr = window.devicePixelRatio || 1;
     var cv = box.querySelector("canvas");
@@ -279,8 +283,86 @@
     var m = mint;
     api(url).then(function (d) { if (m === mint) { set(d); } }).catch(function (e) { console.warn("coin " + kind, e && e.message); }).then(function () { busy[kind] = 0; });
   }
-  function loadChart() { load("ch", "/api/coin/" + mint + "/chart?tf=" + tf, function (d) { ch = d; drawChart(); renderVol(); }); }
-  function loadOv() { load("ov", "/api/coin/" + mint, function (d) { ov = d; fillHeader(d); renderMetrics(); renderClusters(); renderHolders(); if (ch && !ch.alert) { ch.alert = d.alert; } }); }
+  function loadChart() {
+    if (viewSrc === "gt") return;   // no Desk polling while GeckoTerminal is shown
+    if (busy.ch) return;
+    busy.ch = 1;
+    var m = mint;
+    api("/api/coin/" + mint + "/chart?tf=" + tf).then(function (d) {
+      if (m !== mint) return;
+      chErr = false; loaded = true;
+      if (d && d.candles && d.candles.length) lastOk = Date.now();
+      ch = d; drawChart(); renderVol(); checkAuto();
+    }).catch(function (e) { if (m === mint) { chErr = true; checkAuto(); } })
+      .then(function () { busy.ch = 0; });
+  }
+  function poolOf() {
+    var t = (DD().state || {}).token || {};
+    return { pool: String(t.pool || "").replace(/^solana_/, ""), ds: t.ds_pair || "" };
+  }
+  function embedSrc() {
+    var p = poolOf();
+    if (p.pool) return "https://www.geckoterminal.com/solana/pools/" + encodeURIComponent(p.pool) + "?embed=1&info=0&swaps=0&grayscale=0&light_chart=0";
+    if (p.ds) return "https://dexscreener.com/solana/" + encodeURIComponent(p.ds) + "?embed=1&theme=dark&info=0";
+    return "";
+  }
+  function srcBar() {
+    var el = $("cdSrc"); if (!el) return;
+    el.innerHTML = [["desk", "Desk"], ["gt", "GeckoTerminal"]].map(function (o) {
+      return '<button type="button" data-cdsrc="' + o[0] + '" class="' + (viewSrc === o[0] ? "on" : "") + '">' + o[1] + "</button>";
+    }).join("");
+    var tfEl = $("cdTf"); if (tfEl) tfEl.hidden = viewSrc === "gt";
+  }
+  function alertChip() {
+    var el = $("cdAlertChip"); if (!el) return;
+    var al = (ch && ch.alert) || (ov && ov.alert);
+    if (viewSrc === "gt" && al && al.mc) { el.hidden = false; el.textContent = al.label + " alerted " + usd(al.mc); }
+    else el.hidden = true;
+  }
+  function applySrc() {
+    var desk = $("cdChart"), emb = $("cdEmbed"), fr = $("cdEmbedFrame"), body = $("tradeBody");
+    srcBar();
+    if (viewSrc === "gt") {
+      if (desk) desk.hidden = true;
+      var src = embedSrc();
+      if (emb) emb.hidden = !src;
+      if (fr && src && fr.dataset.src !== src) { fr.dataset.src = src; fr.src = src; }
+      if (body) body.classList.add("has-cd");   // hide the old embedded chart lower on the page
+    } else {
+      if (desk) desk.hidden = false;
+      if (emb) emb.hidden = true;
+    }
+    renderNote();
+    alertChip();
+  }
+  function renderNote() {
+    var el = $("cdNote");
+    if (!el) {
+      var box = document.querySelector(".cd-chartbox"); if (!box) return;
+      el = document.createElement("p"); el.id = "cdNote"; el.className = "cd-note";
+      box.insertBefore(el, $("cdChart"));
+    }
+    if (viewSrc === "gt" && autoWhy) { el.hidden = false; el.textContent = "Live chart unavailable, showing GeckoTerminal"; }
+    else el.hidden = true;
+  }
+  function setSrc(src, why, remember) {
+    viewSrc = src; autoWhy = why || "";
+    if (remember) autoOff = src === "desk";   // user picked Desk: don't auto-switch again on this token
+ { try { localStorage.setItem(PREF_KEY, src); } catch (e) {} }
+    applySrc();
+    if (src === "desk") { loadStart = Date.now(); lastOk = 0; chErr = false; loaded = false; loadChart(); drawChart(); }
+  }
+  function checkAuto() {
+    if (viewSrc !== "desk" || autoOff) return;
+    if (!embedSrc()) return;   // nothing to fall back to
+    var n = allCandles().length, now = Date.now();
+    // once loaded: request failed with nothing to show, or fewer than 3 candles
+    if (chErr && !n) return setSrc("gt", "error");
+    if (loaded && n < 3) return setSrc("gt", "few");
+    // candles failing for >15s (never loaded, or last good load >15s ago and the latest request failed)
+    if (loadStart && now - Math.max(loadStart, lastOk) > 15000 && (!loaded || chErr)) return setSrc("gt", "stale");
+  }
+  function loadOv() { load("ov", "/api/coin/" + mint, function (d) { ov = d; fillHeader(d); renderMetrics(); renderClusters(); renderHolders(); if (ch && !ch.alert) { ch.alert = d.alert; } alertChip(); }); }
   function loadTr() { load("tr", "/api/coin/" + mint + "/trades", function (d) { tr = d; renderActivity(); }); }
   function inTrade() { return (location.hash || "").indexOf("#trade/") === 0; }
   function stop() { timers.forEach(clearInterval); timers = []; }
@@ -294,14 +376,18 @@
     if (!m || String(m).indexOf("SAMPLE") === 0 || String(m).indexOf("PREVIEW") === 0) { $("tradeBody") && $("tradeBody").classList.remove("has-cd"); return; }
     if (m === mint) return;
     stop(); mint = m; ov = ch = tr = null; busy = {}; view.right = null; view.count = 80; gestures = [];
-    tfBar(); drawChart(); renderVol(); renderMetrics(); renderClusters(); renderActivity(); renderHolders();
+    viewSrc = pref(); autoWhy = ""; autoOff = false; loadStart = Date.now(); lastOk = 0; chErr = false; loaded = false;
+    tfBar(); applySrc(); drawChart(); renderVol(); renderMetrics(); renderClusters(); renderActivity(); renderHolders();
     loadChart(); loadOv(); loadTr();
     timers.push(setInterval(function () { if (!inTrade()) { stop(); mint = ""; return; } if (!document.hidden) loadTr(); }, 10000));
     timers.push(setInterval(function () { if (inTrade() && !document.hidden) loadChart(); }, 5000));   // server caches ~30s; between polls live MC moves the last candle
-    timers.push(setInterval(function () { if (inTrade() && !document.hidden) drawChart(); }, 2000));
+    timers.push(setInterval(function () { if (inTrade() && !document.hidden && viewSrc === "desk") drawChart(); }, 2000));
+    timers.push(setInterval(function () { if (inTrade() && !document.hidden) checkAuto(); }, 3000));
     timers.push(setInterval(function () { if (inTrade() && !document.hidden) loadOv(); }, 60000));
   }
   document.addEventListener("click", function (e) {
+    var sb = e.target.closest("[data-cdsrc]");
+    if (sb) { setSrc(sb.dataset.cdsrc, "", true); return; }
     var b = e.target.closest("[data-cdtf]");
     if (!b) return;
     tf = b.dataset.cdtf; ch = null; view.right = null; gestures = []; tfBar(); drawChart(); loadChart();
