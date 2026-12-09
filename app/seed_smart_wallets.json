@@ -91,6 +91,13 @@
       "source": "seed: Gembot leaderboard (rank unknown)",
       "quality": "medium",
       "stats": "rank unknown; neutral, to be learned"
+    },
+    {
+      "address": "HfN9JFxwS89fERT8of2dt1it6G3P2ia5sJc5J8GkwU5k",
+      "label": "Gembot leaderboard",
+      "source": "seed: Gembot leaderboard (rank unknown)",
+      "quality": "medium",
+      "stats": "rank unknown; neutral, to be learned"
     }
   ]
 }
