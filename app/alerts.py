@@ -1,0 +1,259 @@
+"""Alert hit-rate tracker (paper desk).
+
+Records the first time a mint shows up as a signal from a source (heaters, smart, agent_entry),
+one row per mint + source per 24h. A cheap background loop follows each alert's market cap for
+24h and records the peak, so the Hit rate view can show how often alerts ran 1.5x / 2x / 5x / 10x.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import statistics
+import time
+
+from .heaters import rank_heaters
+
+log = logging.getLogger("alerts")
+
+HEAT_ALERT_MIN = float(os.environ.get("HEAT_ALERT_MIN", "60"))
+TRACK_S = 24 * 3600
+FAST_AGE_S = 3600      # younger alerts are checked every ~60s
+FAST_EVERY_S = 60
+SLOW_EVERY_S = 300     # older ones every ~5 min
+LOOP_S = 30
+MAX_MINTS = 90         # at most 3 DexScreener calls (30 mints each) per pass
+RUG_RATIO = 0.10       # market cap down >90% from the alert
+RUG_LIQ = 1000.0        # or liquidity under $1K once we saw real liquidity
+SOURCES = ("heaters", "smart", "agent_entry")
+SRC_LABEL = {"heaters": "🔥 Heaters", "smart": "🧠 Smart", "agent_entry": "🤖 Agent entry"}
+SRC_ICON = {"heaters": "🔥", "smart": "🧠", "agent_entry": "🤖"}
+MULTS = (1.5, 2, 5, 10)
+
+
+def _f(v):
+    try:
+        v = float(v)
+        return v if v > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def fmt_usd(v) -> str:
+    v = _f(v)
+    if not v:
+        return "$?"
+    if v >= 1e9:
+        return f"${v / 1e9:.2f}B"
+    if v >= 1e6:
+        return f"${v / 1e6:.2f}M"
+    if v >= 1e3:
+        return f"${v / 1e3:.0f}K"
+    return f"${v:.0f}"
+
+
+def peak_mult(alert_mc, peak_mc) -> float | None:
+    a, p = _f(alert_mc), _f(peak_mc)
+    return round(p / a, 3) if a and p else None
+
+
+class AlertTracker:
+    def __init__(self, store, feed, engine=None, smart=None):
+        self.store, self.feed, self.engine, self.smart = store, feed, engine, smart
+        self._task = None
+        self._heat_seen: dict = {}
+        self.status = {"last_pass": 0, "checked": 0, "errors": 0}
+        with store.lock:
+            store.db.execute(
+                "CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY AUTOINCREMENT, mint TEXT NOT NULL, symbol TEXT, "
+                "source TEXT NOT NULL, alert_ts REAL NOT NULL, alert_mc REAL, alert_price REAL, alert_liq REAL, "
+                "peak_mc REAL, peak_ts REAL, last_mc REAL, last_check REAL, status TEXT DEFAULT 'tracking', "
+                "hit2x INTEGER DEFAULT 0)")
+            have = {r[1] for r in store.db.execute("PRAGMA table_info(alerts)")}
+            for col, typ in (("alert_buys", "INTEGER"), ("alert_sells", "INTEGER"), ("heat_score", "REAL"), ("t2x_ts", "REAL")):
+                if col not in have:
+                    store.db.execute(f"ALTER TABLE alerts ADD COLUMN {col} {typ}")
+            store.db.execute("CREATE INDEX IF NOT EXISTS alerts_mint_src ON alerts(mint, source, alert_ts)")
+            store.db.commit()
+
+    # ------------------------------------------------------------- record
+    def record(self, mint: str, source: str, symbol: str | None = None, mc=None, price=None, liq=None,
+               now: float | None = None) -> bool:
+        """Add an alert unless this mint+source already alerted in the last 24h."""
+        if not mint or source not in SOURCES:
+            return False
+        now = time.time() if now is None else now
+        t = self.feed.tokens.get(mint) or {}
+        if t.get("source") == "sample":
+            return False
+        mc = _f(mc) or _f(t.get("mc_usd"))
+        price = _f(price) or _f(t.get("price_usd"))
+        liq = _f(liq) or _f(t.get("liq_usd"))
+        symbol = (symbol or t.get("symbol") or mint[:6])
+        with self.store.lock:
+            dup = self.store.db.execute("SELECT 1 FROM alerts WHERE mint=? AND source=? AND alert_ts>=? LIMIT 1",
+                                        (mint, source, now - TRACK_S)).fetchone()
+            if dup:
+                return False
+            self.store.db.execute(
+                "INSERT INTO alerts(mint, symbol, source, alert_ts, alert_mc, alert_price, alert_liq, peak_mc, peak_ts, last_mc, status, "
+                "alert_buys, alert_sells, heat_score) VALUES(?,?,?,?,?,?,?,?,?,?,'tracking',?,?,?)",
+                (mint, symbol, source, now, mc, price, liq, mc, now, mc, t.get("buys_m5"), t.get("sells_m5"),
+                 (t.get("heat") or {}).get("score")))
+            self.store.db.commit()
+        return True
+
+    def scan_signals(self, now: float | None = None) -> int:
+        """Heaters (score >= HEAT_ALERT_MIN) and Smart buys from the desk's own lists."""
+        now = time.time() if now is None else now
+        live = {m: t for m, t in self.feed.tokens.items() if t.get("source") != "sample"}
+        n = 0
+        for m in rank_heaters(dict(live), self._heat_seen, now):
+            h = live[m].get("heat") or {}
+            if (h.get("score") or 0) >= HEAT_ALERT_MIN:
+                n += self.record(m, "heaters", now=now)
+        if self.smart:
+            try:
+                for x in self.smart.recent_buys(hours=1, now=now):
+                    if x["mint"] in live:
+                        n += self.record(x["mint"], "smart", now=now)
+            except Exception:  # noqa: BLE001
+                log.exception("smart scan")
+        return n
+
+    # ------------------------------------------------------------- tracking
+    def due(self, now: float) -> list[dict]:
+        with self.store.lock:
+            rows = [dict(r) for r in self.store.db.execute(
+                "SELECT * FROM alerts WHERE status='tracking' AND alert_ts>=? AND alert_ts<=? ORDER BY alert_ts DESC", (now - TRACK_S, now))]
+            self.store.db.execute("UPDATE alerts SET status='done' WHERE status='tracking' AND alert_ts<?", (now - TRACK_S,))
+            self.store.db.commit()
+        out = []
+        for r in rows:
+            every = FAST_EVERY_S if now - r["alert_ts"] < FAST_AGE_S else SLOW_EVERY_S
+            if not r["last_check"] or now - r["last_check"] >= every:
+                out.append(r)
+        return out
+
+    async def fetch(self, mints: list[str]) -> dict[str, dict]:
+        """Best DexScreener pair per mint -> {mc, price, liq}."""
+        best: dict[str, dict] = {}
+        for p in await self.feed.ds_tokens(mints[:MAX_MINTS]):
+            m = (p.get("baseToken") or {}).get("address")
+            if not m or (p.get("chainId") and p.get("chainId") != "solana"):
+                continue
+            liq = _f((p.get("liquidity") or {}).get("usd")) or 0.0
+            if m not in best or liq > best[m]["liq"]:
+                best[m] = {"mc": _f(p.get("marketCap")) or _f(p.get("fdv")), "price": _f(p.get("priceUsd")), "liq": liq}
+        return best
+
+    def apply(self, rows: list[dict], quotes: dict[str, dict], now: float) -> list[str]:
+        """Update peak/last/status; returns log lines for alerts that hit 2x for the first time."""
+        lines = []
+        with self.store.lock:
+            for r in rows:
+                q = quotes.get(r["mint"])
+                t = self.feed.tokens.get(r["mint"]) or {}
+                mc = (q or {}).get("mc") or (_f(t.get("mc_usd")) if not q else None)
+                px = (q or {}).get("price")
+                liq = (q or {}).get("liq")
+                # unknown token on DexScreener: scale the alert MC by the price change
+                if mc is None and px and r["alert_price"] and r["alert_mc"]:
+                    mc = r["alert_mc"] * px / r["alert_price"]
+                alert_mc = r["alert_mc"]
+                if not alert_mc and mc:  # alert had no MC: use the first one we see
+                    alert_mc = mc
+                peak = max(x for x in (r["peak_mc"], mc, alert_mc) if x is not None) if any(
+                    x is not None for x in (r["peak_mc"], mc, alert_mc)) else None
+                peak_ts = now if (peak and peak != r["peak_mc"]) else r["peak_ts"]
+                status = r["status"]
+                rugged = False
+                if mc and alert_mc and mc <= alert_mc * RUG_RATIO:
+                    rugged = True
+                # liquidity alone is not enough (pump.fun bonding-curve coins can list ~$0 pool liquidity on DexScreener)
+                if (q is not None and (liq or 0) < RUG_LIQ and (r["alert_liq"] or 0) >= 5000
+                        and mc and alert_mc and mc <= alert_mc * 0.5):
+                    rugged = True
+                if rugged:
+                    status = "rug"
+                hit2x = r["hit2x"]
+                mult = peak_mult(alert_mc, peak)
+                if mult and mult >= 2 and not hit2x:
+                    hit2x = 1
+                    lines.append(f"🎯 {r['symbol']} hit 2x since {SRC_LABEL.get(r['source'], r['source']).split(' ', 1)[-1]} alert "
+                                 f"({fmt_usd(alert_mc)} → {fmt_usd(peak)})")
+                t2x = r.get("t2x_ts")
+                if hit2x and not t2x:
+                    t2x = now  # first check that saw 2x (resolution = check interval)
+                self.store.db.execute(
+                    "UPDATE alerts SET alert_mc=?, last_mc=COALESCE(?, last_mc), peak_mc=?, peak_ts=?, last_check=?, status=?, hit2x=?, t2x_ts=? WHERE id=?",
+                    (alert_mc, mc, peak, peak_ts, now, status, hit2x, t2x, r["id"]))
+            self.store.db.commit()
+        return lines
+
+    def log_lines(self, lines: list[str]):
+        if not lines or not self.engine:
+            return
+        uids = set(self.engine.running_users())
+        if not uids:
+            with self.store.lock:
+                uids = {r[0] for r in self.store.db.execute("SELECT user_id FROM agent_cfg")}
+        for uid in uids:
+            for msg in lines:
+                self.engine.log(uid, "hit", msg)
+
+    async def step(self, now: float | None = None):
+        now = time.time() if now is None else now
+        with self.store.lock:  # repair liquidity-only rug flags where the market cap never dropped >50%
+            self.store.db.execute("UPDATE alerts SET status='tracking' WHERE status='rug' AND alert_mc>0 AND last_mc > alert_mc*0.5")
+            self.store.db.commit()
+        self.scan_signals(now)
+        rows = self.due(now)
+        mints = list(dict.fromkeys(r["mint"] for r in rows))[:MAX_MINTS]
+        rows = [r for r in rows if r["mint"] in mints]
+        quotes = await self.fetch(mints) if mints else {}
+        self.log_lines(self.apply(rows, quotes, now))
+        self.status.update(last_pass=int(now), checked=len(rows))
+
+    async def run(self):
+        await asyncio.sleep(20)
+        while True:
+            try:
+                await self.step()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                self.status["errors"] += 1
+                log.exception("alert tracker")
+            await asyncio.sleep(LOOP_S)
+
+    def start(self):
+        if not self._task:
+            self._task = asyncio.create_task(self.run(), name="alerts")
+
+    # ------------------------------------------------------------- stats
+    def stats(self, now: float | None = None) -> dict:
+        now = time.time() if now is None else now
+        with self.store.lock:
+            rows = [dict(r) for r in self.store.db.execute(
+                "SELECT * FROM alerts WHERE alert_ts>=? ORDER BY alert_ts DESC", (now - 7 * TRACK_S,))]
+        out = {"sources": {}, "heat_alert_min": HEAT_ALERT_MIN, "now": int(now)}
+        for src in SOURCES:
+            out["sources"][src] = {"label": SRC_LABEL[src]}
+            for win, secs in (("24h", TRACK_S), ("7d", 7 * TRACK_S)):
+                rs = [r for r in rows if r["source"] == src and r["alert_ts"] >= now - secs and _f(r["alert_mc"])]
+                mults = [peak_mult(r["alert_mc"], r["peak_mc"]) or 1.0 for r in rs]
+                n = len(rs)
+                d = {"n": n, "rugged_pct": round(100 * sum(r["status"] == "rug" for r in rs) / n, 1) if n else None,
+                     "median_peak": round(statistics.median(mults), 2) if mults else None}
+                for k in MULTS:
+                    d[f"x{k}"] = round(100 * sum(m >= k for m in mults) / n, 1) if n else None
+                out["sources"][src][win] = d
+        out["recent"] = [{
+            "mint": r["mint"], "symbol": r["symbol"], "source": r["source"], "icon": SRC_ICON.get(r["source"], "•"),
+            "alert_ts": int(r["alert_ts"]), "alert_mc": r["alert_mc"], "peak_mc": r["peak_mc"], "last_mc": r["last_mc"],
+            "mult": peak_mult(r["alert_mc"], r["peak_mc"]), "status": r["status"],
+            "cur_mult": peak_mult(r["alert_mc"], r["last_mc"]), "t2x_s": int(r["t2x_ts"] - r["alert_ts"]) if r.get("t2x_ts") else None,
+            "buys": r.get("alert_buys"), "sells": r.get("alert_sells"), "heat_score": r.get("heat_score"),
+        } for r in rows[:150]]
+        return out

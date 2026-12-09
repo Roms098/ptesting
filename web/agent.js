@@ -36,10 +36,10 @@
       "<div><span>Open</span><b>" + s.open + "/" + s.max_open + "</b></div>" +
       "<div><span>Status</span><b class=\"" + (run ? "up" : "") + "\">" + (run ? "Running" : "Stopped") + "</b></div></div>" +
       '<button type="button" class="ag-go' + (run ? " stop" : "") + '" data-ag="toggle">' + (run ? "Stop" : "Start") + "</button></div>" +
-      '<div class="ag-tabs">' + ["live", "strategy", "log"].map(function (k) {
-        return '<button type="button" data-agtab="' + k + '" class="' + (tab === k ? "on" : "") + '">' + k[0].toUpperCase() + k.slice(1) + "</button>";
+      '<div class="ag-tabs">' + ["live", "strategy", "log", "hitrate"].map(function (k) {
+        return '<button type="button" data-agtab="' + k + '" class="' + (tab === k ? "on" : "") + '">' + (k === "hitrate" ? "🎯 Hit rate" : k[0].toUpperCase() + k.slice(1)) + "</button>";
       }).join("") + "</div>";
-    var body = tab === "live" ? renderLive() : tab === "log" ? renderLog() : renderStrategy();
+    var body = tab === "live" ? renderLive() : tab === "log" ? renderLog() : tab === "hitrate" ? renderHitrate() : renderStrategy();
     root.innerHTML = head + '<div class="ag-body">' + body + "</div>";
   }
 
@@ -84,6 +84,86 @@
       '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>";
   }
 
+  var hit = null, hitAt = 0, hitWin = "24h", hitSrc = "all", hitMin = 0, hitSort = "new", hitOpen = {};
+  function usd(v) {
+    v = Number(v); if (!v) return "$?";
+    if (v >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B";
+    if (v >= 1e6) return "$" + (v / 1e6).toFixed(2) + "M";
+    if (v >= 1e3) return "$" + Math.round(v / 1e3) + "K";
+    return "$" + Math.round(v);
+  }
+  function ago(ts) {
+    var s = Math.max(0, Date.now() / 1000 - ts);
+    if (s < 60) return Math.round(s) + "s ago";
+    if (s < 3600) return Math.round(s / 60) + "m ago";
+    if (s < 86400) return Math.round(s / 3600) + "h ago";
+    return Math.round(s / 86400) + "d ago";
+  }
+  function pct(v) { return v == null ? "–" : v + "%"; }
+  function loadHit() {
+    if (Date.now() - hitAt < 30000) return;
+    hitAt = Date.now();
+    api("/api/alerts/hitrate").then(function (d) { hit = d; if (tab === "hitrate") render(false); }).catch(function () {});
+  }
+  function dur(sec) {
+    if (sec == null) return "–";
+    if (sec < 60) return sec + "s";
+    if (sec < 3600) return Math.round(sec / 60) + "m";
+    return (sec / 3600).toFixed(1) + "h";
+  }
+  function mx(v) { return v == null ? "–" : Number(v).toFixed(1) + "x"; }
+  function renderHitrate() {
+    loadHit();
+    if (!hit) return '<div class="ag-card"><div class="ag-empty">Loading hit rate…</div></div>';
+    var winS = hitWin === "7d" ? 7 * 86400 : 86400, nowS = Date.now() / 1000;
+    // summary rings: 2x hit rate per source
+    var rings = Object.keys(hit.sources).map(function (k) {
+      var s = hit.sources[k], w = s[hitWin] || {}, v = w.x2 == null ? 0 : w.x2;
+      return '<div class="hr-ring-card"><div class="hr-ring" style="--p:' + v + '"><b>' + (w.x2 == null ? "–" : Math.round(w.x2) + "%") + '</b></div>' +
+        '<span>' + esc(s.label) + '</span><small>' + (w.n || 0) + ' alerts · 2x+</small></div>';
+    }).join("");
+    var cols = ["x1.5", "x2", "x5", "x10"];
+    var tbl = '<table class="hr-tbl"><thead><tr><th>Source</th><th>Alerts</th><th>1.5x</th><th>2x</th><th>5x</th><th>10x</th><th>Median peak</th><th>Rugged</th></tr></thead><tbody>' +
+      Object.keys(hit.sources).map(function (k) {
+        var s = hit.sources[k], w = s[hitWin] || {};
+        return "<tr><td>" + esc(s.label) + "</td><td>" + (w.n || 0) + "</td>" + cols.map(function (c) { return "<td>" + pct(w[c]) + "</td>"; }).join("") +
+          "<td>" + (w.median_peak == null ? "–" : w.median_peak + "x") + "</td><td>" + pct(w.rugged_pct) + "</td></tr>";
+      }).join("") + "</tbody></table>";
+    var chips = function (attr, cur, opts) {
+      return opts.map(function (o) { return '<button type="button" ' + attr + '="' + o[0] + '" class="' + (cur === o[0] ? "on" : "") + '">' + o[1] + "</button>"; }).join("");
+    };
+    var filt = '<div class="hr-filters">' +
+      '<div class="hr-win">' + chips("data-hitwin", hitWin, [["24h", "24h"], ["7d", "7d"]]) + "</div>" +
+      '<div class="hr-win">' + chips("data-hitsrc", hitSrc, [["all", "All"], ["heaters", "🔥"], ["smart", "🧠"], ["agent_entry", "🤖"]]) + "</div>" +
+      '<div class="hr-win">' + chips("data-hitmin", String(hitMin), [["0", "Any"], ["1.5", "≥1.5x"], ["2", "≥2x"], ["5", "≥5x"], ["10", "≥10x"]]) + "</div>" +
+      '<div class="hr-win">' + chips("data-hitsort", hitSort, [["new", "Newest"], ["best", "Best multiple"]]) + "</div></div>";
+    var list = (hit.recent || []).filter(function (r) {
+      return r.alert_ts >= nowS - winS && (hitSrc === "all" || r.source === hitSrc) && (!hitMin || (r.mult || 0) >= hitMin);
+    });
+    if (hitSort === "best") list = list.slice().sort(function (a, b) { return (b.mult || 0) - (a.mult || 0); });
+    var rows = list.map(function (r) {
+      var m = r.mult, hot = m && m >= 2, open = !!hitOpen[r.mint + r.source + r.alert_ts];
+      var bs = (r.buys == null && r.sells == null) ? "–" : ((r.buys || 0) + " / " + (r.sells || 0));
+      var det = open ? '<div class="hr-det">' +
+        "<div><small>Alert MC</small><b>" + usd(r.alert_mc) + "</b></div>" +
+        "<div><small>Peak MC (ATH since alert)</small><b>" + usd(r.peak_mc) + "</b></div>" +
+        "<div><small>Peak multiple</small><b>" + mx(m) + "</b></div>" +
+        "<div><small>Now</small><b>" + usd(r.last_mc) + " · " + mx(r.cur_mult) + "</b></div>" +
+        "<div><small>Time to 2x</small><b>" + dur(r.t2x_s) + "</b></div>" +
+        "<div><small>5m buys / sells at alert</small><b>" + bs + "</b></div>" +
+        "<div><small>Heat score at alert</small><b>" + (r.heat_score == null ? "–" : Math.round(r.heat_score)) + "</b></div>" +
+        "<div><small>Status</small><b>" + esc(r.status === "rug" ? "rugged" : r.status === "done" ? "24h done" : "tracking") + "</b></div>" +
+        '<button type="button" class="hr-open" data-open="' + esc(r.mint) + '">Open token ›</button></div>' : "";
+      return '<div class="hr-item' + (hot ? " hot" : "") + '"><div class="hr-row" data-hitdetail="' + esc(r.mint + r.source + r.alert_ts) + '" role="button" tabindex="0">' +
+        '<span class="hr-txt">' + esc(r.icon) + " <b>" + esc(r.symbol) + "</b> alerted at " + usd(r.alert_mc) + " → peak " + usd(r.peak_mc) +
+        (m ? " (" + m.toFixed(1) + "x)" : "") + " · " + ago(r.alert_ts) + (r.status === "rug" ? ' <span class="hr-rug">rug</span>' : "") + "</span>" +
+        (hot ? '<span class="hr-badge">2x+</span>' : "") + "</div>" + det + "</div>";
+    }).join("") || '<div class="ag-empty">' + ((hit.recent || []).length ? "No alerts match these filters." :
+      "No alerts yet. Alerts are recorded when a token enters 🔥 Heaters (score ≥ " + hit.heat_alert_min + "), shows up in 🧠 Smart buys, or the agent makes a paper buy.") + "</div>";
+    return '<div class="ag-card"><h3>🎯 Hit rate <small>peak MC ÷ alert MC · each alert tracked 24h</small></h3>' +
+      '<div class="hr-rings">' + rings + "</div>" + '<div class="hr-scroll">' + tbl + "</div></div>" +
+      '<div class="ag-card"><h3>Alerts <small>' + list.length + ' · tap a row for details</small></h3>' + filt + '<div class="hr-list">' + rows + "</div></div>";
+  }
   function renderLog() {
     if (!data.log.length) return '<div class="ag-card"><div class="ag-empty">No decisions yet. Press Start.</div></div>';
     var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down" };
@@ -236,6 +316,16 @@
 
   document.addEventListener("click", function (e) {
     if (!root || !root.contains(e.target)) return;
+    var hf = e.target.closest("[data-hitwin],[data-hitsrc],[data-hitmin],[data-hitsort],[data-hitdetail]");
+    if (hf) {
+      var d = hf.dataset;
+      if (d.hitwin) hitWin = d.hitwin;
+      if (d.hitsrc) hitSrc = d.hitsrc;
+      if (d.hitmin != null) hitMin = Number(d.hitmin);
+      if (d.hitsort) hitSort = d.hitsort;
+      if (d.hitdetail) hitOpen[d.hitdetail] = !hitOpen[d.hitdetail];
+      render(false); return;
+    }
     var b = e.target.closest("[data-ag],[data-agtab],[data-agpreset],[data-agsrc],[data-cand]");
     if (!b) return;
     if (b.dataset.agtab) { tab = b.dataset.agtab; render(); return; }

@@ -929,3 +929,31 @@ body.real-mode #pfStats { display: none; }
 .heat-score { font-weight: 800; }
 .heat-bar { flex: 1 1 40px; min-width: 36px; height: 4px; border-radius: 99px; background: #f07178; overflow: hidden; }
 .heat-bar i { display: block; height: 100%; background: #2ee6c1; }
+
+/* Hit rate (Agent tab) */
+.hr-rings { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+.hr-ring-card { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 12px; text-align: center; }
+.hr-ring-card small { color: var(--muted); font-size: 10px; }
+.hr-ring { --p: 0; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(#2ee6c1 calc(var(--p) * 1%), #1b2230 0); position: relative; }
+.hr-ring::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: #0b0e15; }
+.hr-ring b { position: relative; font-size: 14px; }
+.hr-scroll { overflow-x: auto; }
+.hr-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+.hr-tbl th, .hr-tbl td { padding: 5px 6px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.hr-tbl th:first-child, .hr-tbl td:first-child { text-align: left; }
+.hr-tbl th { color: var(--muted); font-weight: 600; }
+.hr-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.hr-win { display: flex; gap: 3px; }
+.hr-win button { border: 1px solid var(--line); background: #0e1219; color: var(--muted); border-radius: 99px; padding: 2px 8px; font-size: 11px; }
+.hr-win button.on { background: #2ee6c1; color: #04120e; border-color: #2ee6c1; font-weight: 700; }
+.hr-list { max-height: 60vh; overflow-y: auto; }
+.hr-item { border-bottom: 1px solid var(--line); }
+.hr-row { display: flex; align-items: center; gap: 6px; padding: 7px 2px; font-size: 12px; cursor: pointer; }
+.hr-txt { flex: 1; min-width: 0; }
+.hr-badge { background: #2ee6c1; color: #04120e; border-radius: 6px; padding: 1px 6px; font-size: 10px; font-weight: 800; }
+.hr-rug { color: #f07178; font-size: 10px; font-weight: 700; }
+.hr-det { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 10px; padding: 4px 4px 8px; font-size: 12px; }
+.hr-det div { display: flex; flex-direction: column; }
+.hr-det small { color: var(--muted); font-size: 10px; }
+.hr-open { grid-column: 1 / -1; justify-self: start; border: 1px solid var(--line); background: #0e1219; color: #2ee6c1; border-radius: 8px; padding: 4px 10px; font-size: 12px; }

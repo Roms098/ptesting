@@ -1146,6 +1146,12 @@ class AgentEngine:
                 self.log(uid, "enter", f"Re-entry: {c['symbol']} (last trade {reentry['pnl_pct']:+.0f}%)")
             self.log(uid, "enter", f"Entered {c['symbol']} via {c.get('source')} ({cfg['preset']}) with {r['sol']:.4f} SOL, score {c['score']}"
                                    + (f", MC ${mc:,.0f}" if mc else "") + waited)
+            tr = getattr(self, "alerts_tracker", None)
+            if tr:
+                try:
+                    tr.record(m, "agent_entry", symbol=c.get("symbol"), mc=mc, price=entry_usd)
+                except Exception:  # noqa: BLE001
+                    log.exception("alert record")
             return  # one entry per tick
 
     async def tick(self):

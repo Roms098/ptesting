@@ -48,6 +48,7 @@ from . import real as realmod  # noqa: E402
 from . import markets as marketsmod  # noqa: E402
 from .smart import SmartTracker  # noqa: E402
 from .heaters import rank_heaters  # noqa: E402
+from .alerts import AlertTracker  # noqa: E402
 
 HEAT_SINCE: dict = {}
 
@@ -56,6 +57,8 @@ chat = DeskChat(store, feed, engine)
 smart = SmartTracker(store, feed, engine)
 engine.smart_tracker = smart
 engine.smart_bonus = smart.cfg()["bonus"]
+alerts = AlertTracker(store, feed, engine, smart)
+engine.alerts_tracker = alerts
 realmod.FEED = feed
 
 
@@ -83,6 +86,7 @@ async def lifespan(app: FastAPI):
                 log.exception("watch_mints")
             await asyncio.sleep(10)
     tasks.append(asyncio.create_task(_watch_held()))
+    alerts.start()
     if auth.bot_may_poll():
         from .bot import start_bot
         bot_obj, task = await start_bot(BOT_TOKEN, store, feed, webapp_url())
@@ -328,6 +332,11 @@ async def portfolio_data(uid: int) -> dict:
     return {"balance_sol": u["balance_sol"], "positions": pos, "positions_value_sol": total_val,
             "unrealized_sol": total_val - total_cost, "realized_sol": realized, "equity_sol": equity,
             "sol_usd": feed.sol_usd, "trades": store.trades(uid, 100)}
+
+
+@app.get("/api/alerts/hitrate")
+async def alerts_hitrate(cu=Depends(current_user)):
+    return alerts.stats()
 
 
 @app.get("/api/portfolio")
