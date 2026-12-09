@@ -3,7 +3,7 @@
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
   var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", hall_of_fame: "Hall of Fame", librarian: "Quiet Librarian" };
-  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume" };
+  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters" };
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function api(p, o) { return DD().api(p, o); }

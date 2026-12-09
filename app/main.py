@@ -47,6 +47,9 @@ from .chat import DeskChat, PERSONAS  # noqa: E402
 from . import real as realmod  # noqa: E402
 from . import markets as marketsmod  # noqa: E402
 from .smart import SmartTracker  # noqa: E402
+from .heaters import rank_heaters  # noqa: E402
+
+HEAT_SINCE: dict = {}
 
 engine = AgentEngine(store, feed)
 chat = DeskChat(store, feed, engine)
@@ -176,6 +179,7 @@ async def pulse(cu=Depends(current_user)):
     lists["volume"] = volume_breakout_mints(live)[:60]
     lists["liquidity"] = liquidity_inflow_mints(live)[:60]
     lists["social"] = social_mints(live)[:60]
+    lists["heaters"] = rank_heaters(live, HEAT_SINCE)[:60]
 
     def pub(m):
         d = public_token(feed.tokens[m])
@@ -183,7 +187,7 @@ async def pulse(cu=Depends(current_user)):
         return d
     out = {}
     for k, v in lists.items():
-        if k in ("smart", "whale", "volume", "liquidity", "social"):
+        if k in ("smart", "whale", "volume", "liquidity", "social", "heaters"):
             out[k] = [pub(m) for m in v]
         else:
             out[k] = [pub(m) for m in sorted(v, key=lambda m: -(feed.tokens[m].get("smart") or 0))]

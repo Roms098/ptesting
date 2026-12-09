@@ -85,6 +85,7 @@
           <button type="button" class="sub" data-list="volume" role="tab">📈 Volume breakout <span id="cnt-volume">0</span></button>
           <button type="button" class="sub" data-list="liquidity" role="tab">💧 Liquidity inflow <span id="cnt-liquidity">0</span></button>
           <button type="button" class="sub" data-list="social" role="tab">🔗 Socials <span id="cnt-social">0</span></button>
+          <button type="button" class="sub" data-list="heaters" role="tab">🔥 Heaters <span id="cnt-heaters">0</span></button>
         </div>
         <details class="smartw" id="smartBox">
           <summary>🧠 Smart wallets <span id="smartSum" class="smartw-sum"></span></summary>
@@ -153,6 +154,16 @@
               <h2>🔗 Socials <span class="cnt" id="cnt-social-d">0</span></h2>
             </header>
             <div class="col-scroll" id="list-social"></div>
+          </section>
+          <section class="col" data-col="heaters" aria-label="🔥 Heaters">
+            <header class="colhead">
+              <h2>🔥 Heaters <span class="cnt" id="cnt-heaters-d">0</span></h2>
+              <div class="heat-sort" role="group" aria-label="Heaters sort">
+                <button type="button" data-heatsort="hot" class="on" title="Hottest volume acceleration">Hottest</button>
+                <button type="button" data-heatsort="new" title="Newest coins that are heating">Newest</button>
+              </div>
+            </header>
+            <div class="col-scroll" id="list-heaters"></div>
           </section>
         </div>
       </section>

@@ -921,3 +921,11 @@ body.real-mode #pfStats { display: none; }
 .chat-sugg .sg-why { color: var(--muted); margin-top: 2px; }
 .chat-sugg button { margin-top: 6px; padding: 6px 14px; border-radius: 99px; border: 0; background: var(--teal); color: var(--teal-ink); font-weight: 700; font-size: 12.5px; }
 .chat-sugg button:disabled { background: var(--line); color: var(--muted); }
+
+.heat-sort { margin-left: auto; display: flex; gap: 4px; }
+.heat-sort button { border: 1px solid var(--line); background: #0e1219; color: var(--muted); border-radius: 99px; padding: 2px 8px; font-size: 11px; }
+.heat-sort button.on { background: #fb923c; color: #1a0f05; border-color: #fb923c; font-weight: 700; }
+.heat-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: #fdba74; margin-top: 2px; }
+.heat-score { font-weight: 800; }
+.heat-bar { flex: 1 1 40px; min-width: 36px; height: 4px; border-radius: 99px; background: #f07178; overflow: hidden; }
+.heat-bar i { display: block; height: 100%; background: #2ee6c1; }

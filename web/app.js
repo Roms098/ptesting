@@ -475,6 +475,14 @@
     });
     return out;
   }
+  function heatLine(t) {
+    var h = t.heat; if (!h) return "";
+    var b = h.buy_pct == null ? 50 : Number(h.buy_pct);
+    var ago = h.since ? " · heating " + agoSec(h.since) : "";
+    return '<div class="heat-line"><span class="heat-score">🔥 ' + esc(h.score) + '</span> <span>' + esc(h.accel) + 'x vol</span>' +
+      (h.buy_pct == null ? "" : ' <span>' + esc(b) + "% buys</span>") + esc(ago) +
+      '<span class="heat-bar" title="5m buys vs sells"><i style="width:' + Math.max(0, Math.min(100, b)) + '%"></i></span></div>';
+  }
   function smartLine(t) {
     if (!t.smart_n) return "";
     var names = (t.smart_wallets || []).slice(0, 4).join(", ");
@@ -500,7 +508,7 @@
       '<span class="name">' + esc(t.name || "") + "</span></div>" +
       '<div class="metaline"><span class="age" data-created="' + esc(t.created_ms || "") + '">' + esc(fmtAge(t.created_ms)) + "</span>" +
       socials(t) + '<span class="holders">' + ICONS.user + esc(hold) + "</span></div>" +
-      smartLine(t) +
+      smartLine(t) + heatLine(t) +
       '<div class="pills"><span class="tag ' + topClass(t.top10) + '">' + ICONS.crown + esc(top) + "</span>" +
       '<span class="tag ' + devCls + '">' + esc(dev) + "</span></div></div>" +
       '<div class="right"><div class="mc"><em>MC</em><b>' + esc(fmtCompact(t.mc_usd)) + "</b></div>" +
@@ -528,14 +536,16 @@
     { mint: "PREVIEW5", symbol: "LARK", name: "Lark Coin", mc_usd: 46000, liq_usd: 12000, vol_usd: 8300, buys: 90, sells: 40, bonding: 88, created_ms: Date.now() - 900000, holders: 260, top10: 41, dev_pct: 3.3, twitter: "https://x.com", website: "https://example.com", source: "preview", chg_m5: 6, chg_h24: 12.4 },
     { mint: "PREVIEW6", symbol: "NIB", name: "Nib Paper", mc_usd: 1900, liq_usd: 400, vol_usd: 40, buys: 1, sells: 4, bonding: 3, created_ms: Date.now() - 8000, holders: 4, top10: 70, dev_pct: 8, source: "preview", chg_m5: -3, chg_h24: -6.2 }
   ];
-  var NODE_LISTS = ["smart", "whale", "volume", "liquidity", "social"];
+  var NODE_LISTS = ["smart", "whale", "volume", "liquidity", "social", "heaters"];
+  var heatSort = "hot";
   var ALL_LISTS = ["new", "stretch", "migrated"].concat(NODE_LISTS);
   var NODE_EMPTY = {
     smart: "No smart-wallet buys yet",
     whale: "No whale-style buying right now",
     volume: "No volume breakouts right now",
     liquidity: "No liquidity inflow yet (needs a minute of history)",
-    social: "No tokens with socials yet"
+    social: "No tokens with socials yet",
+    heaters: "No heaters right now: nothing is heating up"
   };
   function previewRows(list) {
     if (NODE_LISTS.indexOf(list) >= 0) return [];
@@ -547,7 +557,16 @@
   }
   function rowsFor(list, haveLive, lists) {
     var raw = (lists && lists[list]) || [];
-    if (haveLive) return { raw: raw, rows: raw.filter(function (t) { return passFilter(t, list); }) };
+    if (haveLive) {
+      var rows = raw.filter(function (t) { return passFilter(t, list); });
+      if (list === "heaters" && heatSort === "new") {
+        rows = rows.slice().sort(function (a, b) {
+          var sa = (a.heat && a.heat.since) || 0, sb = (b.heat && b.heat.since) || 0;
+          return sb - sa || (b.created_ms || 0) - (a.created_ms || 0);
+        });
+      }
+      return { raw: raw, rows: rows };
+    }
     return { raw: raw, rows: previewRows(list) };
   }
   function applyPulseLayout() {
@@ -1803,6 +1822,12 @@
       runSearch($("searchBox").value, $("searchDrop"));
     });
     document.addEventListener("click", function (e) {
+      var hs = e.target.closest("[data-heatsort]");
+      if (hs) {
+        heatSort = hs.dataset.heatsort;
+        document.querySelectorAll("[data-heatsort]").forEach(function (b) { b.classList.toggle("on", b === hs); });
+        renderPulse(); return;
+      }
       if ($("searchDrop") && !e.target.closest(".searchbar")) $("searchDrop").hidden = true;
       var buy = e.target.closest("[data-buy]");
       if (buy) {

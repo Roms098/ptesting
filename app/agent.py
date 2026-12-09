@@ -14,6 +14,7 @@ from datetime import datetime
 
 from .store import Store, TradeError
 from .rugfilter import RugFilter
+from .heaters import rank_heaters
 from .gemini import gate as gemini_gate
 from .indicators import TickBook, momentum_gate, dip_gate, pullback_gate
 
@@ -98,7 +99,7 @@ NUM_KEYS = {"pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.
             "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
 
 
-SOURCES = ("new", "stretch", "migrated", "smart", "trending", "whale", "volume", "liquidity", "social", "top_volume")
+SOURCES = ("new", "stretch", "migrated", "smart", "trending", "whale", "volume", "liquidity", "social", "top_volume", "heaters")
 # Words in the search prompt -> scan source. First match order is kept; no network or AI needed.
 PROMPT_WORDS = (
     (("social", "socials", "twitter", "telegram", "website", "community"), "social"),
@@ -702,6 +703,8 @@ class AgentEngine:
                 mints = liquidity_inflow_mints(self.feed.tokens)[:40]
             elif src == "top_volume":
                 mints = top_volume_mints(self.feed.tokens, cfg.get("top_vol_n", 3))
+            elif src == "heaters":
+                mints = rank_heaters(self.feed.tokens)[:40]
             else:  # new, stretch, migrated, trending
                 mints = self.feed.lists.get(src, [])[:80]
             for m in mints:
