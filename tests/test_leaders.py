@@ -120,7 +120,8 @@ def test_board_rank_change_replace_and_gate(tmp_path):
     r = ld.replace_weak()
     assert r["swapped"] == 1 and C not in {w["address"] for w in smart.wallets()}
     assert B in {w["address"] for w in smart.wallets()}
-    assert len(smart.wallets()) <= 20
+    from app.smart import MAX_WALLETS
+    assert len(smart.wallets()) <= MAX_WALLETS
 
 
 def test_signal_quality_weighting(tmp_path):

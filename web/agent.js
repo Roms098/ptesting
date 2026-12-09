@@ -41,9 +41,13 @@
       '<div class="ag-tabs">' + ["live", "strategy", "log", "hitrate", "traders"].map(function (k) {
         return '<button type="button" data-agtab="' + k + '" class="' + (tab === k ? "on" : "") + '">' + (k === "traders" ? "🏆 Top" : k === "hitrate" ? "💎 Alerts" : k[0].toUpperCase() + k.slice(1)) + "</button>";
       }).join("") + "</div>";
-    var body = tab === "live" ? renderLive() : tab === "log" ? renderLog() : tab === "hitrate" ? renderHitrate() : tab === "traders" ? '<div id="ldRoot"></div>' : renderStrategy();
+    var body = tab === "live" ? renderLive() : tab === "log" ? renderLog() : tab === "hitrate" ? renderHitrate() : tab === "traders" ? '<details class="smartw tt-smart" id="smartTop"><summary>🧠 Smart wallets <span id="smartSum" class="smartw-sum"></span></summary><div id="smartBody"></div></details><div id="ldRoot"></div>' : renderStrategy();
+    var keep = tab === "traders" ? document.getElementById("smartTop") : null;   // reuse the node: keep form text + open state
+    if (keep) keep.remove();
     root.innerHTML = head + '<div class="ag-body">' + body + "</div>";
+    if (keep) { var fresh = document.getElementById("smartTop"); if (fresh) fresh.replaceWith(keep); }
     if (tab === "traders" && window.DDLeaders) window.DDLeaders.mount(document.getElementById("ldRoot"));
+    if (tab === "traders" && window.DDSmart) window.DDSmart.refresh();
   }
 
   function renderLive() {

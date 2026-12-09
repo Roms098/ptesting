@@ -1089,3 +1089,5 @@ body.real-mode #pfStats { display: none; }
 .ag-log details.ag-scan summary::after { content: " ▸"; color: var(--faint); }
 .ag-log details.ag-scan[open] summary::after { content: " ▾"; }
 .ag-log details.ag-scan div { display: block; border-top: 0; padding: 2px 0 0 8px; color: var(--faint); }
+/* 🧠 Smart wallets panel now lives in Agent → 🏆 Top (moved off Pulse) */
+.smartw.tt-smart { margin: 0 0 10px; }

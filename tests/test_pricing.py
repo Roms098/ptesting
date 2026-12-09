@@ -63,3 +63,26 @@ def test_feed_topblast_tepcrow_end_to_end():
     assert 60_000 < tep["mc_usd"] < 66_000 and not tep["suspect"]           # was $11.9M-$16M
     pub = __import__("app.feeds", fromlist=["public_token"]).public_token(tep)
     assert pub["price_src"] == "ds" and pub["price_age"] is not None and pub["suspect"] is False
+
+def test_topblast_curve_to_dead_pool_switch_is_not_a_jump():
+    """8792 23:19: TOPBLAST alerts stayed at the stale curve MC $25,119 because the curve -> drained DAMM v2 switch
+    was treated as an unconfirmed jump (GT's top pool is the stale curve, so no second source could confirm)."""
+    f = FakeFeed()
+    f.tokens["TOP"] = {"mint": "TOP", "symbol": "TOPBLAST", "source": "live"}
+    f.watch_mints = {"TOP"}
+    f.ingest_pairs([P("TOP", "meteoradbc", 2.511e-5, None, created=1)])
+    assert f.tokens["TOP"]["ds_q"]["curve"]
+    f.pairs = [P("TOP", "meteoradbc", 2.511e-5, None, created=1), P("TOP", "meteora", 5.132e-10, 0.72, mc=1, created=2)]
+    f.gt_json = gt_multi([("TOP", 2.5166e-5, 22862, 1e9, True, "meteora-dbc")])
+    asyncio.run(f.xcheck_once())
+    top = f.tokens["TOP"]
+    assert top["dead_pool"] and top["mc_usd"] < 1
+    assert not top["suspect"] and not top.get("jump_ts")
+
+
+def test_real_jump_on_live_pool_still_suspect():
+    f = FakeFeed()
+    f.tokens["J"] = {"mint": "J", "source": "live"}
+    f.ingest_pairs([P("J", "pumpswap", 1e-5, 20000)])
+    f.ingest_pairs([P("J", "pumpswap", 5e-5, 20000)])
+    assert f.tokens["J"].get("jump_ts") and f.tokens["J"]["suspect"]

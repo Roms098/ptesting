@@ -114,6 +114,7 @@
     DD().api("/api/smart/cfg", { method: "POST", body: JSON.stringify(body) })
       .then(function (d) { st = d; render(); }).catch(function (err) { toast(err.message, "bad"); });
   });
+  window.DDSmart = { refresh: function () { if (st) render(); else load(); } };
   function boot() { load(); setInterval(function () { if (!document.hidden) load(); }, 12000); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();

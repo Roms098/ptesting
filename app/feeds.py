@@ -573,7 +573,12 @@ class Feed:
         liq = pair_liq(p)
         mc = _f(p.get("marketCap")) or _f(p.get("fdv"))
         prev = t.get("ds_q") or {}
-        if is_jump(prev.get("price"), price, prev.get("ts"), now) and not t.get("jump_ts"):
+        # TOPBLAST: curve -> drained post-migration pool is a pool switch, not a price jump. The drained pool is the
+        # truth (GT's top pool is the stale curve), so don't hold it "suspect" waiting for a second source.
+        pool_switch = state == "dead" and bool(prev.get("curve"))
+        if pool_switch:
+            t.pop("jump_ts", None)
+        elif is_jump(prev.get("price"), price, prev.get("ts"), now) and not t.get("jump_ts"):
             t["jump_ts"] = now
             self.xflag[m] = now
         t["ds_q"] = {"price": price, "liq": liq, "mc": mc, "ts": now, "dead": state == "dead", "curve": state == "curve",
