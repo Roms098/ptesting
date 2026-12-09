@@ -137,6 +137,9 @@ def fast_heat(t: dict, now: float | None = None) -> dict | None:
         return None
     chg5 = _f(t.get("chg_m5"))
     liq = _f(t.get("liq_usd")) or 0.0
+    mc = _f(t.get("mc_usd"))
+    if mc and vol_min > 3.0 * mc:
+        return None     # a minute trading 3x the whole market cap is a counter jump / pair swap, not heat
     if (liq < FAST_MIN_LIQ or d_tx < FAST_MIN_TX or tx_min < FAST_MIN_TX_MIN or buy is None or buy < FAST_MIN_BUY
             or vol_min < FAST_MIN_VOL_MIN or vol_x < FAST_MIN_VOL_X or px60 < FAST_MIN_PX
             or (chg5 is not None and chg5 < -10)):

@@ -146,3 +146,11 @@ def test_first_heated_log_records_old_vs_new_with_mc():
     assert e["new_mc"] == 20000.0 and e["old_mc"] == 31000.0 and e["peak_mc"] == 31000.0
     lg = H.heat_log()
     assert lg["mode"] == "on" and lg["rows"][0]["mint"] == "M1"
+
+
+def test_absurd_volume_jump_is_a_data_glitch_not_heat():
+    t = tok(mc_usd=7400.0, vol_m5=3200, vol_h1=60000)
+    feed(t, NOW - 60, 100, 55, 9000, 1.00)
+    feed(t, NOW - 30, 112, 63, 9800, 1.02)
+    feed(t, NOW, 4200, 3000, 150000, 3.3)            # +$141K in a minute on a $7.4K coin
+    assert H.fast_heat(t, NOW) is None
