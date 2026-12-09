@@ -61,6 +61,9 @@ engine.smart_bonus = smart.cfg()["bonus"]
 alerts = AlertTracker(store, feed, engine, smart)
 engine.alerts_tracker = alerts
 coin = CoinData(feed, smart, store)
+from .leaders import Leaders  # noqa: E402
+leaders = Leaders(store, feed, smart, alerts, coin)
+smart.leaders = leaders
 realmod.FEED = feed
 
 
@@ -89,6 +92,7 @@ async def lifespan(app: FastAPI):
             await asyncio.sleep(10)
     tasks.append(asyncio.create_task(_watch_held()))
     alerts.start()
+    leaders.start()
     if auth.bot_may_poll():
         from .bot import start_bot
         bot_obj, task = await start_bot(BOT_TOKEN, store, feed, webapp_url())
@@ -107,6 +111,7 @@ async def lifespan(app: FastAPI):
     await engine.stop()
     await chat.stop()
     await smart.stop()
+    await leaders.stop()
     for t in tasks:
         t.cancel()
     if bot_obj:
@@ -573,6 +578,42 @@ async def smart_cfg(body: dict, cu=Depends(current_user)):
     smart.save_cfg(body)
     engine.smart_bonus = smart.cfg()["bonus"]
     return smart.status()
+
+
+@app.get("/api/leaders")
+async def leaders_board(period: str = "24h", offset: int = 0, limit: int = 25, cu=Depends(current_user)):
+    return leaders.board(period, max(0, offset), max(1, min(50, limit)))
+
+
+@app.get("/api/leaders/me")
+async def leaders_me(cu=Depends(current_user)):
+    return leaders.mine(cu["id"])
+
+
+@app.get("/api/leaders/wallet/{address}")
+async def leaders_detail(address: str, cu=Depends(current_user)):
+    return leaders.detail(address) or {"address": address, "recent": [], "per": {}}
+
+
+@app.post("/api/leaders/add")
+async def leaders_add(body: dict, cu=Depends(current_user)):
+    try:
+        return leaders.add_to_smart(str(body.get("address") or ""))
+    except ValueError as e:
+        if "Up to" in str(e):
+            raise HTTPException(400, "Smart wallets are full (20/20). Remove one first, or use 'Replace weak with top earners'.")
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/smart/replace-weak")
+async def smart_replace_weak(cu=Depends(current_user)):
+    r = leaders.replace_weak()
+    return {**r, "status": smart.status()}
+
+
+@app.get("/leaders.js")
+async def leaders_js():
+    return _web_file("leaders.js", "text/javascript")
 
 
 @app.get("/smart.js")

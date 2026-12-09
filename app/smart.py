@@ -28,7 +28,7 @@ def short_addr(a: str) -> str:
     return a[:4] + "…" + a[-4:] if len(a) > 8 else a
 
 
-DEFAULTS = {"min_wallets": 2, "window_min": 30, "bonus": 10}
+DEFAULTS = {"min_wallets": 2, "window_min": 30, "bonus": 10, "quality_gate": 1, "solo_top10": 1, "auto_rotate": 0}
 
 
 def b58decode(s: str) -> bytes | None:
@@ -169,6 +169,7 @@ class SmartTracker:
         self._hold_alert: dict[tuple, float] = {}
         self._task = None
         self.counts: dict[str, int] = {}
+        self.leaders = None   # set by main; scores wallets for the quality-weighted signal
         with store.lock:
             store.db.executescript("""
             CREATE TABLE IF NOT EXISTS smart_wallets(address TEXT PRIMARY KEY, label TEXT, added_at REAL);
@@ -196,7 +197,7 @@ class SmartTracker:
         return out
 
     def save_cfg(self, patch: dict) -> dict:
-        lim = {"min_wallets": (1, 20), "window_min": (1, 1440), "bonus": (0, 50)}
+        lim = {"min_wallets": (1, 20), "window_min": (1, 1440), "bonus": (0, 50), "quality_gate": (0, 1), "solo_top10": (0, 1), "auto_rotate": (0, 1)}
         with self.store.lock:
             for k, (lo, hi) in lim.items():
                 if k in patch:
@@ -325,7 +326,17 @@ class SmartTracker:
         with self.store.lock:
             rows = [(r["wallet"], r["mint"], r["ts"]) for r in self.store.db.execute(
                 "SELECT b.wallet, b.mint, b.ts FROM smart_buys b JOIN smart_wallets w ON w.address=b.wallet")]
-        counts = signal_counts(rows, c["min_wallets"], c["window_min"] * 60, now)
+        ld = self.leaders
+        if ld and c.get("quality_gate"):
+            good = [r for r in rows if ld.is_good(r[0])]
+            counts = signal_counts(good, c["min_wallets"], c["window_min"] * 60, now)
+            if c.get("solo_top10"):   # a top-10 earner buying alone is enough
+                tnow = time.time() if now is None else now
+                for w, m, ts in rows:
+                    if tnow - ts <= c["window_min"] * 60 and ld.is_top(w, 10) and ld.is_good(w):
+                        counts[m] = max(counts.get(m, 0), c["min_wallets"])
+        else:
+            counts = signal_counts(rows, c["min_wallets"], c["window_min"] * 60, now)
         for m, t in list(self.feed.tokens.items()):
             if t.get("smart") and m not in counts:
                 t.pop("smart", None)
@@ -363,7 +374,9 @@ class SmartTracker:
                 "side": r["side"], "mint": r["mint"],
                 "symbol": t.get("symbol") or short_addr(r["mint"]),
                 "sol_amount": r["sol_amount"], "token_amount": r["token_amount"],
-                "ts": r["ts"], "pnl_pct": r["pnl_pct"],
+                "ts": r["ts"], "pnl_pct": r["pnl_pct"], "image": t.get("image"),
+                "usd": round(r["sol_amount"] * float(getattr(self.feed, "sol_usd", 0) or 0), 2) if r["sol_amount"] else None,
+                "mc": t.get("mc_usd"),
             })
         return out
 
@@ -388,8 +401,13 @@ class SmartTracker:
             self._hold_alert[key] = now
 
     def status(self) -> dict:
+        ws = self.wallets()
+        ld = self.leaders
+        if ld:
+            for w in ws:
+                w["info"] = ld.smart_info(w["address"])
         return {"enabled": self.enabled, "note": None if self.enabled else "Helius key needed",
-                "wallets": self.wallets(), "signals": [
+                "wallets": ws, "summary": ld.smart_summary([w["address"] for w in ws]) if ld else None, "signals": [
                     {"mint": m, "count": n, "symbol": (self.feed.tokens.get(m) or {}).get("symbol")}
                     for m, n in sorted(self.counts.items(), key=lambda kv: -kv[1])],
                 "activity": self.activity(),
