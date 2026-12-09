@@ -339,6 +339,11 @@ async def alerts_hitrate(cu=Depends(current_user)):
     return alerts.stats()
 
 
+@app.get("/api/alerts/feed")
+async def alerts_feed(src: str = "all", sort: str = "new", cu=Depends(current_user)):
+    return alerts.feed_view(src if src in ("early", "heaters", "smart") else "all", "best" if sort == "best" else "new")
+
+
 @app.get("/api/portfolio")
 async def portfolio(cu=Depends(current_user)):
     return await portfolio_data(cu["id"])

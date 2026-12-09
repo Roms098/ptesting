@@ -931,7 +931,7 @@ body.real-mode #pfStats { display: none; }
 .heat-bar i { display: block; height: 100%; background: #2ee6c1; }
 
 /* Hit rate (Agent tab) */
-.hr-rings { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+.hr-rings { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 8px; margin: 8px 0; }
 .hr-ring-card { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 12px; text-align: center; }
 .hr-ring-card small { color: var(--muted); font-size: 10px; }
 .hr-ring { --p: 0; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center;
@@ -957,3 +957,20 @@ body.real-mode #pfStats { display: none; }
 .hr-det div { display: flex; flex-direction: column; }
 .hr-det small { color: var(--muted); font-size: 10px; }
 .hr-open { grid-column: 1 / -1; justify-self: start; border: 1px solid var(--line); background: #0e1219; color: #2ee6c1; border-radius: 8px; padding: 4px 10px; font-size: 12px; }
+
+/* Alerts feed (Agent tab) */
+.hr-seg { margin: 8px 0 0; }
+.al-strip { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--muted); padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.al-strip b { color: #e8ecf3; }
+.al-top { cursor: pointer; }
+.al-head, .al-row { display: grid; grid-template-columns: minmax(70px, 1.3fr) 0.8fr 1.2fr 70px; align-items: center; gap: 6px; }
+.al-head { font-size: 10px; color: var(--muted); text-transform: uppercase; padding: 4px 2px; }
+.al-row { padding: 8px 2px; border-bottom: 1px solid var(--line); font-size: 12px; cursor: pointer; }
+.al-tok { display: flex; flex-direction: column; min-width: 0; }
+.al-tok b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-tok small { color: var(--muted); font-size: 10px; }
+.al-pk { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+.al-pill { background: #131a24; border-radius: 99px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
+.al-pill.hot { background: rgba(46,230,193,.16); color: #2ee6c1; }
+.al-pill.none { color: var(--muted); font-weight: 400; }
+.al-nochart { color: var(--muted); }

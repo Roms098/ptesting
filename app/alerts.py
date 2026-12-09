@@ -7,12 +7,14 @@ one row per mint + source per 24h. A cheap background loop follows each alert's 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import statistics
 import time
 
 from .heaters import rank_heaters
+from .early import early_mints
 
 log = logging.getLogger("alerts")
 
@@ -25,9 +27,10 @@ LOOP_S = 30
 MAX_MINTS = 90         # at most 3 DexScreener calls (30 mints each) per pass
 RUG_RATIO = 0.10       # market cap down >90% from the alert
 RUG_LIQ = 1000.0        # or liquidity under $1K once we saw real liquidity
-SOURCES = ("heaters", "smart", "agent_entry")
-SRC_LABEL = {"heaters": "🔥 Heaters", "smart": "🧠 Smart", "agent_entry": "🤖 Agent entry"}
-SRC_ICON = {"heaters": "🔥", "smart": "🧠", "agent_entry": "🤖"}
+SOURCES = ("early", "heaters", "smart", "agent_entry")
+REGULAR = ("heaters", "smart")
+SRC_LABEL = {"early": "💎 Early", "heaters": "🔥 Heaters", "smart": "🧠 Smart", "agent_entry": "🤖 Agent entry"}
+SRC_ICON = {"early": "💎", "heaters": "🔥", "smart": "🧠", "agent_entry": "🤖"}
 MULTS = (1.5, 2, 5, 10)
 
 
@@ -57,6 +60,19 @@ def peak_mult(alert_mc, peak_mc) -> float | None:
     return round(p / a, 3) if a and p else None
 
 
+def _add_pt(raw, off, mc) -> str:
+    """Append [seconds since alert, market cap]; thin to <=120 points by dropping every other old point."""
+    try:
+        pts = json.loads(raw) if raw else []
+    except ValueError:
+        pts = []
+    if mc:
+        pts.append([round(off), round(mc)])
+    if len(pts) > 120:
+        pts = pts[:-1][::2] + [pts[-1]]
+    return json.dumps(pts)
+
+
 class AlertTracker:
     def __init__(self, store, feed, engine=None, smart=None):
         self.store, self.feed, self.engine, self.smart = store, feed, engine, smart
@@ -70,7 +86,7 @@ class AlertTracker:
                 "peak_mc REAL, peak_ts REAL, last_mc REAL, last_check REAL, status TEXT DEFAULT 'tracking', "
                 "hit2x INTEGER DEFAULT 0)")
             have = {r[1] for r in store.db.execute("PRAGMA table_info(alerts)")}
-            for col, typ in (("alert_buys", "INTEGER"), ("alert_sells", "INTEGER"), ("heat_score", "REAL"), ("t2x_ts", "REAL")):
+            for col, typ in (("alert_buys", "INTEGER"), ("alert_sells", "INTEGER"), ("heat_score", "REAL"), ("t2x_ts", "REAL"), ("pts", "TEXT")):
                 if col not in have:
                     store.db.execute(f"ALTER TABLE alerts ADD COLUMN {col} {typ}")
             store.db.execute("CREATE INDEX IF NOT EXISTS alerts_mint_src ON alerts(mint, source, alert_ts)")
@@ -90,6 +106,16 @@ class AlertTracker:
         price = _f(price) or _f(t.get("price_usd"))
         liq = _f(liq) or _f(t.get("liq_usd"))
         symbol = (symbol or t.get("symbol") or mint[:6])
+        pts = []
+        if mc and price:  # up to ~10 min of real price ticks before the alert, as [seconds from alert, market cap]
+            for p in (t.get("spark") or [])[-30:]:
+                try:
+                    if 0 <= now - p[0] <= 600 and p[1]:
+                        pts.append([round(p[0] - now), round(mc * p[1] / price)])
+                except (TypeError, IndexError):
+                    pass
+        if mc:
+            pts.append([0, round(mc)])
         with self.store.lock:
             dup = self.store.db.execute("SELECT 1 FROM alerts WHERE mint=? AND source=? AND alert_ts>=? LIMIT 1",
                                         (mint, source, now - TRACK_S)).fetchone()
@@ -97,9 +123,9 @@ class AlertTracker:
                 return False
             self.store.db.execute(
                 "INSERT INTO alerts(mint, symbol, source, alert_ts, alert_mc, alert_price, alert_liq, peak_mc, peak_ts, last_mc, status, "
-                "alert_buys, alert_sells, heat_score) VALUES(?,?,?,?,?,?,?,?,?,?,'tracking',?,?,?)",
+                "alert_buys, alert_sells, heat_score, pts) VALUES(?,?,?,?,?,?,?,?,?,?,'tracking',?,?,?,?)",
                 (mint, symbol, source, now, mc, price, liq, mc, now, mc, t.get("buys_m5"), t.get("sells_m5"),
-                 (t.get("heat") or {}).get("score")))
+                 (t.get("heat") or {}).get("score") or (t.get("early") or {}).get("score"), json.dumps(pts)))
             self.store.db.commit()
         return True
 
@@ -108,6 +134,8 @@ class AlertTracker:
         now = time.time() if now is None else now
         live = {m: t for m, t in self.feed.tokens.items() if t.get("source") != "sample"}
         n = 0
+        for m in early_mints(live, now):
+            n += self.record(m, "early", now=now)
         for m in rank_heaters(dict(live), self._heat_seen, now):
             h = live[m].get("heat") or {}
             if (h.get("score") or 0) >= HEAT_ALERT_MIN:
@@ -182,12 +210,13 @@ class AlertTracker:
                     hit2x = 1
                     lines.append(f"🎯 {r['symbol']} hit 2x since {SRC_LABEL.get(r['source'], r['source']).split(' ', 1)[-1]} alert "
                                  f"({fmt_usd(alert_mc)} → {fmt_usd(peak)})")
+                pts = _add_pt(r.get("pts"), now - r["alert_ts"], mc)
                 t2x = r.get("t2x_ts")
                 if hit2x and not t2x:
                     t2x = now  # first check that saw 2x (resolution = check interval)
                 self.store.db.execute(
-                    "UPDATE alerts SET alert_mc=?, last_mc=COALESCE(?, last_mc), peak_mc=?, peak_ts=?, last_check=?, status=?, hit2x=?, t2x_ts=? WHERE id=?",
-                    (alert_mc, mc, peak, peak_ts, now, status, hit2x, t2x, r["id"]))
+                    "UPDATE alerts SET alert_mc=?, last_mc=COALESCE(?, last_mc), peak_mc=?, peak_ts=?, last_check=?, status=?, hit2x=?, t2x_ts=?, pts=? WHERE id=?",
+                    (alert_mc, mc, peak, peak_ts, now, status, hit2x, t2x, pts, r["id"]))
             self.store.db.commit()
         return lines
 
@@ -257,3 +286,64 @@ class AlertTracker:
             "buys": r.get("alert_buys"), "sells": r.get("alert_sells"), "heat_score": r.get("heat_score"),
         } for r in rows[:150]]
         return out
+
+    # ------------------------------------------------------------- feed (Alerts table)
+    def feed_view(self, src: str = "all", sort: str = "new", now: float | None = None) -> dict:
+        """One row per token: 💎 Early multiple + ⚡ regular (Heaters/Smart) multiple, sparkline, top strip."""
+        now = time.time() if now is None else now
+        with self.store.lock:
+            rows = [dict(r) for r in self.store.db.execute(
+                "SELECT * FROM alerts WHERE source IN ('early','heaters','smart') AND alert_ts>=? ORDER BY alert_ts ASC",
+                (now - 7 * TRACK_S,))]
+        by: dict[str, dict] = {}
+        for r in rows:
+            d = by.setdefault(r["mint"], {"early": None, "reg": None, "rows": []})
+            d["rows"].append(r)
+            if r["source"] == "early" and not d["early"]:
+                d["early"] = r
+            if r["source"] in REGULAR and not d["reg"]:
+                d["reg"] = r
+        out = []
+        for m, d in by.items():
+            if src == "early" and not d["early"]:
+                continue
+            if src in REGULAR and not any(x["source"] == src for x in d["rows"]):
+                continue
+            base = d["early"] or d["reg"]
+            first = min(x["alert_ts"] for x in d["rows"])
+            tok = self.feed.tokens.get(m) or {}
+            try:
+                pts = json.loads(base.get("pts") or "[]")
+            except ValueError:
+                pts = []
+            if len(pts) > 60:
+                step = len(pts) / 60.0
+                pts = [pts[int(i * step)] for i in range(60)] + [pts[-1]]
+            em = peak_mult(d["early"]["alert_mc"], d["early"]["peak_mc"]) if d["early"] else None
+            rm = peak_mult(d["reg"]["alert_mc"], d["reg"]["peak_mc"]) if d["reg"] else None
+            vol = tok.get("vol_m5")
+            out.append({"mint": m, "symbol": base["symbol"], "img": tok.get("image"),
+                        "mc": _f(base["last_mc"]) or _f(base["alert_mc"]), "alert_mc": base["alert_mc"],
+                        "early_ts": int(d["early"]["alert_ts"]) if d["early"] else None,
+                        "reg_ts": int(d["reg"]["alert_ts"]) if d["reg"] else None, "first_ts": int(first),
+                        "early_mult": em, "reg_mult": rm, "best": max(x for x in (em, rm, 0) if x is not None),
+                        "reg_src": d["reg"]["source"] if d["reg"] else None,
+                        "vol": vol, "vol_label": "5m" if vol is not None else None,
+                        "pts": pts, "rug": any(x["status"] == "rug" for x in d["rows"]), "last_mc": base["last_mc"]})
+        out.sort(key=(lambda x: -x["best"]) if sort == "best" else (lambda x: -x["first_ts"]))
+        # top strip: today = since local midnight
+        lt = time.localtime(now)
+        midnight = now - (lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec)
+        today = [r for r in rows if r["alert_ts"] >= midnight and _f(r["alert_mc"])]
+
+        def pct(rs):
+            return round(100 * sum((peak_mult(r["alert_mc"], r["peak_mc"]) or 1) >= 2 for r in rs) / len(rs), 1) if rs else None
+        top = max(today, key=lambda r: peak_mult(r["alert_mc"], r["peak_mc"]) or 0, default=None)
+        strip = {"early_pct": pct([r for r in today if r["source"] == "early"]),
+                 "early_n": sum(r["source"] == "early" for r in today),
+                 "reg_pct": pct([r for r in today if r["source"] in REGULAR]),
+                 "reg_n": sum(r["source"] in REGULAR for r in today),
+                 "top_symbol": top["symbol"] if top else None,
+                 "top_mult": peak_mult(top["alert_mc"], top["peak_mc"]) if top else None,
+                 "top_mint": top["mint"] if top else None}
+        return {"rows": out[:100], "strip": strip, "now": int(now)}

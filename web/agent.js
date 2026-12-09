@@ -3,7 +3,7 @@
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
   var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", hall_of_fame: "Hall of Fame", librarian: "Quiet Librarian" };
-  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters" };
+  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early" };
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function api(p, o) { return DD().api(p, o); }
@@ -37,7 +37,7 @@
       "<div><span>Status</span><b class=\"" + (run ? "up" : "") + "\">" + (run ? "Running" : "Stopped") + "</b></div></div>" +
       '<button type="button" class="ag-go' + (run ? " stop" : "") + '" data-ag="toggle">' + (run ? "Stop" : "Start") + "</button></div>" +
       '<div class="ag-tabs">' + ["live", "strategy", "log", "hitrate"].map(function (k) {
-        return '<button type="button" data-agtab="' + k + '" class="' + (tab === k ? "on" : "") + '">' + (k === "hitrate" ? "🎯 Hit rate" : k[0].toUpperCase() + k.slice(1)) + "</button>";
+        return '<button type="button" data-agtab="' + k + '" class="' + (tab === k ? "on" : "") + '">' + (k === "hitrate" ? "💎 Alerts" : k[0].toUpperCase() + k.slice(1)) + "</button>";
       }).join("") + "</div>";
     var body = tab === "live" ? renderLive() : tab === "log" ? renderLog() : tab === "hitrate" ? renderHitrate() : renderStrategy();
     root.innerHTML = head + '<div class="ag-body">' + body + "</div>";
@@ -84,6 +84,7 @@
       '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>";
   }
 
+  var feedD = null, feedAt = 0, feedKey = "", feedSrc = "all", feedSort = "new", hitView = "feed";
   var hit = null, hitAt = 0, hitWin = "24h", hitSrc = "all", hitMin = 0, hitSort = "new", hitOpen = {};
   function usd(v) {
     v = Number(v); if (!v) return "$?";
@@ -112,7 +113,59 @@
     return (sec / 3600).toFixed(1) + "h";
   }
   function mx(v) { return v == null ? "–" : Number(v).toFixed(1) + "x"; }
+  function spark(pts, mult) {
+    if (!pts || pts.length < 2) return '<span class="al-nochart">–</span>';
+    var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
+    var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
+    var W = 64, H = 26, dx = (x1 - x0) || 1, dy = (y1 - y0) || 1, ai = 0, best = 1e12;
+    var P = pts.map(function (p, i) {
+      if (Math.abs(p[0]) < best) { best = Math.abs(p[0]); ai = i; }
+      return [2 + (p[0] - x0) / dx * (W - 4), H - 3 - (p[1] - y0) / dy * (H - 6)];
+    });
+    var up = pts[pts.length - 1][1] >= (pts[ai] ? pts[ai][1] : pts[0][1]);
+    var col = up ? "#2ee6c1" : "#f07178";
+    return '<svg class="al-spark" viewBox="0 0 ' + W + " " + H + '" width="' + W + '" height="' + H + '"><polyline fill="none" stroke="' + col + '" stroke-width="1.6" points="' +
+      P.map(function (q) { return q[0].toFixed(1) + "," + q[1].toFixed(1); }).join(" ") + '"/><circle cx="' + P[ai][0].toFixed(1) + '" cy="' + P[ai][1].toFixed(1) + '" r="2.6" fill="#fff" stroke="' + col + '"/></svg>';
+  }
+  function pill(icon, m) {
+    if (m == null) return '<span class="al-pill none">' + icon + " —</span>";
+    return '<span class="al-pill' + (m >= 2 ? " hot" : "") + '">' + icon + " " + m.toFixed(1) + "x</span>";
+  }
+  function loadFeed() {
+    var key = feedSrc + "|" + feedSort;
+    if (key === feedKey && Date.now() - feedAt < 30000) return;
+    feedKey = key; feedAt = Date.now();
+    api("/api/alerts/feed?src=" + feedSrc + "&sort=" + feedSort).then(function (d) { feedD = d; if (tab === "hitrate" && hitView === "feed") render(false); }).catch(function () {});
+  }
+  function renderFeed() {
+    loadFeed();
+    if (!feedD) return '<div class="ag-card"><div class="ag-empty">Loading alerts…</div></div>';
+    var st = feedD.strip, chips = function (attr, cur, opts) {
+      return opts.map(function (o) { return '<button type="button" ' + attr + '="' + o[0] + '" class="' + (cur === o[0] ? "on" : "") + '">' + o[1] + "</button>"; }).join("");
+    };
+    var strip = '<div class="al-strip"><span><small>Today</small></span>' +
+      "<span>💎 Early <b>" + pct(st.early_pct) + "</b></span><span>⚡ Regular <b>" + pct(st.reg_pct) + "</b></span>" +
+      '<span class="al-top"' + (st.top_mint ? ' data-open="' + esc(st.top_mint) + '"' : "") + ">Top alert <b>" + (st.top_symbol ? esc(st.top_symbol) + " " + st.top_mult.toFixed(1) + "x" : "–") + "</b></span></div>";
+    var filt = '<div class="hr-filters"><div class="hr-win">' + chips("data-feedsrc", feedSrc, [["all", "All"], ["early", "💎 Early"], ["heaters", "🔥 Heaters"], ["smart", "🧠 Smart"]]) + "</div>" +
+      '<div class="hr-win">' + chips("data-feedsort", feedSort, [["new", "Newest"], ["best", "Best"]]) + "</div></div>";
+    var rows = feedD.rows.map(function (r) {
+      var ages = (r.early_ts ? "💎 " + ago(r.early_ts).replace(" ago", "") : "") + (r.early_ts && r.reg_ts ? " " : "") + (r.reg_ts ? "⚡ " + ago(r.reg_ts).replace(" ago", "") : "");
+      return '<div class="al-row" data-open="' + esc(r.mint) + '" role="link" tabindex="0">' +
+        '<div class="al-tok"><b>' + esc(r.symbol) + (r.rug ? ' <span class="hr-rug">rug</span>' : "") + "</b><span>" + usd(r.mc) + "</span><small>" + ages + "</small></div>" +
+        '<div class="al-vol">' + (r.vol == null ? "–" : usd(r.vol)) + "</div>" +
+        '<div class="al-pk">' + pill("💎", r.early_mult) + pill("⚡", r.reg_mult) + "</div>" +
+        '<div class="al-ch">' + spark(r.pts) + "</div></div>";
+    }).join("") || '<div class="ag-empty">No alerts yet. 💎 Early fires on very young low-cap tokens with first buying pressure; ⚡ is Heaters / Smart.</div>';
+    return '<div class="ag-card">' + strip + filt +
+      '<div class="al-head"><span>Token</span><span>5m vol</span><span>Peak since alert</span><span>Chart</span></div><div class="hr-list">' + rows + "</div></div>";
+  }
   function renderHitrate() {
+    var seg = '<div class="hr-win hr-seg">' + [["feed", "💎 Alerts"], ["stats", "🎯 Hit rate"]].map(function (o) {
+      return '<button type="button" data-hitview="' + o[0] + '" class="' + (hitView === o[0] ? "on" : "") + '">' + o[1] + "</button>";
+    }).join("") + "</div>";
+    return seg + (hitView === "feed" ? renderFeed() : renderHitStats());
+  }
+  function renderHitStats() {
     loadHit();
     if (!hit) return '<div class="ag-card"><div class="ag-empty">Loading hit rate…</div></div>';
     var winS = hitWin === "7d" ? 7 * 86400 : 86400, nowS = Date.now() / 1000;
@@ -134,7 +187,7 @@
     };
     var filt = '<div class="hr-filters">' +
       '<div class="hr-win">' + chips("data-hitwin", hitWin, [["24h", "24h"], ["7d", "7d"]]) + "</div>" +
-      '<div class="hr-win">' + chips("data-hitsrc", hitSrc, [["all", "All"], ["heaters", "🔥"], ["smart", "🧠"], ["agent_entry", "🤖"]]) + "</div>" +
+      '<div class="hr-win">' + chips("data-hitsrc", hitSrc, [["all", "All"], ["early", "💎"], ["heaters", "🔥"], ["smart", "🧠"], ["agent_entry", "🤖"]]) + "</div>" +
       '<div class="hr-win">' + chips("data-hitmin", String(hitMin), [["0", "Any"], ["1.5", "≥1.5x"], ["2", "≥2x"], ["5", "≥5x"], ["10", "≥10x"]]) + "</div>" +
       '<div class="hr-win">' + chips("data-hitsort", hitSort, [["new", "Newest"], ["best", "Best multiple"]]) + "</div></div>";
     var list = (hit.recent || []).filter(function (r) {
@@ -316,6 +369,14 @@
 
   document.addEventListener("click", function (e) {
     if (!root || !root.contains(e.target)) return;
+    var af = e.target.closest("[data-hitview],[data-feedsrc],[data-feedsort]");
+    if (af) {
+      var q = af.dataset;
+      if (q.hitview) hitView = q.hitview;
+      if (q.feedsrc) { feedSrc = q.feedsrc; feedD = null; }
+      if (q.feedsort) { feedSort = q.feedsort; feedD = null; }
+      render(false); return;
+    }
     var hf = e.target.closest("[data-hitwin],[data-hitsrc],[data-hitmin],[data-hitsort],[data-hitdetail]");
     if (hf) {
       var d = hf.dataset;
