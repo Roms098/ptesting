@@ -49,6 +49,7 @@ from . import markets as marketsmod  # noqa: E402
 from .smart import SmartTracker  # noqa: E402
 from .heaters import rank_heaters  # noqa: E402
 from .alerts import AlertTracker  # noqa: E402
+from .coin import CoinData  # noqa: E402
 
 HEAT_SINCE: dict = {}
 
@@ -59,6 +60,7 @@ engine.smart_tracker = smart
 engine.smart_bonus = smart.cfg()["bonus"]
 alerts = AlertTracker(store, feed, engine, smart)
 engine.alerts_tracker = alerts
+coin = CoinData(feed, smart, store)
 realmod.FEED = feed
 
 
@@ -344,6 +346,27 @@ async def alerts_feed(src: str = "all", sort: str = "new", cu=Depends(current_us
     return alerts.feed_view(src if src in ("early", "heaters", "smart") else "all", "best" if sort == "best" else "new")
 
 
+def _coin_mint(mint: str) -> str:
+    if not MINT_RE.match(mint):
+        raise HTTPException(400, "Not a Solana mint address")
+    return mint
+
+
+@app.get("/api/coin/{mint}")
+async def coin_overview(mint: str, cu=Depends(current_user)):
+    return await coin.overview(_coin_mint(mint))
+
+
+@app.get("/api/coin/{mint}/chart")
+async def coin_chart(mint: str, tf: str = "15", cu=Depends(current_user)):
+    return await coin.candles(_coin_mint(mint), tf)
+
+
+@app.get("/api/coin/{mint}/trades")
+async def coin_trades(mint: str, cu=Depends(current_user)):
+    return await coin.trades(_coin_mint(mint))
+
+
 @app.get("/api/portfolio")
 async def portfolio(cu=Depends(current_user)):
     return await portfolio_data(cu["id"])
@@ -562,6 +585,11 @@ async def chat_js():
 @app.get("/real.js")
 async def real_js():
     return _web_file("real.js", "text/javascript")
+
+
+@app.get("/coin.js")
+async def coin_js():
+    return _web_file("coin.js", "text/javascript")
 
 
 @app.get("/agent.js")

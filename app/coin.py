@@ -1,0 +1,366 @@
+"""Coin detail data (chart, metrics, clusters, trades, holders) from our own sources only.
+
+Sources: RugCheck full report (holders with owners, insider flags, creator, authorities, risks),
+GeckoTerminal (candles, pool trades), Helius RPC (wallet-age checks, holder fallback; cached, budgeted),
+the desk's own alerts table and smart-wallet list. Everything fails soft: missing data -> None -> "—" in the UI.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+
+log = logging.getLogger("coin")
+
+HOLDERS_TTL = 60          # holders/metrics cache (s)
+REPORT_TTL = 90
+TRADES_TTL = 6
+CHART_TTL = 40
+FRESH_TTL = 3600          # per-wallet "new wallet" lookups
+FRESH_BATCH = 6           # at most this many new Helius wallet lookups per refresh
+FRESH_TX = 10             # fewer than this many lifetime txs = fresh wallet
+MAX_HOLDERS = 25
+RUGCHECK_FULL = "https://api.rugcheck.xyz/v1/tokens/{mint}/report"
+TF = {"1": ("minute", 1), "5": ("minute", 5), "15": ("minute", 15), "60": ("hour", 1)}
+
+
+def _f(v):
+    try:
+        return None if v is None else float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def short(a: str | None) -> str:
+    a = a or ""
+    return a if len(a) <= 9 else f"{a[:4]}…{a[-4:]}"
+
+
+# ------------------------------------------------------------------ pure calculations
+def top_n_pct(holders: list[dict], ns=(1, 3, 5, 10)) -> dict:
+    """% of supply held by the top N non-pool holders. holders: dicts with pct, any order."""
+    ps = sorted((_f(h.get("pct")) or 0.0 for h in holders if not h.get("pool")), reverse=True)
+    if not ps:
+        return {f"top{n}": None for n in ns}
+    return {f"top{n}": round(min(100.0, sum(ps[:n])), 2) for n in ns}
+
+
+def stack_bar(holders: list[dict]) -> dict | None:
+    t = top_n_pct(holders, (3, 10))
+    if t["top3"] is None:
+        return None
+    top3, top10 = t["top3"], t["top10"]
+    return {"top3": top3, "mid": round(max(0.0, top10 - top3), 2), "rest": round(max(0.0, 100.0 - top10), 2)}
+
+
+def buy_pressure(trades: list[dict], now: float, window_s: float = 300) -> dict | None:
+    """Share of USD volume that was buying over the window. trades: {ts, side, usd}."""
+    rs = [t for t in trades if now - t["ts"] <= window_s and t.get("usd")]
+    if not rs:
+        return None
+    buy = sum(t["usd"] for t in rs if t["side"] == "buy")
+    sell = sum(t["usd"] for t in rs if t["side"] == "sell")
+    tot = buy + sell
+    return {"buy_pct": round(100 * buy / tot) if tot else None, "buy_usd": round(buy), "sell_usd": round(sell),
+            "n": len(rs), "window_s": window_s}
+
+
+def holder_tags(h: dict, smart: set, creator: str | None, fresh: set) -> list[str]:
+    tags = []
+    o = h.get("owner") or h.get("address")
+    if h.get("pool"):
+        return ["Pool"]
+    if creator and o == creator:
+        tags.append("Dev")
+    if h.get("insider"):
+        tags.append("Insider")
+    if o in fresh:
+        tags.append("New")
+    if o in smart or h.get("address") in smart:
+        tags.append("Smart")
+    return tags
+
+
+def supply_held(holders: list[dict], creator_pct, tok: dict, fresh_checked: int) -> dict:
+    """Dev / Bundles / Snipers / Insiders / Fresh as % of supply; None where we have no data."""
+    real = [h for h in holders if not h.get("pool")]
+    ins = round(sum(_f(h.get("pct")) or 0 for h in real if h.get("insider")), 2) if real else None
+    fresh = None
+    if real and fresh_checked:
+        fresh = round(sum(_f(h.get("pct")) or 0 for h in real if "New" in (h.get("tags") or [])), 2)
+    dev = creator_pct if creator_pct is not None else _f(tok.get("dev_pct"))
+    return {"dev": dev, "bundles": _f(tok.get("bundlers")), "snipers": _f(tok.get("snipers")),
+            "insiders": ins if ins is not None else (_f(tok.get("insiders")) if isinstance(tok.get("insiders"), (int, float)) else None),
+            "fresh": fresh}
+
+
+def cluster_view(holders: list[dict]) -> dict:
+    """Bubbles for the top holders. Insider-flagged holders (RugCheck's linked-wallet networks) share one group."""
+    real = [h for h in holders if not h.get("pool")][:MAX_HOLDERS]
+    bubbles = [{"w": short(h.get("owner") or h.get("address")), "pct": _f(h.get("pct")) or 0.0,
+                "group": "insider" if h.get("insider") else None, "tags": h.get("tags") or []} for h in real]
+    clustered = round(sum(b["pct"] for b in bubbles if b["group"]), 2)
+    return {"bubbles": bubbles, "clustered_pct": clustered if real else None,
+            "grouped": any(b["group"] for b in bubbles)}
+
+
+def rug_status(report: dict | None, tok: dict) -> dict:
+    reasons = []
+    if report:
+        if report.get("rugged"):
+            reasons.append("rugged")
+        if report.get("mintAuthority"):
+            reasons.append("mint authority on")
+        if report.get("freezeAuthority"):
+            reasons.append("freeze authority on")
+        for r in report.get("risks") or []:
+            if r.get("level") == "danger":
+                reasons.append(str(r.get("name"))[:40])
+        return {"status": "Flagged" if reasons else "Clean", "reasons": reasons[:4]}
+    if tok.get("mint_auth") is True:
+        reasons.append("mint authority on")
+    if tok.get("freeze_auth") is True:
+        reasons.append("freeze authority on")
+    if tok.get("rug_ok") is False:
+        reasons.append("RugCheck danger")
+    if reasons:
+        return {"status": "Flagged", "reasons": reasons}
+    if tok.get("rug_ok") is True:
+        return {"status": "Clean", "reasons": []}
+    return {"status": None, "reasons": []}
+
+
+def parse_trades(rows: list[dict], factor: float | None) -> list[dict]:
+    """GeckoTerminal pool trades -> [{ts, side, usd, mc, wallet, tx}] newest first."""
+    out = []
+    for r in rows or []:
+        a = r.get("attributes") or {}
+        side = a.get("kind")
+        usd = _f(a.get("volume_in_usd"))
+        if side not in ("buy", "sell") or not usd:
+            continue
+        px = _f(a.get("price_to_in_usd")) if side == "buy" else _f(a.get("price_from_in_usd"))
+        try:
+            from datetime import datetime
+            ts = datetime.fromisoformat(str(a.get("block_timestamp")).replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+        out.append({"ts": ts, "side": side, "usd": round(usd, 2), "mc": round(px * factor) if px and factor else None,
+                    "wallet": a.get("tx_from_address"), "tx": a.get("tx_hash")})
+    out.sort(key=lambda x: -x["ts"])
+    return out
+
+
+# ------------------------------------------------------------------ service
+class CoinData:
+    def __init__(self, feed, smart=None, store=None):
+        self.feed, self.smart, self.store = feed, smart, store
+        self._c: dict = {}
+        from .feeds import RateLimiter, GT
+        self._gt_base = GT
+        self._gt_limit = RateLimiter(int(os.environ.get("COIN_GT_CALLS_PER_MIN", "14")))   # separate from the feed's own budget
+        self._fresh: dict[str, tuple[float, bool]] = {}
+
+    def _cached(self, key, ttl):
+        hit = self._c.get(key)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+        return None
+
+    def _put(self, key, val):
+        self._c[key] = (time.time(), val)
+        if len(self._c) > 400:
+            for k in sorted(self._c, key=lambda k: self._c[k][0])[:100]:
+                self._c.pop(k, None)
+        return val
+
+    async def gt(self, path: str, params: dict | None = None) -> dict | None:
+        await self._gt_limit.wait()
+        try:
+            r = await self.feed.client.get(f"{self._gt_base}{path}", params=params, timeout=10)
+            return r.json() if r.status_code == 200 else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    # -- helpers
+    def pool(self, mint: str) -> str | None:
+        t = self.feed.tokens.get(mint) or {}
+        p = str(t.get("pool") or "").replace("solana_", "") or t.get("ds_pair")
+        return p or None
+
+    def factor(self, mint: str) -> float | None:
+        t = self.feed.tokens.get(mint) or {}
+        mc, px = _f(t.get("mc_usd")), _f(t.get("price_usd"))
+        return mc / px if mc and px else None
+
+    def alert(self, mint: str) -> dict | None:
+        """Earliest Early alert, else earliest Heaters/Smart alert, from the alerts table."""
+        if not self.store:
+            return None
+        with self.store.lock:
+            try:
+                rows = [dict(r) for r in self.store.db.execute(
+                    "SELECT source, alert_mc, alert_ts FROM alerts WHERE mint=? AND source IN ('early','heaters','smart') "
+                    "AND alert_mc>0 ORDER BY alert_ts DESC LIMIT 20", (mint,))]
+            except Exception:  # noqa: BLE001
+                return None
+        if not rows:
+            return None
+        pick = ([r for r in rows if r["source"] == "early"] or rows)[-1]   # rows are newest-first: [-1] = earliest
+        label = {"early": "💎 Early", "heaters": "🔥 Heaters", "smart": "🧠 Smart"}[pick["source"]]
+        return {"source": pick["source"], "label": label, "mc": pick["alert_mc"], "ts": int(pick["alert_ts"])}
+
+    # -- RugCheck full report
+    async def report(self, mint: str) -> dict | None:
+        key = ("rc", mint)
+        hit = self._cached(key, REPORT_TTL)
+        if hit is not None:
+            return hit or None
+        try:
+            r = await self.feed.client.get(RUGCHECK_FULL.format(mint=mint), timeout=6)
+            data = r.json() if r.status_code == 200 else None
+        except Exception:  # noqa: BLE001
+            data = None
+        self._put(key, data or {})
+        return data
+
+    # -- Helius: wallet age (cached per wallet, budgeted per refresh)
+    async def check_fresh(self, owners: list[str]) -> set:
+        h = self.feed.helius
+        now = time.time()
+        todo = [o for o in owners if o and not (self._fresh.get(o) and now - self._fresh[o][0] < FRESH_TTL)]
+        if h.enabled:
+            for o in todo[:FRESH_BATCH]:
+                res = await h._rpc("getSignaturesForAddress", [o, {"limit": FRESH_TX}])
+                if res is None:
+                    break
+                self._fresh[o] = (now, len(res) < FRESH_TX)
+        return {o for o in owners if o in self._fresh and self._fresh[o][1]}
+
+    async def helius_holders(self, mint: str) -> list[dict]:
+        """Fallback when RugCheck has no report: largest token accounts + their owners."""
+        h = self.feed.helius
+        if not h.enabled:
+            return []
+        sup = await h._rpc("getTokenSupply", [mint])
+        big = await h._rpc("getTokenLargestAccounts", [mint])
+        accs = ((big or {}).get("value") if isinstance(big, dict) else big) or []
+        total = _f(((sup or {}).get("value") or {}).get("uiAmount"))
+        if not accs or not total:
+            return []
+        keys = [a["address"] for a in accs[:MAX_HOLDERS]]
+        multi = await h._rpc("getMultipleAccounts", [keys, {"encoding": "jsonParsed"}])
+        vals = (multi or {}).get("value") or []
+        out = []
+        for i, a in enumerate(accs[:MAX_HOLDERS]):
+            owner = None
+            try:
+                owner = vals[i]["data"]["parsed"]["info"]["owner"]
+            except (IndexError, KeyError, TypeError):
+                pass
+            out.append({"address": a["address"], "owner": owner, "pct": round(100 * (_f(a.get("uiAmount")) or 0) / total, 3)})
+        return out
+
+    # -- metrics + holders
+    async def overview(self, mint: str) -> dict:
+        hit = self._cached(("ov", mint), HOLDERS_TTL)
+        if hit is not None:
+            return hit
+        tok = self.feed.tokens.get(mint) or {}
+        rep = await self.report(mint)
+        pools = set()
+        creator = None
+        creator_pct = None
+        raw = []
+        if rep:
+            creator = rep.get("creator")
+            for m in rep.get("markets") or []:
+                for k in ("pubkey", "liquidityA", "liquidityB", "mintLP"):
+                    if m.get(k):
+                        pools.add(m[k])
+            if tok.get("pool"):
+                pools.add(str(tok["pool"]).replace("solana_", ""))
+            raw = [{"address": h.get("address"), "owner": h.get("owner"), "pct": _f(h.get("pct")), "insider": bool(h.get("insider"))}
+                   for h in (rep.get("topHolders") or [])[:MAX_HOLDERS]]
+            sup = _f((rep.get("token") or {}).get("supply"))
+            if creator and rep.get("creatorBalance") is not None and sup:
+                creator_pct = round(100 * float(rep["creatorBalance"]) / sup, 2)
+        else:
+            raw = await self.helius_holders(mint)
+            if tok.get("pool"):
+                pools.add(str(tok["pool"]).replace("solana_", ""))
+        for h in raw:
+            h["pool"] = bool(h.get("owner") in pools or h.get("address") in pools)
+        owners = [h["owner"] for h in raw if h.get("owner") and not h["pool"]][:10]
+        fresh = await self.check_fresh(owners)
+        checked = sum(1 for o in owners if o in self._fresh)
+        smart = set()
+        if self.smart:
+            try:
+                smart = {w["address"] for w in self.smart.wallets()}
+            except Exception:  # noqa: BLE001
+                pass
+        for h in raw:
+            h["tags"] = holder_tags(h, smart, creator, fresh)
+        raw.sort(key=lambda h: -(h.get("pct") or 0))
+        real = [h for h in raw if not h["pool"]]
+        out = {
+            "mint": mint, "source": "rugcheck" if rep else ("helius" if raw else None),
+            "rug": rug_status(rep, tok), "top": top_n_pct(raw), "stack": stack_bar(raw),
+            "supply_held": supply_held(raw, creator_pct, tok, checked), "clusters": cluster_view(raw),
+            "holders": [{"w": short(h.get("owner") or h.get("address")), "owner": h.get("owner") or h.get("address"),
+                         "pct": round(h.get("pct") or 0, 2), "tags": h["tags"]} for h in real[:MAX_HOLDERS]],
+            "holder_count": (rep or {}).get("totalHolders") or tok.get("holders"),
+            "fees_sol": None, "track_record": None, "fresh_checked": checked,
+            "alert": self.alert(mint), "ts": int(time.time()),
+        }
+        return self._put(("ov", mint), out)
+
+    # -- chart
+    async def candles(self, mint: str, tf: str = "15") -> dict:
+        tf = tf if tf in TF else "15"
+        hit = self._cached(("ch", mint, tf), CHART_TTL)
+        if hit is not None:
+            return hit
+        pool = self.pool(mint)
+        factor = self.factor(mint)
+        out = {"tf": tf, "candles": [], "vol1m": None, "vol1m_prev": None, "unit": "1m", "alert": self.alert(mint),
+               "mc": _f((self.feed.tokens.get(mint) or {}).get("mc_usd"))}
+        if pool:
+            unit, agg = TF[tf]
+            d = await self.gt(f"/pools/{pool}/ohlcv/{unit}", {"aggregate": agg, "limit": 120, "currency": "usd"})
+            rows = (((d or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
+            if factor:
+                out["candles"] = [[int(r[0]), round(r[1] * factor), round(r[2] * factor), round(r[3] * factor), round(r[4] * factor), round(r[5])]
+                                  for r in sorted(rows, key=lambda r: r[0]) if len(r) >= 6]
+            if tf == "1":
+                m1 = out["candles"]
+                vols = [c[5] for c in m1]
+            else:
+                d1 = await self.gt(f"/pools/{pool}/ohlcv/minute", {"aggregate": 1, "limit": 3, "currency": "usd"})
+                r1 = sorted((((d1 or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list") or [], key=lambda r: r[0])
+                vols = [round(r[5]) for r in r1 if len(r) >= 6]
+            if vols:
+                out["vol1m"] = vols[-1]
+                out["vol1m_prev"] = vols[-2] if len(vols) > 1 else None
+        if not out["candles"]:
+            t = self.feed.tokens.get(mint) or {}
+            if t.get("vol_m5") is not None:
+                out["vol1m"], out["unit"] = t["vol_m5"], "5m"
+        return self._put(("ch", mint, tf), out) if out["candles"] else out   # never cache a failed/empty fetch
+
+    # -- trades
+    async def trades(self, mint: str) -> dict:
+        hit = self._cached(("tr", mint), TRADES_TTL)
+        if hit is not None:
+            return hit
+        pool = self.pool(mint)
+        rows = []
+        if pool:
+            d = await self.gt(f"/pools/{pool}/trades")
+            rows = parse_trades((d or {}).get("data") or [], self.factor(mint))
+        now = time.time()
+        out = {"trades": [{**t, "w": short(t["wallet"]), "age": max(0, int(now - t["ts"]))} for t in rows[:40]],
+               "pressure": buy_pressure(rows, now), "mc": _f((self.feed.tokens.get(mint) or {}).get("mc_usd")), "ts": int(now)}
+        return self._put(("tr", mint), out) if rows else out

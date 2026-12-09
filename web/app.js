@@ -947,6 +947,7 @@
     created.textContent = t.created_ms ? fmtAge(t.created_ms) : "—";
     $("infoMigrated").textContent = t.migrated_ms ? fmtAge(t.migrated_ms) : (t.complete ? "Yes" : "—");
     setChart(t);
+    if (window.DDCoin) window.DDCoin.show(t.mint || state.mint);
     renderPosition(state.position);
     renderTape();
     syncTradeSide();
