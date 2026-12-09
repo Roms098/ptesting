@@ -961,6 +961,21 @@
     var wins = sells.filter(function (t) { return Number(t.pnl_sol) > 0; }).length;
     return Math.round(wins / sells.length * 100);
   }
+  function tradeLabel(t) {
+    var r = t.reason || "";
+    if (r === "RUG") return "RUG";
+    if (t.side === "buy" && /^add /.test(r)) return "ADD";
+    return (t.side || "").toUpperCase();
+  }
+  function tradeReason(t) {
+    var r = t.reason || "";
+    if (/^add /.test(r)) return "Add on strength " + r.slice(4);
+    if (/^tp\d/.test(r)) return r.toUpperCase().replace("TP", "TP ");
+    if (r === "breakeven") return "Breakeven stop";
+    if (/^Flat/.test(r)) return r;
+    var names = { sl: "Stop loss", trail: "Trailing stop", timeout: "Max hold", tpusd: "Take profit $" };
+    return names[r] || r;
+  }
   function renderPortfolio(d) {
     state.portfolio = d || state.portfolio;
     var box = $("pfStats");
@@ -1017,8 +1032,8 @@
     if (!trades.length) $("pfHistory").innerHTML = '<p class="empty">No paper trades yet.</p>';
     else $("pfHistory").innerHTML = trades.map(function (t) {
       var pnl = t.pnl_sol == null ? "" : ((t.pnl_sol >= 0 ? "+" : "") + fmtSol(t.pnl_sol));
-      return '<div class="hrow"><span class="side-' + esc(t.side) + '">' + esc((t.reason === "RUG" ? "RUG" : (t.side || "").toUpperCase())) + "</span><span><b>" +
-        esc(t.symbol || "") + "</b><br>" + esc(fmtTime(t.ts)) + "</span><span>" + esc(fmtSol(t.sol)) + " SOL" +
+      return '<div class="hrow"><span class="side-' + esc(t.side) + '">' + esc(tradeLabel(t)) + "</span><span><b>" +
+        esc(t.symbol || "") + "</b>" + (t.reason && t.reason !== "RUG" ? ' <span class="hreason">' + esc(tradeReason(t)) + "</span>" : "") + "<br>" + esc(fmtTime(t.ts)) + "</span><span>" + esc(fmtSol(t.sol)) + " SOL" +
         (pnl ? "<br>" + esc(pnl) : "") + "</span></div>";
     }).join("");
     $("pfPositions").hidden = state.pfTab !== "positions";

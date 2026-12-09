@@ -17,6 +17,7 @@ from .rugfilter import RugFilter
 from .heaters import rank_heaters
 from .early import early_mints
 from .alerts import SRC_LABEL as ALERT_LABEL, fmt_usd
+from .watchlife import PeakTracker, desk_min_mc, tradeability, recovery_signs, DEAD_VOL_USD
 from .gemini import gate as gemini_gate
 from .indicators import TickBook, momentum_gate, dip_gate, pullback_gate
 
@@ -70,6 +71,9 @@ PRESETS["alert"] = {
     "max_run_pct": 100, "max_drop_pct": 30, "max_top10": 60, "max_dev": 15, "max_snipers": 30, "max_insiders": 30,
     "max_bundlers": 30, "require_socials": False, "watch_max": 0, "slippage": 10.0, "exit_slippage": 20.0, **_SAFE,
 }
+# Position-management defaults per preset (Romz, Dec 9): scale-in only on Alert; sell-if-flat off on Calm; TP-again on all.
+PRESETS["calm"]["flat_exit"] = False
+PRESETS["alert"]["scale_in"] = True
 ALERT_SRCS = ("early", "heaters", "smart")
 ALERT_SCAN_S = 5           # how often the agent asks the alert tracker to look for new signals while Trade on alerts is on
 # Alert candidates skip the preset's entry-quality filters (age, holders, volume, buy ratio, score...): the alert already
@@ -85,7 +89,12 @@ COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "pr
           # Optional momentum gate (off): EMA fast>slow + price over slow EMA, and an RSI "do not chase" veto, on 15s candles.
           "ind_gate": False, "ind_candle_s": 15, "ind_ema_fast": 5, "ind_ema_slow": 13, "ind_rsi_len": 7, "ind_rsi_max": 80,
           # Gate mode: "trend" (EMA cross), "dip" (confirmed bounce after a deep dip) or "pullback" (small pullback in an uptrend).
-          "ind_mode": "trend", "pb_min_pct": 3, "pb_max_pct": 7, "pb_bounce_pct": 1.5, "pb_hold_s": 30, "dip_drop_pct": 8, "dip_bounce_pct": 3, "dip_bounce_s": 60, "dip_window_min": 5}
+          "ind_mode": "trend", "pb_min_pct": 3, "pb_max_pct": 7, "pb_bounce_pct": 1.5, "pb_hold_s": 30, "dip_drop_pct": 8, "dip_bounce_pct": 3, "dip_bounce_s": 60, "dip_window_min": 5,
+          # Position management (paper). Defaults approved by Romz Dec 9: add-on-strength only on the Alert preset,
+          # take-profit-again + breakeven stop after TP on all presets, sell-if-flat on Balanced/Aggressive/Alert.
+          "scale_in": False, "scale_in_gain_pct": 30, "scale_in_max": 2,
+          "tp_again": True, "tp_again_step_pct": 50, "tp_again_sell_pct": 33.3,
+          "flat_exit": True, "flat_min": 3, "flat_band_pct": 3}
 INT_KEYS = {"pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
 NUM_KEYS = {"alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
             "ind_candle_s": (5, 300), "ind_ema_fast": (2, 50), "ind_ema_slow": (3, 100), "ind_rsi_len": (3, 50), "ind_rsi_max": (50, 100),
@@ -95,7 +104,7 @@ NUM_KEYS = {"alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pc
             "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
             "chg_h1_min": (-100, 1e6), "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
-            "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
+            "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "scale_in_gain_pct": (5, 1000), "scale_in_max": (0, 5), "tp_again_step_pct": (10, 1000), "tp_again_sell_pct": (5, 90), "flat_min": (1, 240), "flat_band_pct": (0.5, 20), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
 
 
 # Scan sources shown as chips. "momentum" = big buys (whale) + 5m volume breakouts, which overlapped almost completely.
@@ -306,7 +315,8 @@ def sanitize(cfg: dict) -> dict:
                 continue
             v = max(lo, min(hi, v))
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
-        elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale"):
+        elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
+                   "scale_in", "tp_again", "flat_exit"):
             out[k] = bool(v)
         elif k == "ind_mode":
             out[k] = v if v in ("trend", "dip", "pullback") else "trend"
@@ -519,6 +529,8 @@ def scan_summary(counts: dict, sources: list[str]) -> str:
 
 WATCH_MIN_SAMPLES = 3
 LIQ_DROP_PCT = 20          # restart the watch if liquidity falls this much while we watch
+FLAT_GRACE_S = 180        # "sell if flat" never fires in the first 3 minutes after entry
+FLAT_DEAD_VOL_USD = 150   # 5m volume under this = little trading (flat check)
 RUG_NOQUOTE_S = 120        # no price at all for this long before a position is written off as a rug
 RUG_DRAINED_S = 20         # pool drained (sell impact >= 95%) for this long before write-off
 SKIP_COOLDOWN_S = 45       # after skipping a token, ignore it this long (and log once, not every tick)
@@ -573,6 +585,9 @@ class AgentEngine:
         self._price_miss: dict[tuple, int] = {}
         self._watch_log: dict[tuple, float] = {}
         self._wl: dict[int, dict[str, dict]] = {}   # per-user watchlist: mint -> entry
+        self.peaks = PeakTracker()                  # observed peak market cap per coin (watchlist "peaked" checks)
+        self._wl_evicted: dict[int, dict[str, float]] = {}   # mints evicted from the watchlist, ignored for a while
+        self._rug_mints: tuple[float, set] = (0.0, set())
         self.book = TickBook()                      # price history for the optional momentum gate
         self._gate_why: dict[tuple, str] = {}
         self.rugs = RugFilter()
@@ -589,6 +604,12 @@ class AgentEngine:
             CREATE TABLE IF NOT EXISTS agent_log(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, ts REAL,
               kind TEXT, msg TEXT);
             """)
+            have = {r[1] for r in store.db.execute("PRAGMA table_info(agent_pos)")}
+            for col, typ in (("adds", "INTEGER DEFAULT 0"), ("last_fill_usd", "REAL"), ("ladder_ref_usd", "REAL"),
+                             ("tp_steps", "INTEGER DEFAULT 0"), ("last_tp_px", "REAL"), ("stop_floor_usd", "REAL"),
+                             ("flat_ref", "REAL"), ("flat_since", "REAL"), ("new_high_ts", "REAL")):
+                if col not in have:
+                    store.db.execute(f"ALTER TABLE agent_pos ADD COLUMN {col} {typ}")
             have = {r[1] for r in store.db.execute("PRAGMA table_info(agent_src)")}
             for col, typ in (("alert_src", "TEXT"), ("alert_mc", "REAL"), ("alert_ts", "REAL")):
                 if col not in have:
@@ -768,6 +789,7 @@ class AgentEngine:
             out.append({"mint": r["mint"], "symbol": t.get("symbol") or r["symbol"], "name": t.get("name"), "image": t.get("image"),
                         "mc_usd": t.get("mc_usd"), "created_ms": t.get("created_ms"), "source": key,
                         "alert_mc": r["alert_mc"], "alert_ts": r["alert_ts"], "alert_score": r["score"], **ev})
+        self._grade(out, cfg)
         out.sort(key=lambda c: (not c["pass"], -c["alert_ts"]))
         return out
 
@@ -804,19 +826,88 @@ class AgentEngine:
                 counts[src]["pass"] += 1 if ev["pass"] else 0
                 out.append({"mint": m, "symbol": t.get("symbol"), "name": t.get("name"), "image": t.get("image"),
                             "mc_usd": t.get("mc_usd"), "created_ms": t.get("created_ms"), "source": src, **ev})
-        out.sort(key=lambda c: (not c["pass"], -c["score"]))
+        self._grade(cands=out, cfg=cfg)
+        out.sort(key=lambda c: (not c["pass"], -c["can_pass"]))
         self._src_counts[uid] = counts
         return out
 
+    def rugged_mints(self) -> set:
+        """Mints the alert tracker marked as rugs (refreshed every 30s)."""
+        ts, cached = self._rug_mints
+        now = time.time()
+        if now - ts < 30:
+            return cached
+        out = set()
+        try:
+            with self.store.lock:
+                out = {r[0] for r in self.store.db.execute("SELECT DISTINCT mint FROM alerts WHERE status='rug'")}
+        except Exception:  # noqa: BLE001  (no alerts table yet)
+            out = set()
+        self._rug_mints = (now, out)
+        return out
+
+    def _grade(self, cands: list, cfg: dict, now: float | None = None) -> None:
+        """Adjust each candidate's score for tradeability (see watchlife.tradeability) and update peak market caps."""
+        now = now or time.time()
+        floor = desk_min_mc(cfg, getattr(self.feed, "sol_usd", None))
+        rugs = self.rugged_mints()
+        for c in cands:
+            t = self.feed.tokens.get(c["mint"]) or {}
+            e = self.peaks.update(c["mint"], t.get("mc_usd") or c.get("mc_usd"), now)
+            g = tradeability(c, t, cfg, e, floor, now, c["mint"] in rugs)
+            c.update(g)
+            c["desk_min_mc"] = floor
+            hop = g["unfixable"] or (g["age_min"] is not None and g["age_min"] >= 480)
+            c["hopeless"] = bool(hop and not c.get("pass"))
+
+
     # ------------------------------------------------------------ watchlist
+    EVICT_COOLDOWN_S = 900   # an evicted coin is not put back on the watchlist for this long (unless it passes again)
+
     @staticmethod
     def _watchable(c: dict, cfg: dict) -> bool:
-        """Passing tokens, plus near-misses (score close to min_score, few fails, not rugged) that may qualify soon."""
+        """Passing tokens, plus near-misses (raw score close to min_score, few fails, not rugged) that may qualify soon."""
         if c["pass"]:
             return True
-        if c["score"] < cfg["min_score"] - WATCH_NEAR_PTS or len(c["fails"]) > 2:
+        if c.get("unfixable") or c.get("rug"):
+            return False
+        if c.get("raw_score", c["score"]) < cfg["min_score"] - WATCH_NEAR_PTS or len(c["fails"]) > 2:
             return False
         return not any(k["k"] == "rug" and k["ok"] is False for k in c["checks"])
+
+    def _wl_evict_reason(self, c: dict, t: dict, cfg: dict, now: float) -> str | None:
+        """Why a watched coin should leave the list now. None = keep it.
+        Unfixable (too old, MC out of range, below desk min MC) and rugs leave right away. Peaked (50%+ under the observed
+        peak) or dead 5m volume (2 checks in a row) leave unless the chart shows recovery signs. A coin still making new
+        highs ("Running") is never evicted as peaked."""
+        c["recovering"] = None
+        if c.get("rug"):
+            return "rug"
+        if not c["pass"]:
+            bad = [f for f in c["fails"] if f in ("too old", "MC out of range")]
+            if c.get("unfixable"):
+                return bad[0] if bad else ((c.get("notes") or ["cannot qualify"])[0])
+        e = self.peaks.d.get(c["mint"])
+        if e is None or c.get("running"):
+            return None
+        dying = c.get("peaked") or e.get("dead", 0) >= 2
+        if dying:
+            signs = recovery_signs(t, e, now)
+            if signs:
+                c["recovering"] = signs
+                return None
+            return f"peaked: {c.get('off_peak_pct', 0):.0f}% off peak" if c.get("peaked") else "volume dead"
+        return None
+
+    def _count_dead(self, mints, now: float) -> None:
+        """One dead-volume strike count per scan, per coin."""
+        for m in mints:
+            e = self.peaks.d.get(m)
+            if e is None or e.get("dead_ts") == now:
+                continue
+            v5 = (self.feed.tokens.get(m) or {}).get("vol_m5")
+            e["dead"] = e.get("dead", 0) + 1 if (v5 is not None and v5 < DEAD_VOL_USD) else 0
+            e["dead_ts"] = now
 
     def _wl_annotate(self, uid: int, cfg: dict, confirmed: set | None, now: float):
         need = cfg.get("confirm_s") or 0
@@ -833,47 +924,75 @@ class AgentEngine:
                     e["state"], e["why"] = "confirming", "waiting for the first price"
             else:
                 e["state"], e["why"] = "waiting", (e.get("fails") or ["not passing yet"])[0]
+            if e.get("recovering"):
+                e["why"] = "recovering: " + ", ".join(e["recovering"][:2]) + " · " + e["why"]
 
     def _watchlist(self, uid: int, cfg: dict, cands: list, held: set, now: float) -> None:
         """Keep the best matches for the search prompt on a watchlist and wait for them to qualify.
-        Ranking: passing first, then relevance to the prompt (source, signals, socials, theme words), then score.
-        Tokens stay on the list for WATCHLIST_TTL_S after they leave the scan lists. Entries still go through the
-        normal filters, confirmation watch and rug checks; the list only decides who we keep waiting on."""
+        Ranking: coins that can still pass (passing first, then running ↗, then adjusted score), then relevance to the
+        prompt. Coins that can never qualify (too old, MC out of range, below the desk min MC, rugs) and peaked/dying coins
+        with no recovery signs are evicted. Tokens stay on the list for WATCHLIST_TTL_S after they leave the scan lists.
+        Entries still go through the normal filters, confirmation watch and rug checks; the list only decides who we keep
+        waiting on."""
         wl = self._wl.setdefault(uid, {})
         n = int(cfg.get("watch_max") or 0)
         if n <= 0:
             wl.clear()
             return
+        evicted = self._wl_evicted.setdefault(uid, {})
+        for m in [m for m, ts in evicted.items() if now - ts > self.EVICT_COOLDOWN_S]:
+            del evicted[m]
         prompt = cfg.get("prompt") or ""
         psrc = set(prompt_found(prompt))
         terms = prompt_terms(prompt)
         sig = compute_signals(self.feed.tokens, now) if psrc else {}
         pool: dict[str, tuple] = {}
         listed = set()
+        gone: dict[str, str] = {}
+        self._count_dead({c["mint"] for c in cands} | set(wl), now)
         for c in cands:
             if c["mint"] in held or not self._watchable(c, cfg):
                 continue
+            if c["mint"] in evicted and not c["pass"]:
+                continue
             listed.add(c["mint"])
             t = self.feed.tokens.get(c["mint"]) or {}
+            why = self._wl_evict_reason(c, t, cfg, now)
+            if why:
+                gone[c["mint"]] = why
+                continue
             pool[c["mint"]] = (c, relevance(c, t, psrc, terms, sig.get(c["mint"], {})), False)
         for m, e in list(wl.items()):          # sticky: still-fresh tokens that dropped out of the lists
             t = self.feed.tokens.get(m)
-            if m in pool or m in held or not t or now - e["seen"] > WATCHLIST_TTL_S or t.get("source") == "sample":
+            if m in pool or m in gone or m in held or not t or now - e["seen"] > WATCHLIST_TTL_S or t.get("source") == "sample":
                 continue
             c = {"mint": m, "symbol": t.get("symbol"), "name": t.get("name"), "image": t.get("image"),
                  "mc_usd": t.get("mc_usd"), "created_ms": t.get("created_ms"), "source": e["source"], **evaluate(t, cfg)}
+            self._grade([c], cfg, now)
             if self._watchable(c, cfg):
+                why = self._wl_evict_reason(c, t, cfg, now)
+                if why:
+                    gone[m] = why
+                    continue
                 pool[m] = (c, relevance(c, t, psrc, terms, sig.get(m, {})), True)
-        ranked = sorted(pool.values(), key=lambda p: (not p[0]["pass"], -p[1], -p[0]["score"]))[:n]
+        for m, why in gone.items():
+            if m in wl:
+                self.log(uid, "watch", f"Removed {wl[m].get('symbol') or '?'} from the watchlist: {why}")
+            evicted[m] = now
+        ranked = sorted(pool.values(), key=lambda p: (not p[0]["pass"], not p[0].get("running"), -p[1],
+                                                      -p[0].get("can_pass", p[0]["score"])))[:n]
         new, logged = {}, 0
         for rank, (c, rel, sticky) in enumerate(ranked):
             m = c["mint"]
             old = wl.get(m)
             new[m] = {"mint": m, "symbol": c.get("symbol"), "image": c.get("image"), "source": c.get("source"),
                       "mc_usd": c.get("mc_usd"), "created_ms": c.get("created_ms"), "score": c["score"], "pass": c["pass"],
+                      "raw_score": c.get("raw_score", c["score"]), "blocked": bool(c.get("blocked")),
+                      "running": bool(c.get("running")), "peak_mc": c.get("peak_mc"), "off_peak_pct": c.get("off_peak_pct"),
+                      "recovering": c.get("recovering"),
                       "fails": c["fails"], "rel": rel, "match": bool(rel and (psrc or terms)), "rank": rank,
                       "added": old["added"] if old else now, "seen": old["seen"] if (old and m not in listed) else now,
-                      "state": "waiting", "why": ""}
+                      "state": "waiting", "why": "", "_checked": now}
             if sticky:
                 cands.append(c)                 # keep evaluating it for entry even though the lists dropped it
             if not old and logged < 3:
@@ -883,7 +1002,7 @@ class AgentEngine:
                          + ("" if c["pass"] else f", waiting for: {c['fails'][0]}") + ")")
         wl.clear()
         wl.update(new)
-        cands.sort(key=lambda c: (not c["pass"], -c["score"]))
+        cands.sort(key=lambda c: (not c["pass"], -c.get("can_pass", c["score"])))
         self._wl_annotate(uid, cfg, None, now)
 
     def watchlist(self, uid: int) -> list[dict]:
@@ -922,6 +1041,25 @@ class AgentEngine:
                 "ai": self.gemini.status(bool(cfg.get("ai_gate")))}
 
     # ------------------------------------------------------------ loop
+
+    def _pos_update(self, uid, mint, upd: dict) -> None:
+        if not upd:
+            return
+        cols = ", ".join(f"{k}=?" for k in upd)
+        with self.store.lock:
+            self.store.db.execute(f"UPDATE agent_pos SET {cols} WHERE user_id=? AND mint=?", (*upd.values(), uid, mint))
+            self.store.db.commit()
+
+    @staticmethod
+    def _quiet(t: dict) -> bool:
+        """Little trading: 5m volume near dead, or very few 5m trades. Unknown = not quiet (never sell on missing data)."""
+        v5 = t.get("vol_m5")
+        b, sl = t.get("buys_m5"), t.get("sells_m5")
+        if v5 is None and b is None and sl is None:
+            return False
+        if v5 is not None and v5 < FLAT_DEAD_VOL_USD:
+            return True
+        return b is not None and sl is not None and (b + sl) <= 3
     def last_closed_round(self, uid: int, mint: str) -> dict | None:
         """Net realized PnL of the last fully closed agent round on this mint. None if still open or never closed."""
         if self.store.position(uid, mint):
@@ -977,7 +1115,7 @@ class AgentEngine:
             self._fail_sev.pop(key, None)
         return now - first >= RUG_NOQUOTE_S or (key in self._fail_sev and now - self._fail_sev[key] >= RUG_DRAINED_S)
 
-    async def _sell(self, uid, mint, sym, pct, kind, why):
+    async def _sell(self, uid, mint, sym, pct, kind, why, reason: str | None = None):
         tok = await self.feed.quote(mint, max_age=10)
         key = (uid, mint)
         if not tok or not tok.get("price_sol"):
@@ -985,7 +1123,7 @@ class AgentEngine:
                 return self._rug(uid, mint, sym, tok)
             return False
         try:
-            r = self.store.sell(uid, tok, pct, float(self.cfg(uid)[0].get("exit_slippage") or SLIPPAGE * 2), self.feed.sol_usd, source="agent")
+            r = self.store.sell(uid, tok, pct, float(self.cfg(uid)[0].get("exit_slippage") or SLIPPAGE * 2), self.feed.sol_usd, source="agent", reason=reason or kind)
         except TradeError as e:
             severe = e.impact_pct is not None and e.impact_pct >= 95
             if self._rug_due(key, severe):
@@ -1066,36 +1204,99 @@ class AgentEngine:
         if positions:
             prices = await self.feed.prices([p["mint"] for p in positions])
             now = time.time()
+            sol_usd = self.feed.sol_usd or 0
             for p in positions:
                 m, sym = p["mint"], p["symbol"] or "?"
                 a = apos.get(m)
                 px = prices.get(m)
                 if not a or not px:
                     continue
-                peak = max(a["peak_usd"] or px, px)
+                t = self.feed.tokens.get(m) or {}
+                old_peak = a["peak_usd"] or px
+                peak = max(old_peak, px)
+                upd = {}
                 if peak != a["peak_usd"]:
-                    with self.store.lock:
-                        self.store.db.execute("UPDATE agent_pos SET peak_usd=? WHERE user_id=? AND mint=?", (peak, uid, m))
-                        self.store.db.commit()
+                    upd["peak_usd"] = peak
+                if px > old_peak * 1.005:
+                    upd["new_high_ts"] = now
+                blended = (p["cost_sol"] * sol_usd / p["tokens"]) if p["tokens"] and sol_usd else a["entry_usd"]
                 chg = (px / a["entry_usd"] - 1) * 100
-                usd_gain = p["tokens"] * px - p["cost_sol"] * (self.feed.sol_usd or 0)
-                if chg >= cfg["tp2"]:
-                    await self._sell(uid, m, sym, 100, "tp2", f"TP2 +{chg:.0f}%")
+                usd_gain = p["tokens"] * px - p["cost_sol"] * sol_usd
+                tp_again = bool(cfg.get("tp_again"))
+                tp_taken = bool(a["tp1_done"]) or int(a.get("tp_steps") or 0) > 0
+                ref = a.get("ladder_ref_usd") or a["entry_usd"]
+                floor = a.get("stop_floor_usd") or 0
+                if tp_again and tp_taken:
+                    floor = max(floor, blended)          # after a TP the stop sits at least at breakeven
+                # 1) protective stops first
+                sold = False
+                if floor and px <= floor:
+                    await self._sell(uid, m, sym, 100, "sl", f"Breakeven stop ({(px / blended - 1) * 100:+.0f}% vs avg entry)",
+                                     reason="breakeven")
+                    sold = True
+                elif chg <= -cfg["sl"] and not (floor and floor >= a["entry_usd"] * (1 - cfg["sl"] / 100)):
+                    sold = await self._sell(uid, m, sym, 100, "sl", f"Stop loss {chg:.0f}%")
                 elif cfg.get("take_profit_usd") and usd_gain >= cfg["take_profit_usd"]:
-                    await self._sell(uid, m, sym, 100, "tpusd", f"Take profit ${usd_gain:.2f} ({chg:+.0f}%)")
-                elif chg <= -cfg["sl"]:
-                    await self._sell(uid, m, sym, 100, "sl", f"Stop loss {chg:.0f}%")
-                elif not a["tp1_done"] and chg >= cfg["tp1"]:
-                    if cfg["tp1_sell"] >= 99.999:
-                        await self._sell(uid, m, sym, 100, "tp1", f"TP1 +{chg:.0f}%")
-                    elif await self._sell(uid, m, sym, cfg["tp1_sell"], "tp1", f"TP1 +{chg:.0f}%"):
-                        with self.store.lock:
-                            self.store.db.execute("UPDATE agent_pos SET tp1_done=1 WHERE user_id=? AND mint=?", (uid, m))
-                            self.store.db.commit()
-                elif a["tp1_done"] and cfg["trail"] and px <= peak * (1 - cfg["trail"] / 100):
-                    await self._sell(uid, m, sym, 100, "trail", f"Trailing stop ({chg:+.0f}%, {cfg['trail']:g}% off peak)")
-                elif cfg["max_hold_min"] and now - (a["opened_at"] or now) > cfg["max_hold_min"] * 60:
+                    sold = await self._sell(uid, m, sym, 100, "tpusd", f"Take profit ${usd_gain:.2f} ({chg:+.0f}%)")
+                if sold:
+                    continue
+                # 2) take profit
+                if not tp_again:
+                    if chg >= cfg["tp2"]:
+                        await self._sell(uid, m, sym, 100, "tp2", f"TP2 +{chg:.0f}%")
+                        continue
+                    if not a["tp1_done"] and chg >= cfg["tp1"]:
+                        if cfg["tp1_sell"] >= 99.999:
+                            await self._sell(uid, m, sym, 100, "tp1", f"TP1 +{chg:.0f}%")
+                        elif await self._sell(uid, m, sym, cfg["tp1_sell"], "tp1", f"TP1 +{chg:.0f}%"):
+                            upd["tp1_done"] = 1
+                        self._pos_update(uid, m, upd)
+                        continue
+                else:
+                    steps = int(a.get("tp_steps") or 0)
+                    part = float(cfg.get("tp_again_sell_pct") or 33.3)
+                    step = float(cfg.get("tp_again_step_pct") or 50)
+                    last_tp = a.get("last_tp_px")
+                    level, label = None, ""
+                    if steps == 0 and px >= ref * (1 + cfg["tp1"] / 100):
+                        level, label = 1, f"TP1 +{(px / ref - 1) * 100:.0f}%"
+                    elif steps == 1 and cfg["tp2"] > cfg["tp1"] and px >= ref * (1 + cfg["tp2"] / 100):
+                        level, label = 2, f"TP2 +{(px / ref - 1) * 100:.0f}%"
+                    elif steps >= 1 and last_tp and px >= last_tp * (1 + step / 100):
+                        level, label = steps + 1, f"TP again +{(px / last_tp - 1) * 100:.0f}% above the last TP"
+                    if level:
+                        if await self._sell(uid, m, sym, part, "tp1" if level == 1 else "tp2",
+                                            f"{label}: sold {part:.0f}% (runner keeps going)", reason=f"tp{level}"):
+                            upd.update(tp_steps=level, last_tp_px=px, tp1_done=1,
+                                       stop_floor_usd=max(floor, blended))
+                            self._pos_update(uid, m, upd)
+                            continue
+                # 3) trailing stop (runner), never below breakeven once a TP was taken
+                if a["tp1_done"] or int(upd.get("tp_steps") or a.get("tp_steps") or 0) > 0:
+                    trail_px = peak * (1 - cfg["trail"] / 100) if cfg["trail"] else 0
+                    trig = max(trail_px, floor)
+                    if trig and px <= trig and (cfg["trail"] or floor):
+                        await self._sell(uid, m, sym, 100, "trail", f"Trailing stop ({chg:+.0f}%, {cfg['trail']:g}% off peak)")
+                        continue
+                # 4) flat / stale exit
+                if cfg.get("flat_exit"):
+                    fref, fsince = a.get("flat_ref"), a.get("flat_since")
+                    band = float(cfg.get("flat_band_pct") or 3) / 100
+                    if not fref or abs(px / fref - 1) > band or not self._quiet(t):
+                        upd.update(flat_ref=px, flat_since=now)
+                    else:
+                        mins = float(cfg.get("flat_min") or 3)
+                        opened = a.get("opened_at") or now
+                        if now - fsince >= mins * 60 and now - opened >= FLAT_GRACE_S:
+                            if not (floor and px < floor):
+                                await self._sell(uid, m, sym, 100, "flat", f"Flat {mins:g}m: price within ±{band * 100:g}% and little trading",
+                                                 reason=f"Flat {mins:g}m")
+                                continue
+                # 5) max hold
+                if cfg["max_hold_min"] and now - (a.get("opened_at") or now) > cfg["max_hold_min"] * 60:
                     await self._sell(uid, m, sym, 100, "timeout", f"Max hold {cfg['max_hold_min']}m ({chg:+.0f}%)")
+                    continue
+                self._pos_update(uid, m, upd)
         # ---- day loss stop
         day_limit = cfg["budget_sol"] * cfg["day_loss_pct"] / 100
         if self.day_pnl(uid) <= -day_limit:
@@ -1149,6 +1350,8 @@ class AgentEngine:
             cands = acands + cands
             self._cands[uid] = cands
         open_now = [p for p in self.store.positions(uid) if p["source"] == "agent"]
+        if cfg.get("scale_in") and open_now:
+            await self._scale_in(uid, cfg, open_now, now)
         if len(open_now) >= cfg["max_open"]:
             return
         with self.store.lock:
@@ -1236,8 +1439,10 @@ class AgentEngine:
                 secs = now - ent["added"]
                 waited = f", after watching {secs:.0f}s" if secs < 90 else f", after watching {secs / 60:.0f}m"
             with self.store.lock:
-                self.store.db.execute("INSERT OR REPLACE INTO agent_pos(user_id, mint, entry_usd, peak_usd, tp1_done, opened_at) "
-                                      "VALUES(?,?,?,?,0,?)", (uid, m, entry_usd, entry_usd, time.time()))
+                self.store.db.execute("INSERT OR REPLACE INTO agent_pos(user_id, mint, entry_usd, peak_usd, tp1_done, opened_at, "
+                                      "adds, last_fill_usd, ladder_ref_usd, tp_steps, last_tp_px, stop_floor_usd, flat_ref, flat_since) "
+                                      "VALUES(?,?,?,?,0,?,0,?,?,0,NULL,NULL,NULL,NULL)",
+                                      (uid, m, entry_usd, entry_usd, time.time(), entry_usd, entry_usd))
                 self.store.db.execute("INSERT OR REPLACE INTO agent_src(user_id, mint, src, opened_at, alert_src, alert_mc, alert_ts) VALUES(?,?,?,?,?,?,?)",
                                       (uid, m, c.get("source") or "?", time.time(),
                                        c["source"][6:] if str(c.get("source")).startswith("alert:") else None, c.get("alert_mc"), c.get("alert_ts")))
@@ -1261,6 +1466,74 @@ class AgentEngine:
                 except Exception:  # noqa: BLE001
                     log.exception("alert record")
             return  # one entry per tick
+
+    async def _scale_in(self, uid: int, cfg: dict, positions: list, now: float) -> None:
+        """Add on strength (paper): a held coin that keeps making new highs, with healthy buys and volume, gets one more
+        entry of the preset size. Needs +scale_in_gain_pct from the last entry, at most scale_in_max adds per coin, room in
+        the budget and balance, MC under the preset max, and no rug. After the add the stop moves up to the previous entry
+        and the take-profit ladder is re-armed from the blended entry."""
+        apos = self._apos(uid)
+        rugs = self.rugged_mints()
+        deployed = sum(p["cost_sol"] for p in positions)
+        for p in positions:
+            m, sym = p["mint"], p["symbol"] or "?"
+            a = apos.get(m)
+            if not a:
+                continue
+            t = self.feed.tokens.get(m) or {}
+            px = t.get("price_usd")
+            if not px:
+                continue
+            adds = int(a.get("adds") or 0)
+            if adds >= int(cfg.get("scale_in_max") or 0):
+                continue
+            last_fill = a.get("last_fill_usd") or a["entry_usd"]
+            gain = (px / last_fill - 1) * 100 if last_fill else 0
+            if gain < float(cfg.get("scale_in_gain_pct") or 30):
+                continue
+            peak = a.get("peak_usd") or px
+            fresh_high = px >= peak * 0.995 and a.get("new_high_ts") and now - a["new_high_ts"] <= 120
+            if not fresh_high:
+                continue
+            b, sl = t.get("buys_m5"), t.get("sells_m5")
+            if b is None or sl is None or b <= sl or (b + sl) < 8:
+                continue
+            v5 = t.get("vol_m5")
+            if v5 is None or v5 < max(500.0, float(cfg.get("min_vol_m5") or 0)):
+                continue
+            mc = t.get("mc_usd")
+            if cfg.get("mc_max") and mc and mc > cfg["mc_max"]:
+                continue
+            if m in rugs or t.get("rug_ok") is False or t.get("mint_auth") is True:
+                continue
+            size = float(cfg["size"])
+            bal = float(self.store.user(uid).get("balance_sol") or 0)
+            if deployed + size > cfg["budget_sol"] + 1e-9 or bal - 0.003 < size:
+                continue
+            tok = await self.feed.quote(m, max_age=10)
+            if not tok or not tok.get("price_sol"):
+                continue
+            if cfg.get("rug_filter", True):
+                info = await self.rugs.inspect(m, tok)
+                if self.rugs.verdict(info, cfg):
+                    continue
+            try:
+                r = self.store.buy(uid, tok, size, float(cfg.get("slippage") or 5), self.feed.sol_usd, source="agent",
+                                   reason=f"add {adds + 1}/{int(cfg.get('scale_in_max') or 2)}")
+            except TradeError as e:
+                self.log(uid, "skip", f"Add on strength skipped {sym}: {e}")
+                continue
+            fill = r["fill_price_usd"]
+            pos2 = self.store.position(uid, m) or p
+            sol_usd = self.feed.sol_usd or 0
+            blended = (pos2["cost_sol"] * sol_usd / pos2["tokens"]) if pos2.get("tokens") and sol_usd else fill
+            self._pos_update(uid, m, {"adds": adds + 1, "last_fill_usd": fill, "ladder_ref_usd": blended,
+                                      "tp1_done": 0, "tp_steps": 0, "last_tp_px": None,
+                                      "stop_floor_usd": max(a.get("stop_floor_usd") or 0, last_fill)})
+            deployed += r["sol"]
+            self.log(uid, "add", f"Add on strength {adds + 1}: {sym} +{gain:.0f}% from last entry, new high, "
+                                 f"{r['sol']:.4f} SOL (avg entry now; stop up to the previous entry)")
+
 
     async def tick(self):
         for uid in self.running_users():

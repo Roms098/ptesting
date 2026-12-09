@@ -152,7 +152,8 @@ class Store:
             base = 100 * trade_usd / (side + trade_usd)
         return round(max(0.0, base + random.uniform(0, 0.4)), 3)
 
-    def buy(self, uid: int, tok: dict, sol: float, slippage: float, sol_usd: float, source: str = "manual") -> dict:
+    def buy(self, uid: int, tok: dict, sol: float, slippage: float, sol_usd: float, source: str = "manual",
+            reason: str | None = None) -> dict:
         if sol <= 0:
             raise TradeError("Amount must be > 0")
         price_sol = tok.get("price_sol") or 0
@@ -179,10 +180,10 @@ class Store:
                 self.db.execute("INSERT INTO positions(user_id,mint,symbol,name,image,tokens,cost_sol,opened_at,source) "
                                 "VALUES(?,?,?,?,?,?,?,?,?)", (uid, tok["mint"], tok.get("symbol"), tok.get("name"),
                                                               tok.get("image"), tokens, total_debit, time.time(), source))
-            self.db.execute("INSERT INTO trades(user_id,mint,symbol,side,sol,tokens,price_sol,price_usd,fee_sol,impact_pct,pnl_sol,ts,source) "
-                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            self.db.execute("INSERT INTO trades(user_id,mint,symbol,side,sol,tokens,price_sol,price_usd,fee_sol,impact_pct,pnl_sol,ts,source,reason) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                             (uid, tok["mint"], tok.get("symbol"), "buy", total_debit, tokens, fill, fill * sol_usd, fee,
-                             impact, None, time.time(), source))
+                             impact, None, time.time(), source, reason))
             self.db.commit()
             return {"side": "buy", "symbol": tok.get("symbol"), "mint": tok["mint"], "sol": total_debit,
                     "tokens": tokens, "fill_price_sol": fill, "fill_price_usd": fill * sol_usd, "fee_sol": fee,

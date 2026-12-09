@@ -55,10 +55,13 @@
         '<div class="nm"><b>' + esc(p.symbol || "?") + "</b><small>" + num(p.cost_sol) + " SOL in · " + age(p.opened_at * 1000) + (p.tp1_done ? " · TP1 done" : "") + (p.alert ? " · ⚡ " + esc(ALERT_SRC[p.alert] || p.alert) + " alert" + (p.alert_mc ? " " + usd(p.alert_mc) : "") : "") + "</small></div>" +
         '<div class="rt"><b class="' + cls(p.pnl_pct) + '">' + (p.pnl_pct == null ? "—" : (p.pnl_pct >= 0 ? "+" : "") + p.pnl_pct.toFixed(1) + "%") + "</b><br><small>" + num(p.value_sol) + " SOL</small></div></div>";
     }).join("") : '<div class="ag-empty">' + (data.running ? "Watching for entries…" : "Press Start to run the agent") + "</div>";
-    var cands = data.candidates.length ? data.candidates.map(function (c) {
+    var allC = data.candidates || [];
+    var hiddenN = allC.filter(function (c) { return c.hopeless && !c.pass; }).length;
+    var shownC = showAllCands ? allC : allC.filter(function (c) { return !(c.hopeless && !c.pass); });
+    var cands = shownC.length ? shownC.map(function (c) {
       var row = '<div class="ag-row" data-cand="' + esc(c.mint) + '"><img src="' + esc(c.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
         '<div class="nm"><b>' + esc(c.symbol || "?") + '</b><small>' + usd(c.mc_usd) + " · " + age(c.created_ms) + " · " + esc(SRC_NAMES[c.source] || c.source) + "</small></div>" +
-        '<div class="rt"><span class="agb ' + (c.pass ? "pass" : "fail") + '">' + (c.pass ? "PASS" : "FAIL") + "</span><br><small>" + c.score + "/100</small></div></div>";
+        '<div class="rt"><span class="agb ' + (c.pass ? "pass" : "fail") + '">' + (c.pass ? "PASS" : "FAIL") + "</span>" + (c.running ? ' <span class="agb pass" title="Keeps making new highs">Running ↗</span>' : "") + "<br><small>" + c.score + "/100</small></div></div>";
       if (open[c.mint]) {
         row += '<div class="ag-chips">' + c.checks.map(function (k) {
           var v = k.value == null ? "—" : k.k === "mc" || k.k === "liq" || k.k === "vol" ? usd(k.value) :
@@ -67,15 +70,18 @@
         }).join("") + (c.fails.length ? '<span class="bad">' + esc(c.fails.join(", ")) + "</span>" : "") + "</div>";
       }
       return row;
-    }).join("") : '<div class="ag-empty">No candidates in the selected sources yet</div>';
+    }).join("") : '<div class="ag-empty">' + (hiddenN ? "Only hopeless fails right now (8h+ old, under the desk min MC, too old or rugs)" : "No candidates in the selected sources yet") + "</div>";
+    if (hiddenN) cands += '<button type="button" class="ag-more" data-ag="showall">' + (showAllCands ? "Hide hopeless fails" : "Show all (" + hiddenN + " hopeless hidden)") + "</button>";
     var wl = (data.watchlist || []).map(function (w) {
       var lab = w.state === "ready" ? "READY" : w.state === "confirming" ? "WATCHING" : "WAITING";
       var cl = w.state === "ready" ? "pass" : w.state === "waiting" ? "fail" : "";
       var mins = Math.max(0, Math.round((Date.now() / 1000 - w.added) / 60));
       return '<div class="ag-row"><img src="' + esc(w.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
         '<div class="nm"><b>' + esc(w.symbol || "?") + "</b><small>" + usd(w.mc_usd) + " · " + esc(SRC_NAMES[w.source] || w.source) +
-        (w.match ? " · matches scanner" : "") + " · on list " + mins + "m</small><small>" + esc(w.why || "") + "</small></div>" +
-        '<div class="rt"><span class="agb ' + cl + '">' + lab + "</span><br><small>" + w.score + "/100</small></div></div>";
+        (w.match ? " · matches scanner" : "") + " · on list " + mins + "m" + (w.why ? " · " + esc(w.why) : "") +
+        (w.peak_mc && w.off_peak_pct >= 20 ? " · peak " + usd(w.peak_mc) : "") + "</small></div>" +
+        '<div class="rt"><span class="agb ' + cl + '">' + lab + "</span>" + (w.running ? ' <span class="agb pass" title="Keeps making new highs">Running ↗</span>' : "") +
+        "<br><small" + (w.blocked ? ' title="Raw score ' + w.raw_score + ', capped: fails a hard filter or already peaked"' : "") + ">" + w.score + "/100</small></div></div>";
     }).join("") || '<div class="ag-empty">' + (data.cfg.watch_max ? (data.running ? "No candidates worth waiting on yet" : "Press Start to build the watchlist") : "Watchlist is off (size 0)") + "</div>";
     var ss = (data.src_stats || []).map(function (x) {
       return '<div class="ag-row"><div class="nm"><b>' + esc(SRC_NAMES[x.src] || x.src) + (x.active ? "" : " (off)") + "</b><small>" +
@@ -89,6 +95,7 @@
       '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>";
   }
 
+  var showAllCands = false;
   var feedD = null, feedAt = 0, feedKey = "", feedSrc = "all", feedSort = "new", feedDrop = 0, hitView = "feed";
   var hit = null, hitAt = 0, hitWin = "24h", hitSrc = "all", hitMin = 0, hitSort = "new", hitOpen = {};
   function usd(v) {
@@ -312,6 +319,20 @@
       draft.sources = r.cfg.sources; return load(true);
     }).catch(function (er) { toast(er.message, "error"); return load(true); });
   }
+  function pmToggle(c, k, label, hint) {
+    var on = !!c[k];
+    return '<div class="ag-toggle" style="margin-top:8px"><span>' + label + (hint ? '<small class="ag-muted" style="display:block">' + hint + "</small>" : "") +
+      '</span><input type="checkbox" data-ag="pm" data-k="' + k + '" data-on="' + (on ? "1" : "0") + '"' + (on ? " checked" : "") + "></div>";
+  }
+  function positionCard(c) {
+    return '<div class="ag-card"><h3>Position management <small>paper</small></h3>' +
+      pmToggle(c, "scale_in", "Add on strength (scale-in)", "Held coin makes a new high, healthy buys and volume, +" + c.scale_in_gain_pct + "% from the last entry: one more entry. Max " + c.scale_in_max + " adds per coin. Stop moves up.") +
+      pmToggle(c, "tp_again", "Take profit again", "Sells " + Math.round(c.tp_again_sell_pct) + "% at TP1 and TP2, then " + Math.round(c.tp_again_sell_pct) + "% every +" + c.tp_again_step_pct + "% above the last TP. Re-armed after an add. After a TP the stop is at least breakeven.") +
+      pmToggle(c, "flat_exit", "Sell if flat", "Close all if the price stays within ±" + c.flat_band_pct + "% and trading is quiet for " + c.flat_min + " min (not in the first 3 min).") +
+      '<div class="ag-fields" style="margin-top:8px"><label>Flat after (min)<input type="number" inputmode="numeric" step="1" min="1" data-aaln="flat_min" value="' + esc(c.flat_min) + '"><em>minutes without movement</em></label></div>' +
+      '<small class="ag-muted">Saves as you change it.</small></div>';
+  }
+
   function presetOnly(c) {
     var P = (data && data.presets) || {};
     var chips = Object.keys(PRESET_NAMES).map(function (k) {
@@ -333,6 +354,7 @@
       '<h3 style="margin-top:12px">Scan source</h3><div class="ag-chipsel">' + SCAN_SRC.map(function (k) {
         return '<button type="button" data-agsrc="' + k + '" class="' + ((c.sources || []).indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
       }).join("") + '</div><small class="ag-muted">Tap to add or remove. Choosing a preset again resets these.</small></div>' + alertCard(c) +
+      positionCard(c) +
       '<div class="ag-card"><div class="ag-sum" style="grid-template-columns:1fr">' + rows + "</div></div>" +
       '<div class="ag-actions"><button type="button" data-ag="adv">Edit settings (stop loss, take profit, slippage...)</button></div>';
   }
@@ -384,7 +406,7 @@
     var rl = '<details class="ag-card"><summary>Risk limits</summary><div class="ag-fields">' +
       field("budget_sol", "Strategy budget (SOL)", "max deployed") + field("day_loss_pct", "Daily loss limit (%)", "of budget, then Stop") + field("pause_losses", "Pause after N losses", "in a row; Start or next day", "1") + "</div></details>";
     if (!ADVANCED) return presetOnly(c);
-    return prompt + presets + summary(c) + entries + mf + sf + mg + rl +
+    return prompt + presets + summary(c) + entries + positionCard(c) + mf + sf + mg + rl +
       '<p class="ag-muted" style="margin:6px 2px">Everything here applies when you press Save. Preset-only view and the Trade on alerts card save instantly.</p><div class="ag-actions"><button type="button" data-ag="adv">Presets only</button><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
   }
 
@@ -449,6 +471,14 @@
       render(); return;
     }
     var a = b.dataset.ag;
+    if (a === "showall") { showAllCands = !showAllCands; render(); return; }
+    if (a === "pm") {
+      var pk = b.dataset.k, pv = b.dataset.on !== "1", pp = {};
+      pp[pk] = pv; draft[pk] = pv;
+      api("/api/agent/settings", { method: "POST", body: JSON.stringify(pp) }).then(function (r) { draft = r.cfg; load(true); })
+        .catch(function (er) { toast(er.message, "error"); });
+      return;
+    }
     if (a === "adv") { setAdvanced(!ADVANCED); draft = JSON.parse(JSON.stringify(data.cfg)); render(); return; }
     if (a === "toggle") {
       var go = function () {

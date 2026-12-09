@@ -694,6 +694,8 @@ html, body { max-width: 100%; overflow-x: hidden; }
 .ag-row .nm { flex: 1; min-width: 0; }
 .ag-row .nm b { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-row .nm small { color: var(--faint); font-size: 11px; }
+.ag-more { display: block; width: 100%; margin-top: 8px; padding: 6px; border: 1px dashed var(--line); border-radius: 8px; background: none; color: var(--faint); font-size: 12px; cursor: pointer; }
+.hreason { color: var(--faint); font-size: 11px; margin-left: 4px; }
 .ag-row .rt { text-align: right; font-family: var(--mono); font-size: 12px; flex: none; }
 .agb { font-size: 10px; font-weight: 700; border-radius: 99px; padding: 2px 7px; }
 .agb.pass { background: rgba(48,164,108,.18); color: #3dd68c; }
