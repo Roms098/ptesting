@@ -84,6 +84,13 @@
       "source": "seed: Gembot leaderboard #16",
       "quality": "low",
       "stats": "29% WR, +108%"
+    },
+    {
+      "address": "3ctCh8gMEGJyMJ4LJVE4ba4TJhxsz66XojUUBRdVc7Lu",
+      "label": "Gembot leaderboard",
+      "source": "seed: Gembot leaderboard (rank unknown)",
+      "quality": "medium",
+      "stats": "rank unknown; neutral, to be learned"
     }
   ]
 }
