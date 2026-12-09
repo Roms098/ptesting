@@ -667,6 +667,11 @@ async def smart_replace_weak(cu=Depends(current_user)):
     return {**r, "status": smart.status()}
 
 
+@app.get("/lab.js")
+async def lab_js():
+    return _web_file("lab.js", "text/javascript")
+
+
 @app.get("/leaders.js")
 async def leaders_js():
     return _web_file("leaders.js", "text/javascript")
