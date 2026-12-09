@@ -501,10 +501,12 @@
   function heatLine(t) {
     var h = t.heat; if (!h) return "";
     var b = h.buy_pct == null ? 50 : Number(h.buy_pct);
-    var ago = h.since ? " · heating " + agoSec(h.since) : "";
-    return '<div class="heat-line"><span class="heat-score">🔥 ' + esc(h.score) + '</span> <span>' + esc(h.accel) + 'x vol</span>' +
+    var secs = h.heat_age_s != null ? h.heat_age_s : (h.since ? Math.max(0, Date.now() / 1000 - h.since) : null);
+    var ago = secs == null ? "" : " · heating " + (secs < 90 ? Math.round(secs) + "s" : Math.round(secs / 60) + "m") + (h.heat_age_s != null ? "" : " ago");
+    var fast = h.fast ? ' <span class="heat-fast" title="Hot in the last minute (' + esc(h.tx_min) + ' tx/min, ' + esc(h.fast_buy) + '% buys, ' + (h.px60 >= 0 ? "+" : "") + esc(h.px60) + '% in 60s)">⚡ fast</span>' : "";
+    return '<div class="heat-line"><span class="heat-score">🔥 ' + esc(h.score) + '</span>' + fast + ' <span>' + esc(h.accel) + 'x vol</span>' +
       (h.buy_pct == null ? "" : ' <span>' + esc(b) + "% buys</span>") + esc(ago) +
-      '<span class="heat-bar" title="5m buys vs sells"><i style="width:' + Math.max(0, Math.min(100, b)) + '%"></i></span></div>';
+      '<span class="heat-bar" title="Buys vs sells"><i style="width:' + Math.max(0, Math.min(100, b)) + '%"></i></span></div>';
   }
   function smartLine(t) {
     if (!t.smart_n) return "";

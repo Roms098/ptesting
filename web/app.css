@@ -1126,3 +1126,4 @@ body.real-mode #pfStats { display: none; }
 .lab-tbl small { color: var(--muted); }
 .lab-coin { background: none; border: 0; padding: 0; color: #7fb3ff; font: inherit; font-weight: 600; cursor: pointer; }
 .lab-empty { font-size: 12px; padding: 6px 0; }
+.heat-fast { color: #ffd166; font-weight: 700; font-size: 11px; border: 1px solid rgba(255,209,102,.45); border-radius: 999px; padding: 0 6px; white-space: nowrap; }

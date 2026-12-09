@@ -138,6 +138,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="DualDesk Paper", lifespan=lifespan)
+@app.get("/api/heat/log")
+async def heat_log(cu=Depends(current_user)):
+    """Read-only: when each coin first heated under the legacy 🔥 score vs the ⚡ fast-heat blend (measurement)."""
+    from . import heaters
+    return heaters.heat_log()
+
+
 @app.get("/api/lab")
 async def lab_view(cu=Depends(current_user)):
     """Read-only view of the in-desk lab for the 🧪 Lab tab."""

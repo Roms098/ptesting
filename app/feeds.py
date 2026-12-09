@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 
 from .helius import Helius
-from . import rugrisk, socials
+from . import heaters as _heaters, rugrisk, socials
 from .pricing import MIN_LIQ, implied_supply, is_curve, is_jump, pair_liq, pick_pair, resolve
 from .pumpportal import PumpPortal
 
@@ -152,6 +152,7 @@ def _apply_windows(t: dict, chg, vol, txn) -> None:
             t[f"tx_{k}"] = t[f"buys_{k}"] + t[f"sells_{k}"]
     if t.get("vol_h24") is not None:
         t["vol_usd"] = t["vol_h24"]
+    _heaters.observe(t)      # per-mint snapshot for the ⚡ fast-heat 60s deltas (no network; no-op unless HEAT_FAST)
 
 
 def _f(v, default=None):
