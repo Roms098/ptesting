@@ -41,6 +41,7 @@ PORTAL_PRICE_FRESH_S = 8     # use PumpPortal trade/create prices younger than t
 FINAL_STRETCH_MIN = 35.0     # bonding % to count as "final stretch"
 WHALE_SOL = float(os.environ.get("WHALE_SOL", "5"))   # a single buy of at least this many SOL counts as a whale buy
 WHALE_WINDOW_S = 900         # whale activity stays "fresh" for this long
+DS_TIMEOUT_S = float(os.environ.get("DS_TIMEOUT_S", "6"))    # DexScreener request timeout (a dead endpoint must not stall the feed)
 DS_DOWN_S = float(os.environ.get("DS_DOWN_S", "90"))       # no DexScreener success for this long = use GeckoTerminal windows
 GT_WIN_EVERY_S = float(os.environ.get("GT_WIN_EVERY_S", "60"))
 INFO_TTL_S = float(os.environ.get("GT_INFO_TTL_S", "900"))   # GeckoTerminal /info: at most one lookup per coin per 15 min
@@ -259,7 +260,9 @@ class Feed:
         self.status: dict[str, Any] = {"source": "starting", "updated": 0, "errors": []}
         self.holders_checked: dict[str, float] = {}
         self.ds_stats = {"fail": 0, "fallback_ok": 0}
-        self.ds_ok_ts = time.time()          # last successful DexScreener tokens response
+        self.ds_ok_ts = 0.0                  # last successful DexScreener tokens response (0 = none yet)
+        self.ds_fail_ts = 0.0                # last DexScreener failure
+        self.ds_latest_fail_ts = 0.0
         self._gt_win_ts: dict[str, float] = {}
         self._ds_log_ts, self._ds_log_n = 0.0, 0
         self.info_ts: dict[str, float] = {}
@@ -306,7 +309,7 @@ class Feed:
             chunk = mints[i:i + 30]
             data = None
             try:
-                r = await self.client.get(f"{DS}/tokens/v1/solana/{','.join(chunk)}")
+                r = await self.client.get(f"{DS}/tokens/v1/solana/{','.join(chunk)}", timeout=DS_TIMEOUT_S)
                 r.raise_for_status()
                 j = r.json()
                 if isinstance(j, list):
@@ -314,22 +317,24 @@ class Feed:
                     self.ds_ok_ts = time.time()
             except Exception as e:  # noqa: BLE001
                 self._ds_fail("DexScreener tokens", e)
-            if data is None:
-                try:
-                    r = await self.client.get(f"{DS}/latest/dex/tokens/{','.join(chunk)}")
+            if data is None and not (self.ds_latest_fail_ts and time.time() - self.ds_latest_fail_ts < 60):
+                try:                          # v1 flaked once but DexScreener answered recently: try the other endpoint
+                    r = await self.client.get(f"{DS}/latest/dex/tokens/{','.join(chunk)}", timeout=DS_TIMEOUT_S)
                     r.raise_for_status()
                     data = (r.json() or {}).get("pairs") or []
                     self.ds_stats["fallback_ok"] += 1
                     self.ds_ok_ts = time.time()
                 except Exception as e:  # noqa: BLE001
+                    self.ds_latest_fail_ts = time.time()
                     self._ds_fail("DexScreener latest", e)
                     data = []
-            out.extend(data)
+            out.extend(data or [])
         return out
 
     def _ds_fail(self, what: str, e: Exception) -> None:
         """Count DexScreener failures and log a summary at most once a minute."""
         self.ds_stats["fail"] += 1
+        self.ds_fail_ts = time.time()
         now = time.monotonic()
         self._ds_log_n += 1
         if now - self._ds_log_ts >= 60:
@@ -615,7 +620,9 @@ class Feed:
         mints: list[str] = []
         for path in ("/token-boosts/top/v1", "/token-boosts/latest/v1", "/token-profiles/latest/v1"):
             try:
-                r = await self.client.get(f"{DS}{path}")
+                if self.ds_fail_ts and time.time() - self.ds_fail_ts < 60 and not mints:
+                    continue                  # DexScreener failed within the last minute: don't stall the sweep on it
+                r = await self.client.get(f"{DS}{path}", timeout=DS_TIMEOUT_S)
                 r.raise_for_status()
                 for x in r.json() or []:
                     if x.get("chainId") == "solana" and x.get("tokenAddress"):
@@ -780,8 +787,11 @@ class Feed:
             self.gt_px[m] = {"price": _f(a.get("price_usd")), "reserve": reserve, "fdv": _f(a.get("fdv_usd")), "ts": now,
                              "dex": pdex, "stale": bool(lp.get("completed")) and is_curve(pdex)}
             pa = (pool or {}).get("attributes") or {}
-            if t is not None and pa and now - self.ds_ok_ts > DS_DOWN_S:
-                # DexScreener is down: GeckoTerminal's top pool carries the same 5m/1h windows (volume, txns, change)
+            gv = _f((pa.get("volume_usd") or {}).get("m5"))
+            gh = _f((pa.get("volume_usd") or {}).get("h1"))
+            if t is not None and pa and now - self.ds_ok_ts > DS_DOWN_S and (gv or gh):
+                # DexScreener is down: use GeckoTerminal's top-pool windows only when they show real volume
+                # (GT often reports m5 = 0 for coins DexScreener shows as active, so a zero is "no data", not "no trades")
                 _apply_windows(t, pa.get("price_change_percentage"), pa.get("volume_usd"), pa.get("transactions"))
                 if reserve and reserve > 0 and not t.get("liq_usd"):
                     t["liq_usd"] = reserve
