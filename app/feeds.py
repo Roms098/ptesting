@@ -208,10 +208,23 @@ WIN_KEEP_S = float(os.environ.get("WIN_KEEP_S", "600"))   # keep the last good 5
 
 
 def _stamp_windows(t: dict) -> None:
-    """Remember the window values a source just delivered, with a timestamp, so a failed refresh can fall back to them."""
-    if any(t.get(k) is not None for k in WIN_KEYS):
-        t["_win"] = {k: t[k] for k in WIN_KEYS if t.get(k) is not None}
-        t["_win_ts"] = time.time()
+    """Remember the window values a source just delivered, with a timestamp, so a failed refresh can fall back to them.
+    When a source reports 5m volume 0 while it remembered a positive 5m volume (GeckoTerminal does this for coins that
+    are trading), that whole 5m reading is treated as "no data": vol/chg/buys/sells/tx m5 go back to the remembered ones."""
+    now = time.time()
+    fresh = bool(t.get("_win")) and now - (t.get("_win_ts") or 0) <= WIN_KEEP_S
+    prev = dict(t["_win"]) if fresh else {}
+    bad_m5 = t.get("vol_m5") == 0 and bool(prev.get("vol_m5"))
+    if bad_m5:
+        for k in ("vol_m5", "chg_m5", "buys_m5", "sells_m5", "tx_m5"):
+            if k in prev:
+                t[k] = prev[k]
+    cur = {k: t[k] for k in WIN_KEYS if t.get(k) is not None}
+    if cur or prev:
+        for k, v in prev.items():
+            cur.setdefault(k, v)
+        t["_win"] = cur
+        t["_win_ts"] = now if not fresh or any(cur.get(k) for k in WIN_KEYS) else t["_win_ts"]
 
 
 def restore_windows(t: dict, now: float | None = None) -> bool:
