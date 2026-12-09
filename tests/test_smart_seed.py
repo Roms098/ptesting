@@ -28,11 +28,11 @@ def test_seed_merges_once_and_respects_removal():
     got = {w["address"]: w for w in tr.wallets()}
     a = "DcmLCWx82t67rzCXwH98JiB6AMgweLbNUwQiqusFkQn1"
     assert got[a]["label"] == "Top #1 Conviction" and got[a]["source"] == "seed: Gembot leaderboard #1"
-    assert len(got) == 16
+    assert len(got) == len(json.load(open(SEED_PATH))["wallets"])
     tr.remove_wallet(a)
     SmartTracker(st, F())                                   # restart
     assert a not in {w["address"] for w in SmartTracker(st, F()).wallets()}
-    assert len(tr.wallets()) == 15
+    assert len(tr.wallets()) == len(json.load(open(SEED_PATH))["wallets"]) - 1
 
 
 def test_invalid_seed_is_skipped_with_a_log(caplog):

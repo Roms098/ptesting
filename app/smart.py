@@ -14,7 +14,7 @@ import time
 
 log = logging.getLogger("smart")
 
-MAX_WALLETS = 20
+MAX_WALLETS = 40
 SEED_QUALITY = {"high": 75.0, "medium": 55.0, "low-medium": 42.0, "low": 30.0}   # starting quality (leaders.is_good needs >= 40)
 SEED_PATH = os.path.join(os.path.dirname(__file__), "seed_smart_wallets.json")
 CYCLE_S = 18            # each wallet roughly every 15-20s
@@ -216,12 +216,14 @@ class SmartTracker:
                     continue
                 if self.store.db.execute("SELECT 1 FROM smart_seed_seen WHERE address=?", (a,)).fetchone():
                     continue
-                self.store.db.execute("INSERT OR IGNORE INTO smart_seed_seen(address, ts) VALUES(?,?)", (a, now))
                 if self.store.db.execute("SELECT 1 FROM smart_wallets WHERE address=?", (a,)).fetchone():
+                    self.store.db.execute("INSERT OR IGNORE INTO smart_seed_seen(address, ts) VALUES(?,?)", (a, now))
                     continue
                 n = self.store.db.execute("SELECT COUNT(*) c FROM smart_wallets").fetchone()["c"]
-                if n >= MAX_WALLETS:
+                if n >= MAX_WALLETS:   # list full: not marked as seen, so it is added once a slot frees up
+                    log.warning("Smart wallet seed not added (list full, %d max): %s", MAX_WALLETS, str(w.get("label") or "?")[:32])
                     continue
+                self.store.db.execute("INSERT OR IGNORE INTO smart_seed_seen(address, ts) VALUES(?,?)", (a, now))
                 self.store.db.execute("INSERT INTO smart_wallets(address, label, added_at, source, seed_q) VALUES(?,?,?,?,?)",
                                       (a, str(w.get("label") or "")[:32], now, str(w.get("source") or "seed")[:64],
                                        SEED_QUALITY.get(str(w.get("quality") or "").lower())))
