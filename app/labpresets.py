@@ -25,7 +25,10 @@ LAB_PRESETS = ("scalper", "quality")
 
 # Pure-lab base: the desk extras are all off, no USD scaling, gross exits like the lab.
 PURE_LAB = {
-    "sources": ["new", "stretch", "momentum", "heaters"], "size": 0.1, "tp1_sell": 100, "trail": 0, "min_score": 0,
+    # Same candidate set as the lab feed: every /api/pulse list (new, stretch, migrated, smart, whale+volume = momentum,
+    # liquidity, social, heaters) + Discover trending. Early is off (the lab doesn't use alerts as an entry source).
+    "sources": ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "liquidity", "social"],
+    "alert_mode": False, "size": 0.1, "tp1_sell": 100, "trail": 0, "min_score": 0,
     "cooldown_s": 10, "min_holders": 0, "min_vol_m5": 0, "max_buy_ratio": 100, "chg_m5_max": 1e6, "confirm_s": 0,
     "max_run_pct": 0, "max_drop_pct": 0, "max_top10": 100, "max_dev": 15, "max_snipers": 100, "max_insiders": 100,
     "max_bundlers": 100, "require_socials": False, "require_more_buys": True, "watch_max": 8, "slippage": 10.0,

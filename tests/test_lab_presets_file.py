@@ -107,3 +107,40 @@ def test_non_lab_preset_is_not_touched_by_file(monkeypatch):
     rewrite(p, lambda j: j["presets"]["scalper"].update(synced_at="later"))
     c = eng.cfg(3)[0]
     assert c["preset"] == "balanced" and c["sl"] == 7 and "lab_pid" not in c
+
+
+LAB_SOURCES = ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "liquidity", "social"]
+
+
+def test_lab_presets_scan_every_lab_feed_list_but_not_early():
+    from app.agent import SOURCES
+    for k in ("scalper", "quality"):
+        c = default_cfg(k)
+        assert c["sources"] == LAB_SOURCES, (k, c["sources"])
+        assert "early" not in c["sources"] and c["alert_mode"] is False
+        assert set(c["sources"]) <= set(SOURCES)
+        assert sanitize(c)["sources"] == LAB_SOURCES       # survives sanitize (liquidity/social no longer dropped)
+
+
+def test_every_preset_follows_the_documented_plan():
+    plan = {   # rug_autosell, rug_ready, no_socials_mode
+        "calm": (True, True, "skip"), "balanced": (True, True, "skip"), "aggressive": (True, True, "cautious"),
+        "alert": (True, True, "cautious"), "scalper": (False, False, "off"), "quality": (False, False, "off"),
+    }
+    for k, (ra, rr, ns) in plan.items():
+        c = default_cfg(k)
+        assert (c["rug_autosell"], c["rug_ready"], c["no_socials_mode"]) == (ra, rr, ns), k
+        # no contradictory buy-ratio window
+        assert c["min_buy_ratio"] <= c["max_buy_ratio"], k
+        # age window
+        if c["max_age_min"]:
+            assert c["min_age_s"] <= c["max_age_min"] * 60, k
+        # MC window
+        if c["mc_max"]:
+            assert c["mc_min"] <= c["mc_max"], k
+    a = default_cfg("alert")
+    assert a["alert_mode"] is True and a["alert_sources"] == ["early", "heaters", "smart"] and a["sources"] == []
+    for k in ("calm", "balanced", "aggressive", "scalper", "quality"):
+        assert default_cfg(k)["alert_mode"] is False, k
+    assert default_cfg("calm")["sources"] == ["migrated"]
+    assert default_cfg("balanced")["sources"] == ["stretch", "migrated"]

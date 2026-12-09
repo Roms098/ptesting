@@ -4,7 +4,7 @@
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
   var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)" };
   var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
-  var SCAN_SRC = ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "early"];   // chips (alert:* rows are not scan sources)
+  var SCAN_SRC = ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "liquidity", "social", "early"];   // chips (alert:* rows are not scan sources)
   var ALERT_SRC = { early: "💎 Early", heaters: "🔥 Heaters", smart: "🧠 Smart" };
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -262,17 +262,27 @@
     }).join("") + "</div>";
   }
 
+  function tpSummary(c) {
+    if (c.tp_again) {   // the engine sells tp_again_sell_pct at each TP level; TP1 sell % is not used
+      var p = Math.round(c.tp_again_sell_pct);
+      return "+" + c.tp1 + "% (sell " + p + "%), +" + c.tp2 + "% (sell " + p + "%), then " + p + "% every +" + c.tp_again_step_pct + "% (take profit again)";
+    }
+    if (Number(c.tp1_sell) >= 100) return "+" + c.tp1 + "% (sell 100%)";
+    return "+" + c.tp1 + "% (sell " + c.tp1_sell + "%), +" + c.tp2 + "% rest";
+  }
   function summary(c) {
     var fee = 0.01, prio = 0.0005;
     var per = c.size + prio;
     var fees = c.size * fee * 2 + prio * 2;
     var loss = c.size * c.sl / 100 + fees;
-    var part = c.tp1_sell / 100;
-    var win = c.size * part * c.tp1 / 100 + c.size * (1 - part) * c.tp2 / 100 - fees;
+    // with "Take profit again" each TP level sells tp_again_sell_pct (TP1 sell % is ignored by the engine)
+    var part = (c.tp_again ? c.tp_again_sell_pct : c.tp1_sell) / 100;
+    var win = (part >= 1 && !c.tp_again) ? c.size * c.tp1 / 100 - fees
+      : c.size * part * c.tp1 / 100 + c.size * (1 - part) * c.tp2 / 100 - fees;
     var rr = loss > 0 ? win / loss : 0;
     var day = c.budget_sol * c.day_loss_pct / 100;
     var warn = [];
-    if (c.tp2 <= c.tp1) warn.push("TP2 should be above TP1");
+    if (c.tp2 <= c.tp1 && !tp2Unused(c)) warn.push("TP2 should be above TP1");   // TP1 sells the whole bag: TP2 unused
     if (c.size * c.max_open > c.budget_sol) warn.push("size × max positions exceeds budget");
     if (c.trail && c.trail >= c.tp1) warn.push("trail is wider than TP1 gain");
     if (rr < 1) warn.push("reward:risk below 1");
@@ -300,6 +310,18 @@
     var L = data && data.limits, e = L && L.keys && L.keys[k];
     if (!e || e.now == null || e.set == null || Number(draft[k]) !== Number(e.set) || e.now === e.set) return "";
     return "now " + usd(e.now) + " (x" + L.k + " at SOL $" + Math.round(L.sol_usd || 0) + ")";
+  }
+  // TP2 only matters while TP1 sells part of the bag; at TP1 sell 100% the position is already closed, so grey it out.
+  // TP2 is unused only when TP1 closes the whole position: TP1 sell 100% and "Take profit again" off (with TP-again on,
+  // each TP level sells tp_again_sell_pct and TP1 sell % is ignored).
+  function tp2Unused(c) { return Number(c.tp1_sell) >= 100 && !c.tp_again; }
+  function tp1SellField(c) {
+    if (!c.tp_again) return field("tp1_sell", "TP1 sell %", "of the bag at TP1");
+    return '<label class="ag-off" style="opacity:.45" title="Unused while Take profit again is on">TP1 sell %<input type="number" data-f="tp1_sell" value="' + esc(draft.tp1_sell) + '" disabled><em>unused: Take profit again sells ' + Math.round(c.tp_again_sell_pct) + '% at each TP</em></label>';
+  }
+  function tp2Field(c) {
+    if (!tp2Unused(c)) return field("tp2", "TP2 %", "sell the rest");
+    return '<label class="ag-off" style="opacity:.45" title="Unused: TP1 already sells 100%">TP2 %<input type="number" data-f="tp2" value="' + esc(draft.tp2) + '" disabled><em>unused: TP1 sells 100%</em></label>';
   }
   function field(k, label, hint, step) {
     var extra = [hintAmt(k), effHint(k)].filter(Boolean).join(" · ");
@@ -375,7 +397,7 @@
       ["Scans", (c.sources || []).map(function (s) { return SRC_NAMES[s] || s; }).join(", ") || "none"],
       ["Alerts", c.alert_mode ? "buy on " + (c.alert_sources || []).map(function (s) { return ALERT_SRC[s] || s; }).join(", ") + " alerts, score " + c.alert_min_score + "+, within " + c.alert_window_s + "s" : "off"],
       ["Size", c.size + " SOL, max " + c.max_open + " open"],
-      ["Take profit", "+" + c.tp1 + "% (sell " + c.tp1_sell + "%), +" + c.tp2 + "% rest" + (c.take_profit_usd ? ", or $" + c.take_profit_usd + " gain" : "")],
+      ["Take profit", tpSummary(c) + (c.take_profit_usd ? ", or $" + c.take_profit_usd + " gain" : "")],
       ["Slippage", "buy " + c.slippage + "%, sell " + c.exit_slippage + "%"],
       ["Stop loss", "-" + c.sl + "%, trail " + c.trail + "%, max hold " + c.max_hold_min + "m"],
       ["Entry", "watch " + c.confirm_s + "s, more buys than sells, score " + c.min_score + "+"],
@@ -402,8 +424,8 @@
     }).join("") + "</div></div>" + alertCard(c);
     var entries = '<div class="ag-card"><h3>Entries &amp; exits</h3><div class="ag-fields">' +
       field("size", "Size (SOL)", "per entry") + field("max_open", "Max positions", "open at once", "1") +
-      field("tp1", "TP1 %", "first take profit") + field("tp1_sell", "TP1 sell %", "of the bag at TP1") +
-      field("tp2", "TP2 %", "sell the rest") + field("sl", "Stop loss %", "from entry") +
+      field("tp1", "TP1 %", "first take profit") + tp1SellField(c) +
+      tp2Field(c) + field("sl", "Stop loss %", "from entry") +
       field("take_profit_usd", "Take profit ($)", "sell all at this USD gain, 0 = off") + field("trail", "Trailing %", "off peak, after TP1") + field("max_hold_min", "Max hold (min)", "then exit", "1") +
       field("min_score", "Min score", "0–100", "1") + field("cooldown_s", "Cooldown (s)", "between entries", "1") +
       field("watch_max", "Watchlist size", "best matches to wait on, 0 = off", "1") + field("slippage", "Buy slippage %", "max price impact on entry") + field("exit_slippage", "Sell slippage %", "max price impact on exit") +
@@ -555,6 +577,10 @@
     else return;
     var sumEl = root.querySelector(".ag-sum");
     if (sumEl) sumEl.parentNode.outerHTML = summary(draft);
+    if (el.dataset.f === "tp1_sell") {   // grey out / restore the TP2 field live
+      var t2 = root.querySelector('[data-f="tp2"]'), lab = t2 && t2.closest("label");
+      if (lab) { var off = v >= 100 && !draft.tp_again; lab.style.opacity = off ? ".45" : ""; t2.disabled = off; var em = lab.querySelector("em"); if (em) em.textContent = off ? "unused: TP1 sells 100%" : "sell the rest"; }
+    }
   });
 
   window.DDAgent = { load: load };

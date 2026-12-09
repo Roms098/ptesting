@@ -262,7 +262,7 @@ def test_agent_scans_whale_source():
 def test_search_prompt_sets_sources():
     from app.agent import parse_prompt, social_mints
     r = parse_prompt("Socials, whale buys and volume breakout")
-    assert r["sources"] == ["momentum"] and r["require_socials"] is True
+    assert r["sources"] == ["social", "momentum"] and r["require_socials"] is True   # social is a scan source again (lab lists)
     assert parse_prompt("hello") == {}
     assert parse_prompt("dex migration")["sources"] == ["migrated"]
     assert social_mints({"A": {"twitter": "x", "created_ms": 1}, "B": {}, "C": {"telegram": "t", "created_ms": 5}}) == ["C", "A"]
@@ -271,7 +271,7 @@ def test_search_prompt_sets_sources():
         eng = AgentEngine(store, FakeFeed())
         store.user(5)
         cfg = eng.save_cfg(5, {"verify_entry": False, "prompt": "socials, whale"})
-        assert cfg["sources"] == ["momentum"] and cfg["require_socials"] is True
+        assert cfg["sources"] == ["social", "momentum"] and cfg["require_socials"] is True
         cfg = eng.save_cfg(5, {"verify_entry": False, **cfg, "sources": ["new"]})   # prompt unchanged: manual chips win
         assert cfg["sources"] == ["new"]
         store.db.close()

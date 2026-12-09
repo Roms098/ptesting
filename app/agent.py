@@ -184,9 +184,10 @@ NUM_KEYS = {"alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pc
 
 
 # Scan sources shown as chips. "momentum" = big buys (whale) + 5m volume breakouts, which overlapped almost completely.
-ACTIVE_SOURCES = ("new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "early")
+ACTIVE_SOURCES = ("new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "liquidity", "social", "early")
 # Removed sources (they almost never produced a candidate that passed): saved configs are migrated, not rejected.
-SOURCE_MIGRATE = {"whale": "momentum", "volume": "momentum", "liquidity": None, "social": None, "top_volume": None}
+# liquidity / social are back as sources (Dec 10): the lab feed reads those /api/pulse lists, so the lab presets scan them.
+SOURCE_MIGRATE = {"whale": "momentum", "volume": "momentum", "top_volume": None}
 SOURCES = ACTIVE_SOURCES
 REMOVED_PRESETS = ("hall_of_fame", "librarian")   # needed the removed top_volume / social sources
 # Words in the search prompt -> scan source. First match order is kept; no network or AI needed.
@@ -668,6 +669,7 @@ ZERO_HINT = {
     "smart": "no smart-wallet signals (needs Helius key + tracked wallets)",
     "momentum": "no big buys or 5m volume spikes right now",
     "heaters": "no heating tokens (needs 5m volume 1.5x the 1h pace)", "early": "no young coins with real traction yet",
+    "liquidity": "no coin with a liquidity inflow right now", "social": "no coin with social links right now",
 }
 
 
@@ -1100,6 +1102,10 @@ class AgentEngine:
                 mints = list(dict.fromkeys(whale_mints(self.feed.tokens)[:40] + volume_breakout_mints(self.feed.tokens)[:40]))[:60]
             elif src == "heaters":
                 mints = rank_heaters(self.feed.tokens)[:40]
+            elif src == "liquidity":
+                mints = liquidity_inflow_mints(self.feed.tokens)[:60]
+            elif src == "social":
+                mints = social_mints(self.feed.tokens)[:60]
             elif src == "early":
                 mints = early_mints(self.feed.tokens)[:40]
             else:  # new, stretch, migrated, trending

@@ -55,10 +55,10 @@ if __name__ == "__main__":
 
 def test_removed_sources_and_presets_migrate():
     from app.agent import ACTIVE_SOURCES
-    assert ACTIVE_SOURCES == ("new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "early")
-    # saved configs: whale/volume merge into momentum, social/top_volume/liquidity drop, alert:* chips never valid
-    assert sanitize({"sources": ["whale", "volume", "social", "top_volume", "liquidity", "alert:early", "new"]})["sources"] == ["momentum", "new"]
-    assert sanitize({"sources": ["social", "liquidity"]})["sources"] == ["new"]
+    assert ACTIVE_SOURCES == ("new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "liquidity", "social", "early")
+    # saved configs: whale/volume merge into momentum, top_volume drops, liquidity/social are valid again (lab presets), alert:* chips never valid
+    assert sanitize({"sources": ["whale", "volume", "social", "top_volume", "liquidity", "alert:early", "new"]})["sources"] == ["momentum", "social", "liquidity", "new"]
+    assert sanitize({"sources": ["social", "liquidity"]})["sources"] == ["social", "liquidity"]
     for old in ("hall_of_fame", "librarian"):
         c = sanitize({"preset": old, "sources": ["social"], "size": 5})
         assert c["preset"] == "balanced" and c["size"] == PRESETS["balanced"]["size"] and c["sources"] == PRESETS["balanced"]["sources"]
