@@ -77,16 +77,23 @@ PRESETS["alert"] = {
     "max_bundlers": 30, "require_socials": False, "watch_max": 0, "slippage": 10.0, "exit_slippage": 20.0, **_SAFE,
 }
 PRESETS["scalper"] = {
-    # 🧪 Scalper (lab): the desk-lab Scalper trader's param set #3 (69% wins over 13 paper trades on Dec 9; SMALL sample).
-    # Lab values are plain USD at today's SOL price (no SOL scaling). Lab exits were gross +30% / -15%; on NET PnL
-    # (after ~4% round-trip fees and impact) that is about +25% / -18%. No partial TP ladder: the lab sells all at TP.
-    "sources": ["new", "stretch", "momentum", "heaters"], "size": 0.1, "max_open": 3, "tp1": 25, "tp1_sell": 100,
-    "tp2": 50, "sl": 18, "trail": 0, "max_hold_min": 10, "min_score": 0, "cooldown_s": 10,
+    # 🧪 Scalper (lab): ONLY the desk-lab Scalper's own logic, synced to lab champion #3 (Dec 9 23:39: 30 trades, 63.3% wins,
+    # +0.626 SOL; challenger #5: 9 trades, 77.8% wins, +0.118 SOL -> champion kept).
+    # Lab entry filters: age 1-30m, MC $6-60K, liquidity >= $4K when known, 5m vol >= $2K, >= 20 trades in 5m,
+    # buy ratio >= 62%, 5m change >= +8%, dev <= 15%, not rugged/dropped by an alert, not turning down (needs a ~60s
+    # price history the desk does not keep; not reproduced).
+    # Lab exits on the GROSS price move from the entry price: TP +30% (sell all), SL -15%, max hold 10m.
+    # Every desk extra is off for this preset: flat exit, TP-again + breakeven stop, scale-in, entry verification gate
+    # (45s window, 2-source fresh price, no-chase), watch confirmation, 5m change cap, top10/sniper/insider/bundler caps,
+    # the mint/freeze/RugCheck rug filter (lab has no equivalent; its guard is liquidity >= $4K), 50% liquidity-drop skip.
+    "sources": ["new", "stretch", "momentum", "heaters"], "size": 0.1, "max_open": 3, "tp1": 30, "tp1_sell": 100,
+    "tp2": 30, "sl": 15, "trail": 0, "max_hold_min": 10, "min_score": 0, "cooldown_s": 10,
     "mc_min": 6000, "mc_max": 60000, "liq_min": 4000, "min_holders": 0, "min_vol_m5": 2000, "min_txns_m5": 20,
-    "min_buy_ratio": 62, "chg_m5_min": 8, "chg_m5_max": 80, "min_age_s": 60, "max_age_min": 30, "confirm_s": 0,
-    "max_run_pct": 40, "max_drop_pct": 10, "max_top10": 40, "max_dev": 10, "max_snipers": 20, "max_insiders": 20,
-    "max_bundlers": 25, "require_socials": False, "require_more_buys": True, "watch_max": 8, "slippage": 10.0,
-    "exit_slippage": 20.0, "usd_scale": False, "tp_again": False, "flat_exit": False, "be_arm_pct": 12, **_SAFE,
+    "min_buy_ratio": 62, "chg_m5_min": 8, "chg_m5_max": 1e6, "min_age_s": 60, "max_age_min": 30, "confirm_s": 0,
+    "max_run_pct": 0, "max_drop_pct": 0, "max_top10": 100, "max_dev": 15, "max_snipers": 100, "max_insiders": 100,
+    "max_bundlers": 100, "require_socials": False, "require_more_buys": True, "watch_max": 8, "slippage": 10.0,
+    "exit_slippage": 20.0, "usd_scale": False, "tp_again": False, "flat_exit": False, "scale_in": False,
+    "be_arm_pct": 0, "verify_entry": False, "rug_filter": False, "exit_gross": True, "liq_drop_skip": False, **_SAFE,
 }
 # Position-management defaults per preset (Romz, Dec 9): scale-in only on Alert; sell-if-flat off on Calm; TP-again on all.
 PRESETS["calm"]["flat_exit"] = False
@@ -117,7 +124,10 @@ COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "pr
           "be_arm_pct": 5, "be_floor_pct": 0.5, "pause_resume_min": 30,
           # Entry verification gate (entrygate.py): every buy needs a 2-source fresh price, a confirmation window
           # and must not be a chase (5m change cap, price vs 15m low).
-          "verify_entry": True, "entry_confirm_s": eg.ENTRY_CONFIRM_S, "chase_m5_max": 80, "chase_low_x": 2.0}
+          "verify_entry": True, "entry_confirm_s": eg.ENTRY_CONFIRM_S, "chase_m5_max": 80, "chase_low_x": 2.0,
+          # Per-preset overrides (🧪 Scalper (lab) turns both off): exits on the gross price move like the lab, and the
+          # "liquidity dropped > 50% since last look" buy skip.
+          "exit_gross": False, "liq_drop_skip": True}
 INT_KEYS = {"pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
 NUM_KEYS = {"alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
             "ind_candle_s": (5, 300), "ind_ema_fast": (2, 50), "ind_ema_slow": (3, 100), "ind_rsi_len": (3, 50), "ind_rsi_max": (50, 100),
@@ -379,7 +389,7 @@ def sanitize(cfg: dict) -> dict:
             v = max(lo, min(hi, v))
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
-                   "scale_in", "tp_again", "flat_exit", "verify_entry"):
+                   "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip"):
             out[k] = bool(v)
         elif k == "ind_mode":
             out[k] = v if v in ("trend", "dip", "pullback") else "trend"
@@ -1455,6 +1465,10 @@ class AgentEngine:
                 if net is None:
                     continue
                 usd_gain = p["cost_sol"] * sol_usd * net / 100
+                # exit_gross (🧪 Scalper (lab)): TP/SL on the gross price move from the entry price, as the lab does.
+                basis, unit = net, "net"
+                if cfg.get("exit_gross") and a.get("entry_usd") and px:
+                    basis, unit = (px / a["entry_usd"] - 1) * 100, "price"
                 tp_again = bool(cfg.get("tp_again"))
                 tp_taken = bool(a["tp1_done"]) or int(a.get("tp_steps") or 0) > 0
                 be_arm = float(cfg.get("be_arm_pct") or 0)
@@ -1467,20 +1481,20 @@ class AgentEngine:
                 sold = False
                 if armed and net <= be_floor:
                     sold = await sell(100, "sl", "Breakeven stop", "breakeven")
-                elif net <= -cfg["sl"]:
-                    sold = await sell(100, "sl", f"Stop loss (net ≤ -{cfg['sl']:g}%)")
+                elif basis <= -cfg["sl"]:
+                    sold = await sell(100, "sl", f"Stop loss ({unit} ≤ -{cfg['sl']:g}%)")
                 elif cfg.get("take_profit_usd") and usd_gain >= cfg["take_profit_usd"]:
                     sold = await sell(100, "tpusd", f"Take profit ${cfg['take_profit_usd']:g}")
                 if sold:
                     continue
                 # 2) take profit (net)
                 if not tp_again:
-                    if net >= cfg["tp2"]:
-                        await sell(100, "tp2", f"TP2 (net ≥ +{cfg['tp2']:g}%)")
+                    if basis >= cfg["tp2"] and not (unit == "price" and cfg["tp2"] == cfg["tp1"]):
+                        await sell(100, "tp2", f"TP2 ({unit} ≥ +{cfg['tp2']:g}%)")
                         continue
-                    if not a["tp1_done"] and net >= cfg["tp1"]:
+                    if not a["tp1_done"] and basis >= cfg["tp1"]:
                         if cfg["tp1_sell"] >= 99.999:
-                            await sell(100, "tp1", f"TP1 (net ≥ +{cfg['tp1']:g}%)")
+                            await sell(100, "tp1", f"TP1 ({unit} ≥ +{cfg['tp1']:g}%)")
                         elif await sell(cfg["tp1_sell"], "tp1", f"TP1 (net ≥ +{cfg['tp1']:g}%)"):
                             upd.update(tp1_done=1, be_armed=1)
                         self._pos_update(uid, m, upd)
@@ -1644,7 +1658,7 @@ class AgentEngine:
                 self._skip(uid, m, c["symbol"], "liquidity under minimum")
                 self._watch.pop((uid, m), None)
                 continue
-            if prev_liq and tok.get("liq_usd") is not None and tok["liq_usd"] < prev_liq * 0.5:
+            if cfg.get("liq_drop_skip", True) and prev_liq and tok.get("liq_usd") is not None and tok["liq_usd"] < prev_liq * 0.5:
                 self._skip(uid, m, c["symbol"], "liquidity dropped more than 50%", RUG_SKIP_COOLDOWN_S)
                 self._watch.pop((uid, m), None)
                 continue

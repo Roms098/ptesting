@@ -136,5 +136,6 @@ def test_scalper_lab_preset():
     assert (c["mc_min"], c["mc_max"], c["liq_min"], c["min_vol_m5"], c["min_txns_m5"], c["min_buy_ratio"], c["chg_m5_min"]) == \
         (6000, 60000, 4000, 2000, 20, 62, 8)
     assert c["min_age_s"] == 60 and c["max_age_min"] == 30 and c["max_hold_min"] == 10
-    assert c["tp1"] == 25 and c["tp1_sell"] == 100 and c["sl"] == 18 and c["usd_scale"] is False and c["verify_entry"] is True
+    # synced to lab champion #3 gross exits (+30 / -15); the entry verification gate is off for this preset
+    assert c["tp1"] == 30 and c["tp1_sell"] == 100 and c["sl"] == 15 and c["usd_scale"] is False and c["verify_entry"] is False
     assert "scalper" in PRESETS
