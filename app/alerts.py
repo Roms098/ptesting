@@ -16,6 +16,7 @@ import time
 from .heaters import rank_heaters
 from .early import early_mints
 from . import runner as rn
+from . import rugrisk
 
 log = logging.getLogger("alerts")
 
@@ -380,6 +381,11 @@ class AlertTracker:
                 if (q is not None and liq is not None and liq < RUG_LIQ and (r["alert_liq"] or 0) >= 5000
                         and mc and alert_mc and mc <= alert_mc * 0.5):
                     rugged = True
+                if t:   # tell the rug-risk badge (rugrisk.py) what this tracker saw
+                    if rugged:
+                        t["alert_rug"] = True
+                    elif mc and alert_mc and mc > alert_mc * 0.5:
+                        t.pop("alert_rug", None)
                 pts = _add_pt(r.get("pts"), now - r["alert_ts"], mc)
                 dropped, reason = int(r.get("dropped") or 0), r.get("drop_reason")
                 rec, strikes = int(r.get("recovering") or 0), int(r.get("drop_strikes") or 0)
@@ -616,6 +622,7 @@ class AlertTracker:
                         "reg_src": d["reg"]["source"] if d["reg"] else None,
                         "vol": vol, "vol_label": "5m" if vol is not None else None,
                         "pts": pts, "rug": any(x["status"] == "rug" for x in d["rows"]), "last_mc": base["last_mc"],
+                        "rug_risk": rugrisk.badge(tok) if tok else None,
                         "runner_score": rscore, "runner_why": rr.get("runner_why") if rr else None,
                         "runner_tag": bool(rscore is not None and rscore >= rn.TAG_MIN),
                         "tier": "ultra" if any(x.get("tier") == "ultra" for x in d["rows"]) else None,

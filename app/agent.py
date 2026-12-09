@@ -16,6 +16,8 @@ from datetime import datetime
 
 from .store import Store, TradeError
 from . import entrygate as eg
+from . import rugrisk, rugready
+from . import socials as soc
 from .rugfilter import RugFilter
 from .heaters import rank_heaters
 from .early import early_mints
@@ -93,11 +95,25 @@ PRESETS["scalper"] = {
     "max_run_pct": 0, "max_drop_pct": 0, "max_top10": 100, "max_dev": 15, "max_snipers": 100, "max_insiders": 100,
     "max_bundlers": 100, "require_socials": False, "require_more_buys": True, "watch_max": 8, "slippage": 10.0,
     "exit_slippage": 20.0, "usd_scale": False, "tp_again": False, "flat_exit": False, "scale_in": False,
-    "be_arm_pct": 0, "verify_entry": False, "rug_filter": False, "exit_gross": True, "liq_drop_skip": False, **_SAFE,
+    "be_arm_pct": 0, "verify_entry": False, "rug_filter": False, "exit_gross": True, "liq_drop_skip": False,
+    # pure lab: no early rug auto-sell, no rug-ready exits, no no-socials rule
+    "rug_autosell": False, "rug_ready": False, "no_socials_mode": "off", **_SAFE,
 }
 # Position-management defaults per preset (Romz, Dec 9): scale-in only on Alert; sell-if-flat off on Calm; TP-again on all.
 PRESETS["calm"]["flat_exit"] = False
 PRESETS["alert"]["scale_in"] = True
+# no_socials_mode (coin has no X, no website, no Telegram): skip | cautious (half size, tighter stop, free ride at +25%) | off
+for _n, _m in (("calm", "skip"), ("balanced", "skip"), ("aggressive", "cautious"), ("alert", "cautious"), ("scalper", "off")):
+    PRESETS[_n]["no_socials_mode"] = _m
+PRESET_LABELS = {"calm": "Calm", "balanced": "Balanced", "aggressive": "Aggressive", "alert": "⚡ Alert", "scalper": "🧪 Scalper (lab)"}
+CAUTIOUS_SIZE_X = float(os.environ.get("NOSOC_SIZE_X", 0.5))
+CAUTIOUS_SL_MAX = float(os.environ.get("NOSOC_SL_MAX", 10))
+CAUTIOUS_SL_FRAC = float(os.environ.get("NOSOC_SL_FRAC", 2 / 3))
+CAUTIOUS_FREE_PCT = float(os.environ.get("NOSOC_FREE_PCT", 25))
+# Exit rules a position keeps from the moment it was opened (stored on agent_pos.snap): a preset switch never changes them.
+SNAP_KEYS = ("preset", "tp1", "tp1_sell", "tp2", "sl", "trail", "max_hold_min", "take_profit_usd", "tp_again", "tp_again_step_pct",
+             "tp_again_sell_pct", "flat_exit", "flat_min", "flat_band_pct", "be_arm_pct", "be_floor_pct", "exit_gross", "rug_autosell",
+             "rug_ready", "free_ride_pct", "scale_in", "scale_in_gain_pct", "scale_in_max", "exit_slippage")
 ALERT_SRCS = ("early", "heaters", "smart")
 ALERT_SCAN_S = 5           # how often the agent asks the alert tracker to look for new signals while Trade on alerts is on
 # Alert candidates skip the preset's entry-quality filters (age, holders, volume, buy ratio, score...): the alert already
@@ -105,7 +121,8 @@ ALERT_SCAN_S = 5           # how often the agent asks the alert tracker to look 
 ALERT_RELAX = {"mc_min": 0, "min_holders": 0, "min_vol_m5": 0, "min_buy_ratio": 0, "chg_m5_min": -100, "chg_m5_max": 1e9,
                "min_age_s": 0, "max_age_min": 0, "min_score": 0, "min_txns_m5": 0, "require_more_buys": False,
                "require_socials": False, "chg_h1_min": -100, "smart_only": False}
-COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "ai_note": "", "reentry": False, "reentry_cooldown_s": 120, "smart_only": False, "usd_scale": True,
+COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "free_ride_pct": rugready.FREE_PCT,
+          "require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "ai_note": "", "reentry": False, "reentry_cooldown_s": 120, "smart_only": False, "usd_scale": True,
           # Trade on alerts: buy right when a selected alert source fires (see alert_candidates).
           "alert_mode": False, "alert_sources": ["early", "heaters", "smart"], "alert_min_score": 60, "alert_window_s": 60,
           # A 1h price-change floor (-100 = off; unknown 1h change fails when the floor is on).
@@ -137,7 +154,7 @@ NUM_KEYS = {"alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pc
             "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
             "chg_h1_min": (-100, 1e6), "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
-            "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "scale_in_gain_pct": (5, 1000), "scale_in_max": (0, 5), "tp_again_step_pct": (10, 1000), "tp_again_sell_pct": (5, 90), "flat_min": (1, 240), "flat_band_pct": (0.5, 20), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400),
+            "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "scale_in_gain_pct": (5, 1000), "free_ride_pct": (1, 1000), "scale_in_max": (0, 5), "tp_again_step_pct": (10, 1000), "tp_again_sell_pct": (5, 90), "flat_min": (1, 240), "flat_band_pct": (0.5, 20), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400),
             "be_arm_pct": (0, 1000), "entry_confirm_s": (0, 600), "chase_m5_max": (0, 100000), "chase_low_x": (0, 100), "be_floor_pct": (-20, 20), "pause_resume_min": (0, 1440)}
 
 
@@ -389,8 +406,10 @@ def sanitize(cfg: dict) -> dict:
             v = max(lo, min(hi, v))
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
-                   "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip"):
+                   "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready"):
             out[k] = bool(v)
+        elif k == "no_socials_mode":
+            out[k] = v if v in ("off", "skip", "cautious") else "off"
         elif k == "ind_mode":
             out[k] = v if v in ("trend", "dip", "pullback") else "trend"
         elif k == "prompt":
@@ -551,6 +570,15 @@ def evaluate(t: dict, cfg: dict) -> dict:
     else:
         chk("freeze", "Freeze revoked", "Yes" if not freeze_on else "No", not freeze_on)
 
+    if cfg.get("rug_filter", True) and t.get("mint"):
+        ra = rugrisk.assess_tok(t)
+        if ra["level"] == "rug":
+            why_ = next((r for r in ra["reasons"] if not r.startswith("Not checked")), "rug risk")
+            chk("rugbadge", "Rug risk", ra["score"], False)
+            hard_fail.append("rug badge", f"rug risk {ra['score']}/100: {why_}")
+        else:
+            chk("rugbadge", "Rug risk", ra["score"], True)
+
     score = 50.0
     if soc:
         score += 8
@@ -689,7 +717,7 @@ class AgentEngine:
             for col, typ in (("adds", "INTEGER DEFAULT 0"), ("last_fill_usd", "REAL"), ("ladder_ref_usd", "REAL"),
                              ("tp_steps", "INTEGER DEFAULT 0"), ("last_tp_px", "REAL"), ("stop_floor_usd", "REAL"),
                              ("flat_ref", "REAL"), ("flat_since", "REAL"), ("new_high_ts", "REAL"),
-                             ("be_armed", "INTEGER DEFAULT 0")):
+                             ("be_armed", "INTEGER DEFAULT 0"), ("free_ride_done", "INTEGER DEFAULT 0"), ("snap", "TEXT")):
                 if col not in have:
                     store.db.execute(f"ALTER TABLE agent_pos ADD COLUMN {col} {typ}")
             have = {r[1] for r in store.db.execute("PRAGMA table_info(agent_cfg)")}
@@ -714,8 +742,13 @@ class AgentEngine:
 
     def save_cfg(self, uid: int, patch: dict) -> dict:
         cur, running = self.cfg(uid)
-        if patch.get("preset") in PRESETS and len(patch) <= 1:
-            cur = default_cfg(patch["preset"])  # choosing a preset loads exactly its defaults, nothing left over
+        old_preset = cur.get("preset")
+        new_preset = patch.get("preset")
+        if new_preset in PRESETS and (len(patch) <= 1 or new_preset != old_preset):
+            # Choosing a preset REPLACES the whole effective config with that preset's complete values: filters, exits,
+            # every flag, size, max open. Nothing from the previous preset (or manual edits) carries over. Keys sent along
+            # with a switch are the caller's explicit new values on top of the fresh preset.
+            cur = default_cfg(new_preset)
         cfg = sanitize({**cur, **patch})
         if "prompt" in patch and cfg.get("prompt", "") != cur.get("prompt", ""):
             cfg = sanitize({**cfg, **parse_prompt(cfg["prompt"])})  # a new prompt picks the sources
@@ -723,7 +756,50 @@ class AgentEngine:
             self.store.db.execute("INSERT INTO agent_cfg(user_id, cfg, running) VALUES(?,?,?) "
                                   "ON CONFLICT(user_id) DO UPDATE SET cfg=excluded.cfg", (uid, json.dumps(cfg), int(running)))
             self.store.db.commit()
+        if new_preset in PRESETS and new_preset != old_preset:
+            self._preset_switched(uid, old_preset, cfg)
         return cfg
+
+    def _preset_switched(self, uid: int, old: str | None, cfg: dict) -> None:
+        n_open = len(self._apos(uid))
+        self._wl.pop(uid, None)
+        for k in [k for k in self._watch if k[0] == uid]:
+            self._watch.pop(k, None)
+        for k in [k for k in self._vg if k[0] == uid]:
+            self._vg.pop(k, None)
+        label = PRESET_LABELS.get(cfg["preset"], cfg["preset"])
+        self.log(uid, "preset", f"Preset → {label}" + (f" (was {PRESET_LABELS.get(old, old)})" if old else "")
+                 + (f". {n_open} open position{'s' if n_open != 1 else ''} keep their original exit rules" if n_open else ""))
+        chat = getattr(self, "chat", None)
+        if chat is not None:
+            try:
+                chat.post(uid, "ori", f"Preset → {label}. All settings now match this preset"
+                          + (f"; {n_open} open position{'s' if n_open != 1 else ''} keep their original exit rules." if n_open else "."))
+            except Exception:  # noqa: BLE001
+                log.exception("preset chat note")
+
+    def snap_for(self, cfg: dict, cautious: bool = False) -> dict:
+        snap = {k: cfg.get(k) for k in SNAP_KEYS}
+        if cautious:
+            snap["sl"] = min(CAUTIOUS_SL_MAX, float(cfg["sl"]) * CAUTIOUS_SL_FRAC)
+            snap["free_ride_pct"] = CAUTIOUS_FREE_PCT
+        return snap
+
+    def _exit_cfg(self, uid: int, mint: str, a: dict, cfg: dict) -> dict:
+        """The exit rules this position was opened with (cfg overlaid with its snapshot). A position that predates
+        snapshots gets one taken from the current config the first time it is seen."""
+        raw = a.get("snap")
+        snap = None
+        if raw:
+            try:
+                snap = json.loads(raw)
+            except (TypeError, ValueError):
+                snap = None
+        if snap is None:
+            snap = self.snap_for(cfg)
+            a["snap"] = json.dumps(snap)
+            self._pos_update(uid, mint, {"snap": a["snap"]})
+        return {**cfg, **snap}
 
     def reset_cfg(self, uid: int) -> dict:
         cur, _ = self.cfg(uid)
@@ -756,7 +832,7 @@ class AgentEngine:
             self.store.db.execute("DELETE FROM agent_log WHERE user_id=? AND id NOT IN "
                                   "(SELECT id FROM agent_log WHERE user_id=? ORDER BY id DESC LIMIT 300)", (uid, uid))
             self.store.db.commit()
-        if self.notifier and kind in ("enter", "tp1", "tp2", "tpusd", "sl", "trail", "timeout", "stop", "rug"):
+        if self.notifier and kind in ("enter", "tp1", "tp2", "tpusd", "sl", "trail", "timeout", "stop", "rug", "rug_early", "free_ride", "fade", "stale"):
             try:
                 asyncio.get_running_loop().create_task(self.notifier(uid, f"🤖 Paper agent: {msg}"))
             except RuntimeError:
@@ -1237,7 +1313,7 @@ class AgentEngine:
                         "alert": (asrc.get(p["mint"]) or (None, None))[0], "alert_mc": (asrc.get(p["mint"]) or (None, None))[1]})
         cs = self.closed_stats(uid)
         cands = self._cands.get(uid) or self.candidates(uid, scaled_cfg(cfg, self.feed.sol_usd))
-        return {"cfg": cfg, "running": running, "presets": PRESETS, "positions": pos,
+        return {"cfg": cfg, "running": running, "presets": {k: default_cfg(k) for k in PRESETS}, "positions": pos,
                 "candidates": cands[:25], "watchlist": self.watchlist(uid), "log": self.logs(uid), "src_stats": self.src_stats(uid, list(cfg["sources"]) + (["alert:" + x for x in cfg.get("alert_sources") or []] if cfg.get("alert_mode") else [])),
                 "stats": {"pnl_sol": cs["realized_sol"] + unreal, "realized_sol": cs["realized_sol"], "unrealized_sol": unreal,
                           "win_rate": cs["win_rate"], "closed": cs["closed"], "open": len(pos), "max_open": cfg["max_open"],
@@ -1330,7 +1406,16 @@ class AgentEngine:
             seen.append(gt["ts"])
         return len(seen) >= 2 and seen[-1] - seen[0] >= RUG_CONFIRM_GAP_S
 
-    async def _sell(self, uid, mint, sym, pct, kind, why, reason: str | None = None, tok: dict | None = None):
+    def _rug_post(self, uid: int, mint: str, sym: str, code: str, detail: str) -> None:
+        text = f"☠️ Early rug exit: sold all of {sym} at once. Trigger: {detail}."
+        chat = getattr(self, "chat", None)
+        if chat is not None:
+            try:
+                chat.post(uid, "mira", text, mint=mint, symbol=sym, data={"rug": {"trigger": code}})
+            except Exception:  # noqa: BLE001
+                log.exception("rug_early chat")
+
+    async def _sell(self, uid, mint, sym, pct, kind, why, reason: str | None = None, tok: dict | None = None, slip: float | None = None):
         """Sell on `tok` (the quote the decision was made on) when given; otherwise fetch a fresh quote.
         The log shows the REALIZED net % (PnL / cost of the part sold), so it always matches the trade history."""
         if tok is None:
@@ -1338,7 +1423,7 @@ class AgentEngine:
         if not tok or not tok.get("price_sol"):
             return False
         try:
-            r = self.store.sell(uid, tok, pct, float(self.cfg(uid)[0].get("exit_slippage") or SLIPPAGE * 2), self.feed.sol_usd,
+            r = self.store.sell(uid, tok, pct, float(slip or self.cfg(uid)[0].get("exit_slippage") or SLIPPAGE * 2), self.feed.sol_usd,
                                 source="agent", reason=reason or kind)
         except TradeError as e:
             # e.g. simulated impact over the exit slippage: retry next tick; a rug needs the GeckoTerminal confirmation
@@ -1430,6 +1515,9 @@ class AgentEngine:
                 if not a:
                     continue
                 live = self.feed.tokens.get(m)
+                if live is not None:
+                    rugrisk.track(live, now)           # per-coin dev / holder / liquidity history (also feeds the badge)
+                    rugready.track_pos(live, now)      # price / volume samples of the held coin (fade + stale exits)
                 tok = dict(live) if live else None     # snapshot: this exact quote decides AND fills
                 if tok is not None:
                     tok.setdefault("mint", m)
@@ -1446,6 +1534,15 @@ class AgentEngine:
                         self._rug(uid, m, sym, tok, f"no price from any source for {RUG_NOQUOTE_S / 60:.0f}m")
                     continue
                 self._fail.pop(key, None)
+                ecfg = self._exit_cfg(uid, m, a, cfg)     # exit rules this position was opened with
+                if ecfg.get("rug_autosell"):
+                    hit = rugrisk.early_exit(tok, a, now, rugrisk.assess_tok(tok, now))
+                    if hit:
+                        code, detail = hit
+                        if await self._sell(uid, m, sym, 100, "rug_early", f"RUG EARLY EXIT ({code}: {detail})", reason="rug_early",
+                                            tok=tok, slip=95.0):
+                            self._rug_post(uid, m, sym, code, detail)
+                            continue
                 if tok.get("suspect"):
                     if now - self._suspect_log.get(key, 0) > 300:
                         self._suspect_log[key] = now
@@ -1467,48 +1564,48 @@ class AgentEngine:
                 usd_gain = p["cost_sol"] * sol_usd * net / 100
                 # exit_gross (🧪 Scalper (lab)): TP/SL on the gross price move from the entry price, as the lab does.
                 basis, unit = net, "net"
-                if cfg.get("exit_gross") and a.get("entry_usd") and px:
+                if ecfg.get("exit_gross") and a.get("entry_usd") and px:
                     basis, unit = (px / a["entry_usd"] - 1) * 100, "price"
-                tp_again = bool(cfg.get("tp_again"))
+                tp_again = bool(ecfg.get("tp_again"))
                 tp_taken = bool(a["tp1_done"]) or int(a.get("tp_steps") or 0) > 0
-                be_arm = float(cfg.get("be_arm_pct") or 0)
+                be_arm = float(ecfg.get("be_arm_pct") or 0)
                 armed = tp_taken or bool(a.get("be_armed")) or (be_arm > 0 and net >= be_arm)
                 if armed and not a.get("be_armed"):
                     upd["be_armed"] = 1
-                be_floor = float(cfg.get("be_floor_pct") or 0.5)
-                sell = lambda pct, kind, why, reason=None: self._sell(uid, m, sym, pct, kind, why, reason=reason, tok=tok)  # noqa: E731
+                be_floor = float(ecfg.get("be_floor_pct") or 0.5)
+                sell = lambda pct, kind, why, reason=None: self._sell(uid, m, sym, pct, kind, why, reason=reason, tok=tok, slip=ecfg.get("exit_slippage"))  # noqa: E731
                 # 1) protective stops first
                 sold = False
                 if armed and net <= be_floor:
                     sold = await sell(100, "sl", "Breakeven stop", "breakeven")
-                elif basis <= -cfg["sl"]:
-                    sold = await sell(100, "sl", f"Stop loss ({unit} ≤ -{cfg['sl']:g}%)")
-                elif cfg.get("take_profit_usd") and usd_gain >= cfg["take_profit_usd"]:
-                    sold = await sell(100, "tpusd", f"Take profit ${cfg['take_profit_usd']:g}")
+                elif basis <= -ecfg["sl"]:
+                    sold = await sell(100, "sl", f"Stop loss ({unit} ≤ -{ecfg['sl']:g}%)")
+                elif ecfg.get("take_profit_usd") and usd_gain >= ecfg["take_profit_usd"]:
+                    sold = await sell(100, "tpusd", f"Take profit ${ecfg['take_profit_usd']:g}")
                 if sold:
                     continue
                 # 2) take profit (net)
                 if not tp_again:
-                    if basis >= cfg["tp2"] and not (unit == "price" and cfg["tp2"] == cfg["tp1"]):
-                        await sell(100, "tp2", f"TP2 ({unit} ≥ +{cfg['tp2']:g}%)")
+                    if basis >= ecfg["tp2"] and not (unit == "price" and ecfg["tp2"] == ecfg["tp1"]):
+                        await sell(100, "tp2", f"TP2 ({unit} ≥ +{ecfg['tp2']:g}%)")
                         continue
-                    if not a["tp1_done"] and basis >= cfg["tp1"]:
-                        if cfg["tp1_sell"] >= 99.999:
-                            await sell(100, "tp1", f"TP1 ({unit} ≥ +{cfg['tp1']:g}%)")
-                        elif await sell(cfg["tp1_sell"], "tp1", f"TP1 (net ≥ +{cfg['tp1']:g}%)"):
+                    if not a["tp1_done"] and basis >= ecfg["tp1"]:
+                        if ecfg["tp1_sell"] >= 99.999:
+                            await sell(100, "tp1", f"TP1 ({unit} ≥ +{ecfg['tp1']:g}%)")
+                        elif await sell(ecfg["tp1_sell"], "tp1", f"TP1 (net ≥ +{ecfg['tp1']:g}%)"):
                             upd.update(tp1_done=1, be_armed=1)
                         self._pos_update(uid, m, upd)
                         continue
                 else:
                     steps = int(a.get("tp_steps") or 0)
-                    part = float(cfg.get("tp_again_sell_pct") or 33.3)
-                    step = float(cfg.get("tp_again_step_pct") or 50)
+                    part = float(ecfg.get("tp_again_sell_pct") or 33.3)
+                    step = float(ecfg.get("tp_again_step_pct") or 50)
                     last_tp = a.get("last_tp_px")
                     level, label = None, ""
-                    if steps == 0 and net >= cfg["tp1"]:
-                        level, label = 1, f"TP1 (net ≥ +{cfg['tp1']:g}%)"
-                    elif steps == 1 and cfg["tp2"] > cfg["tp1"] and net >= cfg["tp2"]:
-                        level, label = 2, f"TP2 (net ≥ +{cfg['tp2']:g}%)"
+                    if steps == 0 and net >= ecfg["tp1"]:
+                        level, label = 1, f"TP1 (net ≥ +{ecfg['tp1']:g}%)"
+                    elif steps == 1 and ecfg["tp2"] > ecfg["tp1"] and net >= ecfg["tp2"]:
+                        level, label = 2, f"TP2 (net ≥ +{ecfg['tp2']:g}%)"
                     elif steps >= 1 and last_tp and px >= last_tp * (1 + step / 100) and net > 0:
                         level, label = steps + 1, f"TP again (price +{step:g}% above the last TP)"
                     if level:
@@ -1516,27 +1613,65 @@ class AgentEngine:
                             upd.update(tp_steps=level, last_tp_px=px, tp1_done=1, be_armed=1)
                             self._pos_update(uid, m, upd)
                             continue
+                # 2b) rug-ready (per preset): free ride at +free_ride_pct net, then a trailing stop on the remainder,
+                #     momentum-fade and stale exits. They replace the plain trail/flat logic below only for what they cover.
+                rr_on = bool(ecfg.get("rug_ready"))
+                if rr_on:
+                    free_pct = float(ecfg.get("free_ride_pct") or rugready.FREE_PCT)
+                    if not a.get("free_ride_done") and net >= free_pct:
+                        f = rugready.free_ride_fraction(p["cost_sol"], p.get("realized_sol") or 0.0, net)
+                        if f is not None and f <= 0:
+                            upd.update(free_ride_done=1, be_armed=1)          # the TP ladder already recovered the cost
+                            a["free_ride_done"] = 1
+                        elif f is not None:
+                            pct = max(rugready.FREE_MIN_SELL_PCT, round(f * 100, 1))
+                            if await sell(pct, "free_ride", f"Free ride at net ≥ +{free_pct:g}%: sold {pct:g}% to recover the initial cost,",
+                                          "free_ride"):
+                                upd.update(free_ride_done=1, be_armed=1)
+                                if not a["tp1_done"] and net >= ecfg["tp1"]:
+                                    upd["tp1_done"] = 1               # the free ride took this level's profit: no second TP1 sell
+                                    if tp_again and not int(a.get("tp_steps") or 0):
+                                        upd.update(tp_steps=1, last_tp_px=px)
+                                self._pos_update(uid, m, upd)
+                                continue
+                    if a.get("free_ride_done") and px <= peak * (1 - rugready.trail_pct(rugrisk.assess_tok(tok, now)["level"]) / 100):
+                        lvl = rugrisk.assess_tok(tok, now)["level"]
+                        tp_ = rugready.trail_pct(lvl)
+                        await sell(100, "trail", f"Trailing stop on the free ride ({tp_:g}% off the peak"
+                                                 f"{', rug badge ' + lvl if lvl != 'ok' else ''})", "trail")
+                        continue
+                    fade = None
+                    if net >= rugready.FADE_MIN_PROFIT and now - (a.get("opened_at") or now) >= rugready.FADE_MIN_HOLD_S:
+                        fade = rugready.fade_reason(tok, now)
+                    if fade:
+                        await sell(100, "fade", f"Momentum fade at net {net:+.0f}% ({fade})", "fade")
+                        continue
                 # 3) trailing stop (runner) after a TP
-                if (a["tp1_done"] or int(upd.get("tp_steps") or a.get("tp_steps") or 0) > 0) and cfg["trail"]:
-                    if px <= peak * (1 - cfg["trail"] / 100):
-                        await sell(100, "trail", f"Trailing stop ({cfg['trail']:g}% off peak)")
+                if (a["tp1_done"] or int(upd.get("tp_steps") or a.get("tp_steps") or 0) > 0) and ecfg["trail"]:
+                    if px <= peak * (1 - ecfg["trail"] / 100):
+                        await sell(100, "trail", f"Trailing stop ({ecfg['trail']:g}% off peak)")
                         continue
                 # 4) flat / stale exit
-                if cfg.get("flat_exit"):
+                if ecfg.get("flat_exit"):
                     fref, fsince = a.get("flat_ref"), a.get("flat_since")
-                    band = float(cfg.get("flat_band_pct") or 3) / 100
+                    band = float(ecfg.get("flat_band_pct") or 3) / 100
                     if not fref or abs(px / fref - 1) > band or not self._quiet(t):
                         upd.update(flat_ref=px, flat_since=now)
                     else:
-                        mins = float(cfg.get("flat_min") or 3)
+                        mins = float(ecfg.get("flat_min") or 3)
                         opened = a.get("opened_at") or now
                         if now - fsince >= mins * 60 and now - opened >= FLAT_GRACE_S:
                             await sell(100, "flat", f"Flat {mins:g}m: price within ±{band * 100:g}% and little trading",
                                        f"Flat {mins:g}m")
                             continue
+                if rr_on:
+                    st = rugready.stale_reason(tok, a.get("opened_at") or now, now)
+                    if st:
+                        await sell(100, "stale", f"Stale exit ({st})", "stale")
+                        continue
                 # 5) max hold
-                if cfg["max_hold_min"] and now - (a.get("opened_at") or now) > cfg["max_hold_min"] * 60:
-                    await sell(100, "timeout", f"Max hold {cfg['max_hold_min']}m")
+                if ecfg["max_hold_min"] and now - (a.get("opened_at") or now) > ecfg["max_hold_min"] * 60:
+                    await sell(100, "timeout", f"Max hold {ecfg['max_hold_min']}m")
                     continue
                 self._pos_update(uid, m, upd)
         # ---- day loss stop
@@ -1605,7 +1740,8 @@ class AgentEngine:
         for k in [k for k in self._vg if k[0] == uid and k[1] not in passing]:
             self._vg.pop(k, None)          # coin stopped passing the filters: its confirmation window restarts later
         open_now = [p for p in self.store.positions(uid) if p["source"] == "agent"]
-        if cfg.get("scale_in") and open_now:
+        apos_all = self._apos(uid)
+        if open_now and any(self._exit_cfg(uid, p["mint"], apos_all[p["mint"]], cfg).get("scale_in") for p in open_now if p["mint"] in apos_all):
             await self._scale_in(uid, cfg, open_now, now)
         if len(open_now) >= cfg["max_open"]:
             return
@@ -1644,6 +1780,16 @@ class AgentEngine:
                 reentry = closed
             prev_liq = (self.feed.tokens.get(m) or {}).get("liq_usd")
             tok = await self.feed.quote(m, max_age=10)
+            # no_socials_mode: a coin with no X, no website and no Telegram. skip | cautious (half size, tighter stop, +25% free ride)
+            nsm = cfg.get("no_socials_mode") or "off"
+            cautious = False
+            if nsm != "off" and soc.has_no_socials(tok or self.feed.tokens.get(m) or {}):
+                if nsm == "skip":
+                    self._skip(uid, m, c["symbol"], f"no socials (no X, website or Telegram); {PRESET_LABELS.get(cfg['preset'], cfg['preset'])} skips these", 900)
+                    self._watch.pop((uid, m), None)
+                    continue
+                cautious = True
+            bsize = round(size * CAUTIOUS_SIZE_X, 4) if cautious else size
             if cfg.get("verify_entry", True):
                 tok = dict(tok) if tok else None     # snapshot: the verified quote is the one we fill on
                 if await self._verify_entry(uid, cfg, c, tok, time.time()) != "ok":
@@ -1684,7 +1830,7 @@ class AgentEngine:
             self.store.agent_seen(uid, m)
             self._watch.pop((uid, m), None)
             try:
-                r = self.store.buy(uid, tok, size, float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd, source="agent")
+                r = self.store.buy(uid, tok, bsize, float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd, source="agent")
             except TradeError as e:
                 self.log(uid, "skip", f"Skipped {c['symbol']}: {e}")
                 continue
@@ -1699,6 +1845,8 @@ class AgentEngine:
                                       "adds, last_fill_usd, ladder_ref_usd, tp_steps, last_tp_px, stop_floor_usd, flat_ref, flat_since) "
                                       "VALUES(?,?,?,?,0,?,0,?,?,0,NULL,NULL,NULL,NULL)",
                                       (uid, m, entry_usd, entry_usd, time.time(), entry_usd, entry_usd))
+                self.store.db.execute("UPDATE agent_pos SET snap=? WHERE user_id=? AND mint=?",
+                                      (json.dumps(self.snap_for(cfg, cautious)), uid, m))
                 self.store.db.execute("INSERT OR REPLACE INTO agent_src(user_id, mint, src, opened_at, alert_src, alert_mc, alert_ts) VALUES(?,?,?,?,?,?,?)",
                                       (uid, m, c.get("source") or "?", time.time(),
                                        c["source"][6:] if str(c.get("source")).startswith("alert:") else None, c.get("alert_mc"), c.get("alert_ts")))
@@ -1715,6 +1863,10 @@ class AgentEngine:
             else:
                 self.log(uid, "enter", f"Entered {c['symbol']} via {c.get('source')} ({cfg['preset']}) with {r['sol']:.4f} SOL, score {c['score']}"
                                        + (f", MC ${mc:,.0f}" if mc else "") + waited)
+            if cautious:
+                sn = self.snap_for(cfg, True)
+                self.log(uid, "enter", f"⚠️ Cautious entry {c['symbol']}: no socials, half size {bsize:g} SOL, "
+                                       f"stop -{sn['sl']:.1f}%, free ride at +{sn['free_ride_pct']:g}%")
             tr = getattr(self, "alerts_tracker", None)
             if tr:
                 try:
@@ -1741,6 +1893,8 @@ class AgentEngine:
             if not px:
                 continue
             adds = int(a.get("adds") or 0)
+            if not self._exit_cfg(uid, m, a, cfg).get("scale_in"):
+                continue                      # this position was opened without add-on-strength
             if adds >= int(cfg.get("scale_in_max") or 0):
                 continue
             last_fill = a.get("last_fill_usd") or a["entry_usd"]

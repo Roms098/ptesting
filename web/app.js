@@ -131,6 +131,29 @@
     if (!n) return "";
     return n.replace(/[-_]/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); });
   }
+  // Rug-risk badge (level ok / risky / rug + 0-100 score). Tap for the plain-English reasons.
+  var RUGS = {};
+  function rugBadge(t) {
+    var r = t && t.rug; if (!r || !t.mint) return "";
+    RUGS[t.mint] = r;
+    var lbl = r.level === "rug" ? "☠ RUG" : r.level === "risky" ? "⚠ risky" : "✓ ok";
+    return '<span class="rug-b rug-' + esc(r.level) + '" data-rug="' + esc(t.mint) + '" role="button" title="' + esc((r.reasons || []).join("; ")) + '">' + lbl + " " + esc(r.score) + (r.partial ? "*" : "") + "</span>";
+  }
+  window.rugBadge = rugBadge;
+  function showRugPop(mint) {
+    var r = RUGS[mint]; if (!r) return;
+    var el = document.getElementById("rugPop");
+    if (!el) { el = document.createElement("div"); el.id = "rugPop"; el.className = "rug-pop"; document.body.appendChild(el); }
+    var paint = function (x) {
+      el.innerHTML = '<div class="rug-pop-h"><b class="rug-' + esc(x.level) + '">' + (x.level === "rug" ? "☠ Rug" : x.level === "risky" ? "⚠ Risky" : "✓ OK") + " · " + esc(x.score) + '/100</b>' +
+        '<button type="button" data-rugclose="1">✕</button></div><ul>' + (x.reasons || []).map(function (q) { return "<li>" + esc(q) + "</li>"; }).join("") + "</ul>" +
+        (x.partial ? '<small>* some checks have no data yet</small>' : "");
+      el.hidden = false;
+    };
+    paint(r);
+    el.onclick = function (ev) { if (ev.target.closest("[data-rugclose]")) el.hidden = true; };
+    api("/api/rug/" + encodeURIComponent(mint)).then(function (d) { if (!el.hidden) { RUGS[mint] = d; paint(d); } }).catch(function () {});
+  }
   function dexBadge(t) {
     var d = t && t.dex;
     if (!d) return "";
@@ -504,7 +527,7 @@
       '<div class="av"><div class="tile" style="background:' + tileColor(t.symbol) + '">' + letterOf(t) + imgHtml(t) +
       '</div><span class="' + bondCls + '">' + esc(bondLabel(t)) + "</span></div>" +
       '<div class="mid"><div class="symline"><span class="sym">' + esc(t.symbol || "—") + "</span>" +
-      dexBadge(t) + sigBadges(t) + (t.smart ? '<span class="smart-b" title="Tracked wallets that bought">🧠 ' + esc(t.smart) + "</span>" : "") +
+      dexBadge(t) + rugBadge(t) + sigBadges(t) + (t.smart ? '<span class="smart-b" title="Tracked wallets that bought">🧠 ' + esc(t.smart) + "</span>" : "") +
       '<span class="name">' + esc(t.name || "") + "</span></div>" +
       '<div class="metaline"><span class="age" data-created="' + esc(t.created_ms || "") + '">' + esc(fmtAge(t.created_ms)) + "</span>" +
       socials(t) + '<span class="holders">' + ICONS.user + esc(hold) + "</span></div>" +
@@ -785,7 +808,7 @@
       var spark = sparkSvg(t.spark);
       return '<article class="dc-card" data-open="' + esc(t.mint) + '">' +
         '<div class="dc-top">' + img +
-        '<div class="dc-id"><b>' + esc(t.symbol || "—") + "</b>" + dexBadge(t) + "<span class=\"dc-name\">" + esc((t.name || "").toLowerCase()) + "</span><span class=\"dc-age\">" + esc(discAge(t.created_ms)) + "</span></div>" +
+        '<div class="dc-id"><b>' + esc(t.symbol || "—") + "</b>" + dexBadge(t) + rugBadge(t) + "<span class=\"dc-name\">" + esc((t.name || "").toLowerCase()) + "</span><span class=\"dc-age\">" + esc(discAge(t.created_ms)) + "</span></div>" +
         (spark || "<span class=\"dc-spark\"></span>") +
         '<button type="button" class="qbuy dc-buy" data-buy="' + esc(t.mint) + '">⚡ ' + esc(fmtAmt(quickAmount())) + "</button></div>" +
         '<div class="dc-metrics">' +
@@ -1473,7 +1496,7 @@
       var img = '<span class="dc-logo">' + (t.image ? '<img src="' + esc(t.image) + '" alt="" onerror="this.remove()">' : "") + '<span class="dc-ph">' + esc(initials) + "</span></span>";
       return '<div class="mk-row" data-open="' + esc(t.mint) + '">' +
         '<span class="mk-rank">' + (i + 1) + "</span>" + img +
-        '<div class="mk-main"><div class="mk-line1"><b>' + esc(t.symbol || "—") + "</b>" + dexBadge(t) +
+        '<div class="mk-main"><div class="mk-line1"><b>' + esc(t.symbol || "—") + "</b>" + dexBadge(t) + rugBadge(t) +
         '<div class="mk-px"><b>' + esc(fmtPrice(t.price_usd)) + "</b>" + chgHtml(chg) + "</div></div>" +
         '<div class="mk-line2"><span class="mk-name">' + esc(t.name || "") + "</span>" +
         "<span>Liq " + esc(fmtCompact(t.liq_usd)) + "</span><span>Vol " + esc(fmtCompact(t.vol_h24 != null ? t.vol_h24 : t.vol_usd)) + "</span>" +
@@ -1890,6 +1913,8 @@
         }
         return;
       }
+      var rb = e.target.closest("[data-rug]");
+      if (rb) { e.stopPropagation(); e.preventDefault(); showRugPop(rb.dataset.rug); return; }
       var jump = e.target.closest("[data-jump]");
       if (jump) { location.hash = jump.dataset.jump; return; }
       var nav = e.target.closest("[data-go]");

@@ -41,8 +41,15 @@ class RugFilter:
     def apply(self, tok: dict | None, info: dict) -> None:
         if not tok:
             return
-        tok["mint_auth"] = info.get("mint_auth")
-        tok["freeze_auth"] = info.get("freeze_auth")
+        if info.get("mint_auth") is not None:      # a failed re-check (None) never erases what we already knew
+            tok["mint_auth"] = info["mint_auth"]
+        if info.get("freeze_auth") is not None:
+            tok["freeze_auth"] = info["freeze_auth"]
+        for k in ("rc_score", "lp_locked_pct", "rc_flags", "rc_danger"):
+            if info.get(k) is not None:
+                tok[k] = info[k]
+        if info.get("rugcheck"):
+            tok["rc_checked"] = info["rugcheck"]
         if info.get("top10") is not None:
             tok["top10"] = info["top10"]
         if info.get("whale_pct") is not None:
@@ -222,6 +229,20 @@ def _parse_rugcheck(info: dict, data) -> None:
     # fraction made every clean token "danger" (score 1 >= 0.7) and blocked nearly every entry.
     if score is not None and score >= 70:
         danger = True
+    flags = []
+    for r in risks:
+        if isinstance(r, dict) and r.get("name"):
+            flags.append({"name": str(r["name"])[:40], "level": str(r.get("level") or "").lower(), "value": str(r.get("value") or "")[:20]})
+    if risks or score is not None:
+        info["rc_flags"] = flags
+        info["rc_danger"] = sorted({f["name"] for f in flags if f["level"] == "danger"})
+        if score is not None:
+            info["rc_score"] = score
+    try:
+        if data.get("lpLockedPct") is not None:
+            info["lp_locked_pct"] = float(data["lpLockedPct"])
+    except (TypeError, ValueError):
+        pass
     if danger:
         info["rugcheck"] = "danger"
     elif risks or score is not None:

@@ -1091,3 +1091,14 @@ body.real-mode #pfStats { display: none; }
 .ag-log details.ag-scan div { display: block; border-top: 0; padding: 2px 0 0 8px; color: var(--faint); }
 /* 🧠 Smart wallets panel now lives in Agent → 🏆 Top (moved off Pulse) */
 .smartw.tt-smart { margin: 0 0 10px; }
+
+.rug-b { font-size: 11px; font-weight: 700; border-radius: 6px; padding: 0 5px; border: 1px solid #2b3a30; color: #5fd08a; cursor: pointer; white-space: nowrap; }
+.rug-b.rug-risky { color: #e3b341; border-color: #5a4a1c; }
+.rug-b.rug-rug { color: #ff6b6b; border-color: #6b2323; background: rgba(255, 107, 107, .12); }
+.rug-pop { position: fixed; left: 8px; right: 8px; bottom: 72px; z-index: 60; background: #11151a; border: 1px solid #2b323b; border-radius: 12px; padding: 10px 12px; max-height: 50vh; overflow: auto; box-shadow: 0 8px 28px rgba(0, 0, 0, .55); }
+.rug-pop[hidden] { display: none; }
+.rug-pop-h { display: flex; justify-content: space-between; align-items: center; }
+.rug-pop-h button { background: none; border: 0; color: #9aa4b2; font-size: 16px; }
+.rug-pop b.rug-rug { color: #ff6b6b; } .rug-pop b.rug-risky { color: #e3b341; } .rug-pop b.rug-ok { color: #5fd08a; }
+.rug-pop ul { margin: 6px 0 4px 16px; padding: 0; font-size: 13px; line-height: 1.35; }
+.rug-pop small { color: #8892a0; }

@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 
 from .helius import Helius
+from . import rugrisk, socials
 from .pricing import MIN_LIQ, implied_supply, is_curve, is_jump, pair_liq, pick_pair, resolve
 from .pumpportal import PumpPortal
 
@@ -373,6 +374,11 @@ class Feed:
             t["mc_usd"] = float(ev["marketCapSol"]) * self.sol_usd
         elif t.get("price_usd") and not t.get("mc_usd"):
             t["mc_usd"] = t["price_usd"] * 1e9
+        trader = ev.get("traderPublicKey")
+        if kind == "create" and trader:
+            t["creator"] = trader                  # the dev wallet: its later sells are a rug signal
+        elif kind == "sell" and trader and t.get("creator") == trader:
+            t["dev_sold"] = True
         if kind == "create":
             t.setdefault("created_ms", int(time.time() * 1000))
             t["dex"] = t.get("dex") or "pumpfun"
@@ -563,6 +569,9 @@ class Feed:
         p, state = pick_pair(pairs, m, graduated=bool(t.get("complete") or t.get("amm_seen")))
         if p is None or state == "none":
             return False
+        new_pair = p.get("pairAddress")
+        if new_pair and t.get("ds_pair") and t["ds_pair"] != new_pair:
+            t["dsliq_hist"] = []                   # a different pool: its liquidity is not comparable with the old one
         self._apply_ds(t, p, with_price=False)     # socials, volume, txns, change windows
         if state == "stale_curve":                 # graduated coin, DexScreener only shows the dead curve: don't price it
             t["stale_curve"] = True
@@ -581,6 +590,14 @@ class Feed:
         elif is_jump(prev.get("price"), price, prev.get("ts"), now) and not t.get("jump_ts"):
             t["jump_ts"] = now
             self.xflag[m] = now
+        if liq is not None and state != "curve":    # DexScreener-only liquidity samples of the picked pool (rug watch)
+            h = t.setdefault("dsliq_hist", [])
+            if h and now - h[-1][0] < 5:
+                h[-1] = [now, liq]
+            else:
+                h.append([now, liq])
+            while h and now - h[0][0] > 900:
+                h.pop(0)
         t["ds_q"] = {"price": price, "liq": liq, "mc": mc, "ts": now, "dead": state == "dead", "curve": state == "curve",
                      "dex": norm_dex(p.get("dexId"))}
         if state == "dead" or (state != "curve" and liq is not None and liq < MIN_LIQ):
@@ -693,11 +710,16 @@ class Feed:
 
     def _apply_ds(self, t: dict, p: dict, with_price: bool = True):
         info = p.get("info") or {}
+        t["soc_known"] = True                       # DexScreener answered for this coin: absent links now mean "none"
+        if p.get("info") is not None:
+            t["soc_info"] = True
         for s in info.get("socials") or []:
             if s.get("type") in ("twitter", "telegram"):
                 t[s["type"]] = s.get("url")
         if info.get("websites"):
             t["website"] = info["websites"][0].get("url")
+        if socials.BOOK is not None:
+            socials.BOOK.observe(t)
         if info.get("imageUrl"):
             t["image"] = info["imageUrl"]
         h24 = (p.get("txns") or {}).get("h24") or {}
@@ -803,6 +825,8 @@ class Feed:
         t.setdefault("name", a.get("name"))
         if a.get("image_url") and a["image_url"] != "missing.png":
             t.setdefault("image", a["image_url"])
+        if socials.BOOK is not None:
+            socials.BOOK.observe(t)
         return t
 
     # ------------------------------------------------ quotes for trades
@@ -1027,4 +1051,5 @@ def public_token(t: dict) -> dict:
     out = {k: t.get(k) for k in keys}
     out["price_age"] = round(time.time() - t["price_ts"], 1) if t.get("price_ts") else None
     out["suspect"] = bool(t.get("suspect"))
+    out["rug"] = rugrisk.badge(t)
     return out

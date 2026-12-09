@@ -205,6 +205,10 @@
     var rug = r.status ? '<b class="' + (r.status === "Clean" ? "up" : "down") + '">' + (r.status === "Clean" ? "✓ " : "⚠ ") + r.status + "</b>" +
       (r.reasons && r.reasons.length ? "<small>" + esc(r.reasons.join(", ")) + "</small>" : "") : "<b>—</b>";
     var h = '<div class="cd-card"><span>Rug check</span>' + rug + "</div>";
+    var rr = ov.rug_risk;
+    if (rr) h += '<div class="cd-card wide cd-rugrisk"><span>Rug risk</span><b class="' + (rr.level === "ok" ? "up" : "down") + '">' +
+      (rr.level === "rug" ? "☠ RUG" : rr.level === "risky" ? "⚠ Risky" : "✓ OK") + " · " + esc(rr.score) + '/100' + (rr.partial ? "*" : "") + "</b><small>" +
+      esc((rr.reasons || []).join(" · ")) + "</small></div>";
     var rn = ov.runner;
     if (rn && rn.score != null) h += '<div class="cd-card wide cd-runner' + (rn.tag ? " hot" : "") + '"><span>🚀 Runner score' + (rn.tier === "ultra" ? " · 🔭 Ultra early" : "") + (rn.at_alert ? " (at alert)" : " (live)") +
       '</span><b>' + Math.round(rn.score) + '/100' + (rn.tag ? " · Runner-like" : "") + "</b><small>" + esc(rn.why || "") + "</small></div>";

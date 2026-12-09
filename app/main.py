@@ -61,6 +61,11 @@ engine.smart_bonus = smart.cfg()["bonus"]
 alerts = AlertTracker(store, feed, engine, smart)
 engine.alerts_tracker = alerts
 coin = CoinData(feed, smart, store)
+from .rugrisk import RugRisk  # noqa: E402
+from . import socials as _socials, rugrisk as _rugrisk  # noqa: E402
+_socials.BOOK = _socials.SocialBook(store)
+rugrisk_svc = RugRisk(store, feed, engine.rugs, engine, chat)
+engine.chat = chat
 from .leaders import Leaders  # noqa: E402
 leaders = Leaders(store, feed, smart, alerts, coin)
 smart.leaders = leaders
@@ -73,6 +78,7 @@ async def lifespan(app: FastAPI):
     feed.start()
     engine.start()
     chat.start()
+    rugrisk_svc.start()
     smart.start()
     tasks = []
     bot_obj = None
@@ -110,6 +116,7 @@ async def lifespan(app: FastAPI):
     yield
     await engine.stop()
     await chat.stop()
+    await rugrisk_svc.stop()
     await smart.stop()
     await leaders.stop()
     for t in tasks:
@@ -245,6 +252,15 @@ async def search(q: str, cu=Depends(current_user)):
     return {"results": res[:30]}
 
 
+@app.get("/api/rug/{mint}")
+async def api_rug(mint: str, cu=Depends(current_user)):
+    t = feed.tokens.get(mint)
+    if not t:
+        raise HTTPException(404, "unknown token")
+    a = _rugrisk.assess_tok(t)
+    return {"mint": mint, "symbol": t.get("symbol"), **{k: a[k] for k in ("level", "score", "reasons", "not_checked", "partial", "signals", "socials")}}
+
+
 @app.get("/api/token/{mint}")
 async def token(mint: str, cu=Depends(current_user)):
     if not MINT_RE.match(mint) and not mint.startswith("SAMPLE"):
@@ -374,7 +390,9 @@ def _coin_mint(mint: str) -> str:
 async def coin_overview(mint: str, cu=Depends(current_user)):
     d = await coin.overview(_coin_mint(mint))
     if isinstance(d, dict):
-        d = {**d, "runner": alerts.coin_runner(mint)}   # not cached with the overview: live score for coins that never alerted
+        d = {**d, "runner": alerts.coin_runner(mint)}
+        if feed.tokens.get(mint):
+            d["rug_risk"] = _rugrisk.badge(feed.tokens[mint])   # not cached with the overview: live score for coins that never alerted
     return d
 
 

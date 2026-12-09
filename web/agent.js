@@ -182,7 +182,7 @@
     var rows = feedD.rows.map(function (r) {
       var ages = (r.early_ts ? "💎 " + ago(r.early_ts).replace(" ago", "") : "") + (r.early_ts && r.reg_ts ? " " : "") + (r.reg_ts ? "⚡ " + ago(r.reg_ts).replace(" ago", "") : "");
       return '<div class="al-row" data-open="' + esc(r.mint) + '" role="link" tabindex="0">' +
-        '<div class="al-tok"><b>' + esc(r.label || r.symbol) + (r.rug ? ' <span class="hr-rug">rug</span>' : "") + (r.tier === "ultra" ? ' <span class="al-ultra" title="Ultra early: $2.5K-$8K, only on a strong runner score">🔭 Ultra</span>' : "") + (r.runner_tag ? ' <span class="al-runner">🚀 Runner-like</span>' : "") + (r.state === "dropped" ? ' <span class="hr-rug" title="' + esc(r.drop_reason || "") + '">Dropped (dead)</span>' : r.state === "recovering" ? ' <span style="color:#4ade80;font-size:10px;font-weight:700">Recovering ↗</span>' : "") + "</b><span>" + usd(r.mc) + "</span><small>" + ages + "</small>" + runnerLine(r) + "</div>" +
+        '<div class="al-tok"><b>' + esc(r.label || r.symbol) + (r.rug ? ' <span class="hr-rug">rug</span>' : "") + (r.rug_risk && window.rugBadge ? " " + window.rugBadge({ mint: r.mint, rug: r.rug_risk }) : "") + (r.tier === "ultra" ? ' <span class="al-ultra" title="Ultra early: $2.5K-$8K, only on a strong runner score">🔭 Ultra</span>' : "") + (r.runner_tag ? ' <span class="al-runner">🚀 Runner-like</span>' : "") + (r.state === "dropped" ? ' <span class="hr-rug" title="' + esc(r.drop_reason || "") + '">Dropped (dead)</span>' : r.state === "recovering" ? ' <span style="color:#4ade80;font-size:10px;font-weight:700">Recovering ↗</span>' : "") + "</b><span>" + usd(r.mc) + "</span><small>" + ages + "</small>" + runnerLine(r) + "</div>" +
         '<div class="al-vol">' + (r.vol == null ? "–" : usd(r.vol)) + "</div>" +
         '<div class="al-pk">' + pill("💎", r.early_mult) + pill("⚡", r.reg_mult) + "</div>" +
         '<div class="al-ch">' + spark(r.pts) + "</div></div>";
@@ -253,7 +253,7 @@
   }
   function renderLog() {
     if (!data.log.length) return '<div class="ag-card"><div class="ag-empty">No decisions yet. Press Start.</div></div>';
-    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down", pause: "down", resume: "up", balance: "down" };
+    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down", pause: "down", resume: "up", balance: "down", rug_early: "down", free_ride: "up", fade: "", stale: "", preset: "" };
     return '<div class="ag-card ag-log">' + data.log.map(function (l) {
       var parts = String(l.msg || "").split("\n"), body = esc(parts[0]);
       if (parts.length > 1)   // compact SCAN line: tap to expand per-source counts, top rejects, near misses
@@ -356,6 +356,10 @@
       pmToggle(c, "scale_in", "Add on strength (scale-in)", "Held coin makes a new high, healthy buys and volume, +" + c.scale_in_gain_pct + "% from the last entry: one more entry. Max " + c.scale_in_max + " adds per coin. Stop moves up.") +
       pmToggle(c, "tp_again", "Take profit again", "Sells " + Math.round(c.tp_again_sell_pct) + "% at TP1 and TP2, then " + Math.round(c.tp_again_sell_pct) + "% every +" + c.tp_again_step_pct + "% above the last TP. Re-armed after an add. After a TP the stop is at least breakeven.") +
       pmToggle(c, "flat_exit", "Sell if flat", "Close all if the price stays within ±" + c.flat_band_pct + "% and trading is quiet for " + c.flat_min + " min (not in the first 3 min).") +
+      pmToggle(c, "rug_autosell", "Early rug auto-sell", "Sell 100% at once if liquidity falls " + "≥30% in ~2 min, the dev or a top holder dumps, a sell wave hits, RugCheck flips bad, or the rug badge turns red.") +
+      pmToggle(c, "rug_ready", "Rug-ready exits", "Free ride at +" + (c.free_ride_pct || 40) + "% net (take your cost back), 20% trail on the rest (10% when the badge is risky), exit on momentum fade or after 10 min of nothing.") +
+      '<div class="ag-toggle" style="margin-top:8px"><span>No-socials coins<small class="ag-muted" style="display:block">Coins with no X, website or Telegram: skip, or enter cautiously (half size, tighter stop, free ride at +25%).</small></span><span class="ag-chipsel">' +
+      ["off", "skip", "cautious"].map(function (m) { return '<button type="button" data-ag="pmv" data-k="no_socials_mode" data-v="' + m + '" class="' + ((c.no_socials_mode || "off") === m ? "on" : "") + '">' + m + "</button>"; }).join("") + "</span></div>" +
       '<div class="ag-fields" style="margin-top:8px"><label>Flat after (min)<input type="number" inputmode="numeric" step="1" min="1" data-aaln="flat_min" value="' + esc(c.flat_min) + '"><em>minutes without movement</em></label></div>' +
       '<small class="ag-muted">Saves as you change it.</small></div>';
   }
@@ -483,7 +487,8 @@
         return;
       }
       var p = data.presets[b.dataset.agpreset];
-      draft = Object.assign({}, draft, { alert_mode: false, alert_sources: ["early", "heaters", "smart"], alert_min_score: 60, alert_window_s: 60 }, JSON.parse(JSON.stringify(p)), { preset: b.dataset.agpreset });
+      // a preset replaces EVERY setting (server sends its complete values): nothing from the old preset or manual edits survives
+      draft = JSON.parse(JSON.stringify(p)); draft.preset = b.dataset.agpreset;
       render(); return;
     }
     if (b.dataset.agsrc) {
@@ -505,6 +510,12 @@
       var pk = b.dataset.k, pv = b.dataset.on !== "1", pp = {};
       pp[pk] = pv; draft[pk] = pv;
       api("/api/agent/settings", { method: "POST", body: JSON.stringify(pp) }).then(function (r) { draft = r.cfg; load(true); })
+        .catch(function (er) { toast(er.message, "error"); });
+      return;
+    }
+    if (a === "pmv") {
+      var qv = {}; qv[b.dataset.k] = b.dataset.v; draft[b.dataset.k] = b.dataset.v;
+      api("/api/agent/settings", { method: "POST", body: JSON.stringify(qv) }).then(function (r) { draft = r.cfg; load(true); })
         .catch(function (er) { toast(er.message, "error"); });
       return;
     }
