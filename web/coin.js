@@ -15,51 +15,167 @@
   }
   function pct(v, d) { return v == null || !isFinite(v) ? "—" : Number(v).toFixed(d == null ? 1 : d) + "%"; }
 
-  // ---------------------------------------------------------------- chart
+  // ---------------------------------------------------------------- chart (live + interactive)
+  var view = { count: 80, right: null, touch: false };   // right = index of the rightmost visible candle; null = follow latest
+  var gestures = [];
+  function allCandles() { return (ch && ch.candles) || []; }
+  function liveMc() {
+    var st = DD().state || {}, t = st.token;
+    if (t && String(t.mint) === mint && t.mc_usd) return Number(t.mc_usd);   // same value the header shows
+    return ch && ch.mc ? Number(ch.mc) : null;
+  }
+  function series() {
+    // copy + live last candle (moves between server polls using the header's current MC)
+    var cs = allCandles().map(function (c) { return c.slice(); });
+    var mc = liveMc();
+    if (!cs.length) return cs;
+    if (mc) {
+      var step = (ch.step || parseInt(tf, 10) * 60), cur = Math.floor(Date.now() / 1000 / step) * step, last = cs[cs.length - 1];
+      if (cur > last[0]) cs.push([cur, last[4], Math.max(last[4], mc), Math.min(last[4], mc), mc, 0]);
+      else { last[2] = Math.max(last[2], mc); last[3] = Math.min(last[3], mc); last[4] = mc; }
+    }
+    return cs;
+  }
+  function fmtTime(ts) {
+    var d = new Date(ts * 1000), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    return p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+  var geo = null;
   function drawChart() {
     var box = $("cdChart"); if (!box) return;
     var body = $("tradeBody");
-    var cs = (ch && ch.candles) || [];
-    if (body) body.classList.toggle("has-cd", cs.length > 1);
-    if (cs.length < 2) { box.innerHTML = '<div class="cd-empty">' + (ch ? "No candle data for this pool yet" : "Loading chart…") + "</div>"; return; }
-    var W = box.clientWidth || 320, H = 250, PR = 58, PT = 10, PB = 16, dpr = window.devicePixelRatio || 1;
+    var cs = series();
+    if (body) body.classList.toggle("has-cd", cs.length > 0);
+    if (!cs.length) { box.innerHTML = '<div class="cd-empty">' + (ch ? "No candle data yet" : "Loading chart…") + "</div>"; geo = null; return; }
+    var W = box.clientWidth || 320, H = 280, PR = 58, PT = 10, PB = 18, VH = 46, dpr = window.devicePixelRatio || 1;
     var cv = box.querySelector("canvas");
-    if (!cv) { box.innerHTML = '<canvas></canvas>'; cv = box.querySelector("canvas"); }
+    if (!cv) { box.innerHTML = '<canvas></canvas>'; cv = box.querySelector("canvas"); bindGestures(cv); }
     cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + "px"; cv.style.height = H + "px";
+    cv.style.touchAction = "none";
     var g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-    var al = ch.alert, lo = Infinity, hi = -Infinity;
-    cs.forEach(function (c) { lo = Math.min(lo, c[3]); hi = Math.max(hi, c[2]); });
-    if (al && al.mc) { lo = Math.min(lo, al.mc); hi = Math.max(hi, al.mc); }
-    var cur = ch.mc || cs[cs.length - 1][4];
-    lo = Math.min(lo, cur); hi = Math.max(hi, cur);
-    var pad = (hi - lo) * 0.06 || hi * 0.05; lo -= pad; hi += pad;
-    var iw = W - PR, n = cs.length, bw = Math.max(2, iw / n * 0.7), ih = H - PT - PB;
-    function y(v) { return PT + (hi - v) / (hi - lo) * ih; }
-    function x(i) { return (i + 0.5) * iw / n; }
+    var n = cs.length, cnt = Math.max(10, Math.min(view.count, n)), right = view.right == null ? n - 1 : Math.max(cnt - 1, Math.min(view.right, n - 1));
+    var left = Math.max(0, right - cnt + 1); right = Math.min(n - 1, left + cnt - 1);
+    var vis = cs.slice(left, right + 1);
+    var al = ch && ch.alert, lo = Infinity, hi = -Infinity, vmax = 0;
+    vis.forEach(function (c) { lo = Math.min(lo, c[3]); hi = Math.max(hi, c[2]); vmax = Math.max(vmax, c[5] || 0); });
+    var cur = liveMc() || cs[n - 1][4];
+    if (right === n - 1) { lo = Math.min(lo, cur); hi = Math.max(hi, cur); }
+    if (al && al.mc && al.mc > lo * 0.2 && al.mc < hi * 3) { lo = Math.min(lo, al.mc); hi = Math.max(hi, al.mc); }
+    var pad = (hi - lo) * 0.08 || hi * 0.05; lo -= pad; hi += pad;
+    var iw = W - PR, nb = right - left + 1, slot = iw / nb, bw = Math.max(1, Math.min(18, slot * 0.7));
+    var priceH = H - PT - PB - VH - 6, volTop = PT + priceH + 6;
+    function y(v) { return PT + (hi - v) / (hi - lo) * priceH; }
+    function x(i) { return (i - left + 0.5) * slot; }
+    geo = { left: left, slot: slot, cs: cs, x: x, y: y, W: W, H: H, iw: iw, PR: PR, lo: lo, hi: hi };
     g.font = "10px system-ui,sans-serif"; g.textBaseline = "middle";
     g.strokeStyle = "rgba(255,255,255,.06)"; g.fillStyle = "#6b7686"; g.lineWidth = 1; g.setLineDash([]);
     for (var k = 0; k <= 4; k++) {
       var v = lo + (hi - lo) * k / 4, yy = y(v);
       g.beginPath(); g.moveTo(0, yy); g.lineTo(iw, yy); g.stroke(); g.fillText(usd(v), iw + 4, yy);
     }
-    cs.forEach(function (c, i) {
-      var up = c[4] >= c[1], col = up ? "#2ee6c1" : "#f07178";
+    vis.forEach(function (c, j) {
+      var i = left + j, up = c[4] >= c[1], col = up ? "#2ee6c1" : "#f07178";
       g.strokeStyle = col; g.fillStyle = col;
       g.beginPath(); g.moveTo(x(i), y(c[2])); g.lineTo(x(i), y(c[3])); g.stroke();
       var top = y(Math.max(c[1], c[4])), h = Math.max(1, Math.abs(y(c[1]) - y(c[4])));
       g.fillRect(x(i) - bw / 2, top, bw, h);
+      if (vmax > 0 && c[5]) {   // volume bars under the candles
+        var vh = (c[5] / vmax) * VH;
+        g.globalAlpha = 0.55; g.fillRect(x(i) - bw / 2, volTop + VH - vh, bw, vh); g.globalAlpha = 1;
+      }
     });
-    if (al && al.mc) {
+    // time labels
+    g.fillStyle = "#6b7686"; g.textAlign = "center";
+    var every = Math.max(1, Math.round(nb / 4));
+    for (var j2 = 0; j2 < nb; j2 += every) g.fillText(fmtTime(cs[left + j2][0]), x(left + j2), H - 8);
+    g.textAlign = "left";
+    if (al && al.mc && al.mc >= lo && al.mc <= hi) {
       var ay = y(al.mc);
-      g.strokeStyle = "#f5c451"; g.fillStyle = "#f5c451"; g.lineWidth = 1.2; g.setLineDash([5, 4]);
+      g.strokeStyle = "#f5c451"; g.lineWidth = 1.2; g.setLineDash([5, 4]);
       g.beginPath(); g.moveTo(0, ay); g.lineTo(iw, ay); g.stroke(); g.setLineDash([]);
       var lab = al.label + " alerted " + usd(al.mc), tw = g.measureText(lab).width + 10;
       g.fillStyle = "rgba(9,12,18,.85)"; g.fillRect(4, ay - 17, tw, 15);
-      g.fillStyle = "#f5c451"; g.textBaseline = "middle"; g.fillText(lab, 9, ay - 9.5);
+      g.fillStyle = "#f5c451"; g.fillText(lab, 9, ay - 9.5);
     }
-    var cy = Math.max(PT + 8, Math.min(H - PB - 8, y(cur)));
-    g.fillStyle = "#2ee6c1"; g.fillRect(iw, cy - 9, PR - 2, 18);
-    g.fillStyle = "#04120e"; g.font = "bold 11px system-ui,sans-serif"; g.fillText(usd(cur), iw + 4, cy);
+    if (right === n - 1) {
+      var cy = Math.max(PT + 8, Math.min(PT + priceH - 8, y(cur)));
+      g.fillStyle = "#2ee6c1"; g.fillRect(iw, cy - 9, PR - 2, 18);
+      g.fillStyle = "#04120e"; g.font = "bold 11px system-ui,sans-serif"; g.fillText(usd(cur), iw + 4, cy);
+    }
+    if (gestures.length) drawCross(g);
+  }
+  function drawCross(g) {
+    var cx = gestures[0].x, i = Math.round(geo.left + cx / geo.slot - 0.5);
+    i = Math.max(0, Math.min(geo.cs.length - 1, i));
+    var c = geo.cs[i], px = geo.x(i);
+    g.save(); g.strokeStyle = "rgba(255,255,255,.55)"; g.setLineDash([3, 3]); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(px, 0); g.lineTo(px, geo.H); g.stroke();
+    var hy = geo.y(c[4]); g.beginPath(); g.moveTo(0, hy); g.lineTo(geo.iw, hy); g.stroke(); g.restore();
+    var lines = [fmtTime(c[0]), "O " + usd(c[1]) + "  H " + usd(c[2]), "L " + usd(c[3]) + "  C " + usd(c[4]), "Vol " + usd(c[5])];
+    g.font = "10px system-ui,sans-serif";
+    var w = Math.max.apply(null, lines.map(function (l) { return g.measureText(l).width; })) + 12, bh = 58;
+    var bx = px > geo.iw / 2 ? px - w - 8 : px + 8;
+    g.fillStyle = "rgba(9,12,18,.92)"; g.strokeStyle = "#2a3344"; g.fillRect(bx, 8, w, bh); g.strokeRect(bx, 8, w, bh);
+    g.fillStyle = "#e8ecf3"; g.textBaseline = "top";
+    lines.forEach(function (l, k) { g.fillText(l, bx + 6, 12 + k * 13); });
+    g.textBaseline = "middle";
+  }
+  function bindGestures(cv) {
+    if (cv._bound) return;
+    cv._bound = 1;
+    var pts = {}, startN = 0, startCount = 0, startRight = 0, startX = 0, moved = false, mode = null, holdT = null, lastTap = 0, pinchD = 0;
+    function local(e) { var r = cv.getBoundingClientRect(); return { id: e.pointerId, x: e.clientX - r.left, y: e.clientY - r.top }; }
+    function list() { return Object.keys(pts).map(function (k) { return pts[k]; }); }
+    cv.addEventListener("pointerdown", function (e) {
+      pts[e.pointerId] = local(e);
+      var L = list();
+      moved = false; startN = L.length;
+      if (L.length === 1) {
+        startX = L[0].x; mode = "pending";
+        var now = Date.now();
+        if (now - lastTap < 320) { view.right = null; view.touch = false; gestures = []; drawChart(); lastTap = 0; mode = null; return; }
+        lastTap = now;
+        holdT = setTimeout(function () { if (mode === "pending") { mode = "cross"; gestures = [L[0]]; drawChart(); } }, 280);
+      } else if (L.length === 2) {
+        clearTimeout(holdT); mode = "pinch"; gestures = [];
+        pinchD = Math.abs(L[0].x - L[1].x) || 1; startCount = view.count;
+      }
+      try { cv.setPointerCapture(e.pointerId); } catch (er) {}
+    });
+    cv.addEventListener("pointermove", function (e) {
+      if (!pts[e.pointerId] || !geo) return;
+      pts[e.pointerId] = local(e);
+      var L = list();
+      if (mode === "pinch" && L.length === 2) {
+        var d = Math.abs(L[0].x - L[1].x) || 1;
+        view.count = Math.max(10, Math.min(300, Math.round(startCount * pinchD / d)));
+        drawChart(); return;
+      }
+      if (L.length !== 1) return;
+      var dx = L[0].x - startX;
+      if (mode === "pending" && Math.abs(dx) > 6) { clearTimeout(holdT); mode = "pan"; startRight = view.right == null ? geo.cs.length - 1 : view.right; }
+      if (mode === "pan") {
+        var r = Math.round(startRight - dx / geo.slot);
+        view.right = r >= geo.cs.length - 1 ? null : Math.max(1, r);
+        drawChart();
+      } else if (mode === "cross") { gestures = [L[0]]; drawChart(); }
+    });
+    function up(e) {
+      delete pts[e.pointerId]; clearTimeout(holdT);
+      if (mode === "pending" && startN === 1) {   // tap = crosshair on that candle (tap again to hide)
+        var r = cv.getBoundingClientRect(), p = { x: e.clientX - r.left };
+        gestures = gestures.length ? [] : [p];
+        drawChart();
+      }
+      if (!list().length) mode = null;
+    }
+    cv.addEventListener("pointerup", up);
+    cv.addEventListener("pointercancel", function (e) { delete pts[e.pointerId]; clearTimeout(holdT); mode = null; });
+    cv.addEventListener("wheel", function (e) {
+      e.preventDefault();
+      view.count = Math.max(10, Math.min(300, Math.round(view.count * (e.deltaY > 0 ? 1.15 : 0.87))));
+      drawChart();
+    }, { passive: false });
   }
   function renderVol() {
     var el = $("cdVol"); if (!el) return;
@@ -71,7 +187,11 @@
     }
     el.innerHTML = "<span>" + lab + "</span><b>" + usd(ch.vol1m) + chg + "</b>";
   }
-
+  function fillHeader(d) {
+    var l = $("tLiq"), h = $("tHolders"), dash = function (e) { return e && /^\s*(—|-)?\s*$/.test(e.textContent); };
+    if (l && dash(l) && d.liq_usd) l.textContent = usd(d.liq_usd);
+    if (h && dash(h) && d.holder_count != null) h.textContent = String(d.holder_count);
+  }
   // ---------------------------------------------------------------- metrics
   function cell(label, v) { return "<div><span>" + label + "</span><b>" + v + "</b></div>"; }
   function renderMetrics() {
@@ -157,10 +277,10 @@
     if (busy[kind]) return;
     busy[kind] = 1;
     var m = mint;
-    api(url).then(function (d) { if (m === mint) { set(d); } }).catch(function () {}).then(function () { busy[kind] = 0; });
+    api(url).then(function (d) { if (m === mint) { set(d); } }).catch(function (e) { console.warn("coin " + kind, e && e.message); }).then(function () { busy[kind] = 0; });
   }
   function loadChart() { load("ch", "/api/coin/" + mint + "/chart?tf=" + tf, function (d) { ch = d; drawChart(); renderVol(); }); }
-  function loadOv() { load("ov", "/api/coin/" + mint, function (d) { ov = d; renderMetrics(); renderClusters(); renderHolders(); if (ch && !ch.alert) { ch.alert = d.alert; } }); }
+  function loadOv() { load("ov", "/api/coin/" + mint, function (d) { ov = d; fillHeader(d); renderMetrics(); renderClusters(); renderHolders(); if (ch && !ch.alert) { ch.alert = d.alert; } }); }
   function loadTr() { load("tr", "/api/coin/" + mint + "/trades", function (d) { tr = d; renderActivity(); }); }
   function inTrade() { return (location.hash || "").indexOf("#trade/") === 0; }
   function stop() { timers.forEach(clearInterval); timers = []; }
@@ -173,18 +293,20 @@
   function show(m) {
     if (!m || String(m).indexOf("SAMPLE") === 0 || String(m).indexOf("PREVIEW") === 0) { $("tradeBody") && $("tradeBody").classList.remove("has-cd"); return; }
     if (m === mint) return;
-    stop(); mint = m; ov = ch = tr = null; busy = {};
+    stop(); mint = m; ov = ch = tr = null; busy = {}; view.right = null; view.count = 80; gestures = [];
     tfBar(); drawChart(); renderVol(); renderMetrics(); renderClusters(); renderActivity(); renderHolders();
     loadChart(); loadOv(); loadTr();
-    timers.push(setInterval(function () { if (!inTrade()) { stop(); mint = ""; return; } if (!document.hidden) loadTr(); }, 8000));
-    timers.push(setInterval(function () { if (inTrade() && !document.hidden) loadChart(); }, 45000));
+    timers.push(setInterval(function () { if (!inTrade()) { stop(); mint = ""; return; } if (!document.hidden) loadTr(); }, 10000));
+    timers.push(setInterval(function () { if (inTrade() && !document.hidden) loadChart(); }, 5000));   // server caches ~30s; between polls live MC moves the last candle
+    timers.push(setInterval(function () { if (inTrade() && !document.hidden) drawChart(); }, 2000));
     timers.push(setInterval(function () { if (inTrade() && !document.hidden) loadOv(); }, 60000));
   }
   document.addEventListener("click", function (e) {
     var b = e.target.closest("[data-cdtf]");
     if (!b) return;
-    tf = b.dataset.cdtf; ch = null; tfBar(); drawChart(); loadChart();
+    tf = b.dataset.cdtf; ch = null; view.right = null; gestures = []; tfBar(); drawChart(); loadChart();
   });
   window.addEventListener("resize", function () { if (mint) { drawChart(); renderClusters(); } });
-  window.DDCoin = { show: show, _fmt: usd };
+  window.DDCoin = { show: show, _fmt: usd, _redraw: drawChart };
+  document.addEventListener("ddtoken", function (e) { try { show(e.detail); } catch (er) { console.error("coin show", er); } });
 })();

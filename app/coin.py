@@ -16,7 +16,7 @@ log = logging.getLogger("coin")
 HOLDERS_TTL = 60          # holders/metrics cache (s)
 REPORT_TTL = 90
 TRADES_TTL = 6
-CHART_TTL = 40
+CHART_TTL = 30
 FRESH_TTL = 3600          # per-wallet "new wallet" lookups
 FRESH_BATCH = 6           # at most this many new Helius wallet lookups per refresh
 FRESH_TX = 10             # fewer than this many lifetime txs = fresh wallet
@@ -152,11 +152,46 @@ def parse_trades(rows: list[dict], factor: float | None) -> list[dict]:
     return out
 
 
+def merge_points(candles: list, pts: list, step: int) -> list:
+    """Append candles newer than the last GT candle, built from (ts, mc, usd) points. Never rewrites GT candles."""
+    out = [list(c) for c in candles]
+    start = (out[-1][0] + step) if out else 0
+    buckets: dict[int, list] = {}
+    for ts, mc, usd in sorted(pts, key=lambda p: p[0]):
+        if not mc or ts < start:
+            continue
+        b = int(ts // step * step)
+        c = buckets.get(b)
+        if not c:
+            prev = list(buckets.values())[-1] if buckets else (out[-1] if out else None)
+            o = prev[4] if prev else mc
+            buckets[b] = [b, o, max(o, mc), min(o, mc), mc, usd or 0]
+        else:
+            c[2] = max(c[2], mc); c[3] = min(c[3], mc); c[4] = mc; c[5] += usd or 0
+    out.extend(buckets[b] for b in sorted(buckets))
+    return out
+
+
+def apply_live(candles: list, mc: float, now: float, step: int) -> list:
+    """Make the newest candle end at the current MC (same source as the header); open a new candle on the interval."""
+    out = [list(c) for c in candles]
+    cur_b = int(now // step * step)
+    if not out:
+        return [[cur_b, mc, mc, mc, mc, 0]]
+    last = out[-1]
+    if cur_b > last[0]:
+        out.append([cur_b, last[4], max(last[4], mc), min(last[4], mc), mc, 0])
+    else:
+        last[2] = max(last[2], mc); last[3] = min(last[3], mc); last[4] = mc
+    return out
+
+
 # ------------------------------------------------------------------ service
 class CoinData:
     def __init__(self, feed, smart=None, store=None):
         self.feed, self.smart, self.store = feed, smart, store
         self._c: dict = {}
+        self._supply_cache: dict = {}
         from .feeds import RateLimiter, GT
         self._gt_base = GT
         self._gt_limit = RateLimiter(int(os.environ.get("COIN_GT_CALLS_PER_MIN", "14")))   # separate from the feed's own budget
@@ -190,9 +225,27 @@ class CoinData:
         return p or None
 
     def factor(self, mint: str) -> float | None:
+        """Supply used to turn price into market cap (the header uses the same mc_usd)."""
+        return self.supply(mint)
+
+    def supply(self, mint: str) -> float | None:
         t = self.feed.tokens.get(mint) or {}
         mc, px = _f(t.get("mc_usd")), _f(t.get("price_usd"))
-        return mc / px if mc and px else None
+        return mc / px if mc and px else self._supply_cache.get(mint)
+
+    def current_mc(self, mint: str) -> tuple[float | None, float | None]:
+        t = self.feed.tokens.get(mint) or {}
+        px, sup = _f(t.get("price_usd")), self.supply(mint)
+        mc = px * sup if px and sup else _f(t.get("mc_usd"))
+        return mc, px
+
+    def live_ticks(self, mint: str) -> list[list[float]]:
+        """Our own price ticks [ts, mc] from the desk's sparkline (real ticks only)."""
+        t = self.feed.tokens.get(mint) or {}
+        sup = self.supply(mint)
+        if not sup:
+            return []
+        return [[float(p[0]), float(p[1]) * sup] for p in (t.get("spark") or []) if p and len(p) >= 2 and p[1]]
 
     def alert(self, mint: str) -> dict | None:
         """Earliest Early alert, else earliest Heaters/Smart alert, from the alerts table."""
@@ -312,6 +365,7 @@ class CoinData:
             "holders": [{"w": short(h.get("owner") or h.get("address")), "owner": h.get("owner") or h.get("address"),
                          "pct": round(h.get("pct") or 0, 2), "tags": h["tags"]} for h in real[:MAX_HOLDERS]],
             "holder_count": (rep or {}).get("totalHolders") or tok.get("holders"),
+            "liq_usd": _f(tok.get("liq_usd")) or _f((rep or {}).get("totalMarketLiquidity")),
             "fees_sol": None, "track_record": None, "fresh_checked": checked,
             "alert": self.alert(mint), "ts": int(time.time()),
         }
@@ -320,35 +374,49 @@ class CoinData:
     # -- chart
     async def candles(self, mint: str, tf: str = "15") -> dict:
         tf = tf if tf in TF else "15"
+        unit, agg = TF[tf]
+        step = int(tf) * 60
+        now = time.time()
         hit = self._cached(("ch", mint, tf), CHART_TTL)
-        if hit is not None:
-            return hit
-        pool = self.pool(mint)
-        factor = self.factor(mint)
-        out = {"tf": tf, "candles": [], "vol1m": None, "vol1m_prev": None, "unit": "1m", "alert": self.alert(mint),
-               "mc": _f((self.feed.tokens.get(mint) or {}).get("mc_usd"))}
-        if pool:
-            unit, agg = TF[tf]
-            d = await self.gt(f"/pools/{pool}/ohlcv/{unit}", {"aggregate": agg, "limit": 120, "currency": "usd"})
-            rows = (((d or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
-            if factor:
-                out["candles"] = [[int(r[0]), round(r[1] * factor), round(r[2] * factor), round(r[3] * factor), round(r[4] * factor), round(r[5])]
-                                  for r in sorted(rows, key=lambda r: r[0]) if len(r) >= 6]
-            if tf == "1":
-                m1 = out["candles"]
-                vols = [c[5] for c in m1]
-            else:
-                d1 = await self.gt(f"/pools/{pool}/ohlcv/minute", {"aggregate": 1, "limit": 3, "currency": "usd"})
-                r1 = sorted((((d1 or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list") or [], key=lambda r: r[0])
-                vols = [round(r[5]) for r in r1 if len(r) >= 6]
-            if vols:
-                out["vol1m"] = vols[-1]
-                out["vol1m_prev"] = vols[-2] if len(vols) > 1 else None
-        if not out["candles"]:
-            t = self.feed.tokens.get(mint) or {}
-            if t.get("vol_m5") is not None:
-                out["vol1m"], out["unit"] = t["vol_m5"], "5m"
-        return self._put(("ch", mint, tf), out) if out["candles"] else out   # never cache a failed/empty fetch
+        if hit is None:
+            pool = self.pool(mint)
+            factor = self.factor(mint)
+            out = {"tf": tf, "step": step, "candles": [], "vol1m": None, "vol1m_prev": None, "unit": "1m", "alert": self.alert(mint)}
+            if pool:
+                d = await self.gt(f"/pools/{pool}/ohlcv/{unit}", {"aggregate": agg, "limit": 300, "currency": "usd"})
+                rows = (((d or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
+                if factor:
+                    out["candles"] = [[int(r[0]), round(r[1] * factor), round(r[2] * factor), round(r[3] * factor), round(r[4] * factor), round(r[5])]
+                                      for r in sorted(rows, key=lambda r: r[0]) if len(r) >= 6]
+                if tf == "1":
+                    vols = [c[5] for c in out["candles"]]
+                else:
+                    d1 = await self.gt(f"/pools/{pool}/ohlcv/minute", {"aggregate": 1, "limit": 3, "currency": "usd"})
+                    r1 = sorted((((d1 or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list") or [], key=lambda r: r[0])
+                    vols = [round(r[5]) for r in r1 if len(r) >= 6]
+                if vols:
+                    out["vol1m"] = vols[-1]
+                    out["vol1m_prev"] = vols[-2] if len(vols) > 1 else None
+            if not out["candles"]:
+                t = self.feed.tokens.get(mint) or {}
+                if t.get("vol_m5") is not None:
+                    out["vol1m"], out["unit"] = t["vol_m5"], "5m"
+            if out["candles"]:
+                self._put(("ch", mint, tf), out)
+            hit = out
+        res = dict(hit)
+        # pad young tokens: add newer candles built from recent trades + our own price ticks
+        tr = await self.trades(mint)
+        pts = [(t["ts"], t["mc"], t.get("usd") or 0) for t in tr.get("trades") or [] if t.get("mc")]
+        pts += [(ts, mc, 0) for ts, mc in self.live_ticks(mint)]
+        res["candles"] = merge_points(hit["candles"], pts, step)
+        mc, px = self.current_mc(mint)
+        if mc:
+            res["mc"] = round(mc)
+            res["candles"] = apply_live(res["candles"], mc, now, step)
+        res["price"] = px
+        res["ts"] = int(now)
+        return res
 
     # -- trades
     async def trades(self, mint: str) -> dict:

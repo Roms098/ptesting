@@ -948,6 +948,7 @@
     $("infoMigrated").textContent = t.migrated_ms ? fmtAge(t.migrated_ms) : (t.complete ? "Yes" : "—");
     setChart(t);
     if (window.DDCoin) window.DDCoin.show(t.mint || state.mint);
+    else document.dispatchEvent(new CustomEvent("ddtoken", { detail: t.mint || state.mint }));
     renderPosition(state.position);
     renderTape();
     syncTradeSide();
