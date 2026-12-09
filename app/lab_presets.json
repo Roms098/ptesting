@@ -1,6 +1,6 @@
 {
   "_about": "Lab-driven presets. Written by /workspace/desk-fixes/sync_lab_presets.py from desk-lab champions. Do not hand-edit.",
-  "lab_report_generated": "2026-12-10 00:51:30 PST",
+  "lab_report_generated": "2026-12-10 05:56:44 PST",
   "presets": {
     "quality": {
       "lab_trader": "quality",
@@ -8,10 +8,10 @@
       "lab_set_created": "2026-12-09 23:28:54",
       "lab_note": "manual new champion replacing #1: scalper exits (TP 30 / SL 15 / max hold 10m) + tightened entries",
       "lab_stats": {
-        "trades": 23,
-        "wins": 16,
-        "win_rate": 69.6,
-        "pnl_sol": 0.07586
+        "trades": 43,
+        "wins": 26,
+        "win_rate": 60.5,
+        "pnl_sol": 0.05996
       },
       "synced_at": "2026-12-10 00:16 Asia/Manila",
       "lab_params": {
@@ -103,19 +103,19 @@
     },
     "scalper": {
       "lab_trader": "scalper",
-      "lab_pid": 11,
-      "lab_set_created": "2026-12-10 00:14:27",
-      "lab_note": "promoted 2026-12-10 00:32:40: WR 70.0% pnl 0.06426 vs 64.3% / 0.01585",
+      "lab_pid": 20,
+      "lab_set_created": "2026-12-10 02:54:37",
+      "lab_note": "promoted 2026-12-10 05:38:53: WR 60.0% pnl 0.36057 vs 50.0% / 0.22059",
       "lab_stats": {
-        "trades": 19,
-        "wins": 13,
-        "win_rate": 68.4,
-        "pnl_sol": 0.02571
+        "trades": 12,
+        "wins": 8,
+        "win_rate": 66.7,
+        "pnl_sol": 0.46282
       },
-      "synced_at": "2026-12-10 00:51 Asia/Manila",
+      "synced_at": "2026-12-10 05:56 Asia/Manila",
       "lab_params": {
-        "age_max_m": 30,
-        "age_min_m": 1,
+        "age_max_m": 40,
+        "age_min_m": 0.5,
         "buy_ratio_min": 0.62,
         "chg_m5_min": 8,
         "liq_min": 4000,
@@ -179,8 +179,8 @@
         "day_loss_pct": 20,
         "pause_losses": 4,
         "max_open": 3,
-        "min_age_s": 60,
-        "max_age_min": 30,
+        "min_age_s": 30,
+        "max_age_min": 40,
         "mc_min": 8000.0,
         "mc_max": 70000.0,
         "liq_min": 4000.0,
