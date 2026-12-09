@@ -46,6 +46,8 @@
   }
 
   function renderLive() {
+    var lowBal = data.balance_sol != null && data.cfg && data.balance_sol < data.cfg.size + 0.001
+      ? '<div class="ag-card"><div class="ag-warn bad">⚠ Not enough paper SOL: ' + num(data.balance_sol) + " &lt; " + data.cfg.size + ' per entry, so the agent cannot buy.</div><div class="ag-actions"><button type="button" class="save" data-ag="refill">Top up +10 SOL (paper)</button></div></div>' : "";
     var s = data.stats;
     var pos = data.positions.length ? data.positions.map(function (p) {
       return '<div class="ag-row"><img src="' + esc(p.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
@@ -80,7 +82,7 @@
         '<div class="rt"><b class="' + cls(x.trades ? x.pnl_sol : null) + '">' + (x.trades ? sol(x.pnl_sol) : "—") + "</b><br><small>" +
         x.trades + " trades · " + (x.win_rate == null ? "—" : x.win_rate + "% win") + "</small></div></div>";
     }).join("");
-    return '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + "</div>" +
+    return lowBal + '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + "</div>" +
       '<div class="ag-card"><h3>Positions <small>' + data.positions.length + " · " + num(s.deployed_sol, 2) + " / " + num(s.budget_sol, 2) + " SOL</small></h3>" + pos + "</div>" +
       '<div class="ag-card"><h3>Watchlist <small>' + (data.cfg.prompt ? "best match for \u201c" + esc(data.cfg.prompt) + "\u201d" : "best scores") + "</small></h3>" + wl + "</div>" +
       '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>";
@@ -455,6 +457,10 @@
       };
       // starting with unsaved strategy edits saves them first
       if (!data.running && JSON.stringify(draft) !== JSON.stringify(data.cfg)) saveDraft().then(go); else go();
+    } else if (a === "refill") {
+      var rb = document.getElementById("refillBtn");   // the header "Get SOL" pill: adds 10 paper SOL and refreshes the balance
+      if (rb) rb.click();
+      setTimeout(function () { load(true); }, 900);
     } else if (a === "save") saveDraft();
     else if (a === "reset") api("/api/agent/reset", { method: "POST" }).then(function (r) { draft = r.cfg; toast("Reset to preset defaults."); load(true); });
   });

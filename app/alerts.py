@@ -27,6 +27,7 @@ LOOP_S = 30
 MAX_MINTS = 90         # at most 3 DexScreener calls (30 mints each) per pass
 RUG_RATIO = 0.10       # market cap down >90% from the alert
 RUG_LIQ = 1000.0        # or liquidity under $1K once we saw real liquidity
+ALERT_MIN_MC = float(os.environ.get("ALERT_MIN_MC", "8000"))   # sanity floor: no alert below this market cap
 SOURCES = ("early", "heaters", "smart", "agent_entry")
 REGULAR = ("heaters", "smart")
 SRC_LABEL = {"early": "💎 Early", "heaters": "🔥 Heaters", "smart": "🧠 Smart", "agent_entry": "🤖 Agent entry"}
@@ -158,12 +159,12 @@ class AlertTracker:
             n += self.record(m, "early", now=now)
         for m in rank_heaters(dict(live), self._heat_seen, now):
             h = live[m].get("heat") or {}
-            if (h.get("score") or 0) >= HEAT_ALERT_MIN:
+            if (h.get("score") or 0) >= HEAT_ALERT_MIN and (_f(live[m].get("mc_usd")) or 0) >= ALERT_MIN_MC:
                 n += self.record(m, "heaters", now=now)
         if self.smart:
             try:
                 for x in self.smart.recent_buys(hours=1, now=now):
-                    if x["mint"] in live:
+                    if x["mint"] in live and (_f(live[x["mint"]].get("mc_usd")) or 0) >= ALERT_MIN_MC:
                         n += self.record(x["mint"], "smart", now=now)
             except Exception:  # noqa: BLE001
                 log.exception("smart scan")

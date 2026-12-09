@@ -216,8 +216,9 @@ def _parse_rugcheck(info: dict, data) -> None:
         score = float(score) if score is not None else None
     except (TypeError, ValueError):
         score = None
-    # Treat a high normalised score as risky (0-1 or 0-100).
-    if score is not None and ((score > 1 and score >= 70) or (score <= 1 and score >= 0.7)):
+    # RugCheck's score_normalised is 0-100 where HIGHER = riskier (a clean token reports 1). Reading values <= 1 as a 0-1
+    # fraction made every clean token "danger" (score 1 >= 0.7) and blocked nearly every entry.
+    if score is not None and score >= 70:
         danger = True
     if danger:
         info["rugcheck"] = "danger"

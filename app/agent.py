@@ -40,14 +40,16 @@ PRESETS = {
              "confirm_s": 60, "max_run_pct": 12, "max_drop_pct": 5,
              "max_top10": 25, "max_dev": 4, "max_snipers": 8, "max_insiders": 10, "max_bundlers": 12,
              "require_socials": True, "watch_max": 5, "slippage": 3.0, "exit_slippage": 6.0, **_SAFE},
-    # Balanced: final stretch + migrated, middle-of-the-road size, stops and filters.
+    # Balanced: final stretch + migrated, middle-of-the-road size, stops and filters. (Loosened Dec 9 after 0 entries in 10+ min:
+    # score 62->58, liq 15K->10K, holders 80->50, 5m vol 2.5K->1.5K, watch 45s->30s, max run 20->30%, socials no longer required;
+    # on top of that the USD limits now scale with the SOL price, see usd_scale.)
     "balanced": {"sources": ["stretch", "migrated"], "size": 0.25, "max_open": 4, "tp1": 15, "tp1_sell": 100,
-                 "tp2": 20, "sl": 8, "trail": 0, "max_hold_min": 20, "min_score": 62, "cooldown_s": 15,
-                 "mc_min": 30000, "mc_max": 3000000, "liq_min": 15000, "min_holders": 80, "min_vol_m5": 2500,
+                 "tp2": 20, "sl": 8, "trail": 0, "max_hold_min": 20, "min_score": 58, "cooldown_s": 15,
+                 "mc_min": 30000, "mc_max": 3000000, "liq_min": 10000, "min_holders": 50, "min_vol_m5": 1500,
                  "min_buy_ratio": 52, "chg_m5_min": -5, "chg_m5_max": 80, "min_age_s": 30, "max_age_min": 360,
-                 "confirm_s": 45, "max_run_pct": 20, "max_drop_pct": 8,
+                 "confirm_s": 30, "max_run_pct": 30, "max_drop_pct": 8,
                  "max_top10": 32, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
-                 "require_socials": True, "watch_max": 8, "slippage": 5.0, "exit_slippage": 10.0, **_SAFE},
+                 "require_socials": False, "watch_max": 8, "slippage": 5.0, "exit_slippage": 10.0, **_SAFE},
     # Aggressive: more sources, bigger size, looser filters, wider stops. Higher variance; budget and day-loss limits still apply.
     "aggressive": {"sources": ["new", "stretch", "whale", "volume"], "size": 0.3, "max_open": 6, "tp1": 50,
                    "tp1_sell": 40, "tp2": 200, "sl": 30, "trail": 25, "max_hold_min": 15, "min_score": 55,
@@ -99,7 +101,7 @@ ALERT_SCAN_S = 5           # how often the agent asks the alert tracker to look 
 ALERT_RELAX = {"mc_min": 0, "min_holders": 0, "min_vol_m5": 0, "min_buy_ratio": 0, "chg_m5_min": -100, "chg_m5_max": 1e9,
                "min_age_s": 0, "max_age_min": 0, "min_score": 0, "min_txns_m5": 0, "require_more_buys": False,
                "require_socials": False, "chg_h1_min": -100, "smart_only": False}
-COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "ai_note": "", "reentry": False, "reentry_cooldown_s": 120, "smart_only": False,
+COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "ai_note": "", "reentry": False, "reentry_cooldown_s": 120, "smart_only": False, "usd_scale": True,
           # Trade on alerts: buy right when a selected alert source fires (see alert_candidates).
           "alert_mode": False, "alert_sources": ["early", "heaters", "smart"], "alert_min_score": 60, "alert_window_s": 60,
           # Top-volume source size, and a 1h price-change floor (-100 = off; unknown 1h change fails when the floor is on).
@@ -287,6 +289,26 @@ def compute_signals(tokens: dict, now: float | None = None) -> dict[str, dict[st
     return out
 
 
+SOL_REF_USD = 150.0   # preset USD limits (market cap, liquidity, volume) were tuned at this SOL price
+SCALED_KEYS = ("mc_min", "mc_max", "liq_min", "min_vol_m5")
+
+
+def usd_scale(sol_usd) -> float:
+    """Pump.fun coins graduate at a fixed SOL size, so their USD market cap, liquidity and volume shrink with the SOL price.
+    Below SOL_REF the USD limits shrink with it (never below 25%); above it they stay as set."""
+    try:
+        return max(0.25, min(1.0, float(sol_usd) / SOL_REF_USD))
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def scaled_cfg(cfg: dict, sol_usd) -> dict:
+    k = usd_scale(sol_usd) if cfg.get("usd_scale", True) else 1.0
+    if k >= 0.999:
+        return cfg
+    return {**cfg, **{key: round(cfg[key] * k, 2) for key in SCALED_KEYS if cfg.get(key)}, "_usd_k": round(k, 2)}
+
+
 def default_cfg(preset: str = DEFAULT_PRESET) -> dict:
     return {"preset": preset, **COMMON, **json.loads(json.dumps(PRESETS[preset]))}
 
@@ -302,7 +324,7 @@ def sanitize(cfg: dict) -> dict:
                 continue
             v = max(lo, min(hi, v))
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
-        elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode"):
+        elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale"):
             out[k] = bool(v)
         elif k == "ind_mode":
             out[k] = v if v in ("trend", "dip", "pullback") else "trend"
@@ -332,20 +354,27 @@ def evaluate(t: dict, cfg: dict) -> dict:
 
     mc, liq = t.get("mc_usd"), t.get("liq_usd")
     hard_fail = []
+    why = []   # same order as hard_fail, with the exact failing value ("liquidity $2.6K < $5K")
+
+    class _HF(list):
+        def append(self, label, detail=None):  # noqa: A003
+            super().append(label)
+            why.append(detail or label)
+    hard_fail = _HF()
     if mc is None:
         chk("mc", "Market cap", None, None)
     else:
         ok = (not cfg["mc_min"] or mc >= cfg["mc_min"]) and (not cfg["mc_max"] or mc <= cfg["mc_max"])
         chk("mc", "Market cap", mc, ok)
         if not ok:
-            hard_fail.append("MC out of range")
+            hard_fail.append("MC out of range", f"MC {fmt_usd(mc)} not in {fmt_usd(cfg['mc_min'])}-{fmt_usd(cfg['mc_max']) if cfg['mc_max'] else 'any'}")
     if liq is None:
         chk("liq", "Liquidity", None, None if not cfg["liq_min"] else None)
     else:
         ok = not cfg["liq_min"] or liq >= cfg["liq_min"]
         chk("liq", "Liquidity", liq, ok)
         if not ok:
-            hard_fail.append("liquidity low")
+            hard_fail.append("liquidity low", f"liquidity {fmt_usd(liq)} < {fmt_usd(cfg['liq_min'])}")
     h = t.get("holders")
     if h is None:
         chk("holders", "Holders", None, None)
@@ -353,7 +382,7 @@ def evaluate(t: dict, cfg: dict) -> dict:
         ok = not cfg.get("min_holders") or h >= cfg["min_holders"]
         chk("holders", "Holders", h, ok)
         if not ok:
-            hard_fail.append("too few holders")
+            hard_fail.append("too few holders", f"holders {h} < {cfg['min_holders']}")
     top = t.get("top10")
     if top is None:
         chk("top10", "Top 10", None, None)
@@ -361,7 +390,7 @@ def evaluate(t: dict, cfg: dict) -> dict:
         ok = top <= cfg["max_top10"]
         chk("top10", "Top 10", top, ok)
         if not ok:
-            hard_fail.append("top 10 too high")
+            hard_fail.append("top 10 too high", f"top10 {top:.0f}% > {cfg['max_top10']:g}%")
     dev = t.get("dev_pct")
     if dev is None:
         chk("dev", "Dev", None, None)
@@ -369,7 +398,7 @@ def evaluate(t: dict, cfg: dict) -> dict:
         ok = dev <= cfg["max_dev"]
         chk("dev", "Dev", dev, ok)
         if not ok:
-            hard_fail.append("dev holds too much")
+            hard_fail.append("dev holds too much", f"dev {dev:.0f}% > {cfg['max_dev']:g}%")
     for k, label, cap in (("snipers", "Snipers", "max_snipers"), ("insiders", "Insiders", "max_insiders"),
                           ("bundlers", "Bundlers", "max_bundlers")):
         v = t.get(k)
@@ -379,7 +408,7 @@ def evaluate(t: dict, cfg: dict) -> dict:
             ok = v <= cfg.get(cap, 100)
             chk(k, label, v, ok)
             if not ok:
-                hard_fail.append(f"{k} too high")
+                hard_fail.append(f"{k} too high", f"{k} {v:.0f}% > {cfg.get(cap, 100):g}%")
     soc = bool(t.get("twitter") or t.get("website") or t.get("telegram"))
     chk("socials", "Socials", "Yes" if soc else "No", soc)
     if cfg.get("require_socials") and not soc:
@@ -391,10 +420,10 @@ def evaluate(t: dict, cfg: dict) -> dict:
         ok = True
         if cfg.get("min_age_s") and age * 60 < cfg["min_age_s"]:
             ok = False
-            hard_fail.append("too new")
+            hard_fail.append("too new", f"age {age * 60:.0f}s < {cfg['min_age_s']:g}s")
         if cfg.get("max_age_min") and age > cfg["max_age_min"]:
             ok = False
-            hard_fail.append("too old")
+            hard_fail.append("too old", f"age {age:.0f}m > {cfg['max_age_min']:g}m")
         chk("age", "Age", age, ok)
     bm, sm = t.get("buys_m5"), t.get("sells_m5")
     if bm is None and sm is None:
@@ -405,19 +434,19 @@ def evaluate(t: dict, cfg: dict) -> dict:
     if cfg.get("require_more_buys"):
         # Hard rule: known 5m data, strictly more buy than sell transactions, and enough activity to mean something.
         if ratio is None:
-            hard_fail.append("no 5m buy/sell data yet")
+            hard_fail.append("no 5m data")
         else:
             if bm <= sm:
-                hard_fail.append(f"buys {bm} not above sells {sm}")
+                hard_fail.append("buys not above sells", f"buys {bm} <= sells {sm}")
             if cfg.get("min_txns_m5") and bm + sm < cfg["min_txns_m5"]:
-                hard_fail.append(f"only {bm + sm} txns in 5m")
+                hard_fail.append("too few 5m txns", f"txns {bm + sm} < {cfg['min_txns_m5']}")
     if ratio is None:
         chk("buyratio", "Buy ratio 5m", None, None)
     else:
         ok = not cfg.get("min_buy_ratio") or ratio >= cfg["min_buy_ratio"]
         chk("buyratio", "Buy ratio 5m", ratio, ok)
         if not ok:
-            hard_fail.append("buy ratio low")
+            hard_fail.append("buy ratio low", f"buy ratio {ratio:.0f}% < {cfg['min_buy_ratio']:g}%")
     vol5 = t.get("vol_m5")
     if vol5 is None:
         chk("vol", "Volume 5m", None, None)
@@ -425,7 +454,7 @@ def evaluate(t: dict, cfg: dict) -> dict:
         ok = not cfg.get("min_vol_m5") or vol5 >= cfg["min_vol_m5"]
         chk("vol", "Volume 5m", vol5, ok)
         if not ok:
-            hard_fail.append("5m volume low")
+            hard_fail.append("5m volume low", f"5m vol {fmt_usd(vol5)} < {fmt_usd(cfg['min_vol_m5'])}")
     c5 = t.get("chg_m5")
     if c5 is None:
         chk("chg5", "Change 5m", None, None)
@@ -434,7 +463,7 @@ def evaluate(t: dict, cfg: dict) -> dict:
         ok = (lo is None or c5 >= lo) and (hi is None or c5 <= hi)
         chk("chg5", "Change 5m", c5, ok)
         if not ok:
-            hard_fail.append("5m change out of range")
+            hard_fail.append("5m change out of range", f"5m change {c5:+.0f}% not in {lo}..{hi}%")
     lo1 = cfg.get("chg_h1_min")
     if lo1 is not None and lo1 > -100:
         c1 = t.get("chg_h1")
@@ -445,7 +474,7 @@ def evaluate(t: dict, cfg: dict) -> dict:
             ok = c1 >= lo1
             chk("chg1", "Change 1h", c1, ok)
             if not ok:
-                hard_fail.append("1h change too low")
+                hard_fail.append("1h change too low", f"1h change {c1:+.0f}% < {lo1:g}%")
     mint_on, freeze_on = t.get("mint_auth"), t.get("freeze_auth")
     if mint_on is not None or t.get("rug_ok") is not None:
         ok = (mint_on is not True) and (t.get("rug_ok") is not False)
@@ -481,8 +510,8 @@ def evaluate(t: dict, cfg: dict) -> dict:
     elif cfg.get("smart_only"):
         hard_fail.append("not smart-flagged")
     score = int(max(0, min(100, round(score))))
-    fails = hard_fail + ([f"score {score} < {cfg['min_score']}"] if score < cfg["min_score"] else [])
-    return {"score": score, "pass": not fails, "fails": fails, "checks": checks}
+    fails = list(hard_fail) + ([f"score {score} < {cfg['min_score']}"] if score < cfg["min_score"] else [])
+    return {"score": score, "pass": not fails, "fails": fails, "fail_why": list(why) + ([fails[-1]] if len(fails) > len(why) else []), "checks": checks}
 
 
 ZERO_HINT = {
@@ -587,6 +616,7 @@ class AgentEngine:
                     store.db.execute(f"ALTER TABLE agent_src ADD COLUMN {col} {typ}")
             store.db.commit()
         self._alert_scan_ts = 0.0
+        self._bal_log: dict[int, float] = {}
 
     # ---------------------------------------------------------- config
     def cfg(self, uid: int) -> tuple[dict, bool]:
@@ -708,6 +738,25 @@ class AgentEngine:
                         "trades": a["trades"], "win_rate": round(100 * a["wins"] / a["trades"]) if a["trades"] else None,
                         "pnl_sol": a["pnl"]})
         return out
+
+    def scan_line(self, uid: int, cfg: dict, cands: list) -> str:
+        """One line per scan: counts per source, the top reject reasons and the closest misses with their exact failing values."""
+        import re as _re
+        npass = sum(1 for c in cands if c["pass"])
+        nwatch = sum(1 for k in self._watch if k[0] == uid)
+        rej: dict[str, int] = {}
+        for c in cands:
+            if not c["pass"]:
+                for f in c["fails"]:
+                    k = _re.sub(r"\s*[<>]=?\s*[\d.]+$", "", _re.sub(r"\d[\d.,]*", "#", f)).strip()
+                    rej[k] = rej.get(k, 0) + 1
+        top = ", ".join(f"{k} ({n})" for k, n in sorted(rej.items(), key=lambda kv: -kv[1])[:3])
+        near = sorted((c for c in cands if not c["pass"]), key=lambda c: (len(c["fails"]), -c["score"]))[:2]
+        near_s = "; ".join(f"{c['symbol']}: " + ", ".join((c.get("fail_why") or c["fails"])[:2]) for c in near if len(c["fails"]) <= 2)
+        k = cfg.get("_usd_k")
+        return (f"{cfg['preset']}: {scan_summary(self._src_counts.get(uid, {}), cfg['sources'])} => {npass} of {len(cands)} pass, {nwatch} watching"
+                + (f" | top reject: {top}" if top else "") + (f" | near miss: {near_s}" if near_s else "")
+                + (f" | USD limits x{k} (SOL ${self.feed.sol_usd:.0f})" if k else ""))
 
     def alert_candidates(self, uid: int, cfg: dict, now: float) -> list[dict]:
         """Trade on alerts: tokens whose selected-source alert fired within alert_window_s and scored >= alert_min_score.
@@ -891,14 +940,14 @@ class AgentEngine:
                         "tp1_done": bool(a.get("tp1_done")), "opened_at": a.get("opened_at") or p["opened_at"],
                         "alert": (asrc.get(p["mint"]) or (None, None))[0], "alert_mc": (asrc.get(p["mint"]) or (None, None))[1]})
         cs = self.closed_stats(uid)
-        cands = self._cands.get(uid) or self.candidates(uid, cfg)
+        cands = self._cands.get(uid) or self.candidates(uid, scaled_cfg(cfg, self.feed.sol_usd))
         return {"cfg": cfg, "running": running, "presets": PRESETS, "positions": pos,
                 "candidates": cands[:25], "watchlist": self.watchlist(uid), "log": self.logs(uid), "src_stats": self.src_stats(uid, list(cfg["sources"]) + (["alert:" + x for x in cfg.get("alert_sources") or []] if cfg.get("alert_mode") else [])),
                 "stats": {"pnl_sol": cs["realized_sol"] + unreal, "realized_sol": cs["realized_sol"], "unrealized_sol": unreal,
                           "win_rate": cs["win_rate"], "closed": cs["closed"], "open": len(pos), "max_open": cfg["max_open"],
                           "deployed_sol": sum(p["cost_sol"] for p in pos), "budget_sol": cfg["budget_sol"],
                           "day_pnl_sol": self.day_pnl(uid), "day_limit_sol": cfg["budget_sol"] * cfg["day_loss_pct"] / 100},
-                "sol_usd": self.feed.sol_usd, "feed": self.feed.status.get("source"),
+                "sol_usd": self.feed.sol_usd, "feed": self.feed.status.get("source"), "balance_sol": self.store.user(uid).get("balance_sol"),
                 "ai": self.gemini.status(bool(cfg.get("ai_gate")))}
 
     # ------------------------------------------------------------ loop
@@ -1082,6 +1131,7 @@ class AgentEngine:
             self.set_running(uid, False, f"day loss limit {day_limit:.3f} SOL reached")
             return
         # ---- entries
+        cfg = scaled_cfg(cfg, self.feed.sol_usd)   # USD limits follow the SOL price (see usd_scale)
         cands = self.candidates(uid, cfg)
         now = time.time()
         self._watchlist(uid, cfg, cands, {p["mint"] for p in positions}, now)
@@ -1094,10 +1144,7 @@ class AgentEngine:
             return
         if now - self._last_scan_log.get(uid, 0) > SCAN_LOG_EVERY_S:
             self._last_scan_log[uid] = now
-            npass = sum(1 for c in cands if c["pass"])
-            self.log(uid, "scan", f"{cfg['preset']}: {scan_summary(self._src_counts.get(uid, {}), cfg['sources'])} "
-                                  f"=> {npass} of {len(cands)} pass, {sum(1 for k in self._watch if k[0] == uid)} watching, "
-                                  f"{getattr(self.feed, 'scanned', 0)} tokens seen")
+            self.log(uid, "scan", self.scan_line(uid, cfg, cands))
         # ---- entry watch: update every passing candidate each tick (no network), drop the rest
         confirmed: set[str] = set()
         live = set()
@@ -1139,6 +1186,12 @@ class AgentEngine:
             return
         deployed = sum(p["cost_sol"] for p in open_now)
         if deployed + cfg["size"] > cfg["budget_sol"] + 1e-9:
+            return
+        bal = float(self.store.user(uid).get("balance_sol") or 0)
+        if bal < cfg["size"] + 0.001 and any(c["pass"] for c in cands):
+            if now - self._bal_log.get(uid, 0) > 60:
+                self._bal_log[uid] = now
+                self.log(uid, "skip", f"Not enough paper SOL: {bal:.3f} < {cfg['size']:g} — tap Get SOL (top right) or Top up in Agent")
             return
         for c in cands:
             if not c["pass"]:
