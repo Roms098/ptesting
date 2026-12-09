@@ -1,4 +1,4 @@
-"""🧪 Scalper (lab) preset = only the desk-lab Scalper (champion #3) logic; desk extras off for this preset only."""
+"""🧪 Scalper (lab) preset = only the desk-lab Scalper (champion #5) logic; desk extras off for this preset only."""
 import asyncio, os, tempfile, time
 os.environ.setdefault("DESK_SKIP_DOTENV", "1")
 os.environ["RUN_BOT"] = "0"
@@ -10,11 +10,11 @@ from app.store import Store
 OFF = ("flat_exit", "tp_again", "scale_in", "verify_entry", "rug_filter")
 
 
-def test_scalper_preset_matches_lab_champion_3_and_extras_off():
+def test_scalper_preset_matches_lab_champion_5_and_extras_off():
     c = sanitize(default_cfg("scalper"))
-    # lab champion #3 entry filters
+    # lab champion #5 entry filters (MC $8-70K)
     assert (c["min_age_s"], c["max_age_min"]) == (60, 30)
-    assert (c["mc_min"], c["mc_max"], c["liq_min"]) == (6000, 60000, 4000)
+    assert (c["mc_min"], c["mc_max"], c["liq_min"]) == (8000, 70000, 4000)
     assert (c["min_vol_m5"], c["min_txns_m5"], c["min_buy_ratio"], c["chg_m5_min"]) == (2000, 20, 62, 8)
     assert c["max_dev"] == 15
     # lab exits: TP +30% / SL -15% on the gross price move, 10m max hold, no ladder

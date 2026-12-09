@@ -18,6 +18,7 @@ from .store import Store, TradeError
 from . import entrygate as eg
 from . import rugrisk, rugready
 from . import socials as soc
+from . import labpresets
 from .rugfilter import RugFilter
 from .heaters import rank_heaters
 from .early import early_mints
@@ -79,9 +80,9 @@ PRESETS["alert"] = {
     "max_bundlers": 30, "require_socials": False, "watch_max": 0, "slippage": 10.0, "exit_slippage": 20.0, **_SAFE,
 }
 PRESETS["scalper"] = {
-    # 🧪 Scalper (lab): ONLY the desk-lab Scalper's own logic, synced to lab champion #3 (Dec 9 23:39: 30 trades, 63.3% wins,
-    # +0.626 SOL; challenger #5: 9 trades, 77.8% wins, +0.118 SOL -> champion kept).
-    # Lab entry filters: age 1-30m, MC $6-60K, liquidity >= $4K when known, 5m vol >= $2K, >= 20 trades in 5m,
+    # 🧪 Scalper (lab): ONLY the desk-lab Scalper's own logic, synced to lab champion #5 (parent #3; changes vs #3:
+    # mc_min $6K -> $8K, mc_max $60K -> $70K; nothing else differs in the report).
+    # Lab entry filters: age 1-30m, MC $8-70K, liquidity >= $4K when known, 5m vol >= $2K, >= 20 trades in 5m,
     # buy ratio >= 62%, 5m change >= +8%, dev <= 15%, not rugged/dropped by an alert, not turning down (needs a ~60s
     # price history the desk does not keep; not reproduced).
     # Lab exits on the GROSS price move from the entry price: TP +30% (sell all), SL -15%, max hold 10m.
@@ -90,7 +91,7 @@ PRESETS["scalper"] = {
     # the mint/freeze/RugCheck rug filter (lab has no equivalent; its guard is liquidity >= $4K), 50% liquidity-drop skip.
     "sources": ["new", "stretch", "momentum", "heaters"], "size": 0.1, "max_open": 3, "tp1": 30, "tp1_sell": 100,
     "tp2": 30, "sl": 15, "trail": 0, "max_hold_min": 10, "min_score": 0, "cooldown_s": 10,
-    "mc_min": 6000, "mc_max": 60000, "liq_min": 4000, "min_holders": 0, "min_vol_m5": 2000, "min_txns_m5": 20,
+    "mc_min": 8000, "mc_max": 70000, "liq_min": 4000, "min_holders": 0, "min_vol_m5": 2000, "min_txns_m5": 20,
     "min_buy_ratio": 62, "chg_m5_min": 8, "chg_m5_max": 1e6, "min_age_s": 60, "max_age_min": 30, "confirm_s": 0,
     "max_run_pct": 0, "max_drop_pct": 0, "max_top10": 100, "max_dev": 15, "max_snipers": 100, "max_insiders": 100,
     "max_bundlers": 100, "require_socials": False, "require_more_buys": True, "watch_max": 8, "slippage": 10.0,
@@ -99,13 +100,34 @@ PRESETS["scalper"] = {
     # pure lab: no early rug auto-sell, no rug-ready exits, no no-socials rule
     "rug_autosell": False, "rug_ready": False, "no_socials_mode": "off", **_SAFE,
 }
+PRESETS["quality"] = {
+    # 🧪 Quality (lab): the desk-lab Quality champion #6 exactly (scalper-style exits + Quality's tightened entries).
+    # Lab #6 entries: age 10-60m (unknown age fails), MC $10-80K, liquidity >= $10K (unknown fails), holders >= 50 and
+    # top10 <= 35% when known (unknown passes), buy ratio 60-85% (unknown fails), >= 15 trades in 5m, 5m change 0..60%,
+    # dev <= 15%, not rugged/dropped by an alert. No 5m-volume minimum, no score gate.
+    # Lab exits (exit_style "scalper") on the GROSS price move: TP +30% (sell all), SL -15%, max hold 10m.
+    # Pure lab: desk extras off (flat exit, TP-again + breakeven stop, scale-in, entry verification gate, watch
+    # confirmation, run/drop caps, sniper/insider/bundler caps, mint/freeze/RugCheck rug filter, early rug auto-sell,
+    # rug-ready exits, no-socials rule, 50% liquidity-drop skip, USD scaling). The lab's only "rug" guard is the alert
+    # tracker's rug/dropped flag; the rug badge is still shown on every coin, it just doesn't block this preset.
+    "sources": ["new", "stretch", "momentum", "heaters"], "size": 0.1, "max_open": 4, "tp1": 30, "tp1_sell": 100,
+    "tp2": 30, "sl": 15, "trail": 0, "max_hold_min": 10, "min_score": 0, "cooldown_s": 10,
+    "mc_min": 10000, "mc_max": 80000, "liq_min": 10000, "min_holders": 50, "min_vol_m5": 0, "min_txns_m5": 15,
+    "min_buy_ratio": 60, "max_buy_ratio": 85, "chg_m5_min": 0, "chg_m5_max": 60, "min_age_s": 600, "max_age_min": 60,
+    "confirm_s": 0, "max_run_pct": 0, "max_drop_pct": 0, "max_top10": 35, "max_dev": 15, "max_snipers": 100,
+    "max_insiders": 100, "max_bundlers": 100, "require_socials": False, "require_more_buys": True, "watch_max": 8,
+    "slippage": 10.0, "exit_slippage": 20.0, "usd_scale": False, "tp_again": False, "flat_exit": False, "scale_in": False,
+    "be_arm_pct": 0, "verify_entry": False, "rug_filter": False, "exit_gross": True, "liq_drop_skip": False,
+    "rug_autosell": False, "rug_ready": False, "no_socials_mode": "off", "lab_unknown_fails": True, **_SAFE,
+}
 # Position-management defaults per preset (Romz, Dec 9): scale-in only on Alert; sell-if-flat off on Calm; TP-again on all.
 PRESETS["calm"]["flat_exit"] = False
 PRESETS["alert"]["scale_in"] = True
 # no_socials_mode (coin has no X, no website, no Telegram): skip | cautious (half size, tighter stop, free ride at +25%) | off
-for _n, _m in (("calm", "skip"), ("balanced", "skip"), ("aggressive", "cautious"), ("alert", "cautious"), ("scalper", "off")):
+for _n, _m in (("calm", "skip"), ("balanced", "skip"), ("aggressive", "cautious"), ("alert", "cautious"), ("scalper", "off"), ("quality", "off")):
     PRESETS[_n]["no_socials_mode"] = _m
-PRESET_LABELS = {"calm": "Calm", "balanced": "Balanced", "aggressive": "Aggressive", "alert": "⚡ Alert", "scalper": "🧪 Scalper (lab)"}
+PRESET_LABELS = {"calm": "Calm", "balanced": "Balanced", "aggressive": "Aggressive", "alert": "⚡ Alert", "scalper": "🧪 Scalper (lab)",
+                 "quality": "🧪 Quality (lab)"}
 CAUTIOUS_SIZE_X = float(os.environ.get("NOSOC_SIZE_X", 0.5))
 CAUTIOUS_SL_MAX = float(os.environ.get("NOSOC_SL_MAX", 10))
 CAUTIOUS_SL_FRAC = float(os.environ.get("NOSOC_SL_FRAC", 2 / 3))
@@ -144,7 +166,10 @@ COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "fr
           "verify_entry": True, "entry_confirm_s": eg.ENTRY_CONFIRM_S, "chase_m5_max": 80, "chase_low_x": 2.0,
           # Per-preset overrides (🧪 Scalper (lab) turns both off): exits on the gross price move like the lab, and the
           # "liquidity dropped > 50% since last look" buy skip.
-          "exit_gross": False, "liq_drop_skip": True}
+          "exit_gross": False, "liq_drop_skip": True,
+          # Lab-exact unknown handling (🧪 Quality (lab)): unknown age / liquidity / 5m buy data fail, like lab/traders.py.
+          # max_buy_ratio: buy ratio cap (100 = off); the lab's "buy share too one-sided" cap.
+          "lab_unknown_fails": False, "max_buy_ratio": 100}
 INT_KEYS = {"pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
 NUM_KEYS = {"alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
             "ind_candle_s": (5, 300), "ind_ema_fast": (2, 50), "ind_ema_slow": (3, 100), "ind_rsi_len": (3, 50), "ind_rsi_max": (50, 100),
@@ -155,7 +180,7 @@ NUM_KEYS = {"alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pc
             "chg_h1_min": (-100, 1e6), "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
             "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "scale_in_gain_pct": (5, 1000), "free_ride_pct": (1, 1000), "scale_in_max": (0, 5), "tp_again_step_pct": (10, 1000), "tp_again_sell_pct": (5, 90), "flat_min": (1, 240), "flat_band_pct": (0.5, 20), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400),
-            "be_arm_pct": (0, 1000), "entry_confirm_s": (0, 600), "chase_m5_max": (0, 100000), "chase_low_x": (0, 100), "be_floor_pct": (-20, 20), "pause_resume_min": (0, 1440)}
+            "be_arm_pct": (0, 1000), "entry_confirm_s": (0, 600), "chase_m5_max": (0, 100000), "chase_low_x": (0, 100), "be_floor_pct": (-20, 20), "pause_resume_min": (0, 1440), "max_buy_ratio": (0, 100)}
 
 
 # Scan sources shown as chips. "momentum" = big buys (whale) + 5m volume breakouts, which overlapped almost completely.
@@ -388,8 +413,22 @@ def effective_limits(cfg: dict, sol_usd) -> dict:
             "keys": {key: {"set": cfg.get(key), "now": sc.get(key)} for key in SCALED_KEYS}}
 
 
+LAB_META_KEYS = ("lab_pid", "lab_synced_at")
+
+
+def lab_meta(preset: str) -> dict:
+    e = labpresets.load().get(preset) if preset in labpresets.LAB_PRESETS else None
+    return {"lab_pid": e.get("lab_pid"), "lab_synced_at": e.get("synced_at")} if e else {}
+
+
 def default_cfg(preset: str = DEFAULT_PRESET) -> dict:
-    return {"preset": preset, **COMMON, **json.loads(json.dumps(PRESETS[preset]))}
+    base = json.loads(json.dumps(PRESETS[preset]))
+    e = labpresets.load().get(preset) if preset in labpresets.LAB_PRESETS else None
+    if e:   # 🧪 Scalper (lab) / 🧪 Quality (lab): the data file (synced from the lab champions) is the source of truth
+        base = json.loads(json.dumps(e["config"]))
+    cfg = {"preset": preset, **COMMON, **base}
+    cfg.update(lab_meta(preset))
+    return cfg
 
 
 def sanitize(cfg: dict) -> dict:
@@ -406,7 +445,7 @@ def sanitize(cfg: dict) -> dict:
             v = max(lo, min(hi, v))
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
-                   "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready"):
+                   "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails"):
             out[k] = bool(v)
         elif k == "no_socials_mode":
             out[k] = v if v in ("off", "skip", "cautious") else "off"
@@ -421,6 +460,11 @@ def sanitize(cfg: dict) -> dict:
             out[k] = [x for x in dict.fromkeys(v or []) if x in ALERT_SRCS]
         elif k == "preset" and v in PRESETS:
             out[k] = v
+    if out.get("preset") in labpresets.LAB_PRESETS:
+        out.update(lab_meta(out["preset"]))
+    else:
+        for k in LAB_META_KEYS:
+            out.pop(k, None)
     return out
 
 
@@ -437,6 +481,7 @@ def evaluate(t: dict, cfg: dict) -> dict:
         checks.append({"k": key, "label": label, "value": value, "ok": ok})
 
     mc, liq = t.get("mc_usd"), t.get("liq_usd")
+    strict = bool(cfg.get("lab_unknown_fails"))
     hard_fail = []
     why = []   # same order as hard_fail, with the exact failing value ("liquidity $2.6K < $5K")
 
@@ -447,6 +492,8 @@ def evaluate(t: dict, cfg: dict) -> dict:
     hard_fail = _HF()
     if mc is None:
         chk("mc", "Market cap", None, None)
+        if strict and (cfg["mc_min"] or cfg["mc_max"]):
+            hard_fail.append("MC unknown", "MC unknown (lab needs a known market cap)")
     else:
         ok = (not cfg["mc_min"] or mc >= cfg["mc_min"]) and (not cfg["mc_max"] or mc <= cfg["mc_max"])
         chk("mc", "Market cap", mc, ok)
@@ -454,6 +501,8 @@ def evaluate(t: dict, cfg: dict) -> dict:
             hard_fail.append("MC out of range", f"MC {fmt_usd(mc)} not in {fmt_usd(cfg['mc_min'])}-{fmt_usd(cfg['mc_max']) if cfg['mc_max'] else 'any'}")
     if liq is None:
         chk("liq", "Liquidity", None, None if not cfg["liq_min"] else None)
+        if strict and cfg["liq_min"]:
+            hard_fail.append("liquidity unknown", f"liquidity unknown (needs >= {fmt_usd(cfg['liq_min'])})")
     else:
         ok = not cfg["liq_min"] or liq >= cfg["liq_min"]
         chk("liq", "Liquidity", liq, ok)
@@ -500,6 +549,8 @@ def evaluate(t: dict, cfg: dict) -> dict:
     age = _age_min(t)
     if age is None:
         chk("age", "Age", None, None)
+        if strict and (cfg.get("min_age_s") or cfg.get("max_age_min")):
+            hard_fail.append("age unknown", "age unknown (lab needs a known age)")
     else:
         ok = True
         if cfg.get("min_age_s") and age * 60 < cfg["min_age_s"]:
@@ -528,9 +579,13 @@ def evaluate(t: dict, cfg: dict) -> dict:
         chk("buyratio", "Buy ratio 5m", None, None)
     else:
         ok = not cfg.get("min_buy_ratio") or ratio >= cfg["min_buy_ratio"]
-        chk("buyratio", "Buy ratio 5m", ratio, ok)
+        cap_br = cfg.get("max_buy_ratio", 100)
+        over = bool(cap_br) and cap_br < 100 and ratio > cap_br
+        chk("buyratio", "Buy ratio 5m", ratio, ok and not over)
         if not ok:
             hard_fail.append("buy ratio low", f"buy ratio {ratio:.0f}% < {cfg['min_buy_ratio']:g}%")
+        if over:
+            hard_fail.append("buy share too one-sided", f"buy ratio {ratio:.0f}% > {cap_br:g}%")
     vol5 = t.get("vol_m5")
     if vol5 is None:
         chk("vol", "Volume 5m", None, None)
@@ -738,7 +793,23 @@ class AgentEngine:
             r = self.store.db.execute("SELECT cfg, running FROM agent_cfg WHERE user_id=?", (uid,)).fetchone()
         if not r:
             return default_cfg(), False
-        return sanitize(json.loads(r["cfg"])), bool(r["running"])
+        stored = json.loads(r["cfg"])
+        cfg = sanitize(stored)
+        if cfg.get("preset") in labpresets.LAB_PRESETS:
+            fresh = default_cfg(cfg["preset"])
+            if stored.get("lab_pid") != fresh.get("lab_pid") or stored.get("lab_synced_at") != fresh.get("lab_synced_at") \
+                    or {k: v for k, v in cfg.items() if k not in LAB_META_KEYS} != {k: v for k, v in fresh.items() if k not in LAB_META_KEYS}:
+                # the lab file changed (or the saved config drifted): full replace, like a preset switch.
+                # Open positions are untouched: they keep the exit snapshot stored on agent_pos.
+                with self.store.lock:
+                    self.store.db.execute("UPDATE agent_cfg SET cfg=? WHERE user_id=?", (json.dumps(fresh), uid))
+                    self.store.db.commit()
+                if "lab_synced_at" in stored and (stored.get("lab_synced_at") != fresh.get("lab_synced_at")
+                                                  or stored.get("lab_pid") != fresh.get("lab_pid")):
+                    self.log(uid, "preset", f"Preset → {PRESET_LABELS.get(cfg['preset'], cfg['preset'])} re-synced to lab "
+                                            f"#{fresh.get('lab_pid')} ({fresh.get('lab_synced_at')}). Open positions keep their original exit rules")
+                cfg = fresh
+        return cfg, bool(r["running"])
 
     def save_cfg(self, uid: int, patch: dict) -> dict:
         cur, running = self.cfg(uid)

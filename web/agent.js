@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
-  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)" };
+  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)" };
   var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
   var SCAN_SRC = ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "early"];   // chips (alert:* rows are not scan sources)
   var ALERT_SRC = { early: "💎 Early", heaters: "🔥 Heaters", smart: "🧠 Smart" };
@@ -325,7 +325,8 @@
   var PRESET_INFO = {
     calm: "Just-migrated tokens, small size, -8% stop, +15% take profit (net)",
     balanced: "Final stretch + migrated, -10% stop, +15% take profit (net, after fees)",
-    scalper: "Lab's best trader (small sample: 13 trades): coins 1-30m old, $6-60K MC, strong 5m buying; +25% net take profit, -18% net stop, 10m max hold",
+    scalper: "Lab Scalper champion #5, pure lab: coins 1-30m old, $8-70K MC, liquidity ≥ $4K, 5m vol ≥ $2K, buy ratio ≥ 62%, 5m change ≥ +8%; exits on price: TP +30%, SL -15%, 10m max hold",
+    quality: "Lab Quality champion #6, pure lab: coins 10-60m old, $10-80K MC, liquidity ≥ $10K, holders ≥ 50, top10 ≤ 35%, buy ratio 60-85%, ≥ 15 trades in 5m, 5m change 0..+60%; scalper exits on price: TP +30%, SL -15%, 10m max hold",
     aggressive: "More sources, bigger size, $ take-profit + re-entry",
     alert: "Buys right when a 💎 Early / 🔥 Heaters / 🧠 Smart alert fires. 0.1 SOL, -30% stop, half off at 2x, rest at 3x, 25% trail, 60m hold",
   };
