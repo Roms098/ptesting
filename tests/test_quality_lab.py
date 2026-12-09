@@ -1,4 +1,4 @@
-"""🧪 Quality (lab) = desk-lab Quality champion #6 (scalper exits + tightened entries); 🧪 Scalper (lab) = scalper champion #5.
+"""🧪 Quality (lab) = the desk-lab Quality champion; 🧪 Scalper (lab) = the desk-lab Scalper champion (ids/values come from app/lab_presets.json).
 Both are pure lab and both work with the full-replace preset switch."""
 import asyncio, json, os, tempfile, time
 os.environ.setdefault("DESK_SKIP_DOTENV", "1")
@@ -8,12 +8,11 @@ import tests.test_agent as ta
 from app.agent import PRESETS, AgentEngine, default_cfg, sanitize, evaluate
 from app.store import Store
 
-# lab/report.py --json, param_sets pid 6 (quality champion) and pid 5 (scalper champion), as of Dec 10 00:05
-LAB6 = {"age_max_m": 60, "age_min_m": 10, "buy_ratio_max": 0.85, "buy_ratio_min": 0.6, "chg_m5_max": 60, "chg_m5_min": 0,
-        "exit_style": "scalper", "holders_min": 50, "liq_min": 10000, "max_hold_m": 10, "mc_max": 80000, "mc_min": 10000,
-        "min_tx_m5": 15, "sl_pct": 15, "top10_max": 35, "tp_pct": 30}
-LAB5 = {"age_max_m": 30, "age_min_m": 1, "buy_ratio_min": 0.62, "chg_m5_min": 8, "liq_min": 4000, "max_hold_m": 10,
-        "mc_max": 70000, "mc_min": 8000, "min_tx_m5": 20, "sl_pct": 15, "tp_pct": 30, "vol_m5_min": 2000}
+# The lab presets follow the lab (sync_lab_presets.py rewrites app/lab_presets.json), so these tests check that the
+# preset is consistent with the file's champion metadata instead of hardcoding a champion id or value.
+from app import labpresets
+FILE = json.load(open(labpresets.PATH))["presets"]
+LAB5, LAB6 = FILE["scalper"]["lab_params"], FILE["quality"]["lab_params"]
 OFF = ("flat_exit", "tp_again", "scale_in", "verify_entry", "rug_autosell", "rug_ready", "liq_drop_skip", "rug_filter")
 NOW = time.time()
 
@@ -26,8 +25,9 @@ def coin(**kw):
     return t
 
 
-def test_quality_preset_matches_lab_quality_champion_6():
+def test_quality_preset_matches_lab_quality_champion():
     c = default_cfg("quality")
+    assert c["lab_pid"] == FILE["quality"]["lab_pid"] and c["lab_synced_at"] == FILE["quality"]["synced_at"]
     assert (c["min_age_s"], c["max_age_min"]) == (LAB6["age_min_m"] * 60, LAB6["age_max_m"])
     assert (c["mc_min"], c["mc_max"]) == (LAB6["mc_min"], LAB6["mc_max"])
     assert c["liq_min"] == LAB6["liq_min"]
@@ -51,9 +51,10 @@ def test_both_lab_presets_have_desk_extras_off():
         assert default_cfg(n)["rug_ready"] is True and default_cfg(n)["rug_autosell"] is True
 
 
-def test_scalper_synced_to_lab_champion_5():
+def test_scalper_synced_to_lab_champion():
     c = default_cfg("scalper")
-    assert (c["mc_min"], c["mc_max"]) == (LAB5["mc_min"], LAB5["mc_max"]) == (8000, 70000)
+    assert c["lab_pid"] == FILE["scalper"]["lab_pid"] and c["lab_synced_at"] == FILE["scalper"]["synced_at"]
+    assert (c["mc_min"], c["mc_max"]) == (LAB5["mc_min"], LAB5["mc_max"])
     assert (c["min_age_s"], c["max_age_min"]) == (LAB5["age_min_m"] * 60, LAB5["age_max_m"])
     assert (c["liq_min"], c["min_vol_m5"], c["min_txns_m5"]) == (LAB5["liq_min"], LAB5["vol_m5_min"], LAB5["min_tx_m5"])
     assert c["min_buy_ratio"] == LAB5["buy_ratio_min"] * 100 and c["chg_m5_min"] == LAB5["chg_m5_min"]

@@ -376,8 +376,9 @@ def test_open_positions_keep_exit_rules_after_switch():
     snap = json.loads(eng._apos(42)[ta.MINT]["snap"])
     assert snap["sl"] == 25 and snap["rug_ready"] is True
     eng.save_cfg(42, {"preset": "scalper"})                        # Scalper: SL 15 gross, rug_ready off, 10m hold
-    assert eng.cfg(42)[0]["sl"] == 15
-    feed.set_price(0.00001 * 0.84)                                 # -16%: would stop out under Scalper, not under the old 25% stop
+    lab_sl = eng.cfg(42)[0]["sl"]                                  # whatever the lab champion's stop is (follows app/lab_presets.json)
+    assert lab_sl < 25
+    feed.set_price(0.00001 * (1 - (lab_sl + 1) / 100))             # just past the Scalper stop: stops out there, not under the old 25% stop
     asyncio.run(eng.tick())
     assert pos(store), eng.logs(42)
     ex = eng._exit_cfg(42, ta.MINT, eng._apos(42)[ta.MINT], eng.cfg(42)[0])

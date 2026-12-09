@@ -30,24 +30,25 @@ def test_file_has_both_lab_presets_with_source_and_timestamp():
         e = d["presets"][k]
         assert isinstance(e["lab_pid"], int) and e["synced_at"] and e["lab_params"] and e["config"]
         assert e["config"] == labpresets.map_params(k, e["lab_params"])      # file == mapping of its lab params
-    assert d["presets"]["scalper"]["lab_pid"] == 5 and d["presets"]["quality"]["lab_pid"] == 6
+    assert d["presets"]["scalper"]["lab_trader"] == "scalper" and d["presets"]["quality"]["lab_trader"] == "quality"
 
 
 def test_presets_are_built_from_the_file_and_reload_on_change(monkeypatch):
     p = tmp_file()
     monkeypatch.setattr(labpresets, "PATH", p)
+    entry = json.load(open(p))["presets"]["scalper"]
     s = default_cfg("scalper")
-    assert (s["mc_min"], s["mc_max"]) == (8000, 70000) and s["lab_pid"] == 5
+    assert (s["mc_min"], s["mc_max"]) == (entry["lab_params"]["mc_min"], entry["lab_params"]["mc_max"]) and s["lab_pid"] == entry["lab_pid"]
 
     def bump(d):
         e = d["presets"]["scalper"]
-        e["lab_pid"] = 11
+        e["lab_pid"] = 9001
         e["synced_at"] = "2026-12-11 09:00 Asia/Manila"
-        e["lab_params"]["mc_min"] = 9000
+        e["lab_params"]["mc_min"] = 9000 if e["lab_params"]["mc_min"] != 9000 else 9500
         e["config"] = labpresets.map_params("scalper", e["lab_params"])
     rewrite(p, bump)
     s2 = default_cfg("scalper")
-    assert s2["mc_min"] == 9000 and s2["lab_pid"] == 11 and s2["lab_synced_at"] == "2026-12-11 09:00 Asia/Manila"
+    assert s2["mc_min"] != s["mc_min"] and s2["lab_pid"] == 9001 and s2["lab_synced_at"] == "2026-12-11 09:00 Asia/Manila"
     for k in ("flat_exit", "tp_again", "scale_in", "verify_entry", "rug_autosell", "rug_ready", "liq_drop_skip", "rug_filter"):
         assert s2[k] is False
     assert s2["no_socials_mode"] == "off" and s2["exit_gross"] is True
@@ -71,26 +72,28 @@ def test_running_agent_on_lab_preset_follows_file_but_positions_keep_snapshot(mo
     eng = AgentEngine(store, ta.FakeFeed())
     eng.save_cfg(9, {"preset": "quality"})
     before = eng.cfg(9)[0]
-    assert before["sl"] == 15 and before["lab_pid"] == 6
+    qentry = json.load(open(p))["presets"]["quality"]
+    assert before["sl"] == qentry["lab_params"]["sl_pct"] and before["lab_pid"] == qentry["lab_pid"]
+    old_sl = before["sl"]
     # an open position opened with the old exit rules
     with store.lock:
         store.db.execute("INSERT INTO agent_pos(user_id, mint, entry_usd, peak_usd, tp1_done, opened_at, snap) VALUES(?,?,?,?,0,?,?)",
-                         (9, "M" * 40, 1.0, 1.0, time.time(), json.dumps({"sl": 15, "tp1": 30, "preset": "quality"})))
+                         (9, "M" * 40, 1.0, 1.0, time.time(), json.dumps({"sl": old_sl, "tp1": 30, "preset": "quality"})))
         store.db.commit()
 
     def bump(j):
         e = j["presets"]["quality"]
-        e["lab_pid"] = 12
+        e["lab_pid"] = 9002
         e["synced_at"] = "2026-12-11 10:00 Asia/Manila"
-        e["lab_params"]["sl_pct"] = 12
+        e["lab_params"]["sl_pct"] = old_sl + 3
         e["config"] = labpresets.map_params("quality", e["lab_params"])
     rewrite(p, bump)
     after = eng.cfg(9)[0]                                   # reload: full replace with the new lab values
-    assert after["sl"] == 12 and after["lab_pid"] == 12 and after["preset"] == "quality"
+    assert after["sl"] == old_sl + 3 and after["lab_pid"] == 9002 and after["preset"] == "quality"
     assert after == sanitize(default_cfg("quality"))
     snap = json.loads(eng._apos(9)["M" * 40]["snap"])
-    assert snap["sl"] == 15                                  # open position keeps the rules it was opened with
-    assert any("re-synced to lab #12" in l["msg"] for l in eng.logs(9))
+    assert snap["sl"] == old_sl                              # open position keeps the rules it was opened with
+    assert any("re-synced to lab #9002" in l["msg"] for l in eng.logs(9))
     n = len([l for l in eng.logs(9) if "re-synced" in l["msg"]])
     eng.cfg(9)
     assert len([l for l in eng.logs(9) if "re-synced" in l["msg"]]) == n      # logged once

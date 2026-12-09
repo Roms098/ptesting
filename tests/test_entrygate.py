@@ -132,10 +132,13 @@ def test_rug_recheck_right_before_buy():
 
 
 def test_scalper_lab_preset():
+    import json
+    from app import labpresets
+    lab = json.load(open(labpresets.PATH))["presets"]["scalper"]["lab_params"]
     c = sanitize(default_cfg("scalper"))
     assert (c["mc_min"], c["mc_max"], c["liq_min"], c["min_vol_m5"], c["min_txns_m5"], c["min_buy_ratio"], c["chg_m5_min"]) == \
-        (8000, 70000, 4000, 2000, 20, 62, 8)
-    assert c["min_age_s"] == 60 and c["max_age_min"] == 30 and c["max_hold_min"] == 10
-    # synced to lab champion #3 gross exits (+30 / -15); the entry verification gate is off for this preset
-    assert c["tp1"] == 30 and c["tp1_sell"] == 100 and c["sl"] == 15 and c["usd_scale"] is False and c["verify_entry"] is False
+        (lab["mc_min"], lab["mc_max"], lab["liq_min"], lab["vol_m5_min"], lab["min_tx_m5"], round(lab["buy_ratio_min"] * 100), lab["chg_m5_min"])
+    assert c["min_age_s"] == round(lab["age_min_m"] * 60) and c["max_age_min"] == lab["age_max_m"] and c["max_hold_min"] == lab["max_hold_m"]
+    # gross lab exits; the entry verification gate is off for this preset
+    assert c["tp1"] == lab["tp_pct"] and c["tp1_sell"] == 100 and c["sl"] == lab["sl_pct"] and c["usd_scale"] is False and c["verify_entry"] is False
     assert "scalper" in PRESETS
