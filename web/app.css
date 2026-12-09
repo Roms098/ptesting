@@ -476,7 +476,7 @@ h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 650; }
 .bottomnav {
   flex: none;
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   gap: 0;
   background: #0e1218;
   border-top: 1px solid var(--line);
@@ -1102,3 +1102,27 @@ body.real-mode #pfStats { display: none; }
 .rug-pop b.rug-rug { color: #ff6b6b; } .rug-pop b.rug-risky { color: #e3b341; } .rug-pop b.rug-ok { color: #5fd08a; }
 .rug-pop ul { margin: 6px 0 4px 16px; padding: 0; font-size: 13px; line-height: 1.35; }
 .rug-pop small { color: #8892a0; }
+
+/* 🧪 Lab tab */
+.lab-wrap { padding: 8px 4px 24px; max-width: 900px; margin: 0 auto; }
+.lab-top { display: flex; align-items: center; gap: 8px; }
+.lab-top h1 { font-size: 18px; margin: 0; }
+.lab-pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.lab-intro, .lab-status, .lab-note { font-size: 12px; margin: 4px 0; }
+.lab-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin: 10px 0; }
+.lab-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
+.lab-head h2 { font-size: 15px; margin: 0; }
+.lab-champ { font-size: 12px; color: var(--muted); }
+.lab-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0 4px; }
+.lab-stats div { background: rgba(255,255,255,0.03); border-radius: 8px; padding: 6px; min-width: 0; }
+.lab-stats span { display: block; font-size: 11px; color: var(--muted); }
+.lab-stats b { font-size: 13px; white-space: nowrap; }
+.lab-sub { display: flex; gap: 6px; margin: 8px 0 4px; }
+.lab-sub button { flex: 1; font-size: 12px; padding: 6px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--muted); }
+.lab-sub button.on { color: var(--text); border-color: #3a465c; background: rgba(255,255,255,0.05); }
+.lab-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+.lab-tbl th { text-align: left; font-weight: 500; color: var(--muted); padding: 4px; border-bottom: 1px solid var(--line); }
+.lab-tbl td { padding: 6px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+.lab-tbl small { color: var(--muted); }
+.lab-coin { background: none; border: 0; padding: 0; color: #7fb3ff; font: inherit; font-weight: 600; cursor: pointer; }
+.lab-empty { font-size: 12px; padding: 6px 0; }

@@ -1,0 +1,125 @@
+/* DualDesk — 🧪 Lab tab: the paper trader lab (quality / momentum / scalper, champion + challenger) running inside the
+   desk. Read-only: GET /api/lab. PAPER only; it never trades and never touches the agent's settings. */
+(function () {
+  "use strict";
+  var data = null, err = null, timer = null, sub = {};
+  var REFRESH_MS = 8000;
+  function DD() { return window.DD || {}; }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function sol(v, plus) {
+    if (v == null || isNaN(v)) return "—";
+    var s = (v > 0 && plus ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(3);
+    return s + " SOL";
+  }
+  function pct(v, plus) {
+    if (v == null || isNaN(v)) return "—";
+    return (v > 0 && plus ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "%";
+  }
+  function cls(v) { return v == null ? "" : v > 0 ? "up" : v < 0 ? "down" : ""; }
+  function usd(v) {
+    if (v == null || isNaN(v)) return "—";
+    var a = Math.abs(v);
+    if (a >= 1e6) return "$" + (a / 1e6).toFixed(2) + "M";
+    if (a >= 1e3) return "$" + (a / 1e3).toFixed(1) + "K";
+    return "$" + a.toFixed(0);
+  }
+  function ago(ts) {
+    if (!ts) return "—";
+    var s = Math.max(0, Date.now() / 1000 - ts);
+    if (s < 90) return Math.round(s) + "s ago";
+    if (s < 5400) return Math.round(s / 60) + "m ago";
+    if (s < 172800) return Math.round(s / 3600) + "h ago";
+    return Math.round(s / 86400) + "d ago";
+  }
+  function dur(s) {
+    if (s == null) return "—";
+    if (s < 90) return Math.round(s) + "s";
+    if (s < 5400) return Math.round(s / 60) + "m";
+    return (s / 3600).toFixed(1) + "h";
+  }
+  var REASON = { tp: "take profit", sl: "stop loss", time: "max hold", trail: "trailing stop", stale: "no price (stale)", rug: "rug", drop: "dropped", retired: "variant retired" };
+  function reason(r) { return REASON[r] || String(r || "—").replace(/_/g, " "); }
+
+  function coin(mint, sym) {
+    return '<button type="button" class="lab-coin" data-open="' + esc(mint) + '" title="Open token">' + esc(sym || (mint || "").slice(0, 5)) + "</button>";
+  }
+
+  function traderCard(t) {
+    var st = t.stats || {}, all = t.stats_all_variants || {};
+    var view = sub[t.trader] || "open";
+    var h = '<section class="lab-card"><header class="lab-head"><h2>🧪 ' + esc(t.label) + "</h2>" +
+      '<span class="lab-champ">champion <b>#' + esc(t.champion_pid == null ? "—" : t.champion_pid) + "</b>" +
+      (t.challenger_pid ? ' · challenger #' + esc(t.challenger_pid) : " · no challenger") + "</span></header>";
+    h += '<div class="lab-stats">' +
+      '<div><span>Win rate</span><b>' + (st.win_rate == null ? "—" : st.win_rate.toFixed(0) + "%") + "</b></div>" +
+      '<div><span>PnL</span><b class="' + cls(st.pnl_sol) + '">' + sol(st.pnl_sol, true) + "</b></div>" +
+      '<div><span>Trades</span><b>' + (st.trades || 0) + "</b></div>" +
+      '<div><span>Balance</span><b>' + sol(t.champion_balance) + "</b></div></div>";
+    h += '<p class="lab-note muted">Champion stats since it was promoted. All variants of this trader: ' + (all.trades || 0) +
+      " trades · " + (all.win_rate == null ? "—" : all.win_rate.toFixed(0) + "%") + ' win · <span class="' + cls(all.pnl_sol) + '">' + sol(all.pnl_sol, true) + "</span></p>";
+    var rs = t.exit_reasons || {}, rk = Object.keys(rs).sort(function (a, b) { return rs[b] - rs[a]; });
+    if (rk.length) h += '<p class="lab-note muted">Champion exits: ' + rk.map(function (k) { return esc(reason(k)) + " " + rs[k]; }).join(" · ") + "</p>";
+    h += '<div class="lab-sub">' +
+      '<button type="button" data-labsub="' + esc(t.trader) + ':open" class="' + (view === "open" ? "on" : "") + '">Open (' + (t.open || []).length + ")</button>" +
+      '<button type="button" data-labsub="' + esc(t.trader) + ':closed" class="' + (view === "closed" ? "on" : "") + '">Recent closed</button></div>';
+    if (view === "open") {
+      if (!(t.open || []).length) h += '<p class="muted lab-empty">No open paper trades.</p>';
+      else {
+        h += '<table class="lab-tbl"><thead><tr><th>Coin</th><th>Variant</th><th>Entry MC</th><th>Move</th><th>Held</th></tr></thead><tbody>';
+        t.open.forEach(function (o) {
+          h += "<tr><td>" + coin(o.mint, o.symbol) + "</td><td>" + esc(o.role) + " #" + esc(o.pid) + "</td><td>" + usd(o.entry_mc) + "</td>" +
+            '<td class="' + cls(o.move_pct) + '">' + (o.suspect ? "⚠ " : "") + pct(o.move_pct, true) + "</td><td>" + dur(o.age_s) + "</td></tr>";
+        });
+        h += "</tbody></table>";
+      }
+    } else {
+      if (!(t.recent || []).length) h += '<p class="muted lab-empty">No closed trades yet.</p>';
+      else {
+        h += '<table class="lab-tbl"><thead><tr><th>Coin</th><th>Variant</th><th>PnL</th><th>Exit</th><th>When</th></tr></thead><tbody>';
+        t.recent.forEach(function (c) {
+          h += "<tr><td>" + coin(c.mint, c.symbol) + '</td><td>' + esc(c.role) + " #" + esc(c.pid) + '</td><td class="' + cls(c.pnl) + '">' +
+            sol(c.pnl, true) + '<small> ' + pct(c.pnl_pct, true) + "</small></td><td>" + esc(reason(c.reason)) + "</td><td>" + ago(c.exit_ts) + "</td></tr>";
+        });
+        h += "</tbody></table>";
+      }
+    }
+    return h + "</section>";
+  }
+
+  function render() {
+    var root = document.getElementById("labRoot");
+    if (!root) return;
+    var h = '<div class="lab-top"><h1>🧪 Lab</h1><span class="lab-pill">paper only</span></div>' +
+      '<p class="muted lab-intro">Quality, Alert momentum and Scalper traders with their champion and challenger settings, ' +
+      "1 SOL each · 0.1 SOL per entry · 1% fee + 3% slippage per side. Separate from your agent.</p>";
+    if (!data && err) { root.innerHTML = h + '<p class="muted">Lab unavailable: ' + esc(err) + "</p>"; return; }
+    if (!data) { root.innerHTML = h + '<p class="muted">Loading…</p>'; return; }
+    if (data.enabled === false) { root.innerHTML = h + '<p class="muted">The lab is turned off on this desk (LAB_IN_DESK=0).</p>'; return; }
+    var s = data.status || {};
+    h += '<p class="muted lab-status">' + (s.last_tick ? "Updated " + ago(s.last_tick) : "Starting…") + " · " + (s.candidates || 0) + " coins scanned" +
+      (s.error ? ' · <span class="down">error: ' + esc(s.error) + "</span>" : "") + "</p>";
+    (data.traders || []).forEach(function (t) { h += traderCard(t); });
+    root.innerHTML = h;
+  }
+
+  function load() {
+    var api = DD().api;
+    if (!api) return;
+    api("/api/lab").then(function (d) { data = d; err = null; render(); }).catch(function (e) { err = e.message || "error"; render(); });
+  }
+  function onLab() { return location.hash.replace(/^#/, "") === "lab"; }
+  function startTimer() {
+    if (timer) return;
+    timer = setInterval(function () { if (onLab() && !document.hidden) load(); }, REFRESH_MS);
+  }
+  window.addEventListener("hashchange", function () { if (onLab()) { render(); load(); startTimer(); } });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && onLab()) load(); });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-labsub]");
+    if (!b) return;
+    var p = b.dataset.labsub.split(":");
+    sub[p[0]] = p[1];
+    render();
+  });
+  if (onLab()) { load(); startTimer(); }
+})();

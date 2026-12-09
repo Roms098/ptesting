@@ -31,6 +31,7 @@
         <button type="button" class="navlink" data-go="trade">Trade</button>
         <button type="button" class="navlink" data-go="agent">Agent</button>
         <button type="button" class="navlink" data-go="portfolio">Portfolio</button>
+        <button type="button" class="navlink" data-go="lab">🧪 Lab</button>
         <button type="button" class="navlink" data-go="chat">Chat <span id="badgeDesk" class="badge" hidden>0</span></button>
       </nav>
       <form class="searchbar" id="searchForm" role="search">
@@ -372,6 +373,9 @@
         </div>
       </section>
 
+      <section id="view-lab" class="view" aria-label="Lab">
+        <div class="lab-wrap" id="labRoot"><p class="muted">Loading the lab…</p></div>
+      </section>
       <section id="view-chat" class="view" aria-label="Chat">
         <div class="chat-wrap">
           <div class="chat-card">
@@ -418,6 +422,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 0 8 8h-8V4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13.2 3.4V11H21" fill="none" stroke="currentColor" stroke-width="2"/></svg>
         Portfolio
       </button>
+      <button type="button" class="navbtn" data-go="lab">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4A2 2 0 0 0 19 18l-5-9V3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M7.5 15h9" stroke="currentColor" stroke-width="2"/></svg>
+        🧪 Lab
+      </button>
       <button type="button" class="navbtn" data-go="chat">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14v9H8l-3 3V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
         Chat
@@ -439,5 +447,6 @@
   <script src="real.js" defer></script>
   <script src="smart.js" defer></script>
   <script src="leaders.js" defer></script>
+  <script src="lab.js" defer></script>
 </body>
 </html>

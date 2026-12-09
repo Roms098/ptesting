@@ -71,10 +71,20 @@ leaders = Leaders(store, feed, smart, alerts, coin)
 smart.leaders = leaders
 realmod.FEED = feed
 
+# 🧪 Lab inside the desk: background PAPER-only lab traders on their own DB (data/lab.db). Never trades, never
+# touches agent settings. LAB_IN_DESK=0 turns it off.
+from . import lablive  # noqa: E402
+lab_live = lablive.LabLive(feed, smart, alerts, heat_since=HEAT_SINCE)
+
 
 # --------------------------------------------------------------- lifespan
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if lablive.enabled():
+        try:
+            lab_live.start()
+        except Exception:  # noqa: BLE001
+            log.exception("lab module failed to start")
     feed.start()
     engine.start()
     chat.start()
@@ -114,6 +124,7 @@ async def lifespan(app: FastAPI):
     else:
         log.warning("Bot polling OFF (needs TELEGRAM_BOT_TOKEN + RUN_BOT=1 + ALLOWED_TELEGRAM_IDS). Auth: %s", auth.auth_mode())
     yield
+    await lab_live.stop()
     await engine.stop()
     await chat.stop()
     await rugrisk_svc.stop()
@@ -127,6 +138,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="DualDesk Paper", lifespan=lifespan)
+@app.get("/api/lab")
+async def lab_view(cu=Depends(current_user)):
+    """Read-only view of the in-desk lab for the 🧪 Lab tab."""
+    if not lablive.enabled():
+        return {"paper_only": True, "enabled": False, "traders": []}
+    return await asyncio.to_thread(lab_live.view)
+
 
 
 # ------------------------------------------------------------------- API

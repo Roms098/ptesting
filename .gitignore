@@ -27,3 +27,6 @@ feed.json
 craft.json
 build-activity.log
 reference/security-check.png
+
+# 🧪 Lab tab seed: snapshot export of the box lab history (public mints/symbols only)
+!app/lab_seed.db

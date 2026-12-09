@@ -1,0 +1,698 @@
+"""Paper trader lab engine, ported unchanged from /workspace/desk-lab/lab/traders.py (PAPER only, stdlib only).
+
+Portable: feed `Engine.tick(now, candidates)` with candidate dicts built by `make_candidate()` from the desk's
+public token dicts (same keys as feeds.public_token) plus an optional alert row (same shape as /api/alerts/feed rows).
+Persistence goes through `Store(sqlite3.Connection)`; swap it for the desk's DB layer when porting.
+
+Three traders, each with a champion param set and (when due) a shadow challenger:
+  quality  - strict filters, TP/SL ladder
+  momentum - alert driven (Early/Heaters/Smart) with traction filters, trailing exit
+  scalper  - fast momentum on young coins, small TP, tight SL, short max hold
+"""
+from __future__ import annotations
+
+import copy
+import json
+import math
+import random
+import sqlite3
+import time
+from collections import deque
+
+START_SOL = 1.0
+SIZE_SOL = 0.1
+MAX_OPEN = 4
+FEE = 0.01          # per side
+SLIP = 0.03         # per side
+MUTATE_EVERY = 10   # champion closed trades between challengers
+PROMOTE_MIN_TRADES = 10
+CHALLENGER_MAX_LIFE_S = 6 * 3600
+STALE_CLOSE_S = 300
+REENTRY_COOLDOWN_S = 300
+HIST_KEEP_S = 1200
+
+# ---------------------------------------------------------------- param specs: name -> (default, lo, hi, step)
+SPECS = {
+    "quality": {
+        "mc_min": (10000, 6000, 25000, 2000), "mc_max": (80000, 40000, 150000, 10000),
+        "liq_min": (8000, 4000, 20000, 2000), "holders_min": (50, 20, 150, 10),
+        "buy_ratio_min": (0.60, 0.50, 0.75, 0.025), "top10_max": (35, 20, 50, 5),
+        "age_min_m": (10, 3, 30, 2), "age_max_m": (360, 120, 720, 60),
+        "min_tx_m5": (15, 5, 60, 5), "chg_m5_min": (-5, -15, 10, 2.5),
+        "sl_pct": (25, 12, 40, 3), "tp1_pct": (50, 25, 100, 5), "tp1_frac": (0.5, 0.25, 0.75, 0.25),
+        "tp2_pct": (100, 60, 300, 20), "max_hold_m": (180, 60, 360, 30),
+    },
+    "momentum": {
+        "alert_max_age_s": (600, 120, 1800, 120), "vol_m5_min": (3000, 500, 15000, 500),
+        "buys_m5_min": (15, 5, 80, 5), "buy_ratio_min": (0.55, 0.50, 0.75, 0.025),
+        "rise_min_pct": (1.0, 0.0, 10, 1.0), "mc_min": (8000, 5000, 30000, 1000), "mc_max": (150000, 50000, 400000, 25000),
+        "max_alert_mult": (1.5, 1.1, 3.0, 0.1), "trail_activate": (20, 8, 60, 4), "trail_pct": (20, 8, 40, 3),
+        "sl_pct": (25, 12, 40, 3), "flat_exit_m": (20, 8, 60, 4), "max_hold_m": (90, 30, 240, 15),
+    },
+    "scalper": {
+        "age_min_m": (1, 0.5, 5, 0.5), "age_max_m": (30, 10, 90, 5), "mc_min": (6000, 3000, 20000, 1000),
+        "mc_max": (60000, 25000, 150000, 5000), "liq_min": (4000, 2000, 10000, 1000), "vol_m5_min": (2000, 500, 10000, 500),
+        "buy_ratio_min": (0.62, 0.52, 0.78, 0.02), "min_tx_m5": (20, 8, 80, 4), "chg_m5_min": (8, 0, 30, 2),
+        "tp_pct": (30, 25, 40, 2.5), "sl_pct": (15, 8, 22, 1.5), "max_hold_m": (10, 4, 20, 1),
+    },
+}
+LABELS = {"quality": "Quality", "momentum": "Alert momentum", "scalper": "Scalper"}
+ORDER = ("quality", "momentum", "scalper")
+
+
+def default_params(trader: str) -> dict:
+    return {k: v[0] for k, v in SPECS[trader].items()}
+
+
+def _clip(trader, k, v, p=None):
+    lo, hi, step = _spec(trader, k, p)
+    v = min(hi, max(lo, v))
+    return int(round(v)) if isinstance(step, int) and float(step).is_integer() and isinstance(lo, int) else round(v, 4)
+
+
+def _valid(trader, p) -> bool:
+    if "mc_min" in p and p["mc_min"] >= p["mc_max"]:
+        return False
+    if "age_min_m" in p and p["age_min_m"] >= p["age_max_m"]:
+        return False
+    if trader == "quality" and p["tp1_pct"] >= p["tp2_pct"]:
+        return False
+    return True
+
+
+OPTIONAL = {   # optional entry caps: name -> (lo, hi, step)
+    "chg_m5_max": (40, 300, 20), "buy_ratio_max": (0.80, 0.95, 0.025)}
+BORROWED_EXITS = {   # exit params of a borrowed style (ranges from that style's SPECS): name -> (lo, hi, step)
+    "scalper": {"tp_pct": (25, 40, 2.5), "sl_pct": (8, 22, 1.5), "max_hold_m": (4, 20, 1)}}
+
+
+def borrowed(trader, p):
+    st = p.get("exit_style")
+    return BORROWED_EXITS.get(st, {}) if st and st != trader else {}
+
+
+def _spec(trader, k, p=None):
+    if p is not None and k in borrowed(trader, p):
+        return borrowed(trader, p)[k]
+    if k in SPECS[trader]:
+        return SPECS[trader][k][1:]
+    if k in OPTIONAL:
+        return OPTIONAL[k]
+    for d in BORROWED_EXITS.values():
+        if k in d:
+            return d[k]
+    raise KeyError(k)
+
+
+def mutate(trader: str, params: dict, rng: random.Random, tried: set | None = None) -> tuple[dict, dict]:
+    """Change 1-2 params by 1-2 steps inside bounds. Returns (new_params, {name: [old, new]})."""
+    tried = tried or set()
+    for _ in range(40):
+        p = dict(params)
+        names = rng.sample(sorted([k for k in SPECS[trader] if not (k in borrowed(trader, params) or (borrowed(trader, params) and k in ("sl_pct", "max_hold_m", "tp1_pct", "tp2_pct", "tp1_frac", "trail_pct", "trail_activate", "flat_exit_m")))]
+                                  + [k for k in OPTIONAL if k in params] + list(borrowed(trader, params))), rng.choice((1, 2)))
+        ch = {}
+        for k in names:
+            lo, hi, step = _spec(trader, k, p)
+            nv = _clip(trader, k, p[k] + rng.choice((-1, 1)) * rng.choice((1, 1, 2)) * step, p)
+            if nv != p[k]:
+                ch[k] = [p[k], nv]
+                p[k] = nv
+        if ch and _valid(trader, p) and pkey(p) not in tried:
+            return p, ch
+    return dict(params), {}
+
+
+def pkey(p: dict) -> str:
+    return json.dumps(p, sort_keys=True)
+
+
+# ---------------------------------------------------------------- candidates
+def _f(v):
+    try:
+        if v is None:
+            return None
+        v = float(v)
+        return v if math.isfinite(v) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list | None = None) -> dict | None:
+    """Normalize a desk token dict (+ optional alerts-feed row) into the fields the traders use."""
+    price, mc = _f(tok.get("price_usd")), _f(tok.get("mc_usd"))
+    if not tok.get("mint") or not price or price <= 0 or not mc or mc <= 0 or tok.get("source") == "sample":
+        return None
+    b, s = _f(tok.get("buys_m5")), _f(tok.get("sells_m5"))
+    tx = (b or 0) + (s or 0)
+    created = _f(tok.get("created_ms"))
+    kinds, a_age, a_mult, rug, dropped = [], None, None, False, False
+    if alert:
+        for k, ts in (("early", alert.get("early_ts")), (alert.get("reg_src"), alert.get("reg_ts"))):
+            if k and ts and k not in kinds:
+                kinds.append(k)
+        last = max([x for x in (alert.get("early_ts"), alert.get("reg_ts"), alert.get("first_ts")) if x] or [0])
+        a_age = (now - last) if last else None
+        if alert.get("alert_mc"):
+            a_mult = mc / alert["alert_mc"]
+        rug = bool(alert.get("rug"))
+        dropped = alert.get("state") == "dropped"
+    if tok.get("smart") or tok.get("smart_n"):
+        if "smart" not in kinds:
+            kinds.append("smart")
+        a_age = a_age if a_age is not None else 0
+    heat = tok.get("heat") or {}
+    return {
+        "mint": tok["mint"], "symbol": tok.get("symbol") or "?", "price": price, "mc": mc, "liq": _f(tok.get("liq_usd")),
+        "holders": _f(tok.get("holders")), "top10": _f(tok.get("top10")), "dev_pct": _f(tok.get("dev_pct")),
+        "age_s": (now - created / 1000.0) if created else None, "vol_m5": _f(tok.get("vol_m5")),
+        "buys_m5": b, "sells_m5": s, "tx_m5": tx or _f(tok.get("tx_m5")),
+        "buy_ratio": (b / tx) if tx and b is not None else None, "chg_m5": _f(tok.get("chg_m5")),
+        "heat": _f(heat.get("score")) if isinstance(heat, dict) else None,
+        "alert_kinds": kinds, "alert_age_s": a_age, "alert_mult": a_mult, "rug": rug, "dropped": dropped,
+        "tags": tags or [],
+    }
+
+
+# ---------------------------------------------------------------- entry filters
+def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
+    """(ok, reason-if-not). Unknown holders/top10 pass (desk only enriches a few coins) and is flagged in trade meta."""
+    if c["rug"] or c["dropped"]:
+        return False, "rug/dropped"
+    if c["dev_pct"] is not None and c["dev_pct"] > 15:
+        return False, "dev"
+    br = c["buy_ratio"]
+    # optional caps (only present in sets that asked for them): don't chase vertical pumps / fake 95%+ buy share
+    if p.get("chg_m5_max") is not None and c["chg_m5"] is not None and c["chg_m5"] > p["chg_m5_max"]:
+        return False, "pumped too hard"
+    if p.get("buy_ratio_max") is not None and br is not None and br > p["buy_ratio_max"]:
+        return False, "buy share too one-sided"
+    age_m = c["age_s"] / 60 if c["age_s"] is not None else None
+    if trader == "quality":
+        if age_m is None or not (p["age_min_m"] <= age_m <= p["age_max_m"]):
+            return False, "age"
+        if not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
+            return False, "mc"
+        if c["liq"] is None or c["liq"] < p["liq_min"]:
+            return False, "liq"
+        if c["holders"] is not None and c["holders"] < p["holders_min"]:
+            return False, "holders"
+        if c["top10"] is not None and c["top10"] > p["top10_max"]:
+            return False, "top10"
+        if br is None or br < p["buy_ratio_min"] or (c["tx_m5"] or 0) < p["min_tx_m5"]:
+            return False, "buys"
+        if c["chg_m5"] is not None and c["chg_m5"] < p["chg_m5_min"]:
+            return False, "falling"
+        return True, ""
+    if trader == "momentum":
+        if not c["alert_kinds"] or c["alert_age_s"] is None or c["alert_age_s"] > p["alert_max_age_s"]:
+            return False, "no fresh alert"
+        if not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
+            return False, "mc"
+        if c["alert_mult"] is not None and c["alert_mult"] > p["max_alert_mult"]:
+            return False, "chasing"
+        if (c["vol_m5"] or 0) < p["vol_m5_min"] or (c["buys_m5"] or 0) < p["buys_m5_min"]:
+            return False, "traction"
+        if br is None or br < p["buy_ratio_min"]:
+            return False, "buy ratio"
+        rise = c.get("ret60")
+        if (rise if rise is not None else (c["chg_m5"] or 0)) < p["rise_min_pct"]:
+            return False, "not rising"
+        return True, ""
+    if trader == "scalper":
+        if age_m is None or not (p["age_min_m"] <= age_m <= p["age_max_m"]):
+            return False, "age"
+        if not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
+            return False, "mc"
+        if c["liq"] is not None and c["liq"] < p["liq_min"]:
+            return False, "liq"
+        if (c["vol_m5"] or 0) < p["vol_m5_min"] or (c["tx_m5"] or 0) < p["min_tx_m5"]:
+            return False, "traction"
+        if br is None or br < p["buy_ratio_min"]:
+            return False, "buy ratio"
+        if c["chg_m5"] is None or c["chg_m5"] < p["chg_m5_min"]:
+            return False, "no momentum"
+        r60 = c.get("ret60")
+        if r60 is not None and r60 < 0:
+            return False, "turning down"
+        return True, ""
+    return False, "?"
+
+
+def entry_score(trader: str, c: dict) -> float:
+    if trader == "scalper":
+        return c["chg_m5"] or 0
+    return (c["vol_m5"] or 0)
+
+
+# ---------------------------------------------------------------- exits
+def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) -> list[tuple[float, str]]:
+    """List of (fraction of ORIGINAL position to sell now, reason). 1.0-ish remaining handled by engine (clamped)."""
+    if c is None:
+        return []
+    gain = (c["price"] / pos["entry_mark"] - 1) * 100
+    held_m = (now - pos["entry_ts"]) / 60
+    st = pos["state"]
+    if c["rug"] or c["dropped"]:
+        return [(1.0, "rug/dropped")]
+    trader = p.get("exit_style", trader)      # a param set may borrow another style's exits (e.g. scalper exits)
+    if trader == "quality":
+        sl = -p["sl_pct"] if not st.get("tp1") else 0.0     # breakeven stop after first TP
+        if gain <= sl:
+            return [(1.0, "sl" if not st.get("tp1") else "be-stop")]
+        if gain >= p["tp2_pct"]:
+            return [(1.0, "tp2")]
+        if gain >= p["tp1_pct"] and not st.get("tp1"):
+            st["tp1"] = True
+            return [(p["tp1_frac"], "tp1")]
+        if held_m >= p["max_hold_m"]:
+            return [(1.0, "time")]
+    elif trader == "momentum":
+        peak_gain = (st.get("peak", pos["entry_mark"]) / pos["entry_mark"] - 1) * 100
+        if gain <= -p["sl_pct"]:
+            return [(1.0, "sl")]
+        if peak_gain >= p["trail_activate"]:
+            st["trail"] = True
+        if st.get("trail") and c["price"] <= st["peak"] * (1 - p["trail_pct"] / 100):
+            return [(1.0, "trail")]
+        if not st.get("trail") and held_m >= p["flat_exit_m"] and gain < 5:
+            return [(1.0, "flat")]
+        if held_m >= p["max_hold_m"]:
+            return [(1.0, "time")]
+    elif trader == "scalper":
+        if gain <= -p["sl_pct"]:
+            return [(1.0, "sl")]
+        if gain >= p["tp_pct"]:
+            return [(1.0, "tp")]
+        if held_m >= p["max_hold_m"]:
+            return [(1.0, "time")]
+    return []
+
+
+# ---------------------------------------------------------------- stats
+def stats(trades: list[dict]) -> dict:
+    """trades: dicts with pnl, hold_s, exit_ts (any order)."""
+    ts = sorted(trades, key=lambda t: t["exit_ts"])
+    n = len(ts)
+    out = {"trades": n, "wins": 0, "win_rate": None, "avg_win": None, "avg_loss": None, "pnl_sol": 0.0,
+           "profit_factor": None, "max_drawdown": 0.0, "avg_hold_s": None, "best": None, "worst": None}
+    if not n:
+        return out
+    wins = [t["pnl"] for t in ts if t["pnl"] > 0]
+    losses = [t["pnl"] for t in ts if t["pnl"] <= 0]
+    out["wins"] = len(wins)
+    out["win_rate"] = round(len(wins) / n * 100, 1)
+    out["avg_win"] = round(sum(wins) / len(wins), 5) if wins else None
+    out["avg_loss"] = round(sum(losses) / len(losses), 5) if losses else None
+    out["pnl_sol"] = round(sum(t["pnl"] for t in ts), 5)
+    gl = -sum(losses)
+    out["profit_factor"] = round(sum(wins) / gl, 2) if gl > 0 else (None if not wins else 999.0)
+    eq = peak = dd = 0.0
+    for t in ts:
+        eq += t["pnl"]
+        peak = max(peak, eq)
+        dd = max(dd, peak - eq)
+    out["max_drawdown"] = round(dd, 5)
+    out["avg_hold_s"] = round(sum(t["hold_s"] for t in ts) / n)
+    out["best"] = round(max(t["pnl"] for t in ts), 5)
+    out["worst"] = round(min(t["pnl"] for t in ts), 5)
+    return out
+
+
+# ---------------------------------------------------------------- storage
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS param_sets(pid INTEGER PRIMARY KEY AUTOINCREMENT, trader TEXT, params TEXT, role TEXT,
+  parent_pid INTEGER, created_ts REAL, closed_ts REAL, status TEXT, changes TEXT, balance REAL, entries INTEGER,
+  marker INTEGER DEFAULT 0, note TEXT);
+CREATE TABLE IF NOT EXISTS positions(id INTEGER PRIMARY KEY AUTOINCREMENT, pid INTEGER, mint TEXT, symbol TEXT,
+  entry_ts REAL, entry_mark REAL, entry_mc REAL, tokens REAL, cost REAL, realized REAL, state TEXT, last_seen REAL, last_price REAL, last_mc REAL);
+CREATE TABLE IF NOT EXISTS trades(id INTEGER PRIMARY KEY AUTOINCREMENT, pid INTEGER, trader TEXT, role TEXT, mint TEXT, symbol TEXT,
+  entry_ts REAL, exit_ts REAL, entry_mc REAL, exit_mc REAL, cost REAL, proceeds REAL, pnl REAL, pnl_pct REAL,
+  hold_s REAL, reason TEXT, meta TEXT);
+CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, trader TEXT, pid INTEGER, msg TEXT);
+CREATE INDEX IF NOT EXISTS ix_trades_pid ON trades(pid);
+"""
+
+
+class Store:
+    def __init__(self, conn: sqlite3.Connection):
+        self.db = conn
+        conn.row_factory = sqlite3.Row
+        conn.executescript(SCHEMA)
+        conn.commit()
+
+    def q(self, sql, *a):
+        return [dict(r) for r in self.db.execute(sql, a).fetchall()]
+
+    def x(self, sql, *a):
+        cur = self.db.execute(sql, a)
+        self.db.commit()
+        return cur.lastrowid
+
+    def event(self, now, trader, pid, msg):
+        self.x("INSERT INTO events(ts,trader,pid,msg) VALUES(?,?,?,?)", now, trader, pid, msg)
+
+
+class Variant:
+    """One param set with its own 1 SOL paper account."""
+
+    def __init__(self, row: dict):
+        self.pid = row["pid"]
+        self.trader = row["trader"]
+        self.params = json.loads(row["params"])
+        self.role = row["role"]
+        self.balance = row["balance"]
+        self.entries = bool(row["entries"])
+        self.marker = row["marker"] or 0
+        self.created_ts = row["created_ts"]
+        self.positions: dict[str, dict] = {}   # mint -> pos
+        self.losers: set[str] = set()
+        self.last_exit: dict[str, float] = {}
+        self.n_closed = 0
+
+
+class Engine:
+    def __init__(self, store: Store, rng: random.Random | None = None, mutate_every: int = MUTATE_EVERY,
+                 lookup=None, log=None):
+        self.store, self.rng = store, rng or random.Random()
+        self.mutate_every = mutate_every
+        self.lookup = lookup            # optional fn(mint)->candidate for held coins missing from the feed
+        self.log = log or (lambda m: None)
+        self.hist: dict[str, deque] = {}
+        self.v: dict[int, Variant] = {}
+        self._load()
+
+    # -- persistence
+    def _load(self):
+        for r in self.store.q("SELECT * FROM param_sets WHERE status IN ('active','retiring')"):
+            self.v[r["pid"]] = Variant(r)
+        for t in ORDER:
+            if not any(x.trader == t and x.role == "champion" for x in self.v.values()):
+                self._new_variant(t, default_params(t), "champion", None, {}, time.time())
+        for v in self.v.values():
+            for r in self.store.q("SELECT * FROM positions WHERE pid=?", v.pid):
+                r["state"] = json.loads(r["state"])
+                r["tokens0"] = r["state"].get("tokens0", r["tokens"])
+                r["role"] = r["state"].get("role", "champion" if v.role not in ("champion", "challenger") else v.role)
+                v.positions[r["mint"]] = r
+            for r in self.store.q("SELECT mint,pnl,exit_ts FROM trades WHERE pid=?", v.pid):
+                v.n_closed += 1
+                v.last_exit[r["mint"]] = r["exit_ts"]
+                if r["pnl"] < 0:
+                    v.losers.add(r["mint"])
+
+    def _new_variant(self, trader, params, role, parent, changes, now, marker=0):
+        pid = self.store.x("INSERT INTO param_sets(trader,params,role,parent_pid,created_ts,status,changes,balance,entries,marker)"
+                           " VALUES(?,?,?,?,?,'active',?,?,1,?)", trader, pkey(params), role, parent, now,
+                           json.dumps(changes), START_SOL, marker)
+        v = Variant(self.store.q("SELECT * FROM param_sets WHERE pid=?", pid)[0])
+        self.v[pid] = v
+        return v
+
+    def variants(self, trader=None, role=None):
+        return [v for v in self.v.values() if (trader is None or v.trader == trader) and (role is None or v.role == role)]
+
+    def champion(self, trader):
+        return self.variants(trader, "champion")[0]
+
+    def challenger(self, trader):
+        x = self.variants(trader, "challenger")
+        return x[0] if x else None
+
+    def _set(self, v: Variant, **kw):
+        for k, val in kw.items():
+            setattr(v, k, val)
+        cols = {"role": "role", "entries": "entries", "marker": "marker", "balance": "balance"}
+        for k, col in cols.items():
+            if k in kw:
+                self.store.x(f"UPDATE param_sets SET {col}=? WHERE pid=?", int(kw[k]) if k == "entries" else kw[k], v.pid)
+
+    # -- main step
+    def tick(self, now: float, cands: dict[str, dict]):
+        self._hist(now, cands)
+        for v in list(self.v.values()):
+            self._exits(v, now, cands)
+        for v in list(self.v.values()):
+            if v.entries:
+                self._entries(v, now, cands)
+        for v in list(self.v.values()):
+            if v.role in ("retired", "rejected", "reset") and not v.positions:
+                self.store.x("UPDATE param_sets SET status='closed', closed_ts=? WHERE pid=? AND status!='closed'", now, v.pid)
+                self.v.pop(v.pid, None)
+        for t in ORDER:
+            self._evolve(t, now)
+
+    def _hist(self, now, cands):
+        for m, c in cands.items():
+            h = self.hist.setdefault(m, deque())
+            if not h or h[-1][1] != c["price"] or now - h[-1][0] > 30:
+                h.append((now, c["price"]))
+            while h and now - h[0][0] > HIST_KEEP_S:
+                h.popleft()
+            h60 = None
+            for ts, px in h:                # newest sample at least 45s old
+                if now - ts >= 45:
+                    h60 = px
+            c["ret60"] = (c["price"] / h60 - 1) * 100 if h60 else None
+        for m in [m for m, h in self.hist.items() if not h or now - h[-1][0] > HIST_KEEP_S]:
+            self.hist.pop(m, None)
+
+    def _exits(self, v: Variant, now, cands):
+        for mint, pos in list(v.positions.items()):
+            c = cands.get(mint)
+            if c is None and self.lookup and now - pos.get("_lk", 0) > 20:
+                pos["_lk"] = now
+                try:
+                    c = self.lookup(mint)
+                except Exception:
+                    c = None
+                if c:
+                    c.setdefault("ret60", None)
+            if c is not None:
+                pos["last_seen"], pos["last_price"], pos["last_mc"] = now, c["price"], c["mc"]
+                pos["state"]["peak"] = max(pos["state"].get("peak", pos["entry_mark"]), c["price"])
+                self.store.x("UPDATE positions SET last_seen=?,last_price=?,last_mc=?,state=? WHERE id=?",
+                             now, c["price"], c["mc"], json.dumps(pos["state"]), pos["id"])
+            acts = exit_actions(v.trader, v.params, pos, c, now)
+            if c is None and now - (pos.get("last_seen") or pos["entry_ts"]) > STALE_CLOSE_S:
+                acts = [(1.0, "stale")]
+            for frac, reason in acts:
+                px = c["price"] if c else pos["last_price"]
+                mc = c["mc"] if c else pos["last_mc"]
+                self._sell(v, pos, frac, px, mc, now, reason)
+                if mint not in v.positions:
+                    break
+
+    def _sell(self, v, pos, frac, px, mc, now, reason):
+        remaining = pos["tokens"]
+        sell_tokens = remaining if frac >= 0.999 else min(remaining, pos["tokens0"] * frac)
+        if remaining - sell_tokens < pos["tokens0"] * 0.02:
+            sell_tokens = remaining
+        proceeds = sell_tokens * px * (1 - SLIP) * (1 - FEE)
+        pos["tokens"] -= sell_tokens
+        pos["realized"] += proceeds
+        self._set(v, balance=v.balance + proceeds)
+        if pos["tokens"] > 1e-12:
+            self.store.x("UPDATE positions SET tokens=?, realized=? WHERE id=?", pos["tokens"], pos["realized"], pos["id"])
+            self.store.event(now, v.trader, v.pid, f"PARTIAL {pos['symbol']} {reason} {frac:.0%}")
+            return
+        pnl = pos["realized"] - pos["cost"]
+        role = v.role if v.role in ("champion", "challenger") else pos.get("role", "champion")
+        self.store.x("INSERT INTO trades(pid,trader,role,mint,symbol,entry_ts,exit_ts,entry_mc,exit_mc,cost,proceeds,pnl,pnl_pct,hold_s,reason,meta)"
+                     " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v.pid, v.trader, role, pos["mint"], pos["symbol"],
+                     pos["entry_ts"], now, pos["entry_mc"], mc, pos["cost"], pos["realized"], pnl, pnl / pos["cost"] * 100,
+                     now - pos["entry_ts"], reason, json.dumps(pos["state"].get("meta", {})))
+        self.store.x("DELETE FROM positions WHERE id=?", pos["id"])
+        v.positions.pop(pos["mint"], None)
+        v.n_closed += 1
+        v.last_exit[pos["mint"]] = now
+        if pnl < 0:
+            v.losers.add(pos["mint"])
+        self.store.event(now, v.trader, v.pid, f"CLOSE {pos['symbol']} {reason} pnl {pnl:+.4f} SOL ({pnl / pos['cost'] * 100:+.1f}%)")
+        self.log(f"[{v.trader}#{v.pid}] CLOSE {pos['symbol']} {reason} {pnl:+.4f} SOL")
+
+    def _entries(self, v: Variant, now, cands):
+        if len(v.positions) >= MAX_OPEN or v.balance < SIZE_SOL:
+            return
+        ok = []
+        for m, c in cands.items():
+            if m in v.positions or m in v.losers or now - v.last_exit.get(m, 0) < REENTRY_COOLDOWN_S:
+                continue
+            good, _ = entry_check(v.trader, v.params, c)
+            if good:
+                ok.append(c)
+        ok.sort(key=lambda c: -entry_score(v.trader, c))
+        for c in ok:
+            if len(v.positions) >= MAX_OPEN or v.balance < SIZE_SOL:
+                break
+            self._buy(v, c, now)
+
+    def _buy(self, v, c, now):
+        mark = c["price"]
+        px = mark * (1 + SLIP)
+        tokens = SIZE_SOL * (1 - FEE) / px
+        meta = {"mc": round(c["mc"]), "liq": c["liq"], "holders": c["holders"], "top10": c["top10"],
+                "known_holders": c["holders"] is not None, "buy_ratio": c["buy_ratio"] and round(c["buy_ratio"], 3),
+                "vol_m5": c["vol_m5"], "chg_m5": c["chg_m5"], "alerts": c["alert_kinds"],
+                "age_m": c["age_s"] and round(c["age_s"] / 60, 1), "tags": c["tags"]}
+        pos = {"pid": v.pid, "mint": c["mint"], "symbol": c["symbol"], "entry_ts": now, "entry_mark": mark,
+               "entry_mc": c["mc"], "tokens": tokens, "tokens0": tokens, "cost": SIZE_SOL, "realized": 0.0,
+               "state": {"peak": mark, "meta": meta, "tokens0": tokens, "role": v.role}, "last_seen": now, "last_price": mark, "last_mc": c["mc"], "role": v.role}
+        pos["id"] = self.store.x("INSERT INTO positions(pid,mint,symbol,entry_ts,entry_mark,entry_mc,tokens,cost,realized,state,last_seen,last_price,last_mc)"
+                                 " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", v.pid, c["mint"], c["symbol"], now, mark, c["mc"],
+                                 tokens, SIZE_SOL, 0.0, json.dumps(pos["state"]), now, mark, c["mc"])
+        v.positions[c["mint"]] = pos
+        self._set(v, balance=v.balance - SIZE_SOL)
+        self.store.event(now, v.trader, v.pid, f"OPEN {c['symbol']} mc ${c['mc']:,.0f}")
+        self.log(f"[{v.trader}#{v.pid}] OPEN {c['symbol']} mc ${c['mc']:,.0f}")
+
+    # -- bad streak reset
+    def _window(self, pid, n=None):
+        return list(reversed(self.store.q("SELECT pnl,hold_s,exit_ts FROM trades WHERE pid=? ORDER BY exit_ts DESC, id DESC LIMIT ?",
+                                          pid, n or BAD_STREAK_N)))
+
+    def _best_set(self, trader):
+        """Best-performing param set anywhere in the lab (>= BEST_MIN_TRADES trades, pnl > 0); same trader if possible."""
+        rows = []
+        for r in self.store.q("SELECT pid,trader,params FROM param_sets"):
+            s = stats(self.store.q("SELECT pnl,hold_s,exit_ts FROM trades WHERE pid=?", r["pid"]))
+            if s["trades"] >= BEST_MIN_TRADES and s["pnl_sol"] > 0:
+                rows.append(((r["trader"] == trader), s["win_rate"] or 0, s["pnl_sol"], r))
+        if not rows:
+            return None, None
+        best = max(rows, key=lambda x: (x[1], x[2], x[0]))[3]
+        return best["pid"], json.loads(best["params"])
+
+    def _streak_reset(self, trader, now) -> bool:
+        champ = self.champion(trader)
+        w = self._window(champ.pid)
+        if len(w) < BAD_STREAK_N:
+            return False
+        ws = stats(w)
+        if ws["win_rate"] >= BAD_STREAK_WR:
+            return False
+        tag = f"reset: {BAD_STREAK_N} trades {ws['win_rate']:g}% WR"
+        ch = self.challenger(trader)
+        if ch and ch.n_closed >= 3:
+            cw = self._window(ch.pid)
+            cs = stats(cw)
+            if (cs["win_rate"] or 0) > ws["win_rate"] and cs["pnl_sol"] >= ws["pnl_sol"]:
+                self._promote(trader, champ, ch, now, ws, cs, note=tag)
+                self.store.event(now, trader, ch.pid, f"{tag} -> promoted challenger #{ch.pid} (WR {cs['win_rate']}%, pnl {cs['pnl_sol']})")
+                self.log(f"[{trader}] {tag} -> promoted challenger #{ch.pid}")
+                return True
+        best_pid, best = self._best_set(trader)
+        use_best = best if (best_pid is not None and best_pid != champ.pid) else None
+        tried = self._tried(trader) | {pkey(champ.params)}
+        newp, changes = reset_params(trader, champ.params, self.rng, use_best, tried)
+        if not changes:
+            return False
+        self._set(champ, role="reset", entries=False)
+        self.store.x("UPDATE param_sets SET status='retiring', note=? WHERE pid=?", tag, champ.pid)
+        if ch:
+            self._set(ch, role="rejected", entries=False)
+            self.store.x("UPDATE param_sets SET status='retiring', note=? WHERE pid=?", f"dropped by {tag}", ch.pid)
+        v = self._new_variant(trader, newp, "champion", champ.pid, changes, now)
+        info = ", ".join(f"{k} {a}->{b}" for k, (a, b) in changes.items())
+        via = f" (toward best #{best_pid})" if use_best else ""
+        self.store.x("UPDATE param_sets SET note=? WHERE pid=?", f"new champion after {tag}{via}", v.pid)
+        self.store.event(now, trader, v.pid, f"{tag}: retired champion #{champ.pid}, new champion #{v.pid}: {info}{via}")
+        self.log(f"[{trader}] {tag}: retired #{champ.pid}, new champion #{v.pid}: {info}{via}")
+        return True
+
+    # -- self-tuning
+    def _tried(self, trader):
+        return {r["params"] for r in self.store.q("SELECT params FROM param_sets WHERE trader=?", trader)}
+
+    def _evolve(self, trader, now):
+        if self._streak_reset(trader, now):
+            return
+        champ = self.champion(trader)
+        ch = self.challenger(trader)
+        if ch:
+            n = ch.n_closed
+            if n >= PROMOTE_MIN_TRADES:
+                ct = [t for t in self.store.q("SELECT pnl,hold_s,exit_ts FROM trades WHERE pid=? AND exit_ts>=?", champ.pid, ch.created_ts)]
+                cs, hs = stats(ct), stats(self.store.q("SELECT pnl,hold_s,exit_ts FROM trades WHERE pid=?", ch.pid))
+                cwr = cs["win_rate"] or 0.0
+                if hs["win_rate"] > cwr and hs["pnl_sol"] >= cs["pnl_sol"]:
+                    self._promote(trader, champ, ch, now, cs, hs)
+                else:
+                    self._reject(ch, now, f"challenger WR {hs['win_rate']}% pnl {hs['pnl_sol']} vs champion WR {cwr}% pnl {cs['pnl_sol']} (window)")
+            elif now - ch.created_ts > CHALLENGER_MAX_LIFE_S:
+                self._reject(ch, now, f"inconclusive: only {n} trades in {CHALLENGER_MAX_LIFE_S // 3600}h")
+            return
+        if champ.n_closed - champ.marker >= self.mutate_every:
+            newp, changes = mutate(trader, champ.params, self.rng, self._tried(trader))
+            if not changes:
+                self._set(champ, marker=champ.n_closed)
+                return
+            self._set(champ, marker=champ.n_closed)
+            v = self._new_variant(trader, newp, "challenger", champ.pid, changes, now)
+            self.store.event(now, trader, v.pid, f"CHALLENGER #{v.pid} vs #{champ.pid}: " + ", ".join(f"{k} {a}->{b}" for k, (a, b) in changes.items()))
+            self.log(f"[{trader}] new challenger #{v.pid}: {changes}")
+
+    def _promote(self, trader, champ, ch, now, cs, hs, note=""):
+        self._set(champ, role="retired", entries=False)
+        self.store.x("UPDATE param_sets SET status='retiring', note=? WHERE pid=?", f"dethroned by #{ch.pid}" + (f" ({note})" if note else ""), champ.pid)
+        self._set(ch, role="champion", marker=ch.n_closed)
+        self.store.x("UPDATE param_sets SET note=? WHERE pid=?", f"promoted {time.strftime('%F %T', time.localtime(now))}: WR {hs['win_rate']}% pnl {hs['pnl_sol']} vs {cs['win_rate']}% / {cs['pnl_sol']}", ch.pid)
+        self.store.event(now, trader, ch.pid, f"PROMOTED #{ch.pid} over #{champ.pid} (WR {hs['win_rate']}% vs {cs['win_rate']}%, pnl {hs['pnl_sol']} vs {cs['pnl_sol']})")
+        self.log(f"[{trader}] PROMOTED #{ch.pid} over #{champ.pid}")
+
+    def _reject(self, ch, now, why):
+        self._set(ch, role="rejected", entries=False)
+        self.store.x("UPDATE param_sets SET status='retiring', note=? WHERE pid=?", why, ch.pid)
+        self.store.event(now, ch.trader, ch.pid, f"REJECTED #{ch.pid}: {why}")
+        self.log(f"[{ch.trader}] rejected challenger #{ch.pid}: {why}")
+
+
+# ---------------------------------------------------------------- bad streak reset
+BAD_STREAK_N = 10
+BAD_STREAK_WR = 30.0     # last 10 closed trades with WR under this -> reset champion
+BEST_MIN_TRADES = 5      # a param set needs this many trades to count as "best performing"
+# +1: higher value = stricter entry filter, -1: lower = stricter, 0: exit setting (no strictness)
+STRICT_DIR = {
+    "quality": {"mc_min": 1, "mc_max": -1, "liq_min": 1, "holders_min": 1, "buy_ratio_min": 1, "top10_max": -1,
+                "age_min_m": 1, "age_max_m": -1, "min_tx_m5": 1, "chg_m5_min": 1, "sl_pct": 0, "tp1_pct": 0,
+                "tp1_frac": 0, "tp2_pct": 0, "max_hold_m": 0},
+    "momentum": {"alert_max_age_s": -1, "vol_m5_min": 1, "buys_m5_min": 1, "buy_ratio_min": 1, "rise_min_pct": 1,
+                 "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "trail_activate": 0, "trail_pct": 0, "sl_pct": 0,
+                 "flat_exit_m": 0, "max_hold_m": 0},
+    "scalper": {"age_min_m": 1, "age_max_m": -1, "mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1,
+                "buy_ratio_min": 1, "min_tx_m5": 1, "chg_m5_min": 1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
+}
+
+
+def reset_params(trader: str, params: dict, rng: random.Random, best: dict | None, tried: set | None = None) -> tuple[dict, dict]:
+    """Change 2-3 params by bigger steps (2-4 step sizes). Entry filters are biased stricter; if `best` (the best-performing
+    param set anywhere in the lab, possibly another trader) differs on a param this trader also has, head toward it."""
+    tried = tried or set()
+    names = sorted(set(SPECS[trader]) | set(k for k in OPTIONAL if k in params))
+    filters = [k for k in names if STRICT_DIR[trader].get(k)] or names
+    for _ in range(60):
+        p = dict(params)
+        ch = {}
+        k_n = rng.choice((2, 2, 3))
+        first = rng.choice(filters)
+        pick = [first] + rng.sample([k for k in names if k != first], k_n - 1)
+        for k in pick:
+            lo, hi, step = _spec(trader, k, p)
+            n = rng.choice((2, 3, 4))
+            if best and k in best and best[k] != p[k]:
+                direction = 1 if best[k] > p[k] else -1
+                nv = _clip(trader, k, p[k] + direction * n * step, p)
+                if (best[k] - p[k]) * direction > 0 and abs(best[k] - p[k]) < abs(nv - p[k]):
+                    nv = _clip(trader, k, best[k], p)          # don't overshoot the best set's value
+            else:
+                sd = STRICT_DIR[trader].get(k, 0)
+                direction = sd if sd and rng.random() < 0.85 else (rng.choice((-1, 1)) if not sd else -sd)
+                nv = _clip(trader, k, p[k] + direction * n * step, p)
+            if nv != p[k]:
+                ch[k] = [p[k], nv]
+                p[k] = nv
+        if len(ch) >= 2 and _valid(trader, p) and pkey(p) not in tried:
+            return p, ch
+    return dict(params), {}
+
+
