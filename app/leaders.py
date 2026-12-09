@@ -488,7 +488,9 @@ class Leaders:
         """Counts toward the smart signal? Unscored wallets count (no data yet); scored ones need score >= 40 and not weak."""
         s = self.view["stats"].get(addr)
         if not s or not s["q"]:
-            return True
+            # not measured yet: a seeded wallet uses its starting weight (high/medium count, low does not)
+            sq = self.smart.seed_quality(addr) if self.smart is not None and hasattr(self.smart, "seed_quality") else None
+            return True if sq is None else sq >= 40
         return not s["q"]["weak"] and (s["q"]["score"] or 0) >= 40
 
     def is_top(self, addr: str, n: int = 10) -> bool:

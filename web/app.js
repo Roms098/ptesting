@@ -1694,10 +1694,11 @@
     });
     $("refillBtn").addEventListener("click", function () {
       if (state.offline) { toast("Start the desk to add paper SOL.", "bad"); return; }
-      api("/api/refill", { method: "POST", body: JSON.stringify({ amount: 10 }) }).then(function (r) {
+      api("/api/refill", { method: "POST", body: JSON.stringify({ amount: 1 }) }).then(function (r) {
         if (state.me) state.me.balance_sol = r.balance_sol;
         renderBalance();
-        toast("Added 10 paper SOL. Balance " + fmtSol(r.balance_sol) + " SOL.");
+        toast(r.added > 0 ? "Added +1 paper SOL. Balance " + fmtSol(r.balance_sol) + " SOL."
+                          : "Paper balance is at the " + (r.cap || 100) + " SOL cap.");
         haptic("ok");
       }).catch(function (e) { toast(e.message, "bad"); });
     });
@@ -1994,6 +1995,7 @@
     loadNotes();
     setInterval(tick, 1000);
     setInterval(function () {
+      if (document.hidden) return;   // phone screen off / app in background: stop polling (saves battery and API calls)
       loadPulse();
       if (state.route === "trade" && state.mint) loadToken(state.mint);
       if (state.route === "discover") { loadDiscover(); if (state.dcView === "markets") loadMarkets(); }
@@ -2004,6 +2006,9 @@
     }, 5000);
   }
 
+  document.addEventListener("visibilitychange", function () {   // catch up at once when the app comes back
+    if (!document.hidden && state.me !== undefined) { try { loadPulse(); loadMe(); } catch (e) { /* not booted yet */ } }
+  });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
   window.DD = { api: api, toast: toast, esc: esc, state: state, patchSettings: patchSettings, renderPulse: renderPulse, symbolFor: function () { return state.token && state.token.symbol; } };

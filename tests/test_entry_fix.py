@@ -41,7 +41,9 @@ def test_scan_line_top_rejects_and_near_miss_values():
     cands = [mk("A", ["liquidity low"], ["liquidity $2.6K < $10K"]), mk("B", ["liquidity low", "5m volume low"], ["liquidity $3K < $10K", "5m vol $200 < $1.5K"]),
              mk("C", ["liquidity low", "MC out of range", "no socials"], ["x", "y", "z"])]
     line = eng.scan_line(1, cfg, cands)
-    assert "top reject: liquidity low (3)" in line and "near miss: A: liquidity $2.6K < $10K" in line, line
+    head, det = line.split("\n", 1)
+    assert head == "balanced · 0/3 pass · 0 watching", head                     # compact one-liner
+    assert "Top reject: liquidity low (3)" in det and "Near miss: A: liquidity $2.6K < $10K" in det, det
 
 
 def test_low_balance_logs_one_clear_line():
@@ -52,7 +54,7 @@ def test_low_balance_logs_one_clear_line():
             store.db.execute("UPDATE users SET balance_sol=0.001 WHERE id=3"); store.db.commit()
             eng = AgentEngine(store, feed)
             eng.rugs._cache[ta.MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng.save_cfg(3, {**ta.EARLY, "confirm_s": 0})
+            eng.save_cfg(3, {"verify_entry": False, **ta.EARLY, "confirm_s": 0})
             eng.set_running(3, True)
             await eng.tick(); await eng.tick()
             msgs = [l["msg"] for l in eng.logs(3) if "Not enough paper SOL" in l["msg"]]
@@ -75,7 +77,7 @@ def test_entry_size_shrinks_to_small_balance():
                 store.db.execute("UPDATE users SET balance_sol=? WHERE id=4", (bal,)); store.db.commit()
                 eng = AgentEngine(store, feed)
                 eng.rugs._cache[ta.MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-                eng.save_cfg(4, {**ta.EARLY, "confirm_s": 0, "size": size})
+                eng.save_cfg(4, {"verify_entry": False, **ta.EARLY, "confirm_s": 0, "size": size})
                 eng.set_running(4, True)
                 await eng.tick()
                 pos = store.positions(4)

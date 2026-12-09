@@ -1083,3 +1083,9 @@ body.real-mode #pfStats { display: none; }
 .al-rwhy.hot { color: #f5c451; }
 .cd-runner small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
 .cd-runner.hot b { color: #f5c451; }
+/* compact SCAN line: tap to expand */
+.ag-log details.ag-scan summary { cursor: pointer; list-style: none; }
+.ag-log details.ag-scan summary::-webkit-details-marker { display: none; }
+.ag-log details.ag-scan summary::after { content: " ▸"; color: var(--faint); }
+.ag-log details.ag-scan[open] summary::after { content: " ▾"; }
+.ag-log details.ag-scan div { display: block; border-top: 0; padding: 2px 0 0 8px; color: var(--faint); }

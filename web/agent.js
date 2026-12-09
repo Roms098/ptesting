@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
-  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert" };
+  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)" };
   var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
   var SCAN_SRC = ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "early"];   // chips (alert:* rows are not scan sources)
   var ALERT_SRC = { early: "💎 Early", heaters: "🔥 Heaters", smart: "🧠 Smart" };
@@ -47,12 +47,21 @@
   }
 
   function renderLive() {
-    var lowBal = data.balance_sol != null && data.cfg && data.balance_sol < data.cfg.size + 0.001
-      ? '<div class="ag-card"><div class="ag-warn bad">⚠ Not enough paper SOL: ' + num(data.balance_sol) + " &lt; " + data.cfg.size + ' per entry, so the agent cannot buy.</div><div class="ag-actions"><button type="button" class="save" data-ag="refill">Top up +10 SOL (paper)</button></div></div>' : "";
+    var lb = data.low_balance;
+    var lowBal = lb
+      ? '<div class="ag-card"><div class="ag-warn bad">⚠ Paper balance ' + num(lb.balance) + " SOL is below the " + lb.size + " SOL entry size" +
+        (lb.entry ? ": entries shrink to " + lb.entry + " SOL." : ", so the agent cannot buy.") +
+        ' Tap Get SOL (+1 paper SOL per tap).</div><div class="ag-actions"><button type="button" class="save" data-ag="refill">Get SOL +1 (paper)</button></div></div>' : "";
+    var ps = data.paused;
+    if (ps) {
+      var left = ps.resume_at ? Math.max(0, Math.round((ps.resume_at - Date.now() / 1000) / 60)) : null;
+      lowBal = '<div class="ag-card"><div class="ag-warn bad">⏸ Paused new entries after ' + ps.losses + " losses in a row. Open positions still exit normally." +
+        (left != null ? " Auto-resume in " + left + "m." : "") + '</div><div class="ag-actions"><button type="button" class="save" data-ag="resume">Resume</button></div></div>' + lowBal;
+    }
     var s = data.stats;
     var pos = data.positions.length ? data.positions.map(function (p) {
       return '<div class="ag-row"><img src="' + esc(p.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
-        '<div class="nm"><b>' + esc(p.symbol || "?") + "</b><small>" + num(p.cost_sol) + " SOL in · " + age(p.opened_at * 1000) + (p.tp1_done ? " · TP1 done" : "") + (p.alert ? " · ⚡ " + esc(ALERT_SRC[p.alert] || p.alert) + " alert" + (p.alert_mc ? " " + usd(p.alert_mc) : "") : "") + "</small></div>" +
+        '<div class="nm"><b>' + esc(p.symbol || "?") + "</b><small>" + num(p.cost_sol) + " SOL in · " + age(p.opened_at * 1000) + (p.tp1_done ? " · TP1 done" : "") + (p.suspect ? ' · <span class="hr-rug" title="sources disagree: no stop/TP until confirmed">price?</span>' : "") + (p.alert ? " · ⚡ " + esc(ALERT_SRC[p.alert] || p.alert) + " alert" + (p.alert_mc ? " " + usd(p.alert_mc) : "") : "") + "</small></div>" +
         '<div class="rt"><b class="' + cls(p.pnl_pct) + '">' + (p.pnl_pct == null ? "—" : (p.pnl_pct >= 0 ? "+" : "") + p.pnl_pct.toFixed(1) + "%") + "</b><br><small>" + num(p.value_sol) + " SOL</small></div></div>";
     }).join("") : '<div class="ag-empty">' + (data.running ? "Watching for entries…" : "Press Start to run the agent") + "</div>";
     var allC = data.candidates || [];
@@ -169,7 +178,7 @@
     var rows = feedD.rows.map(function (r) {
       var ages = (r.early_ts ? "💎 " + ago(r.early_ts).replace(" ago", "") : "") + (r.early_ts && r.reg_ts ? " " : "") + (r.reg_ts ? "⚡ " + ago(r.reg_ts).replace(" ago", "") : "");
       return '<div class="al-row" data-open="' + esc(r.mint) + '" role="link" tabindex="0">' +
-        '<div class="al-tok"><b>' + esc(r.symbol) + (r.rug ? ' <span class="hr-rug">rug</span>' : "") + (r.tier === "ultra" ? ' <span class="al-ultra" title="Ultra early: $2.5K-$8K, only on a strong runner score">🔭 Ultra</span>' : "") + (r.runner_tag ? ' <span class="al-runner">🚀 Runner-like</span>' : "") + (r.state === "dropped" ? ' <span class="hr-rug" title="' + esc(r.drop_reason || "") + '">Dropped (dead)</span>' : r.state === "recovering" ? ' <span style="color:#4ade80;font-size:10px;font-weight:700">Recovering ↗</span>' : "") + "</b><span>" + usd(r.mc) + "</span><small>" + ages + "</small>" + runnerLine(r) + "</div>" +
+        '<div class="al-tok"><b>' + esc(r.label || r.symbol) + (r.rug ? ' <span class="hr-rug">rug</span>' : "") + (r.tier === "ultra" ? ' <span class="al-ultra" title="Ultra early: $2.5K-$8K, only on a strong runner score">🔭 Ultra</span>' : "") + (r.runner_tag ? ' <span class="al-runner">🚀 Runner-like</span>' : "") + (r.state === "dropped" ? ' <span class="hr-rug" title="' + esc(r.drop_reason || "") + '">Dropped (dead)</span>' : r.state === "recovering" ? ' <span style="color:#4ade80;font-size:10px;font-weight:700">Recovering ↗</span>' : "") + "</b><span>" + usd(r.mc) + "</span><small>" + ages + "</small>" + runnerLine(r) + "</div>" +
         '<div class="al-vol">' + (r.vol == null ? "–" : usd(r.vol)) + "</div>" +
         '<div class="al-pk">' + pill("💎", r.early_mult) + pill("⚡", r.reg_mult) + "</div>" +
         '<div class="al-ch">' + spark(r.pts) + "</div></div>";
@@ -212,7 +221,7 @@
       '<div class="hr-win">' + chips("data-hitmin", String(hitMin), [["0", "Any"], ["1.5", "≥1.5x"], ["2", "≥2x"], ["5", "≥5x"], ["10", "≥10x"]]) + "</div>" +
       '<div class="hr-win">' + chips("data-hitsort", hitSort, [["new", "Newest"], ["best", "Best multiple"]]) + "</div></div>";
     var list = (hit.recent || []).filter(function (r) {
-      return r.alert_ts >= nowS - winS && (hitSrc === "all" || r.source === hitSrc) && (!hitMin || (r.mult || 0) >= hitMin);
+      return r.alert_ts >= nowS - winS && (hitSrc === "all" || (r.sources || [r.source]).indexOf(hitSrc) >= 0) && (!hitMin || (r.mult || 0) >= hitMin);
     });
     if (hitSort === "best") list = list.slice().sort(function (a, b) { return (b.mult || 0) - (a.mult || 0); });
     var rows = list.map(function (r) {
@@ -229,7 +238,7 @@
         "<div><small>Status</small><b>" + esc(r.status === "rug" ? "rugged" : r.status === "done" ? "24h done" : "tracking") + "</b></div>" +
         '<button type="button" class="hr-open" data-open="' + esc(r.mint) + '">Open token ›</button></div>' : "";
       return '<div class="hr-item' + (hot ? " hot" : "") + '"><div class="hr-row" data-hitdetail="' + esc(r.mint + r.source + r.alert_ts) + '" role="button" tabindex="0">' +
-        '<span class="hr-txt">' + esc(r.icon) + " <b>" + esc(r.symbol) + "</b> alerted at " + usd(r.alert_mc) + " → peak " + usd(r.peak_mc) +
+        '<span class="hr-txt">' + esc(r.icons || r.icon) + " <b>" + esc(r.label || r.symbol) + "</b> alerted at " + usd(r.alert_mc) + " → peak " + usd(r.peak_mc) +
         (m ? " (" + m.toFixed(1) + "x)" : "") + " · " + ago(r.alert_ts) + (r.status === "rug" ? ' <span class="hr-rug">rug</span>' : "") + "</span>" +
         (hot ? '<span class="hr-badge">2x+</span>' : "") + "</div>" + det + "</div>";
     }).join("") || '<div class="ag-empty">' + ((hit.recent || []).length ? "No alerts match these filters." :
@@ -240,9 +249,12 @@
   }
   function renderLog() {
     if (!data.log.length) return '<div class="ag-card"><div class="ag-empty">No decisions yet. Press Start.</div></div>';
-    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down" };
+    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down", pause: "down", resume: "up", balance: "down" };
     return '<div class="ag-card ag-log">' + data.log.map(function (l) {
-      return "<div><time>" + t(l.ts) + '</time><i class="' + (col[l.kind] || "") + '">' + esc(l.kind) + "</i><span>" + esc(l.msg) + "</span></div>";
+      var parts = String(l.msg || "").split("\n"), body = esc(parts[0]);
+      if (parts.length > 1)   // compact SCAN line: tap to expand per-source counts, top rejects, near misses
+        body = '<details class="ag-scan"><summary>' + body + "</summary>" + parts.slice(1).map(function (x) { return "<div>" + esc(x) + "</div>"; }).join("") + "</details>";
+      return "<div><time>" + t(l.ts) + '</time><i class="' + (col[l.kind] || "") + '">' + esc(l.kind) + "</i><span>" + body + "</span></div>";
     }).join("") + "</div>";
   }
 
@@ -280,8 +292,13 @@
     if (k === "sl" && sz && draft.sl) return "-" + (sz * draft.sl / 100).toFixed(3) + " SOL";
     return "";
   }
+  function effHint(k) {   // USD limits scale with the SOL price: show what is applied right now
+    var L = data && data.limits, e = L && L.keys && L.keys[k];
+    if (!e || e.now == null || e.set == null || Number(draft[k]) !== Number(e.set) || e.now === e.set) return "";
+    return "now " + usd(e.now) + " (x" + L.k + " at SOL $" + Math.round(L.sol_usd || 0) + ")";
+  }
   function field(k, label, hint, step) {
-    var extra = hintAmt(k);
+    var extra = [hintAmt(k), effHint(k)].filter(Boolean).join(" · ");
     var h = [extra, hint].filter(Boolean).join(" · ");
     return '<label>' + esc(label) + '<input type="number" inputmode="decimal" step="' + (step || "any") + '" data-f="' + k + '" value="' + esc(draft[k]) + '"><em>' + esc(h) + "</em></label>";
   }
@@ -302,8 +319,9 @@
   try { ADVANCED = localStorage.getItem("ag_adv") === "1"; } catch (e) {}
   function setAdvanced(v) { ADVANCED = v; try { localStorage.setItem("ag_adv", v ? "1" : "0"); } catch (e) {} }
   var PRESET_INFO = {
-    calm: "Just-migrated tokens, small size, -8% stop, +15% take profit",
-    balanced: "Final stretch + migrated, -8% stop, +15% take profit",
+    calm: "Just-migrated tokens, small size, -8% stop, +15% take profit (net)",
+    balanced: "Final stretch + migrated, -10% stop, +15% take profit (net, after fees)",
+    scalper: "Lab's best trader (small sample: 13 trades): coins 1-30m old, $6-60K MC, strong 5m buying; +25% net take profit, -18% net stop, 10m max hold",
     aggressive: "More sources, bigger size, $ take-profit + re-entry",
     alert: "Buys right when a 💎 Early / 🔥 Heaters / 🧠 Smart alert fires. 0.1 SOL, -30% stop, half off at 2x, rest at 3x, 25% trail, 60m hold",
   };
@@ -409,7 +427,8 @@
       field("ind_candle_s", "Candle size (s)", "5-300", "1") + field("ind_ema_fast", "Fast EMA", "candles", "1") + field("ind_ema_slow", "Slow EMA", "candles", "1") +
       field("ind_rsi_len", "RSI length", "candles", "1") + field("ind_rsi_max", "RSI max", "skip above this, 80 = default", "1") + "</div></details>";
     var rl = '<details class="ag-card"><summary>Risk limits</summary><div class="ag-fields">' +
-      field("budget_sol", "Strategy budget (SOL)", "max deployed") + field("day_loss_pct", "Daily loss limit (%)", "of budget, then Stop") + field("pause_losses", "Pause after N losses", "in a row; Start or next day", "1") + "</div></details>";
+      field("budget_sol", "Strategy budget (SOL)", "max deployed") + field("day_loss_pct", "Daily loss limit (%)", "of budget, then Stop") + field("pause_losses", "Pause after N losses", "in a row (net); Resume button", "1") + field("pause_resume_min", "Auto-resume after (min)", "0 = only Resume", "1") +
+      field("be_arm_pct", "Breakeven stop after net %", "stop moves to breakeven, 0 = only after a TP") + "</div></details>";
     if (!ADVANCED) return presetOnly(c);
     return prompt + presets + summary(c) + entries + positionCard(c) + mf + sf + mg + rl +
       '<p class="ag-muted" style="margin:6px 2px">Everything here applies when you press Save. Preset-only view and the Trade on alerts card save instantly.</p><div class="ag-actions"><button type="button" data-ag="adv">Presets only</button><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
@@ -494,8 +513,11 @@
       };
       // starting with unsaved strategy edits saves them first
       if (!data.running && JSON.stringify(draft) !== JSON.stringify(data.cfg)) saveDraft().then(go); else go();
+    } else if (a === "resume") {
+      api("/api/agent/resume", { method: "POST" }).then(function (d) { data = d; render(); toast("Entries resumed."); })
+        .catch(function (er) { toast(er.message, "error"); });
     } else if (a === "refill") {
-      var rb = document.getElementById("refillBtn");   // the header "Get SOL" pill: adds 10 paper SOL and refreshes the balance
+      var rb = document.getElementById("refillBtn");   // the header "Get SOL" pill: adds +1 paper SOL and refreshes the balance
       if (rb) rb.click();
       setTimeout(function () { load(true); }, 900);
     } else if (a === "save") saveDraft();

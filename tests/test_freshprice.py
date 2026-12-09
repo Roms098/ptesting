@@ -79,7 +79,7 @@ def test_backoff_and_other_candidates():
             eng.smart_tracker = type("T", (), {"window_mints": lambda self: [M1, M2]})()
             for m in (M1, M2):
                 eng.rugs._cache[m] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng.save_cfg(uid, {"sources": ["smart"], "rug_filter": True, "confirm_s": 0, "cooldown_s": 0, "mc_min": 0, "mc_max": 0,
+            eng.save_cfg(uid, {"verify_entry": False, "sources": ["smart"], "rug_filter": True, "confirm_s": 0, "cooldown_s": 0, "mc_min": 0, "mc_max": 0,
                            "liq_min": 0, "min_holders": 0, "min_vol_m5": 0, "min_buy_ratio": 0, "chg_m5_min": -100,
                            "chg_m5_max": 1000, "min_age_s": 0, "max_age_min": 0, "min_score": 0, "require_socials": False})
             eng.set_running(uid, True)

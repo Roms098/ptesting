@@ -94,7 +94,8 @@ def test_feed_lists_and_quote():
     assert ev["mint"] not in feed.lists["new"]
     # paper fill uses portal price
     tok = _LOOP.run_until_complete(feed.quote(ev2["mint"]))
-    st = Store("/tmp/ddp-portal-test.db")
+    import tempfile
+    st = Store(os.path.join(tempfile.mkdtemp(), "portal.db"))   # fresh db: a shared /tmp file ran out of paper SOL after a few runs
     r = st.buy(1000, tok, 0.2, slippage=50, sol_usd=60.0)
     assert r["side"] == "buy" and r["tokens"] > 0
     print("lists+paper buy ok", r["sol"], r["impact_pct"], "lists", {k: len(v) for k, v in feed.lists.items()})

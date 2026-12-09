@@ -29,6 +29,7 @@ class FakeFeed:
         self.quote_cache = {}
         self.tokens = {}
         self.lists = {"new": [], "stretch": [], "migrated": []}
+        self.gt_px = {}
         self.set_price(0.00001)
 
     def set_price(self, usd):
@@ -56,7 +57,7 @@ def test_agent_one_entry_one_exit():
             store.user(uid)
             eng = AgentEngine(store, feed)
             eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng.save_cfg(uid, {**EARLY, "confirm_s": 0, "tp_again": False})
+            eng.save_cfg(uid, {"verify_entry": False, **EARLY, "confirm_s": 0, "tp_again": False})
             eng.set_running(uid, True)
             await eng.tick()
             pos = [p for p in store.positions(uid) if p["source"] == "agent"]
@@ -78,7 +79,8 @@ def test_agent_one_entry_one_exit():
 
 
 def test_agent_rugs_on_drained_liquidity():
-    """A TP2 exit that hits ~100% impact is written off once as RUG, never retried or re-entered."""
+    """Fix 3: a drained-looking DexScreener pool alone is NOT a rug. A write-off needs GeckoTerminal (2nd source)
+    to agree on 2 checks >= 20s apart, then it happens exactly once and the coin is never re-entered."""
     async def run():
         with tempfile.TemporaryDirectory() as d:
             store, feed = Store(os.path.join(d, "t.db")), FakeFeed()
@@ -86,32 +88,60 @@ def test_agent_rugs_on_drained_liquidity():
             store.user(uid)
             eng = AgentEngine(store, feed)
             eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng.save_cfg(uid, {**EARLY, "confirm_s": 0, "tp_again": False})
+            eng.save_cfg(uid, {"verify_entry": False, **EARLY, "confirm_s": 0, "tp_again": False})
             eng.set_running(uid, True)
             await eng.tick()
             pos = [p for p in store.positions(uid) if p["source"] == "agent"]
             assert len(pos) == 1, eng.logs(uid)
-            cost = pos[0]["cost_sol"]
-            feed.set_price(0.00001 * 3.0)
-            feed.tokens[MINT]["liq_usd"] = 0.01  # drained: impact ~100%
+            feed.set_price(0.00001 * 0.05)
+            feed.tokens[MINT].update(liq_usd=0.01, dead_pool=True)   # DexScreener: pool drained
+            for _ in range(3):
+                await eng.tick()
+            assert store.positions(uid), "DexScreener alone must not write a position off"
+            assert not [l for l in eng.logs(uid) if l["kind"] == "rug"]
+            now = time.time()
+            feed.gt_px[MINT] = {"price": 0.00001 * 0.05, "reserve": 3.0, "ts": now - 25}
             await eng.tick()
-            assert store.positions(uid), "a single drained tick is not yet a rug (RUG_DRAINED_S)"
-            eng._fail_sev[(uid, MINT)] -= 25  # ...but a pool drained for 20s+ is
-            eng._fail[(uid, MINT)] -= 25
+            assert store.positions(uid), "one GeckoTerminal confirmation is not enough"
+            feed.gt_px[MINT] = {"price": 0.00001 * 0.05, "reserve": 3.0, "ts": now}
             await eng.tick()
             assert not store.positions(uid), eng.logs(uid)
             kinds = [l["kind"] for l in eng.logs(uid)]
             assert kinds.count("rug") == 1, kinds
-            assert "RUG MOCK" in eng.logs(uid)[0]["msg"] or any("RUG MOCK" in l["msg"] for l in eng.logs(uid))
+            msg = [l["msg"] for l in eng.logs(uid) if l["kind"] == "rug"][0]
+            assert msg.startswith("RUG MOCK") and "GeckoTerminal" in msg, msg
             trades = [t for t in store.trades(uid) if t["side"] == "sell"]
-            assert len(trades) == 1 and trades[0]["reason"] == "RUG"
-            assert trades[0]["pnl_sol"] <= 0
-            # next tick must not re-enter (agent_seen) and must not log another RUG
+            assert len(trades) == 1 and trades[0]["reason"] == "RUG" and trades[0]["pnl_sol"] <= 0
             await eng.tick()
             assert not store.positions(uid)
-            assert kinds.count("rug") == 1 or [l["kind"] for l in eng.logs(uid)].count("rug") == 1
-            assert store.user(uid)["balance_sol"] >= 0
-            print("PASS test_agent_rugs_on_drained_liquidity")
+            assert [l["kind"] for l in eng.logs(uid)].count("rug") == 1
+            store.db.close()
+    asyncio.run(run())
+
+
+def test_no_false_rug_when_only_the_quote_is_missing():
+    """JOSE case: DexScreener stops quoting but GeckoTerminal shows a healthy pool -> hold; only after 30 min with
+    no price from ANY source is it written off, with that reason in the log."""
+    async def run():
+        with tempfile.TemporaryDirectory() as d:
+            store, feed = Store(os.path.join(d, "t.db")), FakeFeed()
+            uid = 9
+            store.user(uid)
+            eng = AgentEngine(store, feed)
+            eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
+            eng.save_cfg(uid, {"verify_entry": False, **EARLY, "confirm_s": 0, "tp_again": False})
+            eng.set_running(uid, True)
+            await eng.tick()
+            assert store.positions(uid)
+            feed.tokens[MINT]["price_ts"] = time.time() - 600            # no fresh quote at all
+            feed.gt_px[MINT] = {"price": 0.00001, "reserve": 16000, "ts": time.time()}
+            for _ in range(3):
+                await eng.tick()
+            assert store.positions(uid) and not [l for l in eng.logs(uid) if l["kind"] == "rug"]
+            eng._fail[(uid, MINT)] -= 1801
+            await eng.tick()
+            assert not store.positions(uid)
+            assert "no price from any source" in [l["msg"] for l in eng.logs(uid) if l["kind"] == "rug"][0]
             store.db.close()
     asyncio.run(run())
 
@@ -144,7 +174,7 @@ def test_reentry_winners_only():
             store.user(uid)
             eng = AgentEngine(store, feed)
             eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng.save_cfg(uid, {**EARLY, "confirm_s": 0, "reentry": True, "reentry_cooldown_s": 0, "cooldown_s": 0, "tp_again": False})
+            eng.save_cfg(uid, {"verify_entry": False, **EARLY, "confirm_s": 0, "reentry": True, "reentry_cooldown_s": 0, "cooldown_s": 0, "tp_again": False})
             eng.set_running(uid, True)
             await eng.tick()
             assert store.positions(uid), eng.logs(uid)
@@ -171,7 +201,7 @@ def test_reentry_winners_only():
             store2.user(11)
             eng2 = AgentEngine(store2, feed2)
             eng2.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng2.save_cfg(11, {**EARLY, "confirm_s": 0, "reentry": True, "reentry_cooldown_s": 120, "cooldown_s": 0, "tp_again": False})
+            eng2.save_cfg(11, {"verify_entry": False, **EARLY, "confirm_s": 0, "reentry": True, "reentry_cooldown_s": 120, "cooldown_s": 0, "tp_again": False})
             eng2.set_running(11, True)
             await eng2.tick()
             feed2.set_price(0.00001 * 3.0)
@@ -221,9 +251,9 @@ def test_agent_scans_whale_source():
             uid = 9
             store.user(uid)
             eng = AgentEngine(store, feed)
-            eng.save_cfg(uid, {**EARLY, "sources": ["momentum"]})
+            eng.save_cfg(uid, {"verify_entry": False, **EARLY, "sources": ["momentum"]})
             assert [c["mint"] for c in eng.candidates(uid)] == [MINT]
-            eng.save_cfg(uid, {"sources": ["new"]})
+            eng.save_cfg(uid, {"verify_entry": False, "sources": ["new"]})
             assert eng.candidates(uid) == []
             store.db.close()
     asyncio.run(run())
@@ -240,9 +270,9 @@ def test_search_prompt_sets_sources():
         store = Store(os.path.join(d, "t.db"))
         eng = AgentEngine(store, FakeFeed())
         store.user(5)
-        cfg = eng.save_cfg(5, {"prompt": "socials, whale"})
+        cfg = eng.save_cfg(5, {"verify_entry": False, "prompt": "socials, whale"})
         assert cfg["sources"] == ["momentum"] and cfg["require_socials"] is True
-        cfg = eng.save_cfg(5, {**cfg, "sources": ["new"]})   # prompt unchanged: manual chips win
+        cfg = eng.save_cfg(5, {"verify_entry": False, **cfg, "sources": ["new"]})   # prompt unchanged: manual chips win
         assert cfg["sources"] == ["new"]
         store.db.close()
 
@@ -259,13 +289,13 @@ def test_watchlist_keeps_best_match_and_waits_for_opportunity():
         feed.lists["new"] = [MINT, "NearMiss", "DogeMint"]
         uid = 21
         store.user(uid)
-        eng.save_cfg(uid, {**EARLY, "confirm_s": 60, "watch_max": 2, "prompt": "dog"})
+        eng.save_cfg(uid, {"verify_entry": False, **EARLY, "confirm_s": 60, "watch_max": 2, "prompt": "dog"})
         eng.set_running(uid, True)
         asyncio.run(eng.tick())
         wl = eng.view(uid)["watchlist"]
         assert len(wl) == 2 and wl[0]["symbol"] == "DOGEX" and wl[0]["match"], wl      # best match to the prompt first
         assert wl[0]["state"] == "confirming" and not store.positions(uid)            # waiting, not buying yet
-        eng.save_cfg(uid, {"watch_max": 0})
+        eng.save_cfg(uid, {"verify_entry": False, "watch_max": 0})
         asyncio.run(eng.tick())
         assert eng.view(uid)["watchlist"] == []                                        # size 0 turns it off
         store.db.close()
@@ -286,7 +316,8 @@ def test_calm_balanced_aggressive_presets():
         assert c["rug_filter"] is True                       # safety defaults stay on
         assert c["size"] * c["max_open"] <= c["budget_sol"]   # never plans past its own budget
     assert PRESETS["calm"]["sources"] == ["migrated"] and PRESETS["calm"]["size"] < PRESETS["aggressive"]["size"]
-    assert PRESETS["calm"]["sl"] == PRESETS["balanced"]["sl"] == 8 and PRESETS["calm"]["sl"] < PRESETS["aggressive"]["sl"]
+    assert PRESETS["calm"]["sl"] == 8 and PRESETS["balanced"]["sl"] == 10 and PRESETS["balanced"]["sl"] < PRESETS["aggressive"]["sl"]
+    assert PRESETS["balanced"]["tp2"] == 30          # net TP ladder (fix 5)
     assert PRESETS["calm"]["tp1"] == PRESETS["balanced"]["tp1"] == 15 and PRESETS["calm"]["tp1_sell"] == PRESETS["balanced"]["tp1_sell"] == 100
     assert "momentum" in PRESETS["aggressive"]["sources"]
 
@@ -303,13 +334,13 @@ def test_per_source_logs_and_stats():
             store.user(uid)
             eng = AgentEngine(store, feed)
             eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-            eng.save_cfg(uid, {**EARLY, "confirm_s": 0, "tp_again": False})
+            eng.save_cfg(uid, {"verify_entry": False, **EARLY, "confirm_s": 0, "tp_again": False})
             eng.set_running(uid, True)
             await eng.tick()
             logs = [l["msg"] for l in eng.logs(uid)]
             assert any("Entered" in m and "via new (balanced)" in m for m in logs), logs
             assert any(m.startswith("Agent started: balanced preset, scanning new") for m in logs), logs
-            assert any(m.startswith("balanced: new 1 found") for m in logs), logs
+            assert any(m.startswith("balanced · 1/1 pass") and "\nSources: new 1 found" in m for m in logs), logs
             feed.set_price(0.00001 * 3.0)
             await eng.tick()
             st = {x["src"]: x for x in eng.view(uid)["src_stats"]}
@@ -369,15 +400,8 @@ def test_aggressive_takes_usd_profit_and_reenters():
     assert sanitize(default_cfg("balanced"))["take_profit_usd"] == 0
 
 
-def test_rug_writeoff_needs_a_sustained_failure_and_watch_restarts_on_liquidity_drop():
-    import time as _t
-    from app.agent import AgentEngine, watch_update, default_cfg
-    e = AgentEngine.__new__(AgentEngine)
-    e._fail, e._fail_sev = {}, {}
-    k = (1, "X")
-    assert e._rug_due(k, False) is False            # a feed blip is not a rug
-    e._fail[k] = _t.time() - 130
-    assert e._rug_due(k, False) is True             # no price for 2+ minutes is
+def test_watch_restarts_on_liquidity_drop():
+    from app.agent import watch_update, default_cfg
     w, _, _ = watch_update(None, 1.0, True, default_cfg("aggressive"), 0, 10000)
     _, st, why = watch_update(w, 1.0, True, default_cfg("aggressive"), 10, 7000)
     assert st == "restart" and "liquidity" in why
@@ -457,7 +481,7 @@ def _gate_engine(d):
     store.user(uid)
     eng = AgentEngine(store, feed)
     eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
-    eng.save_cfg(uid, {**EARLY, "confirm_s": 0, "ind_gate": True})
+    eng.save_cfg(uid, {"verify_entry": False, **EARLY, "confirm_s": 0, "ind_gate": True})
     eng.set_running(uid, True)
     return store, feed, eng, uid
 
@@ -497,7 +521,7 @@ def test_gate_off_does_not_record_or_block():
     async def run():
         with tempfile.TemporaryDirectory() as d:
             store, feed, eng, uid = _gate_engine(d)
-            eng.save_cfg(uid, {"ind_gate": False})
+            eng.save_cfg(uid, {"verify_entry": False, "ind_gate": False})
             await eng.tick()
             assert [p for p in store.positions(uid) if p["source"] == "agent"], eng.logs(uid)
             assert not eng.book._t
@@ -578,7 +602,7 @@ def test_dip_mode_enters_after_confirmed_bounce():
     async def run():
         with tempfile.TemporaryDirectory() as d:
             store, feed, eng, uid = _gate_engine(d)
-            eng.save_cfg(uid, {"ind_mode": "dip", "chg_m5_min": -50})
+            eng.save_cfg(uid, {"verify_entry": False, "ind_mode": "dip", "chg_m5_min": -50})
             now = time.time()
             series = _v_shape()
             # 1) still falling / young bounce: seeded via the token's spark list, no entry, shown on the watchlist
@@ -646,7 +670,7 @@ def test_pullback_mode_config_and_engine_entry():
     async def run():
         with tempfile.TemporaryDirectory() as d:
             store, feed, eng, uid = _gate_engine(d)
-            eng.save_cfg(uid, {"ind_mode": "pullback", "chg_m5_min": -50})
+            eng.save_cfg(uid, {"verify_entry": False, "ind_mode": "pullback", "chg_m5_min": -50})
             now = time.time()
             series = _uptrend_pullback()
             feed.set_price(1e-5 * series[-1])

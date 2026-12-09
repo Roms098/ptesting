@@ -32,9 +32,9 @@ class RugFilter:
     def __init__(self):
         self._cache: dict[str, tuple[float, dict]] = {}
 
-    def peek(self, mint: str) -> dict | None:
+    def peek(self, mint: str, max_age: float | None = None) -> dict | None:
         hit = self._cache.get(mint)
-        if hit and time.time() - hit[0] < CACHE_S:
+        if hit and time.time() - hit[0] < (CACHE_S if max_age is None else min(CACHE_S, max_age)):
             return hit[1]
         return None
 
@@ -67,8 +67,10 @@ class RugFilter:
             return "RugCheck danger"
         return None
 
-    async def inspect(self, mint: str, tok: dict | None = None, client: httpx.AsyncClient | None = None) -> dict:
-        cached = self.peek(mint)
+    async def inspect(self, mint: str, tok: dict | None = None, client: httpx.AsyncClient | None = None,
+                      max_age: float | None = None) -> dict:
+        """max_age: re-check (mint/freeze authority + RugCheck) when the cached result is older than this."""
+        cached = self.peek(mint, max_age)
         if cached:
             self.apply(tok, cached)
             return cached

@@ -6,13 +6,17 @@ Each RPC call counts against the shared Helius daily credit cap. The key is neve
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
 import random
 import time
 
 log = logging.getLogger("smart")
 
 MAX_WALLETS = 20
+SEED_QUALITY = {"high": 75.0, "medium": 55.0, "low-medium": 42.0, "low": 30.0}   # starting quality (leaders.is_good needs >= 40)
+SEED_PATH = os.path.join(os.path.dirname(__file__), "seed_smart_wallets.json")
 CYCLE_S = 18            # each wallet roughly every 15-20s
 MAX_RPC_PER_MIN = 60    # tracker's own ceiling on top of the Helius daily cap
 BACKOFF_429_S = 120
@@ -180,8 +184,52 @@ class SmartTracker:
               ts REAL, sig TEXT, pnl_pct REAL,
               PRIMARY KEY(wallet, mint, sig, side));
             CREATE TABLE IF NOT EXISTS smart_cfg(k TEXT PRIMARY KEY, v REAL);
+            CREATE TABLE IF NOT EXISTS smart_seed_seen(address TEXT PRIMARY KEY, ts REAL);
             """)
+            have = {r[1] for r in store.db.execute("PRAGMA table_info(smart_wallets)")}
+            if "source" not in have:
+                store.db.execute("ALTER TABLE smart_wallets ADD COLUMN source TEXT")
+            if "seed_q" not in have:   # starting quality 0-100 from a seed's public stats (measured quality overrides)
+                store.db.execute("ALTER TABLE smart_wallets ADD COLUMN seed_q REAL")
             store.db.commit()
+        try:
+            self.seed_wallets()
+        except Exception:  # noqa: BLE001
+            log.exception("smart wallet seed")
+
+    def seed_wallets(self, path: str | None = None) -> list[str]:
+        """Merge app/seed_smart_wallets.json into Smart wallets: each seed is added ONCE, only if missing. Seeds are
+        remembered in smart_seed_seen, so a wallet the user removed is never re-added. Public addresses only."""
+        path = path or SEED_PATH
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as fh:
+            seeds = (json.load(fh) or {}).get("wallets") or []
+        added = []
+        now = time.time()
+        with self.store.lock:
+            for w in seeds:
+                a = str(w.get("address") or "").strip()
+                err = check_address(a)      # base58 that decodes to a 32-byte public key, nothing else
+                if err:
+                    log.warning("Smart wallet seed skipped (%s): %s", str(w.get("label") or "?")[:32], err)
+                    continue
+                if self.store.db.execute("SELECT 1 FROM smart_seed_seen WHERE address=?", (a,)).fetchone():
+                    continue
+                self.store.db.execute("INSERT OR IGNORE INTO smart_seed_seen(address, ts) VALUES(?,?)", (a, now))
+                if self.store.db.execute("SELECT 1 FROM smart_wallets WHERE address=?", (a,)).fetchone():
+                    continue
+                n = self.store.db.execute("SELECT COUNT(*) c FROM smart_wallets").fetchone()["c"]
+                if n >= MAX_WALLETS:
+                    continue
+                self.store.db.execute("INSERT INTO smart_wallets(address, label, added_at, source, seed_q) VALUES(?,?,?,?,?)",
+                                      (a, str(w.get("label") or "")[:32], now, str(w.get("source") or "seed")[:64],
+                                       SEED_QUALITY.get(str(w.get("quality") or "").lower())))
+                added.append(a)
+            self.store.db.commit()
+        if added:
+            log.info("Seeded %d smart wallet(s)", len(added))
+        return added
 
     # ---------------------------------------------------------- config / storage
     @property
@@ -213,7 +261,12 @@ class SmartTracker:
     def wallets(self) -> list[dict]:
         with self.store.lock:
             return [dict(r) for r in self.store.db.execute(
-                "SELECT address, label, added_at FROM smart_wallets ORDER BY added_at")]
+                "SELECT address, label, added_at, source, seed_q FROM smart_wallets ORDER BY added_at")]
+
+    def seed_quality(self, address: str) -> float | None:
+        with self.store.lock:
+            r = self.store.db.execute("SELECT seed_q FROM smart_wallets WHERE address=?", (address,)).fetchone()
+        return r["seed_q"] if r and r["seed_q"] is not None else None
 
     def add_wallet(self, address: str, label: str = "") -> dict:
         err = check_address(address)

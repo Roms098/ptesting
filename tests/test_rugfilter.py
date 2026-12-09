@@ -93,8 +93,9 @@ def test_agent_skips_when_on():
             uid = 9
             store.user(uid)
             eng = AgentEngine(store, feed)
-            eng.save_cfg(uid, {"preset": "aggressive"})  # a lone preset loads exactly its defaults
-            eng.save_cfg(uid, {"sources": ["new"], "confirm_s": 0, "rug_filter": True})
+            eng.save_cfg(uid, {"preset": "aggressive"})
+            eng.save_cfg(uid, {"verify_entry": False})  # a lone preset loads exactly its defaults
+            eng.save_cfg(uid, {"verify_entry": False, "sources": ["new"], "confirm_s": 0, "rug_filter": True})
             # inject a preloaded fail (mint auth on) so no real RPC
             eng.rugs._cache[ta.MINT] = (time.time(), {"mint_auth": True, "freeze_auth": False, "top10": 5, "whale_pct": 2, "rugcheck": "ok"})
             eng.set_running(uid, True)
@@ -102,7 +103,7 @@ def test_agent_skips_when_on():
             assert not store.positions(uid), eng.logs(uid)
             assert any("rug filter (mint authority on)" in l["msg"] for l in eng.logs(uid)), eng.logs(uid)
             # OFF: same cache, should buy
-            eng.save_cfg(uid, {"rug_filter": False})
+            eng.save_cfg(uid, {"verify_entry": False, "rug_filter": False})
             eng._skip_until.clear()  # the rug skip has a 5 min cooldown
             await eng.tick()
             assert len(store.positions(uid)) == 1, eng.logs(uid)

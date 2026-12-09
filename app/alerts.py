@@ -95,6 +95,32 @@ def _add_pt(raw, off, mc) -> str:
     return json.dumps(pts)
 
 
+def merge_by_mint(rows: list[dict]) -> dict[str, dict]:
+    """mint -> {first: earliest alert row, sources: [..] in alert order, peak: best peak MC, mult: peak / FIRST alert MC, rug}."""
+    out: dict[str, dict] = {}
+    for r in sorted(rows, key=lambda r: r["alert_ts"]):
+        g = out.get(r["mint"])
+        if g is None:
+            g = out[r["mint"]] = {"first": r, "sources": [], "peak": None, "rug": False}
+        if r["source"] not in g["sources"]:
+            g["sources"].append(r["source"])
+        pk = _f(r.get("peak_mc"))
+        if pk is not None and (g["peak"] is None or pk > g["peak"]):
+            g["peak"] = pk
+        g["rug"] = g["rug"] or r.get("status") == "rug"
+    for g in out.values():
+        g["mult"] = peak_mult(g["first"]["alert_mc"], g["peak"])
+    return out
+
+
+def mint_labels(sym_by_mint: dict[str, str]) -> dict[str, str]:
+    """Symbol, plus a short mint suffix when several coins share it (QC x4 -> 'QC ·9bjz', 'QC ·pump'... )."""
+    count: dict[str, int] = {}
+    for m, sy in sym_by_mint.items():
+        count[(sy or "?").upper()] = count.get((sy or "?").upper(), 0) + 1
+    return {m: (sy or "?") + (f" ·{m[:4]}" if count[(sy or "?").upper()] > 1 else "") for m, sy in sym_by_mint.items()}
+
+
 class AlertTracker:
     def __init__(self, store, feed, engine=None, smart=None):
         self.store, self.feed, self.engine, self.smart = store, feed, engine, smart
@@ -471,6 +497,30 @@ class AlertTracker:
                 for k in MULTS:
                     d[f"x{k}"] = round(100 * sum(m >= k for m in mults) / n, 1) if n else None
                 out["sources"][src][win] = d
+        # Across sources, one coin = one result (fix 8): a coin alerted by 🔥 and 🧠 and 🤖 counts once, at its FIRST alert MC.
+        allsrc = {"label": "All coins (unique)"}
+        for win, secs in (("24h", TRACK_S), ("7d", 7 * TRACK_S)):
+            per = merge_by_mint([r for r in rows if r["alert_ts"] >= now - secs and _f(r["alert_mc"])])
+            mults = [p["mult"] or 1.0 for p in per.values()]
+            n = len(mults)
+            d = {"n": n, "rugged_pct": round(100 * sum(p["rug"] for p in per.values()) / n, 1) if n else None,
+                 "median_peak": round(statistics.median(mults), 2) if mults else None}
+            for k in MULTS:
+                d[f"x{k}"] = round(100 * sum(m >= k for m in mults) / n, 1) if n else None
+            allsrc[win] = d
+        out["sources"] = {"all": allsrc, **out["sources"]}
+        merged = merge_by_mint(rows)
+        labels = mint_labels({r["mint"]: r["symbol"] for r in rows})
+        seen_m: set = set()
+        recent = []
+        for r in rows:      # newest first; one row per coin, carrying every source that alerted it
+            if r["mint"] in seen_m:
+                continue
+            seen_m.add(r["mint"])
+            g = merged[r["mint"]]
+            recent.append({**g["first"], "sources": g["sources"], "icons": "".join(SRC_ICON.get(x, "•") for x in g["sources"]),
+                           "peak_mc": g["peak"], "_mult": g["mult"], "label": labels.get(r["mint"], r["symbol"])})
+        rows = recent
         out["recent"] = [{
             "mint": r["mint"], "symbol": r["symbol"], "source": r["source"], "icon": SRC_ICON.get(r["source"], "•"),
             "alert_ts": int(r["alert_ts"]), "alert_mc": r["alert_mc"], "peak_mc": r["peak_mc"], "last_mc": r["last_mc"],
@@ -479,6 +529,7 @@ class AlertTracker:
             "buys": r.get("alert_buys"), "sells": r.get("alert_sells"), "heat_score": r.get("heat_score"),
             "state": "dropped" if r.get("dropped") else ("recovering" if r.get("recovering") else None), "drop_reason": r.get("drop_reason"),
             "runner_score": r.get("runner_score"), "runner_why": r.get("runner_why"), "tier": r.get("tier"),
+            "sources": r.get("sources"), "icons": r.get("icons"), "label": r.get("label"),
         } for r in rows[:150]]
         return out
 
@@ -530,6 +581,7 @@ class AlertTracker:
                 d["reg"] = r
         out = []
         n_hidden = 0
+        labels = mint_labels({r["mint"]: r["symbol"] for r in rows})
         for m, d in by.items():
             if src == "early" and not d["early"]:
                 continue
@@ -556,7 +608,7 @@ class AlertTracker:
             em = peak_mult(d["early"]["alert_mc"], d["early"]["peak_mc"]) if d["early"] else None
             rm = peak_mult(d["reg"]["alert_mc"], d["reg"]["peak_mc"]) if d["reg"] else None
             vol = tok.get("vol_m5")
-            out.append({"mint": m, "symbol": base["symbol"], "img": tok.get("image"),
+            out.append({"mint": m, "symbol": base["symbol"], "label": labels.get(m, base["symbol"]), "img": tok.get("image"),
                         "mc": _f(base["last_mc"]) or _f(base["alert_mc"]), "alert_mc": base["alert_mc"],
                         "early_ts": int(d["early"]["alert_ts"]) if d["early"] else None,
                         "reg_ts": int(d["reg"]["alert_ts"]) if d["reg"] else None, "first_ts": int(first),

@@ -73,7 +73,7 @@ def test_watchlist_evicts_unfixable_and_peaked_keeps_running_and_waiting():
             eng = AgentEngine(store, feed)
             uid = 31
             store.user(uid)
-            eng.save_cfg(uid, {"preset": "aggressive", "sources": ["new"], "watch_max": 8, "usd_scale": False})
+            eng.save_cfg(uid, {"verify_entry": False, "preset": "aggressive", "sources": ["new"], "watch_max": 8, "usd_scale": False})
             base = feed.tokens[MINT]
             old = dict(base, mint="OLD", symbol="OLD", created_ms=time.time() * 1000 - 9 * 3600 * 1000, mc_usd=16000)
             small = dict(base, mint="SMALL", symbol="SMALL", mc_usd=3000)
@@ -102,7 +102,7 @@ def _engine(d, preset="alert", **patch):
     eng.rugs._cache[MINT] = (time.time(), {"mint_auth": False, "freeze_auth": False, "top10": 20, "whale_pct": 2, "rugcheck": "ok"})
     uid = 51
     store.user(uid)
-    eng.save_cfg(uid, {"preset": preset, "sources": ["new"], "confirm_s": 0, "max_hold_min": 0, "mc_min": 0, "liq_min": 0, "min_holders": 0, **patch})
+    eng.save_cfg(uid, {"verify_entry": False, "preset": preset, "sources": ["new"], "confirm_s": 0, "max_hold_min": 0, "mc_min": 0, "liq_min": 0, "min_holders": 0, **patch})
     eng.set_running(uid, True)
     return store, feed, eng, uid
 

@@ -20,7 +20,7 @@ from . import auth, secretslog
 secretslog.install()
 from .auth import BOT_TOKEN, DEV_AUTH, current_user
 from .feeds import Feed, public_token
-from .store import Store, TradeError
+from .store import MAX_BALANCE, REFILL_SOL, Store, TradeError
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("desk")
@@ -124,7 +124,7 @@ app = FastAPI(title="DualDesk Paper", lifespan=lifespan)
 
 # ------------------------------------------------------------------- API
 class Amount(BaseModel):
-    amount: float = 10
+    amount: float = REFILL_SOL
 
 
 class BuyReq(BaseModel):
@@ -169,7 +169,10 @@ async def settings(patch: dict, cu=Depends(current_user)):
 
 @app.post("/api/refill")
 async def refill(body: Amount, cu=Depends(current_user)):
-    return {"balance_sol": store.refill(cu["id"], body.amount)}
+    # Get SOL: exactly +1 paper SOL per tap (any larger amount is clamped), balance capped at MAX_BALANCE. Paper only.
+    before = store.user(cu["id"])["balance_sol"]
+    bal = store.refill(cu["id"], min(max(0.0, body.amount or 0.0), REFILL_SOL))
+    return {"balance_sol": bal, "added": round(bal - before, 6), "cap": MAX_BALANCE}
 
 
 @app.post("/api/reset")
@@ -410,6 +413,13 @@ async def agent_settings(patch: dict, cu=Depends(current_user)):
 async def agent_start(cu=Depends(current_user)):
     store.user(cu["id"])
     engine.set_running(cu["id"], True)
+    return engine.view(cu["id"])
+
+
+@app.post("/api/agent/resume")
+async def agent_resume(cu=Depends(current_user)):
+    """Clear a loss-streak pause (new entries start again; the streak counts from now)."""
+    engine.resume(cu["id"])
     return engine.view(cu["id"])
 
 

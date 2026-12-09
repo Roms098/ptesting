@@ -19,8 +19,9 @@ def _setup(d, **cfg):
     eng.alerts_tracker = AlertTracker(store, feed, eng)
     eng.rugs._cache[ta.MINT] = (time.time(), CLEAN)
     eng.save_cfg(5, {"preset": "alert"})
+    eng.save_cfg(5, {"verify_entry": False})
     if cfg:
-        eng.save_cfg(5, cfg)
+        eng.save_cfg(5, {**cfg, "verify_entry": False})
     eng.set_running(5, True)
     return store, feed, eng
 

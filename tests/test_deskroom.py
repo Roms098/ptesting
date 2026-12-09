@@ -111,7 +111,7 @@ def test_review_posts_only_when_notable_and_not_repeated():
         st.user(1)
         eng = AgentEngine(st, f)
         ch = DeskChat(st, f, eng)
-        eng.save_cfg(1, {"preset": "aggressive", "sources": ["new", "momentum"]})
+        eng.save_cfg(1, {"verify_entry": False, "preset": "aggressive", "sources": ["new", "momentum"]})
         assert ch.post_review(1) == []                       # agent stopped: silent
         eng.set_running(1, True)
         eng._src_counts[1] = {"new": {"found": 2, "pass": 0}, "momentum": {"found": 0, "pass": 0}}

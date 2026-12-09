@@ -1,0 +1,89 @@
+{
+  "_note": "Public smart-wallet addresses merged into Smart wallets on startup, only if missing. A wallet you remove in the app is never re-added. To add one, append an object with address, label (max 32 chars), source and quality (high/medium/low = a starting weight from public leaderboard stats; the desk's own measured quality score replaces it once the wallet has trades). Public addresses only, never keys.",
+  "wallets": [
+    {
+      "address": "DcmLCWx82t67rzCXwH98JiB6AMgweLbNUwQiqusFkQn1",
+      "label": "Top #1 Conviction",
+      "source": "seed: Gembot leaderboard #1",
+      "quality": "high",
+      "stats": "191 trades, +287%"
+    },
+    {
+      "address": "6zLffsScmCYnKh78LtteTA53zCQ9WSrEuCMiHVzBU3LR",
+      "label": "Top #2 Swing",
+      "source": "seed: Gembot leaderboard #2",
+      "quality": "medium",
+      "stats": "34% WR, +75%"
+    },
+    {
+      "address": "5BrqtHWEmdy59MwENRXyJkmg6e15RkCDc3DxqmtcTEDm",
+      "label": "Top #3",
+      "source": "seed: Gembot leaderboard #3",
+      "quality": "high",
+      "stats": "65% WR, +174%"
+    },
+    {
+      "address": "dmuXAmcXJcdNuK264vsJQNBpVBPAx4JLujBzBMahJ6C",
+      "label": "Top #4 Scaler",
+      "source": "seed: Gembot leaderboard #4",
+      "quality": "low",
+      "stats": "48% WR, +4% over 6k trades"
+    },
+    {
+      "address": "5ei9tMQft2rKHmN2juxe8zQ4XyLa3p6ZqCPqGm391Qp7",
+      "label": "Top #5 Scaler",
+      "source": "seed: Gembot leaderboard #5",
+      "quality": "medium",
+      "stats": "49% WR, +157%"
+    },
+    {
+      "address": "ELk16ev5Tk4MVWEeXEg1oTcTdFU9ZcosAa9koeEnEXWj",
+      "label": "Top #6 Conviction",
+      "source": "seed: Gembot leaderboard #6",
+      "quality": "high",
+      "stats": "63% WR, +48%"
+    },
+    {
+      "address": "7iXvfQtjkF1wfziGqmpkXncRsrz4iWgWD1ZyS5kcgfdP",
+      "label": "Top #8 Conviction",
+      "source": "seed: Gembot leaderboard #8",
+      "quality": "high",
+      "stats": "65% WR, +47%"
+    },
+    {
+      "address": "8zabZnzdTZVyrbpW5Vb5L9SRp4Topki9g9CTrR9BxYFm",
+      "label": "Top #9 Conviction",
+      "source": "seed: Gembot leaderboard #9",
+      "quality": "high",
+      "stats": "65% WR, +46%"
+    },
+    {
+      "address": "9HvhSPXKAgsgvw3264KtQmpuTm91Urr93SV9kAsioRLU",
+      "label": "Top #10 Swing",
+      "source": "seed: Gembot leaderboard #10",
+      "quality": "low-medium",
+      "stats": "35% WR, +38%"
+    },
+    {
+      "address": "AGELaTUbV1zAxRjezv4rvgafpAbjGioFDqn3b1J2UQ4c",
+      "label": "Top #12 Scaler",
+      "source": "seed: Gembot leaderboard #12",
+      "quality": "low",
+      "stats": "31% WR, +122%"
+    },
+    {
+      "address": "5vKC4XRn98Rx9c8dP7fAZCRBnmTQ1mZu6ysL2JZvtBsr",
+      "label": "Top #14 Sniper",
+      "source": "seed: Gembot leaderboard #14",
+      "quality": "low",
+      "stats": "34% WR, +54%"
+    },
+    {
+      "address": "GNK5wwYHzBUUpJPzPbZJ8owZVgEy6pmtfkd2QwM27PG6",
+      "label": "Top #16 Swing",
+      "source": "seed: Gembot leaderboard #16",
+      "quality": "low",
+      "stats": "29% WR, +108%"
+    }
+  ]
+}

@@ -13,8 +13,8 @@ DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(__file__), ".."
 START_SOL = float(os.environ.get("START_SOL", "10"))
 FEE_PCT = 1.0            # simulated DEX/bot fee
 PRIORITY_FEE_SOL = 0.0005  # simulated priority + network fee per trade
-REFILL_SOL = 10.0
-MAX_BALANCE = 1000.0
+REFILL_SOL = 1.0           # Get SOL adds exactly +1 paper SOL per tap
+MAX_BALANCE = 100.0        # paper balance cap for Get SOL
 
 DEFAULT_SETTINGS = {
     "quick_amount": 0.5,
@@ -82,6 +82,9 @@ class Store:
             cols = {r[1] for r in self.db.execute("PRAGMA table_info(trades)")}
             if "reason" not in cols:
                 self.db.execute("ALTER TABLE trades ADD COLUMN reason TEXT")
+            for c, typ in (("price_age", "REAL"), ("price_src", "TEXT"), ("suspect", "INTEGER")):
+                if c not in cols:   # which quote a trade filled on: age (s), source, and whether it was flagged
+                    self.db.execute(f"ALTER TABLE trades ADD COLUMN {c} {typ}")
             self.db.commit()
 
     # ----------------------------------------------------------- users
@@ -152,6 +155,27 @@ class Store:
             base = 100 * trade_usd / (side + trade_usd)
         return round(max(0.0, base + random.uniform(0, 0.4)), 3)
 
+    @staticmethod
+    def _quote_meta(tok: dict) -> tuple:
+        ts = tok.get("price_ts")
+        return (round(time.time() - ts, 1) if ts else None, tok.get("price_src"), 1 if tok.get("suspect") else 0)
+
+    @staticmethod
+    def estimate_net_pct(tokens: float, cost_sol: float, price_sol: float, liq_usd, sol_usd: float) -> float | None:
+        """Net % if the whole position were sold now on this quote: price impact (no jitter), 1% fee and the priority
+        fee included. This is the number TP/SL decide on, so the exit log matches the realized PnL."""
+        if not tokens or not cost_sol or not price_sol or price_sol <= 0:
+            return None
+        gross_est = tokens * price_sol
+        if not liq_usd or liq_usd <= 0:
+            impact = 0.5
+        else:
+            usd = gross_est * (sol_usd or 0)
+            impact = 100 * usd / (liq_usd / 2 + usd) if usd > 0 else 0.0
+        gross = gross_est * (1 - impact / 100)
+        proceeds = max(0.0, gross - gross * FEE_PCT / 100 - PRIORITY_FEE_SOL)
+        return (proceeds / cost_sol - 1) * 100
+
     def buy(self, uid: int, tok: dict, sol: float, slippage: float, sol_usd: float, source: str = "manual",
             reason: str | None = None) -> dict:
         if sol <= 0:
@@ -180,10 +204,10 @@ class Store:
                 self.db.execute("INSERT INTO positions(user_id,mint,symbol,name,image,tokens,cost_sol,opened_at,source) "
                                 "VALUES(?,?,?,?,?,?,?,?,?)", (uid, tok["mint"], tok.get("symbol"), tok.get("name"),
                                                               tok.get("image"), tokens, total_debit, time.time(), source))
-            self.db.execute("INSERT INTO trades(user_id,mint,symbol,side,sol,tokens,price_sol,price_usd,fee_sol,impact_pct,pnl_sol,ts,source,reason) "
-                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            self.db.execute("INSERT INTO trades(user_id,mint,symbol,side,sol,tokens,price_sol,price_usd,fee_sol,impact_pct,pnl_sol,ts,source,reason,"
+                            "price_age,price_src,suspect) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                             (uid, tok["mint"], tok.get("symbol"), "buy", total_debit, tokens, fill, fill * sol_usd, fee,
-                             impact, None, time.time(), source, reason))
+                             impact, None, time.time(), source, reason, *self._quote_meta(tok)))
             self.db.commit()
             return {"side": "buy", "symbol": tok.get("symbol"), "mint": tok["mint"], "sol": total_debit,
                     "tokens": tokens, "fill_price_sol": fill, "fill_price_usd": fill * sol_usd, "fee_sol": fee,
@@ -224,12 +248,13 @@ class Store:
             else:
                 self.db.execute("UPDATE positions SET tokens=tokens-?, cost_sol=cost_sol-?, realized_sol=realized_sol+? "
                                 "WHERE user_id=? AND mint=?", (qty, cost_part, pnl, uid, tok["mint"]))
-            self.db.execute("INSERT INTO trades(user_id,mint,symbol,side,sol,tokens,price_sol,price_usd,fee_sol,impact_pct,pnl_sol,ts,source,reason) "
-                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            self.db.execute("INSERT INTO trades(user_id,mint,symbol,side,sol,tokens,price_sol,price_usd,fee_sol,impact_pct,pnl_sol,ts,source,reason,"
+                            "price_age,price_src,suspect) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                             (uid, tok["mint"], pos["symbol"], "sell", proceeds, qty, fill, fill * sol_usd, fee, impact,
-                             pnl, time.time(), source, reason))
+                             pnl, time.time(), source, reason, *self._quote_meta(tok)))
             self.db.commit()
             return {"side": "sell", "symbol": pos["symbol"], "mint": tok["mint"], "sol": proceeds, "tokens": qty,
+                    "cost_sol": cost_part, "pnl_pct": (pnl / cost_part * 100) if cost_part else None,
                     "fill_price_sol": fill, "fill_price_usd": fill * sol_usd, "fee_sol": fee, "impact_pct": impact,
                     "pnl_sol": pnl, "reason": reason, "balance_sol": self.user(uid)["balance_sol"]}
 

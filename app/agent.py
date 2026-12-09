@@ -9,10 +9,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import re
 import time
 from datetime import datetime
 
 from .store import Store, TradeError
+from . import entrygate as eg
 from .rugfilter import RugFilter
 from .heaters import rank_heaters
 from .early import early_mints
@@ -44,8 +47,10 @@ PRESETS = {
     # Balanced: final stretch + migrated, middle-of-the-road size, stops and filters. (Loosened Dec 9 after 0 entries in 10+ min:
     # score 62->58, liq 15K->10K, holders 80->50, 5m vol 2.5K->1.5K, watch 45s->30s, max run 20->30%, socials no longer required;
     # on top of that the USD limits now scale with the SOL price, see usd_scale.)
+    # Dec 9 (fix 5): TP/SL now trigger on NET PnL (after the 1% fees, price impact and priority fee), so TP1 +15% nets
+    # +15% (it used to net ~+11% or less), TP2 30% net, stop -10% net (a -8% gross stop was ~-11% net).
     "balanced": {"sources": ["stretch", "migrated"], "size": 0.25, "max_open": 4, "tp1": 15, "tp1_sell": 100,
-                 "tp2": 20, "sl": 8, "trail": 0, "max_hold_min": 20, "min_score": 58, "cooldown_s": 15,
+                 "tp2": 30, "sl": 10, "trail": 0, "max_hold_min": 20, "min_score": 58, "cooldown_s": 15,
                  "mc_min": 30000, "mc_max": 3000000, "liq_min": 10000, "min_holders": 50, "min_vol_m5": 1500,
                  "min_buy_ratio": 52, "chg_m5_min": -5, "chg_m5_max": 80, "min_age_s": 30, "max_age_min": 360,
                  "confirm_s": 30, "max_run_pct": 30, "max_drop_pct": 8,
@@ -71,6 +76,18 @@ PRESETS["alert"] = {
     "max_run_pct": 100, "max_drop_pct": 30, "max_top10": 60, "max_dev": 15, "max_snipers": 30, "max_insiders": 30,
     "max_bundlers": 30, "require_socials": False, "watch_max": 0, "slippage": 10.0, "exit_slippage": 20.0, **_SAFE,
 }
+PRESETS["scalper"] = {
+    # 🧪 Scalper (lab): the desk-lab Scalper trader's param set #3 (69% wins over 13 paper trades on Dec 9; SMALL sample).
+    # Lab values are plain USD at today's SOL price (no SOL scaling). Lab exits were gross +30% / -15%; on NET PnL
+    # (after ~4% round-trip fees and impact) that is about +25% / -18%. No partial TP ladder: the lab sells all at TP.
+    "sources": ["new", "stretch", "momentum", "heaters"], "size": 0.1, "max_open": 3, "tp1": 25, "tp1_sell": 100,
+    "tp2": 50, "sl": 18, "trail": 0, "max_hold_min": 10, "min_score": 0, "cooldown_s": 10,
+    "mc_min": 6000, "mc_max": 60000, "liq_min": 4000, "min_holders": 0, "min_vol_m5": 2000, "min_txns_m5": 20,
+    "min_buy_ratio": 62, "chg_m5_min": 8, "chg_m5_max": 80, "min_age_s": 60, "max_age_min": 30, "confirm_s": 0,
+    "max_run_pct": 40, "max_drop_pct": 10, "max_top10": 40, "max_dev": 10, "max_snipers": 20, "max_insiders": 20,
+    "max_bundlers": 25, "require_socials": False, "require_more_buys": True, "watch_max": 8, "slippage": 10.0,
+    "exit_slippage": 20.0, "usd_scale": False, "tp_again": False, "flat_exit": False, "be_arm_pct": 12, **_SAFE,
+}
 # Position-management defaults per preset (Romz, Dec 9): scale-in only on Alert; sell-if-flat off on Calm; TP-again on all.
 PRESETS["calm"]["flat_exit"] = False
 PRESETS["alert"]["scale_in"] = True
@@ -94,8 +111,14 @@ COMMON = {"require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "pr
           # take-profit-again + breakeven stop after TP on all presets, sell-if-flat on Balanced/Aggressive/Alert.
           "scale_in": False, "scale_in_gain_pct": 30, "scale_in_max": 2,
           "tp_again": True, "tp_again_step_pct": 50, "tp_again_sell_pct": 33.3,
-          "flat_exit": True, "flat_min": 3, "flat_band_pct": 3}
-INT_KEYS = {"pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
+          "flat_exit": True, "flat_min": 3, "flat_band_pct": 3,
+          # Net exits (fix 5): once a position is up be_arm_pct NET the stop moves to breakeven (sells if net falls back to
+          # be_floor_pct). 0 = only after a TP. Loss-streak pause (fix 4) auto-resumes after pause_resume_min (0 = manual).
+          "be_arm_pct": 5, "be_floor_pct": 0.5, "pause_resume_min": 30,
+          # Entry verification gate (entrygate.py): every buy needs a 2-source fresh price, a confirmation window
+          # and must not be a chase (5m change cap, price vs 15m low).
+          "verify_entry": True, "entry_confirm_s": eg.ENTRY_CONFIRM_S, "chase_m5_max": 80, "chase_low_x": 2.0}
+INT_KEYS = {"pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
 NUM_KEYS = {"alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
             "ind_candle_s": (5, 300), "ind_ema_fast": (2, 50), "ind_ema_slow": (3, 100), "ind_rsi_len": (3, 50), "ind_rsi_max": (50, 100),
             "size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
@@ -104,7 +127,8 @@ NUM_KEYS = {"alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pc
             "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
             "chg_h1_min": (-100, 1e6), "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
-            "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "scale_in_gain_pct": (5, 1000), "scale_in_max": (0, 5), "tp_again_step_pct": (10, 1000), "tp_again_sell_pct": (5, 90), "flat_min": (1, 240), "flat_band_pct": (0.5, 20), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400)}
+            "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "scale_in_gain_pct": (5, 1000), "scale_in_max": (0, 5), "tp_again_step_pct": (10, 1000), "tp_again_sell_pct": (5, 90), "flat_min": (1, 240), "flat_band_pct": (0.5, 20), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400),
+            "be_arm_pct": (0, 1000), "entry_confirm_s": (0, 600), "chase_m5_max": (0, 100000), "chase_low_x": (0, 100), "be_floor_pct": (-20, 20), "pause_resume_min": (0, 1440)}
 
 
 # Scan sources shown as chips. "momentum" = big buys (whale) + 5m volume breakouts, which overlapped almost completely.
@@ -291,11 +315,50 @@ def usd_scale(sol_usd) -> float:
         return 1.0
 
 
+LIQ_FLOOR_USD = float(os.environ.get("LIQ_FLOOR_USD", "1500"))   # scaling never takes Min liquidity under this
+
+
+_NUM = re.compile(r"(?<![A-Za-z0-9])[-+$]?\d[\d.,]*[KMB%]?(?![A-Za-z0-9])")
+
+
+def reject_key(f: str) -> str:
+    """Group key for a reject reason: standalone numbers become '#', but '1h' / '5m' stay (so it never shows '#h')."""
+    return _NUM.sub("#", f).strip()
+
+
+def reject_label(f: str) -> str:
+    """Readable version of one real reject: 'score 37 < 58' -> 'score below min 58'; trailing '< 5K' comparisons go."""
+    m = re.match(r"^score [\d.]+ < ([\d.]+)$", f.strip())
+    if m:
+        return f"score below min {m.group(1)}"
+    return re.sub(r"\s*[<>]=?\s*[-+$]?[\d.,]+[KMB%]?$", "", f).strip()
+
+
+def top_rejects(cands: list, n: int = 3) -> list[tuple[str, int]]:
+    groups: dict[str, list] = {}
+    for c in cands:
+        if not c["pass"]:
+            for f in c["fails"]:
+                g = groups.setdefault(reject_key(f), [reject_label(f), 0])
+                g[1] += 1
+    return [(lab, cnt) for lab, cnt in sorted(groups.values(), key=lambda g: -g[1])[:n]]
+
+
 def scaled_cfg(cfg: dict, sol_usd) -> dict:
     k = usd_scale(sol_usd) if cfg.get("usd_scale", True) else 1.0
     if k >= 0.999:
         return cfg
-    return {**cfg, **{key: round(cfg[key] * k, 2) for key in SCALED_KEYS if cfg.get(key)}, "_usd_k": round(k, 2)}
+    out = {**cfg, **{key: round(cfg[key] * k, 2) for key in SCALED_KEYS if cfg.get(key)}, "_usd_k": round(k, 2)}
+    if cfg.get("liq_min"):
+        out["liq_min"] = max(out["liq_min"], min(cfg["liq_min"], LIQ_FLOOR_USD))
+    return out
+
+
+def effective_limits(cfg: dict, sol_usd) -> dict:
+    """What the Strategy screen shows: each USD limit as set and as actually applied at today's SOL price."""
+    sc = scaled_cfg(cfg, sol_usd)
+    return {"k": sc.get("_usd_k", 1.0), "sol_usd": sol_usd,
+            "keys": {key: {"set": cfg.get(key), "now": sc.get(key)} for key in SCALED_KEYS}}
 
 
 def default_cfg(preset: str = DEFAULT_PRESET) -> dict:
@@ -316,7 +379,7 @@ def sanitize(cfg: dict) -> dict:
             v = max(lo, min(hi, v))
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
-                   "scale_in", "tp_again", "flat_exit"):
+                   "scale_in", "tp_again", "flat_exit", "verify_entry"):
             out[k] = bool(v)
         elif k == "ind_mode":
             out[k] = v if v in ("trend", "dip", "pullback") else "trend"
@@ -531,8 +594,13 @@ WATCH_MIN_SAMPLES = 3
 LIQ_DROP_PCT = 20          # restart the watch if liquidity falls this much while we watch
 FLAT_GRACE_S = 180        # "sell if flat" never fires in the first 3 minutes after entry
 FLAT_DEAD_VOL_USD = 150   # 5m volume under this = little trading (flat check)
-RUG_NOQUOTE_S = 120        # no price at all for this long before a position is written off as a rug
-RUG_DRAINED_S = 20         # pool drained (sell impact >= 95%) for this long before write-off
+RUG_NOQUOTE_S = float(os.environ.get("RUG_NOQUOTE_S", "1800"))  # no price from ANY source this long -> write off (labeled)
+RUG_CONFIRM_GAP_S = 20     # two GeckoTerminal "drained" checks at least this far apart before a rug write-off
+RUG_MIN_LIQ = 250.0        # USD pool reserve under this = drained
+VERIFY_SKIP_S = 600        # a coin the entry gate skipped is not re-checked for 10 minutes
+RUG_RECHECK_S = 60         # entry gate: rug/authority/RugCheck result may be at most this old at buy time
+WATCH_NOTE_S = 600         # one watchlist add/remove log line per coin per 10 minutes
+EXIT_STALE_S = 60          # exits never decide on a quote older than this
 SKIP_COOLDOWN_S = 45       # after skipping a token, ignore it this long (and log once, not every tick)
 RUG_SKIP_COOLDOWN_S = 300
 WATCH_STALE_S = 45        # a watch not refreshed this long is dropped (token stopped passing)
@@ -580,7 +648,10 @@ class AgentEngine:
         self._pause_log: dict[int, float] = {}
         self._fail: dict[tuple, int] = {}
         self._watch: dict[tuple, dict] = {}
-        self._fail_sev: dict[tuple, float] = {}
+        self._rugc: dict[tuple, list] = {}
+        self._vg: dict[tuple, dict] = {}            # entry-gate confirmation windows          # GeckoTerminal confirmations of a drained pool
+        self._suspect_log: dict[tuple, float] = {}
+        self._sellerr_log: dict[tuple, float] = {}
         self._skip_until: dict[tuple, float] = {}
         self._price_miss: dict[tuple, int] = {}
         self._watch_log: dict[tuple, float] = {}
@@ -607,9 +678,14 @@ class AgentEngine:
             have = {r[1] for r in store.db.execute("PRAGMA table_info(agent_pos)")}
             for col, typ in (("adds", "INTEGER DEFAULT 0"), ("last_fill_usd", "REAL"), ("ladder_ref_usd", "REAL"),
                              ("tp_steps", "INTEGER DEFAULT 0"), ("last_tp_px", "REAL"), ("stop_floor_usd", "REAL"),
-                             ("flat_ref", "REAL"), ("flat_since", "REAL"), ("new_high_ts", "REAL")):
+                             ("flat_ref", "REAL"), ("flat_since", "REAL"), ("new_high_ts", "REAL"),
+                             ("be_armed", "INTEGER DEFAULT 0")):
                 if col not in have:
                     store.db.execute(f"ALTER TABLE agent_pos ADD COLUMN {col} {typ}")
+            have = {r[1] for r in store.db.execute("PRAGMA table_info(agent_cfg)")}
+            for col, typ in (("resumed_at", "REAL DEFAULT 0"), ("paused_at", "REAL DEFAULT 0")):
+                if col not in have:
+                    store.db.execute(f"ALTER TABLE agent_cfg ADD COLUMN {col} {typ}")
             have = {r[1] for r in store.db.execute("PRAGMA table_info(agent_src)")}
             for col, typ in (("alert_src", "TEXT"), ("alert_mc", "REAL"), ("alert_ts", "REAL")):
                 if col not in have:
@@ -653,7 +729,7 @@ class AgentEngine:
         self._wl.pop(uid, None)
         with self.store.lock:
             self.store.db.execute("INSERT INTO agent_cfg(user_id, cfg, running, started_at) VALUES(?,?,?,?) "
-                                  "ON CONFLICT(user_id) DO UPDATE SET running=excluded.running, started_at=excluded.started_at",
+                                  "ON CONFLICT(user_id) DO UPDATE SET running=excluded.running, started_at=excluded.started_at, paused_at=0",
                                   (uid, json.dumps(cfg), int(on), time.time() if on else 0))
             self.store.db.commit()
         self.log(uid, "start" if on else "stop", ("Agent started: " + cfg["preset"] + " preset, scanning " + (", ".join(cfg["sources"]) or "nothing")
@@ -687,19 +763,76 @@ class AgentEngine:
             return {r["mint"]: dict(r) for r in self.store.db.execute("SELECT * FROM agent_pos WHERE user_id=?", (uid,))}
 
     def loss_streak(self, uid: int) -> int:
-        """Trailing losing agent sells since last Start or today midnight, whichever is later."""
+        """Trailing losing agent sells since the later of: today midnight, last Start, last Resume.
+        Not counted (and not resetting the streak): sells made on a suspect price, and RUG write-offs the market has
+        since proven false (the coin still trades at >= 50% of the entry price on a trusted, non-drained quote)."""
         start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
         with self.store.lock:
-            r = self.store.db.execute("SELECT started_at FROM agent_cfg WHERE user_id=?", (uid,)).fetchone()
-            if r and r["started_at"]:
-                start = max(start, float(r["started_at"]))
-            rows = self.store.db.execute(
-                "SELECT pnl_sol FROM trades WHERE user_id=? AND source='agent' AND side='sell' AND ts>=? ORDER BY ts",
-                (uid, start)).fetchall()
+            r = self.store.db.execute("SELECT started_at, resumed_at FROM agent_cfg WHERE user_id=?", (uid,)).fetchone()
+            if r:
+                start = max(start, float(r["started_at"] or 0), float(r["resumed_at"] or 0))
+            rows = [dict(x) for x in self.store.db.execute(
+                "SELECT * FROM trades WHERE user_id=? AND source='agent' AND side='sell' AND ts>=? ORDER BY ts",
+                (uid, start))]
         n = 0
         for row in rows:
+            if row.get("suspect") or self._false_rug(uid, row):
+                continue
             n = n + 1 if (row["pnl_sol"] or 0) < 0 else 0
         return n
+
+    def _false_rug(self, uid: int, row: dict) -> bool:
+        if row.get("reason") != "RUG":
+            return False
+        t = self.feed.tokens.get(row["mint"]) or {}
+        px = t.get("price_usd")
+        if not px or t.get("suspect") or t.get("dead_pool"):
+            return False
+        with self.store.lock:
+            b = self.store.db.execute("SELECT price_usd FROM trades WHERE user_id=? AND mint=? AND side='buy' AND ts<=? "
+                                      "ORDER BY ts DESC LIMIT 1", (uid, row["mint"], row["ts"])).fetchone()
+        return bool(b and b["price_usd"] and px >= 0.5 * b["price_usd"])
+
+    def low_balance(self, uid: int, cfg: dict) -> dict | None:
+        want = float(cfg.get("size") or 0)
+        bal = float(self.store.user(uid).get("balance_sol") or 0)
+        if not want or bal >= want + 0.003:
+            return None
+        room = bal - 0.003
+        entry = round(room, 4) if room >= max(0.02, want * 0.5) else None
+        return {"balance": bal, "size": want, "entry": entry}
+
+    def _balance_note(self, uid: int, cfg: dict, now: float) -> None:
+        """Paper balance below the entry size: say so every 10 minutes (whether or not a coin passes), pointing to Get SOL."""
+        lb = self.low_balance(uid, cfg)
+        if not lb or now - self._bal_log.get(uid, 0) < 600:
+            return
+        self._bal_log[uid] = now
+        if lb["entry"]:
+            msg = (f"Paper balance {lb['balance']:.3f} SOL is below the {lb['size']:g} SOL entry size: entries shrink to "
+                   f"{lb['entry']:g} SOL. Tap Get SOL (top right, +1 paper SOL per tap) to trade full size.")
+        else:
+            msg = (f"Not enough paper SOL: {lb['balance']:.3f} < {lb['size']:g} per entry, so the agent cannot buy. "
+                   "Tap Get SOL (top right, +1 paper SOL per tap).")
+        self.log(uid, "balance", msg)
+
+    def pause_state(self, uid: int, cfg: dict | None = None) -> dict | None:
+        cfg = cfg or self.cfg(uid)[0]
+        with self.store.lock:
+            r = self.store.db.execute("SELECT paused_at FROM agent_cfg WHERE user_id=?", (uid,)).fetchone()
+        since = float((r and r["paused_at"]) or 0)
+        if not since:
+            return None
+        mins = int(cfg.get("pause_resume_min") or 0)
+        return {"since": since, "losses": int(cfg.get("pause_losses") or 0), "resume_at": since + mins * 60 if mins else None}
+
+    def resume(self, uid: int, auto: bool = False) -> None:
+        """Clear a loss-streak pause: the streak restarts counting from now."""
+        now = time.time()
+        with self.store.lock:
+            self.store.db.execute("UPDATE agent_cfg SET resumed_at=?, paused_at=0 WHERE user_id=?", (now, uid))
+            self.store.db.commit()
+        self.log(uid, "resume", "Resumed new entries" + (" (auto, after the pause timer)" if auto else " (you tapped Resume)"))
 
     def day_pnl(self, uid: int) -> float:
         start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
@@ -740,23 +873,23 @@ class AgentEngine:
         return out
 
     def scan_line(self, uid: int, cfg: dict, cands: list) -> str:
-        """One line per scan: counts per source, the top reject reasons and the closest misses with their exact failing values."""
-        import re as _re
+        """Compact one-liner ("aggressive · 4/81 pass · 4 watching"); after a newline the details the log can expand:
+        per-source counts, top rejects (grouped, shown with a real example) and the closest misses with exact values."""
         npass = sum(1 for c in cands if c["pass"])
-        nwatch = sum(1 for k in self._watch if k[0] == uid)
-        rej: dict[str, int] = {}
-        for c in cands:
-            if not c["pass"]:
-                for f in c["fails"]:
-                    k = _re.sub(r"\s*[<>]=?\s*[\d.]+$", "", _re.sub(r"\d[\d.,]*", "#", f)).strip()
-                    rej[k] = rej.get(k, 0) + 1
-        top = ", ".join(f"{k} ({n})" for k, n in sorted(rej.items(), key=lambda kv: -kv[1])[:3])
+        nwatch = len(self._wl.get(uid) or {}) or sum(1 for k in self._watch if k[0] == uid)
+        top = top_rejects(cands)
         near = sorted((c for c in cands if not c["pass"]), key=lambda c: (len(c["fails"]), -c["score"]))[:2]
         near_s = "; ".join(f"{c['symbol']}: " + ", ".join((c.get("fail_why") or c["fails"])[:2]) for c in near if len(c["fails"]) <= 2)
         k = cfg.get("_usd_k")
-        return (f"{cfg['preset']}: {scan_summary(self._src_counts.get(uid, {}), cfg['sources'])} => {npass} of {len(cands)} pass, {nwatch} watching"
-                + (f" | top reject: {top}" if top else "") + (f" | near miss: {near_s}" if near_s else "")
-                + (f" | USD limits x{k} (SOL ${self.feed.sol_usd:.0f})" if k else ""))
+        head = f"{cfg['preset']} · {npass}/{len(cands)} pass · {nwatch} watching"
+        det = [f"Sources: {scan_summary(self._src_counts.get(uid, {}), cfg['sources'])}"]
+        if top:
+            det.append("Top reject: " + ", ".join(f"{d} ({n})" for d, n in top))
+        if near_s:
+            det.append(f"Near miss: {near_s}")
+        if k:
+            det.append(f"USD limits x{k} (SOL ${self.feed.sol_usd:.0f})")
+        return head + "\n" + "\n".join(det)
 
     def alert_candidates(self, uid: int, cfg: dict, now: float) -> list[dict]:
         """Trade on alerts: tokens whose selected-source alert fired within alert_window_s and scored >= alert_min_score.
@@ -977,7 +1110,7 @@ class AgentEngine:
                 pool[m] = (c, relevance(c, t, psrc, terms, sig.get(m, {})), True)
         for m, why in gone.items():
             if m in wl:
-                self.log(uid, "watch", f"Removed {wl[m].get('symbol') or '?'} from the watchlist: {why}")
+                self._watch_note(uid, "rm", m, f"Removed {wl[m].get('symbol') or '?'} from the watchlist: {why}")
             evicted[m] = now
         ranked = sorted(pool.values(), key=lambda p: (not p[0]["pass"], not p[0].get("running"), -p[1],
                                                       -p[0].get("can_pass", p[0]["score"])))[:n]
@@ -995,15 +1128,76 @@ class AgentEngine:
                       "state": "waiting", "why": "", "_checked": now}
             if sticky:
                 cands.append(c)                 # keep evaluating it for entry even though the lists dropped it
-            if not old and logged < 3:
-                logged += 1
-                self.log(uid, "watch", f"Watching {c.get('symbol') or '?'} (score {c['score']}"
+            if not old and logged < 3 and self._watch_note(uid, "add", m, f"Watching {c.get('symbol') or '?'} (score {c['score']}"
                          + (", matches your search" if new[m]["match"] else "")
-                         + ("" if c["pass"] else f", waiting for: {c['fails'][0]}") + ")")
+                         + ("" if c["pass"] else f", waiting for: {c['fails'][0]}") + ")"):
+                logged += 1
         wl.clear()
         wl.update(new)
         cands.sort(key=lambda c: (not c["pass"], -c.get("can_pass", c["score"])))
         self._wl_annotate(uid, cfg, None, now)
+
+    async def _verify_entry(self, uid: int, cfg: dict, c: dict, tok: dict | None, now: float) -> str:
+        """Entry verification gate (see entrygate.py) -> 'ok' | 'wait' | 'skip'. Logs exactly one line per decision:
+        '✅ verified SYM: ...' or '⛔ skipped SYM: reason'. Waiting is silent."""
+        m, sym = c["mint"], c.get("symbol") or "?"
+        key = (uid, m)
+        w = self._vg.get(key)
+        gt = (getattr(self.feed, "gt_px", None) or {}).get(m)
+
+        def skip(why: str) -> str:
+            self._vg.pop(key, None)
+            self._watch.pop(key, None)
+            self._skip_until[key] = now + VERIFY_SKIP_S
+            self.log(uid, "skip", f"⛔ skipped {sym}: {why}")
+            return "skip"
+
+        if tok is not None:
+            tok.setdefault("mint", m)
+        prob, pdet = eg.price_check(tok, gt, cfg, now)
+        if prob and not prob.startswith("wait:"):
+            if prob.startswith("price ") and prob.endswith("s)") and w is None:
+                return "wait"            # quote just a bit old before the window even started: try next tick
+            return skip(prob)
+        chase = eg.chase_check(tok, cfg, now, [w["low"]] if w else None)
+        if chase:
+            return skip(chase)
+        if w is None:
+            self._vg[key] = eg.start_window(tok, now)
+            if hasattr(self.feed, "xflag"):
+                self.feed.xflag[m] = now          # ask the cross-check loop for a GeckoTerminal price on it
+            return "wait"
+        eg.observe(w, tok)
+        if prob:                                   # still no second source
+            return skip(prob[5:] + f" after {now - w['t0']:.0f}s") if now - w["t0"] > eg.ENTRY_WAIT_MAX_S else "wait"
+        wp, wdet = eg.window_check(w, tok, cfg, now)
+        if wp == "wait":
+            return "wait"
+        if wp:
+            return skip(wp)
+        if cfg.get("rug_filter", True):           # rug safety recheck right before the buy (fresh, not the 10-min cache)
+            info = await self.rugs.inspect(m, tok, max_age=RUG_RECHECK_S)
+            why = self.rugs.verdict(info, cfg)
+            if why:
+                self._skip_until[key] = now + RUG_SKIP_COOLDOWN_S
+                self._vg.pop(key, None)
+                self.log(uid, "skip", f"⛔ skipped {sym}: rug check ({why})")
+                return "skip"
+        self._vg.pop(key, None)
+        self.log(uid, "verify", f"✅ verified {sym}: {pdet}; {wdet}" + ("; rug check ok" if cfg.get("rug_filter", True) else ""))
+        return "ok"
+
+    def _watch_note(self, uid: int, what: str, mint: str, msg: str) -> bool:
+        """Watch add/remove lines: at most one per coin per WATCH_NOTE_S (a coin flapping in and out of the list
+        by rank used to log 'Watching X' / 'Removed X' every few seconds)."""
+        now = time.time()
+        key = (uid, "wl", mint)
+        last = self._watch_log.get(key)
+        if last and now - last[0] < WATCH_NOTE_S:
+            return False
+        self._watch_log[key] = (now, what)
+        self.log(uid, "watch", msg)
+        return True
 
     def watchlist(self, uid: int) -> list[dict]:
         return sorted(self._wl.get(uid, {}).values(), key=lambda e: e["rank"])
@@ -1025,8 +1219,10 @@ class AgentEngine:
             val = p["tokens"] * px / self.feed.sol_usd if px and self.feed.sol_usd else None
             if val is not None:
                 unreal += val - p["cost_sol"]
+            net = Store.estimate_net_pct(p["tokens"], p["cost_sol"], t.get("price_sol"), t.get("liq_usd"), self.feed.sol_usd)
             pos.append({"mint": p["mint"], "symbol": p["symbol"], "image": p["image"], "cost_sol": p["cost_sol"],
-                        "value_sol": val, "pnl_pct": ((px / a["entry_usd"] - 1) * 100) if px and a.get("entry_usd") else None,
+                        "value_sol": val, "pnl_pct": net, "suspect": bool(t.get("suspect")), "price_src": t.get("price_src"),
+                        "price_age": round(time.time() - t["price_ts"], 1) if t.get("price_ts") else None,
                         "tp1_done": bool(a.get("tp1_done")), "opened_at": a.get("opened_at") or p["opened_at"],
                         "alert": (asrc.get(p["mint"]) or (None, None))[0], "alert_mc": (asrc.get(p["mint"]) or (None, None))[1]})
         cs = self.closed_stats(uid)
@@ -1038,7 +1234,9 @@ class AgentEngine:
                           "deployed_sol": sum(p["cost_sol"] for p in pos), "budget_sol": cfg["budget_sol"],
                           "day_pnl_sol": self.day_pnl(uid), "day_limit_sol": cfg["budget_sol"] * cfg["day_loss_pct"] / 100},
                 "sol_usd": self.feed.sol_usd, "feed": self.feed.status.get("source"), "balance_sol": self.store.user(uid).get("balance_sol"),
-                "ai": self.gemini.status(bool(cfg.get("ai_gate")))}
+                "ai": self.gemini.status(bool(cfg.get("ai_gate"))),
+                "paused": self.pause_state(uid, cfg), "low_balance": self.low_balance(uid, cfg),
+                "limits": effective_limits(cfg, self.feed.sol_usd)}
 
     # ------------------------------------------------------------ loop
 
@@ -1092,47 +1290,58 @@ class AgentEngine:
             self.store.db.execute("DELETE FROM agent_pos WHERE user_id=? AND mint=?", (uid, mint))
             self.store.db.commit()
         self._fail.pop((uid, mint), None)
-        self._fail_sev.pop((uid, mint), None)
 
-    def _rug(self, uid, mint, sym, tok):
+    def _rug(self, uid, mint, sym, tok, why: str = "liquidity gone"):
         tok = dict(tok or {})
         tok.setdefault("mint", mint)
         tok.setdefault("symbol", sym)
         r = self.store.write_off(uid, tok, self.feed.sol_usd, source="agent")
         self.store.agent_seen(uid, mint)
         self._clear_pos(uid, mint)
-        self.log(uid, "rug", f"RUG {sym}: liquidity gone, wrote off {r['pnl_sol']:+.4f} SOL")
+        self._fail.pop((uid, mint), None)
+        self._rugc.pop((uid, mint), None)
+        self.log(uid, "rug", f"RUG {sym}: {why}; wrote off {r['pnl_sol']:+.4f} SOL")
         return True
 
-    def _rug_due(self, key, severe: bool) -> bool:
-        """A position is only written off as a rug after the problem lasts: no price at all for RUG_NOQUOTE_S,
-        or the pool drained (sell impact >= 95%) for RUG_DRAINED_S. A short feed hiccup must never zero a position."""
-        now = time.time()
-        first = self._fail.setdefault(key, now)
-        if severe:
-            self._fail_sev.setdefault(key, now)
-        else:
-            self._fail_sev.pop(key, None)
-        return now - first >= RUG_NOQUOTE_S or (key in self._fail_sev and now - self._fail_sev[key] >= RUG_DRAINED_S)
+    def _rug_confirmed(self, key, mint: str, a: dict, tok: dict | None, now: float) -> bool:
+        """Rug = a SECOND source (GeckoTerminal pool reserve/price) agrees the pool is drained, on 2 checks >= 20s apart.
+        Unknown liquidity is unknown, not drained; a missing DexScreener quote alone never writes a position off."""
+        gt = (getattr(self.feed, "gt_px", None) or {}).get(mint)
+        entry = a.get("entry_usd") or 0
+        gt_bad = bool(gt and not gt.get("stale") and now - (gt.get("ts") or 0) <= 120 and (
+            (gt.get("reserve") is not None and gt["reserve"] < RUG_MIN_LIQ) or (entry and gt.get("price") and gt["price"] < entry * 0.1)))
+        ds_bad = tok is None or bool(tok.get("dead_pool")) or not tok.get("price_usd") or (
+            entry and tok.get("price_usd") and tok["price_usd"] < entry * 0.1)
+        if not (gt_bad and ds_bad):
+            self._rugc.pop(key, None)
+            return False
+        seen = self._rugc.setdefault(key, [])
+        if not seen or gt["ts"] - seen[-1] >= 1:
+            seen.append(gt["ts"])
+        return len(seen) >= 2 and seen[-1] - seen[0] >= RUG_CONFIRM_GAP_S
 
-    async def _sell(self, uid, mint, sym, pct, kind, why, reason: str | None = None):
-        tok = await self.feed.quote(mint, max_age=10)
-        key = (uid, mint)
+    async def _sell(self, uid, mint, sym, pct, kind, why, reason: str | None = None, tok: dict | None = None):
+        """Sell on `tok` (the quote the decision was made on) when given; otherwise fetch a fresh quote.
+        The log shows the REALIZED net % (PnL / cost of the part sold), so it always matches the trade history."""
+        if tok is None:
+            tok = await self.feed.quote(mint, max_age=10)
         if not tok or not tok.get("price_sol"):
-            if self._rug_due(key, False):
-                return self._rug(uid, mint, sym, tok)
             return False
         try:
-            r = self.store.sell(uid, tok, pct, float(self.cfg(uid)[0].get("exit_slippage") or SLIPPAGE * 2), self.feed.sol_usd, source="agent", reason=reason or kind)
+            r = self.store.sell(uid, tok, pct, float(self.cfg(uid)[0].get("exit_slippage") or SLIPPAGE * 2), self.feed.sol_usd,
+                                source="agent", reason=reason or kind)
         except TradeError as e:
-            severe = e.impact_pct is not None and e.impact_pct >= 95
-            if self._rug_due(key, severe):
-                return self._rug(uid, mint, sym, tok)
-            self.log(uid, "error", f"{kind.upper()} sell failed on {sym}: {e}")
+            # e.g. simulated impact over the exit slippage: retry next tick; a rug needs the GeckoTerminal confirmation
+            key = (uid, mint)
+            if now_ok := (time.time() - self._sellerr_log.get(key, 0) > 60):
+                self._sellerr_log[key] = time.time()
+            if now_ok:
+                self.log(uid, "error", f"{kind.upper()} sell failed on {sym}: {e}")
             return False
-        self._fail.pop(key, None)
-        self._fail_sev.pop(key, None)
-        self.log(uid, kind, f"{why} {sym}: sold {pct:g}% for {r['sol']:.4f} SOL (PnL {r['pnl_sol']:+.4f} SOL)")
+        self._fail.pop((uid, mint), None)
+        pnl_pct = r.get("pnl_pct")
+        pct_txt = f", {pnl_pct:+.1f}% net" if pnl_pct is not None else ""
+        self.log(uid, kind, f"{why} {sym}: sold {pct:g}% for {r['sol']:.4f} SOL (PnL {r['pnl_sol']:+.4f} SOL{pct_txt})")
         if pct >= 99.999:
             self._clear_pos(uid, mint)
         return True
@@ -1200,18 +1409,41 @@ class AgentEngine:
             return
         apos = self._apos(uid)
         positions = [p for p in self.store.positions(uid) if p["source"] == "agent"]
-        # ---- exits
+        # ---- exits: decide and fill on the same fresh quote, on NET PnL (fees, impact, priority fee included)
         if positions:
-            prices = await self.feed.prices([p["mint"] for p in positions])
+            await self.feed.prices([p["mint"] for p in positions])     # one batched refresh per tick
             now = time.time()
             sol_usd = self.feed.sol_usd or 0
             for p in positions:
                 m, sym = p["mint"], p["symbol"] or "?"
                 a = apos.get(m)
-                px = prices.get(m)
-                if not a or not px:
+                if not a:
                     continue
-                t = self.feed.tokens.get(m) or {}
+                live = self.feed.tokens.get(m)
+                tok = dict(live) if live else None     # snapshot: this exact quote decides AND fills
+                if tok is not None:
+                    tok.setdefault("mint", m)
+                    tok.setdefault("symbol", sym)
+                fresh = bool(tok and tok.get("price_sol") and tok.get("price_usd")
+                             and now - (tok.get("price_ts") or 0) <= EXIT_STALE_S)
+                key = (uid, m)
+                if self._rug_confirmed(key, m, a, tok, now):
+                    self._rug(uid, m, sym, tok, "both DexScreener and GeckoTerminal show the pool drained (2 checks)")
+                    continue
+                if not fresh:
+                    first = self._fail.setdefault(key, now)
+                    if now - first >= RUG_NOQUOTE_S:
+                        self._rug(uid, m, sym, tok, f"no price from any source for {RUG_NOQUOTE_S / 60:.0f}m")
+                    continue
+                self._fail.pop(key, None)
+                if tok.get("suspect"):
+                    if now - self._suspect_log.get(key, 0) > 300:
+                        self._suspect_log[key] = now
+                        self.log(uid, "skip", f"Holding {sym}: price looks wrong ({tok.get('suspect_why') or 'unconfirmed'}), "
+                                              "no stop/take profit on it until a second source agrees")
+                    continue
+                px = tok["price_usd"]
+                t = live or {}
                 old_peak = a["peak_usd"] or px
                 peak = max(old_peak, px)
                 upd = {}
@@ -1219,37 +1451,38 @@ class AgentEngine:
                     upd["peak_usd"] = peak
                 if px > old_peak * 1.005:
                     upd["new_high_ts"] = now
-                blended = (p["cost_sol"] * sol_usd / p["tokens"]) if p["tokens"] and sol_usd else a["entry_usd"]
-                chg = (px / a["entry_usd"] - 1) * 100
-                usd_gain = p["tokens"] * px - p["cost_sol"] * sol_usd
+                net = Store.estimate_net_pct(p["tokens"], p["cost_sol"], tok["price_sol"], tok.get("liq_usd"), sol_usd)
+                if net is None:
+                    continue
+                usd_gain = p["cost_sol"] * sol_usd * net / 100
                 tp_again = bool(cfg.get("tp_again"))
                 tp_taken = bool(a["tp1_done"]) or int(a.get("tp_steps") or 0) > 0
-                ref = a.get("ladder_ref_usd") or a["entry_usd"]
-                floor = a.get("stop_floor_usd") or 0
-                if tp_again and tp_taken:
-                    floor = max(floor, blended)          # after a TP the stop sits at least at breakeven
+                be_arm = float(cfg.get("be_arm_pct") or 0)
+                armed = tp_taken or bool(a.get("be_armed")) or (be_arm > 0 and net >= be_arm)
+                if armed and not a.get("be_armed"):
+                    upd["be_armed"] = 1
+                be_floor = float(cfg.get("be_floor_pct") or 0.5)
+                sell = lambda pct, kind, why, reason=None: self._sell(uid, m, sym, pct, kind, why, reason=reason, tok=tok)  # noqa: E731
                 # 1) protective stops first
                 sold = False
-                if floor and px <= floor:
-                    await self._sell(uid, m, sym, 100, "sl", f"Breakeven stop ({(px / blended - 1) * 100:+.0f}% vs avg entry)",
-                                     reason="breakeven")
-                    sold = True
-                elif chg <= -cfg["sl"] and not (floor and floor >= a["entry_usd"] * (1 - cfg["sl"] / 100)):
-                    sold = await self._sell(uid, m, sym, 100, "sl", f"Stop loss {chg:.0f}%")
+                if armed and net <= be_floor:
+                    sold = await sell(100, "sl", "Breakeven stop", "breakeven")
+                elif net <= -cfg["sl"]:
+                    sold = await sell(100, "sl", f"Stop loss (net ≤ -{cfg['sl']:g}%)")
                 elif cfg.get("take_profit_usd") and usd_gain >= cfg["take_profit_usd"]:
-                    sold = await self._sell(uid, m, sym, 100, "tpusd", f"Take profit ${usd_gain:.2f} ({chg:+.0f}%)")
+                    sold = await sell(100, "tpusd", f"Take profit ${cfg['take_profit_usd']:g}")
                 if sold:
                     continue
-                # 2) take profit
+                # 2) take profit (net)
                 if not tp_again:
-                    if chg >= cfg["tp2"]:
-                        await self._sell(uid, m, sym, 100, "tp2", f"TP2 +{chg:.0f}%")
+                    if net >= cfg["tp2"]:
+                        await sell(100, "tp2", f"TP2 (net ≥ +{cfg['tp2']:g}%)")
                         continue
-                    if not a["tp1_done"] and chg >= cfg["tp1"]:
+                    if not a["tp1_done"] and net >= cfg["tp1"]:
                         if cfg["tp1_sell"] >= 99.999:
-                            await self._sell(uid, m, sym, 100, "tp1", f"TP1 +{chg:.0f}%")
-                        elif await self._sell(uid, m, sym, cfg["tp1_sell"], "tp1", f"TP1 +{chg:.0f}%"):
-                            upd["tp1_done"] = 1
+                            await sell(100, "tp1", f"TP1 (net ≥ +{cfg['tp1']:g}%)")
+                        elif await sell(cfg["tp1_sell"], "tp1", f"TP1 (net ≥ +{cfg['tp1']:g}%)"):
+                            upd.update(tp1_done=1, be_armed=1)
                         self._pos_update(uid, m, upd)
                         continue
                 else:
@@ -1258,25 +1491,21 @@ class AgentEngine:
                     step = float(cfg.get("tp_again_step_pct") or 50)
                     last_tp = a.get("last_tp_px")
                     level, label = None, ""
-                    if steps == 0 and px >= ref * (1 + cfg["tp1"] / 100):
-                        level, label = 1, f"TP1 +{(px / ref - 1) * 100:.0f}%"
-                    elif steps == 1 and cfg["tp2"] > cfg["tp1"] and px >= ref * (1 + cfg["tp2"] / 100):
-                        level, label = 2, f"TP2 +{(px / ref - 1) * 100:.0f}%"
-                    elif steps >= 1 and last_tp and px >= last_tp * (1 + step / 100):
-                        level, label = steps + 1, f"TP again +{(px / last_tp - 1) * 100:.0f}% above the last TP"
+                    if steps == 0 and net >= cfg["tp1"]:
+                        level, label = 1, f"TP1 (net ≥ +{cfg['tp1']:g}%)"
+                    elif steps == 1 and cfg["tp2"] > cfg["tp1"] and net >= cfg["tp2"]:
+                        level, label = 2, f"TP2 (net ≥ +{cfg['tp2']:g}%)"
+                    elif steps >= 1 and last_tp and px >= last_tp * (1 + step / 100) and net > 0:
+                        level, label = steps + 1, f"TP again (price +{step:g}% above the last TP)"
                     if level:
-                        if await self._sell(uid, m, sym, part, "tp1" if level == 1 else "tp2",
-                                            f"{label}: sold {part:.0f}% (runner keeps going)", reason=f"tp{level}"):
-                            upd.update(tp_steps=level, last_tp_px=px, tp1_done=1,
-                                       stop_floor_usd=max(floor, blended))
+                        if await sell(part, "tp1" if level == 1 else "tp2", f"{label}, runner keeps {100 - part:.0f}%", f"tp{level}"):
+                            upd.update(tp_steps=level, last_tp_px=px, tp1_done=1, be_armed=1)
                             self._pos_update(uid, m, upd)
                             continue
-                # 3) trailing stop (runner), never below breakeven once a TP was taken
-                if a["tp1_done"] or int(upd.get("tp_steps") or a.get("tp_steps") or 0) > 0:
-                    trail_px = peak * (1 - cfg["trail"] / 100) if cfg["trail"] else 0
-                    trig = max(trail_px, floor)
-                    if trig and px <= trig and (cfg["trail"] or floor):
-                        await self._sell(uid, m, sym, 100, "trail", f"Trailing stop ({chg:+.0f}%, {cfg['trail']:g}% off peak)")
+                # 3) trailing stop (runner) after a TP
+                if (a["tp1_done"] or int(upd.get("tp_steps") or a.get("tp_steps") or 0) > 0) and cfg["trail"]:
+                    if px <= peak * (1 - cfg["trail"] / 100):
+                        await sell(100, "trail", f"Trailing stop ({cfg['trail']:g}% off peak)")
                         continue
                 # 4) flat / stale exit
                 if cfg.get("flat_exit"):
@@ -1288,13 +1517,12 @@ class AgentEngine:
                         mins = float(cfg.get("flat_min") or 3)
                         opened = a.get("opened_at") or now
                         if now - fsince >= mins * 60 and now - opened >= FLAT_GRACE_S:
-                            if not (floor and px < floor):
-                                await self._sell(uid, m, sym, 100, "flat", f"Flat {mins:g}m: price within ±{band * 100:g}% and little trading",
-                                                 reason=f"Flat {mins:g}m")
-                                continue
+                            await sell(100, "flat", f"Flat {mins:g}m: price within ±{band * 100:g}% and little trading",
+                                       f"Flat {mins:g}m")
+                            continue
                 # 5) max hold
                 if cfg["max_hold_min"] and now - (a.get("opened_at") or now) > cfg["max_hold_min"] * 60:
-                    await self._sell(uid, m, sym, 100, "timeout", f"Max hold {cfg['max_hold_min']}m ({chg:+.0f}%)")
+                    await sell(100, "timeout", f"Max hold {cfg['max_hold_min']}m")
                     continue
                 self._pos_update(uid, m, upd)
         # ---- day loss stop
@@ -1308,11 +1536,21 @@ class AgentEngine:
         now = time.time()
         self._watchlist(uid, cfg, cands, {p["mint"] for p in positions}, now)
         self._cands[uid] = cands
+        self._balance_note(uid, cfg, now)
         n = int(cfg.get("pause_losses") or 0)
-        if n and self.loss_streak(uid) >= n:
-            if now - self._pause_log.get(uid, 0) > 60:
-                self._pause_log[uid] = now
-                self.log(uid, "stop", f"Paused entries after {n} losses in a row")
+        ps = self.pause_state(uid, cfg)
+        if ps:
+            if ps["resume_at"] and now >= ps["resume_at"]:
+                self.resume(uid, auto=True)
+            else:
+                return
+        elif n and self.loss_streak(uid) >= n:
+            with self.store.lock:   # log ONCE per pause (kind "pause": shown in the log, never sent to Telegram)
+                self.store.db.execute("UPDATE agent_cfg SET paused_at=? WHERE user_id=?", (now, uid))
+                self.store.db.commit()
+            mins = int(cfg.get("pause_resume_min") or 0)
+            self.log(uid, "pause", f"Paused new entries after {n} losses in a row. Exits keep running. "
+                                   + (f"Auto-resume in {mins}m, or tap Resume." if mins else "Tap Resume to continue."))
             return
         if now - self._last_scan_log.get(uid, 0) > SCAN_LOG_EVERY_S:
             self._last_scan_log[uid] = now
@@ -1349,6 +1587,9 @@ class AgentEngine:
             confirmed |= {c["mint"] for c in acands if c["pass"]}
             cands = acands + cands
             self._cands[uid] = cands
+        passing = {c["mint"] for c in cands if c["pass"]}
+        for k in [k for k in self._vg if k[0] == uid and k[1] not in passing]:
+            self._vg.pop(k, None)          # coin stopped passing the filters: its confirmation window restarts later
         open_now = [p for p in self.store.positions(uid) if p["source"] == "agent"]
         if cfg.get("scale_in") and open_now:
             await self._scale_in(uid, cfg, open_now, now)
@@ -1366,9 +1607,6 @@ class AgentEngine:
         room = min(bal - 0.003, cfg["budget_sol"] - deployed)
         size = want if room >= want else (round(room, 4) if room >= max(0.02, want * 0.5) else None)
         if size is None:
-            if bal - 0.003 < max(0.02, want * 0.5) and any(c["pass"] for c in cands) and now - self._bal_log.get(uid, 0) > 60:
-                self._bal_log[uid] = now
-                self.log(uid, "skip", f"Not enough paper SOL: {bal:.3f} < {want:g} - tap Get SOL (top right) or Top up in Agent")
             return
         for c in cands:
             if not c["pass"]:
@@ -1392,6 +1630,10 @@ class AgentEngine:
                 reentry = closed
             prev_liq = (self.feed.tokens.get(m) or {}).get("liq_usd")
             tok = await self.feed.quote(m, max_age=10)
+            if cfg.get("verify_entry", True):
+                tok = dict(tok) if tok else None     # snapshot: the verified quote is the one we fill on
+                if await self._verify_entry(uid, cfg, c, tok, time.time()) != "ok":
+                    continue
             fresh = tok and tok.get("price_sol") and (
                 time.time() - max(tok.get("price_ts") or 0, (self.feed.quote_cache.get(m) or (0,))[0]) < PRICE_FRESH_S)
             if not fresh:
@@ -1406,7 +1648,7 @@ class AgentEngine:
                 self._skip(uid, m, c["symbol"], "liquidity dropped more than 50%", RUG_SKIP_COOLDOWN_S)
                 self._watch.pop((uid, m), None)
                 continue
-            if cfg.get("rug_filter", True):
+            if cfg.get("rug_filter", True) and not cfg.get("verify_entry", True):
                 info = await self.rugs.inspect(m, tok)
                 why = self.rugs.verdict(info, cfg)
                 if why:
@@ -1513,8 +1755,12 @@ class AgentEngine:
             tok = await self.feed.quote(m, max_age=10)
             if not tok or not tok.get("price_sol"):
                 continue
+            if cfg.get("verify_entry", True):
+                prob, _ = eg.price_check(tok, (getattr(self.feed, "gt_px", None) or {}).get(m), {**cfg, "liq_min": 0}, time.time())
+                if prob:
+                    continue
             if cfg.get("rug_filter", True):
-                info = await self.rugs.inspect(m, tok)
+                info = await self.rugs.inspect(m, tok, max_age=120)
                 if self.rugs.verdict(info, cfg):
                     continue
             try:

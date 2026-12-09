@@ -85,10 +85,10 @@ def test_smart():
                              "top10": 20, "dev_pct": 2, "twitter": "x", "chg_m5": 12, "vol_m5": 2000,
                              "buys_m5": 80, "sells_m5": 20, "created_ms": now * 1000 - 120000})
         st.user(1)
-        eng.save_cfg(1, {"preset": "aggressive", "sources": ["smart"]})
+        eng.save_cfg(1, {"verify_entry": False, "preset": "aggressive", "sources": ["smart"]})
         cands = eng.candidates(1)
         assert any(c["mint"] == M2 and c["source"] == "smart" for c in cands), cands
-        eng.save_cfg(1, {"preset": "aggressive", "sources": ["new"]})  # no Smart source
+        eng.save_cfg(1, {"verify_entry": False, "preset": "aggressive", "sources": ["new"]})  # no Smart source
         cands2 = eng.candidates(1)
         assert not any(c["source"] == "smart" for c in cands2), cands2
         tr.record_trade(W1, "buy", MINT, now - 60, "sigb", 2.10, 1000)
