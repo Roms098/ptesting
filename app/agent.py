@@ -538,6 +538,7 @@ class AgentEngine:
         self._watch: dict[tuple, dict] = {}
         self._fail_sev: dict[tuple, float] = {}
         self._skip_until: dict[tuple, float] = {}
+        self._price_miss: dict[tuple, int] = {}
         self._watch_log: dict[tuple, float] = {}
         self._wl: dict[int, dict[str, dict]] = {}   # per-user watchlist: mint -> entry
         self.book = TickBook()                      # price history for the optional momentum gate
@@ -930,6 +931,16 @@ class AgentEngine:
                 out.add(m)
         return out
 
+    def _price_skip(self, uid, mint, sym):
+        """No price: back off 2 min, then 10 min. One log line per window. Other candidates keep going."""
+        key = (uid, mint)
+        n = self._price_miss.get(key, 0) + 1
+        self._price_miss[key] = n
+        secs = 120 if n == 1 else 600
+        self._skip_until[key] = time.time() + secs
+        label = "2m" if secs == 120 else "10m"
+        self.log(uid, "skip", f"Skipped {sym}: no fresh price (ignoring {label})")
+
     def _skip(self, uid, mint, sym, msg, secs=SKIP_COOLDOWN_S):
         self._skip_until[(uid, mint)] = time.time() + secs
         self.log(uid, "skip", f"Skipped {sym}: {msg} (ignoring {secs}s)")
@@ -1077,8 +1088,9 @@ class AgentEngine:
             fresh = tok and tok.get("price_sol") and (
                 time.time() - max(tok.get("price_ts") or 0, (self.feed.quote_cache.get(m) or (0,))[0]) < PRICE_FRESH_S)
             if not fresh:
-                self._skip(uid, m, c["symbol"], "no fresh price", 15)
+                self._price_skip(uid, m, c["symbol"])
                 continue
+            self._price_miss.pop((uid, m), None)
             if cfg.get("liq_min") and (tok.get("liq_usd") or 0) < cfg["liq_min"]:
                 self._skip(uid, m, c["symbol"], "liquidity under minimum")
                 self._watch.pop((uid, m), None)

@@ -674,13 +674,36 @@ class Feed:
                 tp = ((j["data"].get("relationships") or {}).get("top_pools") or {}).get("data") or []
                 if tp:
                     t.setdefault("pool", tp[0]["id"].removeprefix("solana_"))
+        fetched = bool(pairs and (p.get("priceUsd")))
+        if not fetched and "a" in locals() and a and _f(a.get("price_usd")):
+            fetched = True
+        if not fetched:
+            jp = await self._jup_price(mint)
+            if jp:
+                t["price_usd"] = jp
+                fetched = True
         if not t.get("price_usd"):
             return None
-        t["seen"] = time.time()
+        now = time.time()
+        t["seen"] = now
         t["price_sol"] = t["price_usd"] / max(self.sol_usd, 1e-9)
+        if fetched:
+            t["price_ts"] = now
+            self.quote_cache[mint] = (now, t)
         self.tokens[mint] = t
-        self.quote_cache[mint] = (time.time(), t)
         return t
+
+    async def _jup_price(self, mint: str) -> float | None:
+        """Jupiter price (lite, keyless) as a last resort for mints DexScreener/GT did not price."""
+        try:
+            r = await self.client.get("https://lite-api.jup.ag/price/v2", params={"ids": mint})
+            if r.status_code != 200:
+                return None
+            d = ((r.json() or {}).get("data") or {}).get(mint) or {}
+            v = float(d.get("price") or 0)
+            return v if v > 0 else None
+        except Exception:  # noqa: BLE001
+            return None
 
     async def prices(self, mints: list[str]) -> dict[str, float]:
         """Batch USD prices (DexScreener), falls back to cached feed values."""
