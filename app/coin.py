@@ -194,7 +194,7 @@ class CoinData:
         self._supply_cache: dict = {}
         from .feeds import RateLimiter, GT
         self._gt_base = GT
-        self._gt_limit = RateLimiter(int(os.environ.get("COIN_GT_CALLS_PER_MIN", "14")))   # separate from the feed's own budget
+        self._gt_limit = getattr(feed, "gt_limit", None) or RateLimiter(int(os.environ.get("COIN_GT_CALLS_PER_MIN", "14")))   # shared with the feed: one GT budget for the whole desk
         self._fresh: dict[str, tuple[float, bool]] = {}
 
     def _cached(self, key, ttl):
@@ -211,6 +211,10 @@ class CoinData:
         return val
 
     async def gt(self, path: str, params: dict | None = None) -> dict | None:
+        # shares the feed's global GeckoTerminal budget + 429 cooldown (one mobile IP)
+        gt = getattr(self.feed, "gt", None)
+        if gt is not None and hasattr(self.feed, "gt_limit"):
+            return await gt(path, params, limiter=self._gt_limit)
         await self._gt_limit.wait()
         try:
             r = await self.feed.client.get(f"{self._gt_base}{path}", params=params, timeout=10)

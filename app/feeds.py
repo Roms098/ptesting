@@ -41,31 +41,77 @@ PORTAL_PRICE_FRESH_S = 8     # use PumpPortal trade/create prices younger than t
 FINAL_STRETCH_MIN = 35.0     # bonding % to count as "final stretch"
 WHALE_SOL = float(os.environ.get("WHALE_SOL", "5"))   # a single buy of at least this many SOL counts as a whale buy
 WHALE_WINDOW_S = 900         # whale activity stays "fresh" for this long
+DS_DOWN_S = float(os.environ.get("DS_DOWN_S", "90"))       # no DexScreener success for this long = use GeckoTerminal windows
+GT_WIN_EVERY_S = float(os.environ.get("GT_WIN_EVERY_S", "60"))
+INFO_TTL_S = float(os.environ.get("GT_INFO_TTL_S", "900"))   # GeckoTerminal /info: at most one lookup per coin per 15 min
 LIQ_HIST_S = 900             # keep this much liquidity history for the Liquidity inflow scan
 XCHECK_S = float(os.environ.get("XCHECK_S", "15"))   # GeckoTerminal + DexScreener cross-check of held/alerted/odd coins
 XCHECK_BATCH = 30
 
 
 class RateLimiter:
-    """Sliding-window limiter (GeckoTerminal free tier is ~30 calls/min)."""
+    """Token bucket for GeckoTerminal (free tier ~30 calls/min). Capacity allows a small burst, refills at
+    `per_minute` per minute, and a 429 sets a global cooldown (Retry-After if sent, else exponential backoff) that
+    every caller respects, so a rate-limited IP is not hammered."""
 
-    def __init__(self, per_minute: int):
-        self.per_minute = per_minute
-        self.calls: deque[float] = deque()
+    def __init__(self, per_minute: int, burst: int | None = None):
+        self.per_minute = max(1, per_minute)
+        self.capacity = float(burst if burst is not None else max(2, per_minute // 5))
+        self.tokens = self.capacity
+        self.updated = time.monotonic()
         self.lock = asyncio.Lock()
+        self.cooldown_until = 0.0          # monotonic
+        self.strikes = 0
+        self.stats = {"calls": 0, "n429": 0, "skipped_cooldown": 0, "backoff_s": 0.0}
+        self._log_ts = 0.0
+        self._log_n = 0
+        self._log_eps: dict[str, int] = {}
 
-    async def wait(self):
+    def _refill(self):
+        now = time.monotonic()
+        self.tokens = min(self.capacity, self.tokens + (now - self.updated) * self.per_minute / 60.0)
+        self.updated = now
+
+    async def wait(self) -> bool:
+        """Wait for a token. Returns False when a 429 cooldown is active (caller should skip the request)."""
         async with self.lock:
             while True:
                 now = time.monotonic()
-                while self.calls and now - self.calls[0] > 60:
-                    self.calls.popleft()
-                if len(self.calls) < self.per_minute:
-                    self.calls.append(now)
-                    return
-                await asyncio.sleep(60 - (now - self.calls[0]) + 0.05)
+                if now < self.cooldown_until:
+                    self.stats["skipped_cooldown"] += 1
+                    return False
+                self._refill()
+                if self.tokens >= 1:
+                    self.tokens -= 1
+                    self.stats["calls"] += 1
+                    return True
+                await asyncio.sleep(max(0.05, (1 - self.tokens) * 60.0 / self.per_minute))
 
+    def note_429(self, retry_after: str | None, endpoint: str = "") -> float:
+        """Record a 429: start / extend the global cooldown. Returns the cooldown length in seconds."""
+        self.stats["n429"] += 1
+        self.strikes += 1
+        back = min(300.0, 20.0 * (2 ** (self.strikes - 1)))
+        try:
+            ra = float(retry_after) if retry_after else 0.0
+        except (TypeError, ValueError):
+            ra = 0.0
+        cool = max(back, min(ra, 600.0))
+        self.cooldown_until = max(self.cooldown_until, time.monotonic() + cool)
+        self.stats["backoff_s"] = round(cool, 1)
+        self._log_n += 1
+        ep = endpoint.split("?")[0]
+        ep = "/".join(ep.split("/")[:3]) if ep.startswith("/tokens/") else ep
+        self._log_eps[ep] = self._log_eps.get(ep, 0) + 1
+        now = time.monotonic()
+        if now - self._log_ts >= 60:
+            log.warning("GeckoTerminal 429 x%d in the last minute (%s); pausing GT calls for %.0fs",
+                        self._log_n, ", ".join(f"{k} {v}" for k, v in sorted(self._log_eps.items())), cool)
+            self._log_ts, self._log_n, self._log_eps = now, 0, {}
+        return cool
 
+    def note_ok(self):
+        self.strikes = 0
 
 
 def norm_dex(d) -> str:
@@ -152,7 +198,35 @@ def _apply_windows(t: dict, chg, vol, txn) -> None:
             t[f"tx_{k}"] = t[f"buys_{k}"] + t[f"sells_{k}"]
     if t.get("vol_h24") is not None:
         t["vol_usd"] = t["vol_h24"]
+    _stamp_windows(t)
     _heaters.observe(t)      # per-mint snapshot for the ⚡ fast-heat 60s deltas (no network; no-op unless HEAT_FAST)
+
+
+WIN_KEYS = tuple(f"{p}_{k}" for p in ("vol", "chg", "buys", "sells", "tx") for k in ("m5", "h1", "h6", "h24"))
+WIN_KEEP_S = float(os.environ.get("WIN_KEEP_S", "600"))   # keep the last good 5m/1h window values this long when a refresh fails
+
+
+def _stamp_windows(t: dict) -> None:
+    """Remember the window values a source just delivered, with a timestamp, so a failed refresh can fall back to them."""
+    if any(t.get(k) is not None for k in WIN_KEYS):
+        t["_win"] = {k: t[k] for k in WIN_KEYS if t.get(k) is not None}
+        t["_win_ts"] = time.time()
+
+
+def restore_windows(t: dict, now: float | None = None) -> bool:
+    """Fill window fields that are missing now from the last good snapshot (younger than WIN_KEEP_S)."""
+    w = t.get("_win")
+    if not w:
+        return False
+    now = time.time() if now is None else now
+    if now - (t.get("_win_ts") or 0) > WIN_KEEP_S:
+        return False
+    filled = False
+    for k, v in w.items():
+        if t.get(k) is None:
+            t[k] = v
+            filled = True
+    return filled
 
 
 def _f(v, default=None):
@@ -177,13 +251,18 @@ def _iso_ms(s: str | None) -> int | None:
 class Feed:
     def __init__(self):
         self.client = httpx.AsyncClient(timeout=15, headers=UA, follow_redirects=True)
-        self.gt_limit = RateLimiter(int(os.environ.get("GT_CALLS_PER_MIN", "12")))
+        self.gt_limit = RateLimiter(int(os.environ.get("GT_CALLS_PER_MIN", "20")))
         self.tokens: dict[str, dict] = {}       # mint -> token record
         self.lists: dict[str, list[str]] = {"new": [], "stretch": [], "migrated": [], "trending": []}
         self.sol_usd: float = 0.0
         self.sol_src = "none"
         self.status: dict[str, Any] = {"source": "starting", "updated": 0, "errors": []}
         self.holders_checked: dict[str, float] = {}
+        self.ds_stats = {"fail": 0, "fallback_ok": 0}
+        self.ds_ok_ts = time.time()          # last successful DexScreener tokens response
+        self._gt_win_ts: dict[str, float] = {}
+        self._ds_log_ts, self._ds_log_n = 0.0, 0
+        self.info_ts: dict[str, float] = {}
         self.quote_cache: dict[str, tuple[float, dict]] = {}
         self.listeners: list = []               # async callbacks after each refresh
         self._tasks: list[asyncio.Task] = []
@@ -201,33 +280,61 @@ class Feed:
         self.xchecked: dict[str, float] = {}
 
     # ------------------------------------------------------------------ http
-    async def gt(self, path: str, params: dict | None = None) -> dict | None:
-        await self.gt_limit.wait()
+    async def gt(self, path: str, params: dict | None = None, limiter: "RateLimiter | None" = None) -> dict | None:
+        """One GeckoTerminal GET through the shared token bucket. During a 429 cooldown it returns None without
+        calling (no hammering); 429s are logged as a once-a-minute summary."""
+        lim = limiter or self.gt_limit
+        if not await lim.wait():
+            return None
         try:
             r = await self.client.get(f"{GT}{path}", params=params)
             if r.status_code == 429:
-                log.warning("GeckoTerminal 429 on %s", path)
-                await asyncio.sleep(25)
+                lim.note_429(r.headers.get("Retry-After"), path)
                 return None
             r.raise_for_status()
+            lim.note_ok()
             return r.json()
         except Exception as e:  # noqa: BLE001
             self._err(f"GT {path}: {e}")
             return None
 
     async def ds_tokens(self, mints: list[str]) -> list[dict]:
+        """DexScreener pairs for these mints, 30 per request. /tokens/v1 first; when it fails (500/525/timeout) the
+        /latest/dex/tokens endpoint is tried for the same chunk, so one flaky endpoint doesn't blank the 5m/1h windows."""
         out: list[dict] = []
         for i in range(0, len(mints), 30):
             chunk = mints[i:i + 30]
+            data = None
             try:
                 r = await self.client.get(f"{DS}/tokens/v1/solana/{','.join(chunk)}")
                 r.raise_for_status()
-                data = r.json()
-                if isinstance(data, list):
-                    out.extend(data)
+                j = r.json()
+                if isinstance(j, list):
+                    data = j
+                    self.ds_ok_ts = time.time()
             except Exception as e:  # noqa: BLE001
-                self._err(f"DexScreener tokens: {e}")
+                self._ds_fail("DexScreener tokens", e)
+            if data is None:
+                try:
+                    r = await self.client.get(f"{DS}/latest/dex/tokens/{','.join(chunk)}")
+                    r.raise_for_status()
+                    data = (r.json() or {}).get("pairs") or []
+                    self.ds_stats["fallback_ok"] += 1
+                    self.ds_ok_ts = time.time()
+                except Exception as e:  # noqa: BLE001
+                    self._ds_fail("DexScreener latest", e)
+                    data = []
+            out.extend(data)
         return out
+
+    def _ds_fail(self, what: str, e: Exception) -> None:
+        """Count DexScreener failures and log a summary at most once a minute."""
+        self.ds_stats["fail"] += 1
+        now = time.monotonic()
+        self._ds_log_n += 1
+        if now - self._ds_log_ts >= 60:
+            log.warning("%s failed x%d in the last minute: %s", what, self._ds_log_n, (str(e) or type(e).__name__)[:160])
+            self._ds_log_ts, self._ds_log_n = now, 0
 
     def _err(self, msg: str):
         log.warning(msg)
@@ -286,8 +393,8 @@ class Feed:
             "vol_usd": _f((a.get("volume_usd") or {}).get("h24"), t.get("vol_usd")),
             "buys": tx.get("buys", t.get("buys", 0)),
             "sells": tx.get("sells", t.get("sells", 0)),
-            "chg_m5": _f((a.get("price_change_percentage") or {}).get("m5")),
-            "chg_h24": _f((a.get("price_change_percentage") or {}).get("h24")),
+            "chg_m5": _f((a.get("price_change_percentage") or {}).get("m5"), t.get("chg_m5")),
+            "chg_h24": _f((a.get("price_change_percentage") or {}).get("h24"), t.get("chg_h24")),
             "quote": quote_sym or ("SOL" if quote_id.endswith(SOL_MINT) else ""),
             "source": "live",
             "seen": time.time(),
@@ -438,7 +545,9 @@ class Feed:
         if portal_live and not force_gt:
             if time.time() - self._last_ds_trend > 180:
                 try:
-                    self.lists["trending"] = await self._ds_trending()
+                    tr = await self._ds_trending()
+                    if tr or not self.lists.get("trending"):
+                        self.lists["trending"] = tr
                 except Exception as e:  # noqa: BLE001
                     self._err(f"trending: {e}")
                 self._last_ds_trend = time.time()
@@ -490,7 +599,8 @@ class Feed:
         migrated.sort(key=lambda m: -(self.tokens[m].get("migrated_ms") or self.tokens[m].get("created_ms") or 0))
 
         self._rebuild_lists()
-        self.lists["trending"] = list(dict.fromkeys(trend_mints))[:40]
+        if trend_mints or not self.lists.get("trending"):
+            self.lists["trending"] = list(dict.fromkeys(trend_mints))[:40]      # a failed DexScreener call keeps the last list
         self.status.update(source="live", updated=time.time(),
                            pumpportal=self.portal.status(), helius=self.helius.status())
         self._gc()
@@ -669,6 +779,13 @@ class Feed:
                 reserve = _f(a.get("total_reserve_in_usd"))
             self.gt_px[m] = {"price": _f(a.get("price_usd")), "reserve": reserve, "fdv": _f(a.get("fdv_usd")), "ts": now,
                              "dex": pdex, "stale": bool(lp.get("completed")) and is_curve(pdex)}
+            pa = (pool or {}).get("attributes") or {}
+            if t is not None and pa and now - self.ds_ok_ts > DS_DOWN_S:
+                # DexScreener is down: GeckoTerminal's top pool carries the same 5m/1h windows (volume, txns, change)
+                _apply_windows(t, pa.get("price_change_percentage"), pa.get("volume_usd"), pa.get("transactions"))
+                if reserve and reserve > 0 and not t.get("liq_usd"):
+                    t["liq_usd"] = reserve
+                _push_liq(t)
         return seen
 
     async def xcheck_once(self) -> list[str]:
@@ -690,13 +807,13 @@ class Feed:
     async def ds_latest(self, mints: list[str]) -> list[dict]:
         """DexScreener /latest/dex/tokens: every pool of each coin, including the post-migration pool /tokens/v1 can miss."""
         pairs: list[dict] = []
-        for i in range(0, len(mints), 10):
+        for i in range(0, len(mints), 30):        # 30 addresses per request (was 10): fewer calls
             try:
-                r = await self.client.get(f"{DS}/latest/dex/tokens/{','.join(mints[i:i + 10])}")
+                r = await self.client.get(f"{DS}/latest/dex/tokens/{','.join(mints[i:i + 30])}")
                 r.raise_for_status()
                 pairs += (r.json() or {}).get("pairs") or []
             except Exception as e:  # noqa: BLE001
-                self._err(f"DexScreener latest: {e}")
+                self._ds_fail("DexScreener latest", e)
         return pairs
 
     async def _xcheck_loop(self):
@@ -796,6 +913,14 @@ class Feed:
             return
 
     async def token_info(self, mint: str) -> dict | None:
+        # /info is one GeckoTerminal call per coin: skip it when we already have holder data, or when we asked
+        # recently (INFO_TTL_S) and got nothing, and skip while a 429 cooldown is running.
+        t0 = self.tokens.get(mint) or {}
+        if t0.get("holders") is not None and t0.get("top10") is not None:
+            return t0
+        if time.time() - self.info_ts.get(mint, 0) < INFO_TTL_S:
+            return None
+        self.info_ts[mint] = time.time()
         j = await self.gt(f"/tokens/{mint}/info")
         if not j:
             return None
@@ -1005,7 +1130,7 @@ class Feed:
                 now = time.time()
                 ids = list(dict.fromkeys(
                     self.lists.get("new", [])[:70] + self.lists.get("stretch", [])[:40]
-                    + self.lists.get("migrated", [])[:30] + list(self.watch_mints)))
+                    + self.lists.get("migrated", [])[:30] + self.lists.get("trending", [])[:40] + list(self.watch_mints)))
                 need = []
                 for m in ids:
                     t = self.tokens.get(m) or {}
@@ -1025,6 +1150,37 @@ class Feed:
                 self._err(f"light enrich: {e}")
             await asyncio.sleep(ENRICH_EVERY_S)
 
+    async def gt_windows_once(self) -> int:
+        """When DexScreener has been failing, refresh 5m/1h windows from GeckoTerminal /tokens/multi?include=top_pools
+        (30 coins per call, through the shared limiter) for the coins Pulse and Heaters look at."""
+        if time.time() - self.ds_ok_ts <= DS_DOWN_S:
+            return 0
+        now = time.time()
+        ids = list(dict.fromkeys(
+            self.lists.get("new", [])[:70] + self.lists.get("stretch", [])[:40] + self.lists.get("migrated", [])[:30]
+            + self.lists.get("trending", [])[:40] + list(self.watch_mints)))
+        ids = [m for m in ids if m in self.tokens and self.tokens[m].get("source") != "sample"
+               and now - self._gt_win_ts.get(m, 0) >= GT_WIN_EVERY_S]
+        ids.sort(key=lambda m: self._gt_win_ts.get(m, 0))
+        batch = ids[:30]
+        if not batch:
+            return 0
+        j = await self.gt(f"/tokens/multi/{','.join(batch)}", {"include": "top_pools"})
+        for m in batch:
+            self._gt_win_ts[m] = now
+        if j:
+            self.apply_gt_multi(j, time.time())
+        return len(batch)
+
+    async def _gt_windows_loop(self):
+        await asyncio.sleep(15)
+        while True:
+            try:
+                await self.gt_windows_once()
+            except Exception as e:  # noqa: BLE001
+                self._err(f"gt windows: {e}")
+            await asyncio.sleep(20)
+
     def start(self):
         self.portal.start()
         self._tasks = [
@@ -1033,6 +1189,7 @@ class Feed:
             asyncio.create_task(self._trade_sub_loop()),
             asyncio.create_task(self._light_enrich_loop()),
             asyncio.create_task(self._xcheck_loop()),
+            asyncio.create_task(self._gt_windows_loop()),
         ]
 
     async def stop(self):
@@ -1053,4 +1210,8 @@ def public_token(t: dict) -> dict:
     out["price_age"] = round(time.time() - t["price_ts"], 1) if t.get("price_ts") else None
     out["suspect"] = bool(t.get("suspect"))
     out["rug"] = rugrisk.badge(t)
+    if any(out.get(k) is None for k in ("vol_m5", "vol_h1", "buys_m5", "sells_m5")) and restore_windows(t):
+        for k in WIN_KEYS:                      # last good 5m/1h windows (kept up to WIN_KEEP_S) fill the gaps
+            if out.get(k) is None and t.get(k) is not None:
+                out[k] = t[k]
     return out

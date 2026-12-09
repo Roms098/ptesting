@@ -243,8 +243,11 @@ def _track(m: str, t: dict, now: float, old: dict | None, fast: dict | None, new
 def rank_heaters(tokens: dict, since: dict | None = None, now: float | None = None, limit: int = 60) -> list[str]:
     """Hottest first. `since` (mint -> first-seen-heating ts) is updated in place when given."""
     now = time.time() if now is None else now
+    from .feeds import restore_windows
     hits = []
     for m, t in tokens.items():
+        if any(t.get(k) is None for k in ("vol_m5", "vol_h1")):
+            restore_windows(t, now)          # a failed DexScreener/GT refresh must not drop a coin that was heating
         old, fast, new = _eval(t, now)
         if MODE != "off":
             _track(m, t, now, old, fast, new)
