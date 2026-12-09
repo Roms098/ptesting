@@ -103,6 +103,7 @@ class AlertTracker:
         self.status = {"last_pass": 0, "checked": 0, "errors": 0}
         self.drop_cfg = drop_defaults()
         self._dropped_now: list[dict] = []
+        self._xt: dict[str, float] = {}   # mint -> last time tracked (for the feed cross-check)
         self.model: dict | None = None
         with store.lock:
             store.db.execute(
@@ -264,19 +265,27 @@ class AlertTracker:
         return out
 
     async def fetch(self, mints: list[str]) -> dict[str, dict]:
-        """Best DexScreener pair per mint -> {mc, price, liq}."""
-        best: dict[str, dict] = {}
-        for p in await self.feed.ds_tokens(mints[:MAX_MINTS]):
-            m = (p.get("baseToken") or {}).get("address")
-            if not m or (p.get("chainId") and p.get("chainId") != "solana"):
+        """Trusted quote per mint -> {mc, price, liq, suspect, dead, ...}. Uses the feed's single price resolver
+        (pricing.py: right pool, real supply, DexScreener vs GeckoTerminal cross-check) instead of its own pair pick."""
+        mints = list(dict.fromkeys(mints))[:MAX_MINTS]
+        now = time.time()
+        for m in mints:
+            self.feed.tokens.setdefault(m, {"mint": m, "source": "live"})
+            self._xt[m] = now
+        self._xt = {m: ts for m, ts in self._xt.items() if now - ts < 1800}
+        self.feed.xtrack = set(self._xt)          # cross-checked against GeckoTerminal in the background
+        got = self.feed.ingest_pairs(await self.feed.ds_tokens(mints))
+        out: dict[str, dict] = {}
+        for m in mints:
+            t = self.feed.tokens.get(m) or {}
+            fresh = m in got or (t.get("price_ts") and now - t["price_ts"] < 600)
+            if not fresh or not t.get("price_usd"):
                 continue
-            liq = _f((p.get("liquidity") or {}).get("usd")) or 0.0
-            if m not in best or liq > best[m]["liq"]:
-                m5 = (p.get("txns") or {}).get("m5") or {}
-                vol = p.get("volume") or {}
-                best[m] = {"mc": _f(p.get("marketCap")) or _f(p.get("fdv")), "price": _f(p.get("priceUsd")), "liq": liq,
-                           "buys": m5.get("buys"), "sells": m5.get("sells"), "vol_m5": _f(vol.get("m5")), "vol_h1": _f(vol.get("h1"))}
-        return best
+            out[m] = {"mc": _f(t.get("mc_usd")), "price": _f(t.get("price_usd")), "liq": _f(t.get("liq_usd")),
+                      "buys": t.get("buys_m5"), "sells": t.get("sells_m5"), "vol_m5": _f(t.get("vol_m5")),
+                      "vol_h1": _f(t.get("vol_h1")), "suspect": bool(t.get("suspect")), "dead": bool(t.get("dead_pool")),
+                      "src": t.get("price_src")}
+        return out
 
     def below_alert(self, mc, alert_mc, alert_ts, peak_ts, now) -> bool:
         c = self.drop_cfg
@@ -319,6 +328,10 @@ class AlertTracker:
             for r in rows:
                 q = quotes.get(r["mint"])
                 t = self.feed.tokens.get(r["mint"]) or {}
+                if q and q.get("suspect"):
+                    # the price can't be trusted right now (sources disagree / unconfirmed jump): no peak, drop or rug on it
+                    self.store.db.execute("UPDATE alerts SET last_check=? WHERE id=?", (now, r["id"]))
+                    continue
                 mc = (q or {}).get("mc") or (_f(t.get("mc_usd")) if not q else None)
                 px = (q or {}).get("price")
                 liq = (q or {}).get("liq")
@@ -336,7 +349,9 @@ class AlertTracker:
                 if mc and alert_mc and mc <= alert_mc * RUG_RATIO:
                     rugged = True
                 # liquidity alone is not enough (pump.fun bonding-curve coins can list ~$0 pool liquidity on DexScreener)
-                if (q is not None and (liq or 0) < RUG_LIQ and (r["alert_liq"] or 0) >= 5000
+                if q is not None and q.get("dead") and mc and alert_mc and mc <= alert_mc * 0.5:
+                    rugged = True   # both sources show the pool drained
+                if (q is not None and liq is not None and liq < RUG_LIQ and (r["alert_liq"] or 0) >= 5000
                         and mc and alert_mc and mc <= alert_mc * 0.5):
                     rugged = True
                 pts = _add_pt(r.get("pts"), now - r["alert_ts"], mc)

@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 
 from .helius import Helius
+from .pricing import MIN_LIQ, implied_supply, is_curve, is_jump, pair_liq, pick_pair, resolve
 from .pumpportal import PumpPortal
 
 log = logging.getLogger("feeds")
@@ -40,6 +41,8 @@ FINAL_STRETCH_MIN = 35.0     # bonding % to count as "final stretch"
 WHALE_SOL = float(os.environ.get("WHALE_SOL", "5"))   # a single buy of at least this many SOL counts as a whale buy
 WHALE_WINDOW_S = 900         # whale activity stays "fresh" for this long
 LIQ_HIST_S = 900             # keep this much liquidity history for the Liquidity inflow scan
+XCHECK_S = float(os.environ.get("XCHECK_S", "15"))   # GeckoTerminal + DexScreener cross-check of held/alerted/odd coins
+XCHECK_BATCH = 30
 
 
 class RateLimiter:
@@ -188,6 +191,12 @@ class Feed:
         self.scanned = 0                        # unique tokens seen since start
         self.portal = PumpPortal(self.apply_portal_event)
         self.helius = Helius()
+        # one trusted price per coin (see pricing.py)
+        self.gt_px: dict[str, dict] = {}        # mint -> GeckoTerminal cross-check {price, reserve, fdv, ts, stale}
+        self.supply: dict[str, float] = {}      # mint -> real token supply (GeckoTerminal), for price x supply MC
+        self.xflag: dict[str, float] = {}       # mint -> when it looked odd (jump, dead pool, odd supply, stale curve)
+        self.xtrack: set[str] = set()           # mints the alert tracker wants cross-checked
+        self.xchecked: dict[str, float] = {}
 
     # ------------------------------------------------------------------ http
     async def gt(self, path: str, params: dict | None = None) -> dict | None:
@@ -262,6 +271,9 @@ class Feed:
         t = self.tokens.get(mint) or {"mint": mint}
         tx = (a.get("transactions") or {}).get("h24") or {}
         created = _iso_ms(a.get("pool_created_at"))
+        keep_px = (t.get("price_src") == "ds" and time.time() - (t.get("price_ts") or 0) < 60) or (
+            t.get("complete") and dex in ("pump-fun", "meteora-dbc"))
+        kept = {k: t.get(k) for k in ("price_usd", "mc_usd", "liq_usd")} if keep_px else None
         t.update({
             "symbol": inc.get("symbol") or t.get("symbol") or sym_guess,
             "name": inc.get("name") or t.get("name") or sym_guess,
@@ -279,7 +291,13 @@ class Feed:
             "seen": time.time(),
         })
         _apply_windows(t, a.get("price_change_percentage"), a.get("volume_usd"), a.get("transactions"))
-        _push_spark(t, t.get("price_usd"))
+        if kept:
+            t.update({k: v for k, v in kept.items() if v is not None})
+        else:
+            t["price_ts"], t["price_src"] = time.time(), "gt"
+            if self.supply.get(mint) and t.get("price_usd"):
+                t["mc_usd"] = t["price_usd"] * self.supply[mint]
+            _push_spark(t, t.get("price_usd"))
         _push_liq(t)
         if dex == "pump-fun":
             t["curve_pool"] = a.get("address")
@@ -349,6 +367,7 @@ class Feed:
             if self.sol_usd:
                 t["price_usd"] = price_sol * self.sol_usd
             t["price_ts"] = time.time()
+            t["price_src"] = "portal"
             self.quote_cache[mint] = (time.time(), t)
         if ev.get("marketCapSol") is not None and self.sol_usd:
             t["mc_usd"] = float(ev["marketCapSol"]) * self.sol_usd
@@ -517,20 +536,157 @@ class Feed:
                     t["image"] = t.get("image") or a["image_url"]
 
     async def _dexscreener_enrich(self, mints: list[str]):
-        pairs = await self.ds_tokens(mints)
-        best: dict[str, dict] = {}
-        for p in pairs:
+        self.ingest_pairs(await self.ds_tokens(mints))
+
+    # ------------------------------------------------- one trusted price
+    def ingest_pairs(self, pairs: list[dict], now: float | None = None) -> set[str]:
+        """Group DexScreener pairs by coin, pick the pair to trust (pricing.pick_pair), then resolve the price
+        against the GeckoTerminal cross-check. Returns the mints that got a usable DexScreener quote."""
+        now = time.time() if now is None else now
+        by: dict[str, list] = {}
+        for p in pairs or []:
             m = (p.get("baseToken") or {}).get("address")
+            if m:
+                by.setdefault(m, []).append(p)
+        got = set()
+        for m, ps in by.items():
+            t = self.tokens.get(m)
+            if t is not None and self._ingest(t, ps, now, m):
+                got.add(m)
+        return got
+
+    def _ingest(self, t: dict, pairs: list[dict], now: float, mint: str | None = None) -> bool:
+        m = t.setdefault("mint", mint or t.get("mint"))
+        if any(not is_curve(p.get("dexId")) and (pair_liq(p) or 0) >= MIN_LIQ
+               for p in pairs if (p.get("baseToken") or {}).get("address") == m):
+            t["amm_seen"] = True
+        p, state = pick_pair(pairs, m, graduated=bool(t.get("complete") or t.get("amm_seen")))
+        if p is None or state == "none":
+            return False
+        self._apply_ds(t, p, with_price=False)     # socials, volume, txns, change windows
+        if state == "stale_curve":                 # graduated coin, DexScreener only shows the dead curve: don't price it
+            t["stale_curve"] = True
+            self.xflag[m] = now
+            return False
+        t.pop("stale_curve", None)
+        price = float(p["priceUsd"])
+        liq = pair_liq(p)
+        mc = _f(p.get("marketCap")) or _f(p.get("fdv"))
+        prev = t.get("ds_q") or {}
+        if is_jump(prev.get("price"), price, prev.get("ts"), now) and not t.get("jump_ts"):
+            t["jump_ts"] = now
+            self.xflag[m] = now
+        t["ds_q"] = {"price": price, "liq": liq, "mc": mc, "ts": now, "dead": state == "dead", "curve": state == "curve",
+                     "dex": norm_dex(p.get("dexId"))}
+        if state == "dead" or (state != "curve" and liq is not None and liq < MIN_LIQ):
+            self.xflag[m] = now
+        sup = implied_supply(price, mc)
+        if sup and m not in self.supply and not (0.9e9 <= sup <= 1.1e9):
+            self.xflag[m] = now                    # odd supply: ask GeckoTerminal for the real one
+        self._resolve(t, now)
+        return True
+
+    def _resolve(self, t: dict, now: float | None = None) -> None:
+        now = time.time() if now is None else now
+        m = t["mint"]
+        if t.get("jump_ts") and now - t["jump_ts"] > 900:
+            t.pop("jump_ts", None)
+        r = resolve(t.get("ds_q"), self.gt_px.get(m), now, t.get("jump_ts"), self.supply.get(m))
+        if r is None:
+            return
+        if t.get("jump_ts") and not r["suspect"]:
+            t.pop("jump_ts", None)
+        t["price_usd"] = r["price"]
+        if r["mc"]:
+            t["mc_usd"] = r["mc"]
+        if r["liq"] is not None:
+            t["liq_usd"] = r["liq"]
+        t["price_src"], t["price_ts"] = r["src"], r["ts"]
+        t["suspect"], t["suspect_why"], t["dead_pool"] = r["suspect"], r["why"], r["dead"]
+        if self.sol_usd:
+            t["price_sol"] = r["price"] / self.sol_usd
+        self.quote_cache[m] = (r["ts"], t)
+        if not r["suspect"]:
+            _push_spark(t, r["price"])
+        _push_liq(t)
+
+    def _xcheck_targets(self, now: float) -> list[str]:
+        held = [m for m in self.watch_mints if m in self.tokens]
+        flagged = sorted((m for m, ts in self.xflag.items() if now - ts < 600 and m in self.tokens and m not in held),
+                         key=lambda m: self.xchecked.get(m, 0))
+        tracked = sorted((m for m in self.xtrack if m in self.tokens and m not in held and m not in flagged),
+                         key=lambda m: self.xchecked.get(m, 0))
+        out = [m for m in dict.fromkeys(held + flagged + tracked)
+               if self.tokens[m].get("source") != "sample" and now - self.xchecked.get(m, 0) >= XCHECK_S - 1]
+        return out[:XCHECK_BATCH]
+
+    def apply_gt_multi(self, j: dict, now: float | None = None) -> set[str]:
+        """GeckoTerminal /tokens/multi?include=top_pools -> cross-check record + real supply per coin."""
+        now = time.time() if now is None else now
+        pools = {x.get("id"): x for x in (j or {}).get("included", []) if x.get("type") == "pool"}
+        seen = set()
+        for d in (j or {}).get("data", []):
+            a = d.get("attributes") or {}
+            m = a.get("address")
             if not m:
                 continue
-            if m not in best or (p.get("liquidity") or {}).get("usd", 0) > (best[m].get("liquidity") or {}).get("usd", 0):
-                best[m] = p
-        for m, p in best.items():
+            seen.add(m)
+            sup = _f(a.get("normalized_total_supply"))
+            if sup and sup > 0:
+                self.supply[m] = sup
+            lp = a.get("launchpad_details") or {}
             t = self.tokens.get(m)
-            if t:
-                self._apply_ds(t, p)
+            if t is not None and lp.get("completed"):
+                t["complete"], t["bonding"] = True, 100.0
+            top = ((d.get("relationships") or {}).get("top_pools") or {}).get("data") or []
+            pool = pools.get(top[0]["id"]) if top else None
+            pdex = (((pool or {}).get("relationships") or {}).get("dex") or {}).get("data", {}).get("id") if pool else None
+            reserve = _f(((pool or {}).get("attributes") or {}).get("reserve_in_usd"))
+            if reserve is None:
+                reserve = _f(a.get("total_reserve_in_usd"))
+            self.gt_px[m] = {"price": _f(a.get("price_usd")), "reserve": reserve, "fdv": _f(a.get("fdv_usd")), "ts": now,
+                             "dex": pdex, "stale": bool(lp.get("completed")) and is_curve(pdex)}
+        return seen
 
-    def _apply_ds(self, t: dict, p: dict):
+    async def xcheck_once(self) -> list[str]:
+        now = time.time()
+        mints = self._xcheck_targets(now)
+        if not mints:
+            return []
+        j = await self.gt(f"/tokens/multi/{','.join(mints)}", {"include": "top_pools"})
+        if j:
+            self.apply_gt_multi(j, time.time())
+        got = self.ingest_pairs(await self.ds_latest(mints))
+        now = time.time()
+        for m in mints:
+            self.xchecked[m] = now
+            if m not in got and m in self.tokens:
+                self._resolve(self.tokens[m], now)
+        return mints
+
+    async def ds_latest(self, mints: list[str]) -> list[dict]:
+        """DexScreener /latest/dex/tokens: every pool of each coin, including the post-migration pool /tokens/v1 can miss."""
+        pairs: list[dict] = []
+        for i in range(0, len(mints), 10):
+            try:
+                r = await self.client.get(f"{DS}/latest/dex/tokens/{','.join(mints[i:i + 10])}")
+                r.raise_for_status()
+                pairs += (r.json() or {}).get("pairs") or []
+            except Exception as e:  # noqa: BLE001
+                self._err(f"DexScreener latest: {e}")
+        return pairs
+
+    async def _xcheck_loop(self):
+        await asyncio.sleep(10)
+        while True:
+            try:
+                if self.status.get("source") == "live":
+                    await self.xcheck_once()
+            except Exception as e:  # noqa: BLE001
+                self._err(f"cross-check: {e}")
+            await asyncio.sleep(XCHECK_S)
+
+    def _apply_ds(self, t: dict, p: dict, with_price: bool = True):
         info = p.get("info") or {}
         for s in info.get("socials") or []:
             if s.get("type") in ("twitter", "telegram"):
@@ -544,12 +700,13 @@ class Feed:
             t["buys"], t["sells"] = h24.get("buys", 0), h24.get("sells", 0)
         if (p.get("volume") or {}).get("h24") is not None:
             t["vol_usd"] = p["volume"]["h24"]
-        if p.get("priceUsd"):
-            t["price_usd"] = float(p["priceUsd"])
-        if p.get("marketCap") or p.get("fdv"):
-            t["mc_usd"] = p.get("marketCap") or p.get("fdv")
-        if (p.get("liquidity") or {}).get("usd"):
-            t["liq_usd"] = p["liquidity"]["usd"]
+        if with_price:
+            if p.get("priceUsd"):
+                t["price_usd"] = float(p["priceUsd"])
+            if p.get("marketCap") or p.get("fdv"):
+                t["mc_usd"] = p.get("marketCap") or p.get("fdv")
+            if (p.get("liquidity") or {}).get("usd"):
+                t["liq_usd"] = p["liquidity"]["usd"]
         t["ds_pair"] = p.get("pairAddress")
         if p.get("dexId"):
             t["dex"] = norm_dex(p.get("dexId"))
@@ -557,7 +714,8 @@ class Feed:
         _push_liq(t)
         t["chg_m5"] = t.get("chg_m5", (p.get("priceChange") or {}).get("m5"))
         t["chg_h24"] = t.get("chg_h24", (p.get("priceChange") or {}).get("h24"))
-        _push_spark(t, t.get("price_usd"))
+        if with_price:
+            _push_spark(t, t.get("price_usd"))
         t.setdefault("symbol", (p.get("baseToken") or {}).get("symbol"))
         t.setdefault("name", (p.get("baseToken") or {}).get("name"))
         if p.get("dexId") == "pumpswap":
@@ -658,30 +816,40 @@ class Feed:
         if hit and time.time() - hit[0] < max_age:
             return hit[1]
         pairs = await self.ds_tokens([mint])
-        if pairs:
-            p = max(pairs, key=lambda p: (p.get("liquidity") or {}).get("usd", 0))
-            self._apply_ds(t, p)
-            t.setdefault("pool", p.get("pairAddress"))
-            t["source"] = "live"
-        elif t.get("source") != "sample":
+        if pairs or t.get("complete"):
+            self.tokens.setdefault(mint, t)
+            if pairs and self._ingest(t, pairs, time.time(), mint):
+                t.setdefault("pool", t.get("ds_pair"))
+                t["source"] = "live"
+                t["seen"] = time.time()
+                return t
+            if t.get("stale_curve") or t.get("complete"):   # /tokens/v1 can miss the post-migration pool
+                if self._ingest(t, await self.ds_latest([mint]), time.time(), mint):
+                    t["seen"] = time.time()
+                    return t
+            pairs = []
+        if not pairs and t.get("source") != "sample" and not (self.gt_px.get(mint) or {}).get("stale"):
             j = await self.gt(f"/tokens/{mint}")
             a = (j or {}).get("data", {}).get("attributes")
             if a:
+                gpx = _f(a.get("price_usd"))
                 t.update(symbol=a.get("symbol"), name=a.get("name"),
-                         price_usd=_f(a.get("price_usd")), mc_usd=_f(a.get("market_cap_usd")) or _f(a.get("fdv_usd")),
+                         price_usd=gpx, mc_usd=(gpx * self.supply[mint] if gpx and self.supply.get(mint) else None)
+                         or _f(a.get("market_cap_usd")) or _f(a.get("fdv_usd")),
                          liq_usd=_f(a.get("total_reserve_in_usd")), source="live")
+                t["dead_pool"] = (t.get("liq_usd") is not None and t["liq_usd"] < MIN_LIQ)
                 t.setdefault("image", a.get("image_url"))
                 tp = ((j["data"].get("relationships") or {}).get("top_pools") or {}).get("data") or []
                 if tp:
                     t.setdefault("pool", tp[0]["id"].removeprefix("solana_"))
-        fetched = bool(pairs and (p.get("priceUsd")))
-        if not fetched and "a" in locals() and a and _f(a.get("price_usd")):
-            fetched = True
+        fetched = False
+        if "a" in locals() and a and _f(a.get("price_usd")):
+            fetched, t["price_src"] = True, "gt"
         if not fetched:
             jp = await self._jup_price(mint)
             if jp:
                 t["price_usd"] = jp
-                fetched = True
+                fetched, t["price_src"] = True, "jup"
         if not t.get("price_usd"):
             return None
         now = time.time()
@@ -721,17 +889,14 @@ class Feed:
             else:
                 stale.append(m)
         if stale and not all(self.tokens.get(m, {}).get("source") == "sample" for m in stale):
-            pairs = await self.ds_tokens(stale)
-            best: dict[str, dict] = {}
-            for p in pairs:
-                m = (p.get("baseToken") or {}).get("address")
-                if m and (m not in best or (p.get("liquidity") or {}).get("usd", 0) > (best[m].get("liquidity") or {}).get("usd", 0)):
-                    best[m] = p
-            for m, p in best.items():
-                t = self.tokens.setdefault(m, {"mint": m})
-                self._apply_ds(t, p)
-                t["seen"] = time.time()
-                self.quote_cache[m] = (time.time(), t)
+            for m in stale:
+                self.tokens.setdefault(m, {"mint": m})
+            got = self.ingest_pairs(await self.ds_tokens(stale))
+            for m in got:
+                self.tokens[m]["seen"] = time.time()
+            for m in stale:   # DexScreener had nothing usable: GeckoTerminal / Jupiter fallback (quote() does both)
+                if m not in got and self.tokens[m].get("source") != "sample":
+                    await self.quote(m, max_age=10)
         for m in stale:
             t = self.tokens.get(m)
             if t and t.get("price_usd"):
@@ -787,7 +952,8 @@ class Feed:
                     await self.enrich_holders_once()
             except Exception as e:  # noqa: BLE001
                 self._err(f"holders: {e}")
-            await asyncio.sleep(HOLDER_ENRICH_S)
+            # GeckoTerminal's free tier is shared with the cross-check: without Helius look up holders every 10s+
+            await asyncio.sleep(HOLDER_ENRICH_S if self.helius.enabled else max(HOLDER_ENRICH_S, 10))
 
     async def _trade_sub_loop(self):
         await asyncio.sleep(5)
@@ -836,6 +1002,7 @@ class Feed:
             asyncio.create_task(self._holder_loop()),
             asyncio.create_task(self._trade_sub_loop()),
             asyncio.create_task(self._light_enrich_loop()),
+            asyncio.create_task(self._xcheck_loop()),
         ]
 
     async def stop(self):
@@ -851,5 +1018,8 @@ def public_token(t: dict) -> dict:
             "bonding", "bonding_est", "complete", "created_ms", "migrated_ms", "holders", "top10", "dev_pct",
             "twitter", "website", "telegram", "pool", "ds_pair", "dex", "chg_m5", "chg_h1", "chg_h6", "chg_h24", "source", "quote",
             "vol_m5", "vol_h1", "vol_h6", "vol_h24", "tx_m5", "tx_h1", "tx_h6", "tx_h24", "buys_m5", "sells_m5", "snipers", "insiders", "bundlers", "smart", "smart_n", "smart_wallets", "smart_last_ts", "heat", "spark", "whale_sol", "whale_n", "whale_last_ts",
-            "description")
-    return {k: t.get(k) for k in keys}
+            "description", "price_src", "suspect", "suspect_why", "dead_pool")
+    out = {k: t.get(k) for k in keys}
+    out["price_age"] = round(time.time() - t["price_ts"], 1) if t.get("price_ts") else None
+    out["suspect"] = bool(t.get("suspect"))
+    return out

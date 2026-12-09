@@ -8,9 +8,7 @@ from app.alerts import AlertTracker
 NOW = 1_800_000_000.0
 
 
-class Feed:
-    def __init__(self): self.tokens, self.pairs = {}, []
-    async def ds_tokens(self, mints): return self.pairs
+from tests.fakefeed import FakeFeed as Feed
 
 
 def tok(**kw):

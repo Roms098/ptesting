@@ -53,9 +53,7 @@ def test_early_trigger():
     assert early(tok(smart_n=2), NOW)["score"] > early(tok(), NOW)["score"]
     assert early_mints({"A": tok(), "B": tok(mc_usd=90000)}, NOW) == ["A"]
 
-class Feed:
-    def __init__(self): self.tokens, self.pairs = {}, []
-    async def ds_tokens(self, mints): return self.pairs
+from tests.fakefeed import FakeFeed as Feed
 
 def pair(m, mc):
     return {"chainId": "solana", "baseToken": {"address": m}, "marketCap": mc, "priceUsd": mc / 1e9, "liquidity": {"usd": 30000}}

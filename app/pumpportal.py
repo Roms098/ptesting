@@ -85,6 +85,11 @@ def classify(d: dict) -> str | None:
     return "other" if d.get("mint") else "notice"
 
 
+def refused_backoff(n: int) -> float:
+    """Seconds to wait after the n-th refusal in a row: 60, 120, 240, 480, then 900 (15 min) max."""
+    return float(min(900, 60 * 2 ** max(0, n - 1)))
+
+
 class PumpPortal:
     def __init__(self, on_event: Callable[[dict], Awaitable[None] | None]):
         self.on_event = on_event
@@ -98,6 +103,8 @@ class PumpPortal:
         self._ws = None
         self._task: asyncio.Task | None = None
         self._stop = asyncio.Event()
+        self.refused = 0          # consecutive 403/401 refusals (reset on a good connect)
+        self.next_retry = 0.0
 
     @property
     def healthy(self) -> bool:
@@ -109,6 +116,8 @@ class PumpPortal:
             "healthy": self.healthy,
             "last_event": self.last_event,
             "last_error": self.last_error[:160],
+            "refused": self.refused,
+            "next_retry": round(self.next_retry) if self.next_retry else None,
             "counts": dict(self.counts),
             "trade_subs": len(self.trade_subs),
             "trade_subs_ok": self.trade_subs_ok,
@@ -160,6 +169,7 @@ class PumpPortal:
         import websockets
         delay = 1.0
         while not self._stop.is_set():
+            refused_now = False
             try:
                 async with websockets.connect(
                     WS_URL,
@@ -175,6 +185,7 @@ class PumpPortal:
                     self.connected = True
                     self.last_error = ""
                     delay = 1.0
+                    self.refused = 0
                     await ws.send(json.dumps({"method": "subscribeNewToken"}))
                     await ws.send(json.dumps({"method": "subscribeMigration"}))
                     self.trade_subs.clear()
@@ -207,13 +218,24 @@ class PumpPortal:
                 raise
             except Exception as e:  # noqa: BLE001
                 self.last_error = f"{type(e).__name__}: {e}"
-                log.warning("PumpPortal disconnected: %s", self.last_error)
-                if "403" in self.last_error or "401" in self.last_error:
-                    delay = max(delay, 8.0)
+                refused_now = "403" in self.last_error or "401" in self.last_error
+                if refused_now:
+                    # Refused (403/401): this network is blocked, retrying fast only spams. Back off 60s, 2m, 4m ... 15m;
+                    # the feed keeps running on DexScreener/GeckoTerminal meanwhile. Log the 1st and every 5th refusal.
+                    self.refused += 1
+                    if self.refused == 1 or self.refused % 5 == 0:
+                        log.warning("PumpPortal refused (%sx): %s; next try in %ds", self.refused, self.last_error,
+                                    int(refused_backoff(self.refused)))
+                else:
+                    log.warning("PumpPortal disconnected: %s", self.last_error)
             finally:
                 self.connected = False
                 self._ws = None
             if self._stop.is_set():
                 return
-            await asyncio.sleep(delay)
-            delay = min(60.0, delay * 2)
+            if refused_now:
+                wait = refused_backoff(self.refused)
+            else:
+                wait, delay = delay, min(60.0, delay * 2)
+            self.next_retry = time.time() + wait
+            await asyncio.sleep(wait)

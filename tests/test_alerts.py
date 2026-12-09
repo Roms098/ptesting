@@ -4,14 +4,7 @@ os.environ.setdefault("DESK_SKIP_DOTENV", "1")
 from app.store import Store
 from app.alerts import AlertTracker, peak_mult, fmt_usd
 
-class Feed:
-    def __init__(self):
-        self.tokens = {}
-        self.pairs = []
-        self.calls = 0
-    async def ds_tokens(self, mints):
-        self.calls += 1
-        return self.pairs
+from tests.fakefeed import FakeFeed as Feed, gt_multi
 
 class Eng:
     def __init__(self): self.lines = []
@@ -44,6 +37,11 @@ def test_alerts():
     # later drop: peak stays, no second 2x line
     feed.pairs = [pair("A", 3000, liq=200)]
     asyncio.run(tr.step(t0 + 240))
+    a = [r for r in tr.stats(t0 + 250)["recent"] if r["source"] == "heaters" and r["alert_ts"] == int(t0)][0]
+    assert a["status"] != "rug", a        # a 43x crash in one update is unconfirmed (suspect) until a 2nd source agrees
+    feed.gt_json = gt_multi([("A", 3e-6, 150, 1e9, True, "pumpswap")])
+    assert "A" in asyncio.run(feed.xcheck_once())
+    asyncio.run(tr.step(t0 + 360))
     a = [r for r in tr.stats(t0 + 250)["recent"] if r["source"] == "heaters" and r["alert_ts"] == int(t0)][0]
     assert a["mult"] == 3.095 and a["status"] == "rug" and a["cur_mult"] < 0.1, a
     assert len([m for _, k, m in eng.lines if k == "hit"]) == 2
