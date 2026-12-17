@@ -131,3 +131,31 @@ def test_engine_gate_and_exit_cfg():
         assert e["of_exit"] is False
         e2 = eng._exit_cfg(1, "M", {"snap": json.dumps(eng.snap_for(cfg))}, cfg)
         assert e2["of_exit"] is True
+
+
+def test_preset_includes_migrated_and_trending_sources():
+    c = default_cfg("orderflow")
+    assert "migrated" in c["sources"] and "trending" in c["sources"]
+    assert c["sources"][0] == "migrated"
+    assert c["mc_max"] >= 2_000_000 and c["max_age_min"] >= 1440
+
+
+def test_entry_reversal_and_forming_bar_resilience():
+    # Bar 1 had net selling (-16%), bars 2-3 flipped strongly bullish (+8%, +45%) -> recent_cum > 0 should enter
+    b1 = [T(0 + i, "sell", 55, 10200 - i * 100) for i in range(3)] + [T(10 + i, "buy", 35, 10050 + i * 100) for i in range(3)]
+    b2 = [T(60 + i, "buy", 45, 10050 + i * 100) for i in range(4)] + [T(70 + i, "sell", 30, 10050 + i * 100) for i in range(4)]
+    b3 = [T(120 + i, "buy", 60, 10150 + i * 100) for i in range(4)] + [T(130, "sell", 15, 10150)]
+    ok, why = of.entry_signal(fp_of(b1 + b2 + b3), CFG)
+    assert ok and why.startswith("aggressive buying"), why
+
+    # Newly opened forming bar with 1 small buy after a moderately bullish closed bar combines cleanly
+    closed = [T(60 + i, "buy", 40, 10050 + i * 100) for i in range(4)] + [T(70 + i, "sell", 34, 10050 + i * 100) for i in range(4)]
+    forming = [T(121, "buy", 40, 10350), T(122, "buy", 20, 10450)]
+    ok, why = of.entry_signal(fp_of(closed + forming), CFG)
+    assert ok and why.startswith("aggressive buying"), why
+
+    # Flat/wash-bot flow (~0.5% delta) still rejects
+    wash = ([T(60 + i, "buy", 100, 10050 + (i % 3) * 100) for i in range(6)]
+            + [T(70 + i, "sell", 99, 10050 + (i % 3) * 100) for i in range(6)])
+    ok, why = of.entry_signal(fp_of(wash), CFG)
+    assert not ok and "delta" in why, why

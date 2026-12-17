@@ -207,3 +207,40 @@ def test_orderflow_no_tape_is_explicit():
     assert all(b["no_ticks"] and b["levels"] == [] for b in j["bars"])      # a live candle may show, never invented levels
     assert j["coverage"]["trades"] == 0 and j["coverage"]["note"]
     assert j["stats"]["cum_delta"] is None and j["big"]["trades"] == []
+
+
+def test_portal_swaps_feed_tape_and_skip_redundant_gt():
+    import asyncio
+    import time as _t
+    from app.feeds import Feed
+
+    feed = Feed()
+    feed.sol_usd = 200.0
+    cd = CoinData(feed)
+    feed.on_trade = lambda mint, tr: cd.remember_trades(mint, [tr])
+
+    gt_calls = 0
+
+    async def gt(path, params=None):
+        nonlocal gt_calls
+        gt_calls += 1
+        return None
+    cd.gt = gt
+
+    mint = "PumpSwapMint1111111111111111111111111111111"
+    for i in range(14):
+        feed.apply_portal_event({
+            "txType": "buy" if i % 4 else "sell",
+            "mint": mint,
+            "solAmount": 0.25,
+            "marketCapSol": 50.0 + i * 0.5,
+            "signature": f"sig{i}",
+            "traderPublicKey": f"trader{i}",
+            "_kind": "buy" if i % 4 else "sell",
+            "_price_sol": 0.00005,
+        })
+    assert len(cd.tape(mint)) == 14
+    fp = asyncio.run(cd.orderflow_fp(mint, "1", 3))
+    assert fp is not None and fp["price"] is not None
+    assert sum(b["n"] for b in fp["bars"]) == 14
+    assert gt_calls == 0  # fresh PumpPortal live tape served without burning a GeckoTerminal call

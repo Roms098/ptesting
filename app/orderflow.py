@@ -279,8 +279,8 @@ def position_levels(pos: dict | None, agent_pos: dict | None, ecfg: dict | None,
 # TPs and max hold still run as usual).
 OF_DEFAULTS = {
     "of_gate": False, "of_exit": False, "of_tf": "1", "of_bars": 3,
-    "of_min_trades": 12,        # swaps needed across the window before orderflow may say anything
-    "of_min_delta_pct": 15,     # last bar delta >= 15% of its volume (net aggressive buying)
+    "of_min_trades": 8,         # swaps needed across the window before orderflow may say anything
+    "of_min_delta_pct": 8,      # active bar (or window) delta >= 8% of volume (~54/46 net aggressive buying)
     "of_min_buy_imb": 2,        # buy imbalances across the window (and more than sell imbalances)
     "of_absorb": True,          # buy absorption: heavy selling that failed to push price down also counts as an entry
     "of_exit_sell_imb": 2,      # exit: this many sell imbalances in the last bar (or a stacked sell imbalance)
@@ -318,26 +318,43 @@ def entry_signal(fp: dict, cfg: dict, price: float | None = None) -> tuple[bool,
         return False, f"orderflow: only {n} swaps in the last {c['of_bars']} bars (need {c['of_min_trades']:g})"
     last = bars[-1]
     price = price or last.get("c")
-    dpct = _pct(last["delta"], last["total"])
-    cum = sum(b["delta"] for b in bars)
-    bi, si = sum(b["buy_imb"] for b in bars), sum(b["sell_imb"] for b in bars)
     poc = _window_poc(bars, fp.get("tick"))
     if poc and price and price < poc * (1 - c["of_poc_break_pct"] / 100):
         return False, f"orderflow: price under the POC support ({_compact(price)} < {_compact(poc)})"
     if last["sell_imb"] >= c["of_exit_sell_imb"] and last["delta"] < 0:
         return False, f"orderflow: aggressive selling now ({last['sell_imb']} sell imbalances, delta {_compact(last['delta'])})"
-    delta_ok = dpct >= c["of_min_delta_pct"] and cum > 0
-    imb_ok = bi >= c["of_min_buy_imb"] and bi > si
+    # If the newest bar just opened (< 4 trades) and isn't actively dumping, combine it with the last closed bar
+    # so 1-3 swaps in a newly opened minute neither mask a strong closed bar nor get discarded when bullish.
+    forming_dump = last["delta"] < 0 and -_pct(last["delta"], last["total"]) >= c["of_exit_delta_pct"]
+    if len(bars) >= 2 and last["n"] < 4 and not forming_dump:
+        sig_delta = bars[-2]["delta"] + last["delta"]
+        sig_total = bars[-2]["total"] + last["total"]
+    else:
+        sig_delta = last["delta"]
+        sig_total = last["total"]
+    dpct = _pct(sig_delta, sig_total)
+    cum = sum(b["delta"] for b in bars)
+    recent_cum = sum(b["delta"] for b in bars[-2:])
+    tot_vol = sum(b["total"] for b in bars)
+    win_dpct = _pct(cum, tot_vol)
+    bi, si = sum(b["buy_imb"] for b in bars), sum(b["sell_imb"] for b in bars)
+    delta_ok = (dpct >= c["of_min_delta_pct"] and (cum > 0 or recent_cum > 0)) or (
+        sig_delta > 0 and win_dpct >= c["of_min_delta_pct"])
+    imb_ok = bi >= c["of_min_buy_imb"] and (bi > si or (bi >= si and win_dpct >= c["of_min_delta_pct"] * 1.5))
     if delta_ok and imb_ok:
-        return True, f"aggressive buying: delta +{dpct:.0f}%, {bi} buy vs {si} sell imbalances"
-    if c["of_absorb"] and last["delta"] >= 0:
+        shown = max(dpct, win_dpct) if sig_delta > 0 else dpct
+        return True, f"aggressive buying: delta +{shown:.0f}%, {bi} buy vs {si} sell imbalances"
+    if c["of_absorb"] and sig_delta >= 0 and not forming_dump:
         for b in bars:
             if (b["delta"] < 0 and -_pct(b["delta"], b["total"]) >= c["of_min_delta_pct"] and b.get("c") is not None
                     and b.get("o") is not None and b["c"] >= b["o"] and b.get("poc") is not None and b["c"] >= b["poc"]):
                 return True, f"buy absorption: {_compact(-b['delta'])} net selling did not push price down, delta now +{dpct:.0f}%"
     why = []
     if not delta_ok:
-        why.append(f"delta {dpct:+.0f}% (need +{c['of_min_delta_pct']:g}%)")
+        if dpct < c["of_min_delta_pct"]:
+            why.append(f"delta {dpct:+.0f}% (need +{c['of_min_delta_pct']:g}%)")
+        else:
+            why.append(f"recent delta negative ({_compact(recent_cum)})")
     if not imb_ok:
         why.append(f"{bi} buy vs {si} sell imbalances (need {c['of_min_buy_imb']:g}+)")
     return False, "orderflow: " + ", ".join(why)
