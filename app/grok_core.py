@@ -1,0 +1,711 @@
+"""Grok Core: xAI Grok as the PAPER desk's core trader, under the owner's control.
+
+What Grok may do (only while its state is "running" and XAI_API_KEY is set):
+  * entry gate: BUY/SKIP on candidate paper buys (fails open: no answer = the desk's own rules decide)
+  * exit checks: SELL/HOLD on open paper agent positions (SL/TP/trailing/rug exits always run first in the engine)
+  * auto-tune: periodic review of paper results; may patch validated paper agent settings and start/stop the paper agent
+  * X search: live X posts, replies and engagement about a coin via the xAI Responses API x_search tool
+Hard boundary: paper agent config + paper agent start/stop + paper buys/sells only. Never Real mode, wallets, keys or auth.
+Paused or stopped = Grok steps aside completely; the paper desk keeps running on its current preset and settings.
+The API key is never logged or returned.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+import time
+from datetime import datetime
+
+import httpx
+
+from . import agent as ag
+
+log = logging.getLogger("grok")
+API = "https://api.x.ai/v1/responses"
+DEFAULT_MODEL = "grok-4-1-fast-non-reasoning"   # grok-4 family supports server-side tools (x_search) on the Responses API
+STATES = ("running", "paused", "stopped")
+TOGGLES = ("entry_gate", "exit_gate", "auto_tune", "x_search")
+TICK_S = 10
+TIMEOUT_S = 25.0
+ENTRY_CACHE_S = 600
+EXIT_EVERY_S = 60          # at most one Grok exit check per held coin per minute
+RATE_COOLDOWN_S = 60       # after an xAI 429, no calls for this long
+TUNE_MIN_S, TUNE_MAX_S = 60, 86400
+
+
+def _env_num(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def x_cache_s() -> float:
+    return _env_num("GROK_X_CACHE_S", 600)
+
+
+def calls_per_min() -> int:
+    return int(_env_num("GROK_CALLS_PER_MIN", 6))
+
+
+def max_per_day() -> int:
+    return int(_env_num("GROK_MAX_PER_DAY", 200))
+
+
+def has_key() -> bool:
+    return bool((os.environ.get("XAI_API_KEY") or "").strip())
+
+
+def model_name() -> str:
+    return (os.environ.get("GROK_CORE_MODEL") or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+
+
+# ---------------------------------------------------------------- paper config safety
+BOOL_KEYS = {"ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate",
+             "alert_mode", "usd_scale", "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip",
+             "rug_autosell", "rug_ready", "lab_unknown_fails", "of_gate", "of_exit", "of_absorb", "copy_mode", "copy_sell"}
+OTHER_KEYS = {"preset", "sources", "alert_sources", "no_socials_mode", "ind_mode", "of_tf"}
+ALLOWED_KEYS = set(ag.NUM_KEYS) | BOOL_KEYS | OTHER_KEYS
+# Friendly names Grok (or the owner) may use for real config keys.
+ALIASES = {"stop_loss": "sl", "stop": "sl", "take_profit": "tp1", "tp": "tp1", "trail_pct": "trail", "trailing": "trail",
+           "trailing_stop": "trail", "buy_sol": "size", "buy_size": "size", "liquidity_min": "liq_min", "min_liq": "liq_min",
+           "min_mc": "mc_min", "max_mc": "mc_max", "of_enabled": "of_gate"}
+# Never, whatever the model says: Real mode, wallets, keys, auth, system. (Allow-list above is the real guard.)
+UNSAFE_RE = re.compile(r"real|live|wallet|private|secret|key|seed|sign|auth|token|password|phantom|env|file|path|admin|user", re.I)
+
+
+def clean_patch(patch) -> tuple[dict, list[str]]:
+    """Keep only validated paper agent settings. Returns (clean, rejected_keys)."""
+    out, rejected = {}, []
+    if not isinstance(patch, dict):
+        return out, rejected
+    for k, v in patch.items():
+        k = ALIASES.get(str(k), str(k))
+        if k not in ALLOWED_KEYS or (UNSAFE_RE.search(k) and k not in ag.NUM_KEYS and k not in BOOL_KEYS):
+            rejected.append(k)
+            continue
+        if k == "preset" and v not in ag.PRESETS:
+            rejected.append(k)
+            continue
+        if k in ag.NUM_KEYS:
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                rejected.append(k)
+                continue
+        elif k in BOOL_KEYS:
+            v = v if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes", "on")
+        elif k in ("sources", "alert_sources") and not isinstance(v, list):
+            rejected.append(k)
+            continue
+        out[k] = v
+    return out, rejected
+
+
+def _fmt(v) -> str:
+    if isinstance(v, bool):
+        return "on" if v else "off"
+    if isinstance(v, float):
+        return f"{v:g}"
+    if isinstance(v, list):
+        return ",".join(str(x) for x in v) or "none"
+    return str(v)
+
+
+def _json(text: str | None) -> dict | None:
+    if not text:
+        return None
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        return None
+    try:
+        d = json.loads(m.group(0))
+    except json.JSONDecodeError:
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def _short(s, n: int = 160) -> str:
+    return " ".join(str(s or "").split())[:n]
+
+
+def response_text(data: dict) -> str:
+    """Text from an xAI Responses API reply (output_text, or the message items in output)."""
+    if not isinstance(data, dict):
+        return ""
+    if isinstance(data.get("output_text"), str) and data["output_text"].strip():
+        return data["output_text"].strip()
+    parts = []
+    for item in data.get("output") or []:
+        if not isinstance(item, dict) or item.get("type") not in (None, "message"):
+            continue
+        for c in item.get("content") or []:
+            if isinstance(c, dict) and c.get("type") in ("output_text", "text") and c.get("text"):
+                parts.append(c["text"])
+    return "".join(parts).strip()
+
+
+MINT_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
+CMD_STOP = re.compile(r"^(stop grok|grok stop)$")
+CMD_PAUSE = re.compile(r"^(pause grok|grok pause)$")
+CMD_RESUME = re.compile(r"^(resume grok|start grok|grok start|grok resume)$")
+CMD_STATUS = re.compile(r"^(grok status|grok)$")
+CMD_X = re.compile(r"^grok (?:check x|x|x check)\s+\$?(\S+)$", re.I)
+CMD_SELL = re.compile(r"^grok (?:sell|exit|close)\s+\$?(\S+)$", re.I)
+CMD_BUY = re.compile(r"^grok buy\s+\$?(\S+)$", re.I)
+
+X_SYSTEM = (
+    "You check X (Twitter) for a Solana memecoin for a PAPER trading desk that cannot read X on its own. Use x_search to:\n"
+    "1) find recent posts (last ~6h) that mention the ticker and/or the mint / contract address (CA);\n"
+    "2) read the REPLIES and comments on those posts: community callouts of a rug, dev selling, bundled supply, a fake or "
+    "wrong CA, honeypot warnings, versus genuine organic interest, versus copy-paste bot/shill replies;\n"
+    "3) weigh VIEWS and ENGAGEMENT: real views, likes, reposts and quote posts from varied accounts versus low-view spam, "
+    "fresh/bot accounts and raid-style shilling.\n"
+    "Report only what you actually find; never invent posts or numbers. If you find nothing, say so (verdict none). "
+    "Reply strict JSON only: {\"verdict\":\"bullish\"|\"neutral\"|\"bearish\"|\"none\",\"sentiment\":\"<10 words\","
+    "\"reply_warnings\":[\"rug callout\",\"dev sold\",\"bundled\",\"fake CA\",...],\"engagement\":\"organic\"|\"mixed\"|"
+    "\"bot/shill\"|\"low\"|\"none\",\"trending\":true|false,\"posts_seen\":<int>,\"summary\":\"<40 words\"}"
+)
+
+
+class GrokCore:
+    def __init__(self, store, engine, chat=None, feed=None):
+        self.store, self.engine, self.chat = store, engine, chat
+        self.feed = feed if feed is not None else getattr(engine, "feed", None)
+        self._calls: list[float] = []
+        self._cooldown_until = 0.0
+        self._x_cache: dict[str, tuple[float, dict]] = {}
+        self._entry_cache: dict[tuple, tuple[float, dict]] = {}
+        self._exit_last: dict[tuple, float] = {}
+        self._busy: set[int] = set()
+        self._task: asyncio.Task | None = None
+        with store.lock:
+            store.db.executescript("""
+            CREATE TABLE IF NOT EXISTS grok_core_cfg(
+              user_id INTEGER PRIMARY KEY, state TEXT NOT NULL DEFAULT 'stopped',
+              entry_gate INTEGER NOT NULL DEFAULT 1, exit_gate INTEGER NOT NULL DEFAULT 1,
+              auto_tune INTEGER NOT NULL DEFAULT 1, x_search INTEGER NOT NULL DEFAULT 1,
+              tune_interval_s INTEGER NOT NULL DEFAULT 300, last_tune REAL NOT NULL DEFAULT 0,
+              last_action TEXT, last_ts REAL, last_error TEXT,
+              calls_day TEXT, calls_n INTEGER NOT NULL DEFAULT 0);
+            """)
+            store.db.commit()
+
+    # ------------------------------------------------------------ state
+    def get(self, uid: int) -> dict:
+        with self.store.lock:
+            r = self.store.db.execute("SELECT * FROM grok_core_cfg WHERE user_id=?", (uid,)).fetchone()
+        d = dict(r) if r else {"state": "stopped", "entry_gate": 1, "exit_gate": 1, "auto_tune": 1, "x_search": 1,
+                               "tune_interval_s": 300, "last_tune": 0, "last_action": None, "last_ts": None,
+                               "last_error": None, "calls_day": None, "calls_n": 0}
+        for k in TOGGLES:
+            d[k] = bool(d[k])
+        if d["state"] not in STATES:
+            d["state"] = "stopped"
+        return d
+
+    def update(self, uid: int, **fields) -> dict:
+        cur = self.get(uid)
+        if "state" in fields and fields["state"] not in STATES:
+            raise ValueError("state must be running, paused or stopped")
+        for k in TOGGLES:
+            if k in fields:
+                fields[k] = int(bool(fields[k]))
+        if "tune_interval_s" in fields:
+            fields["tune_interval_s"] = int(max(TUNE_MIN_S, min(TUNE_MAX_S, float(fields["tune_interval_s"]))))
+        cols = ("state", "entry_gate", "exit_gate", "auto_tune", "x_search", "tune_interval_s", "last_tune",
+                "last_action", "last_ts", "last_error", "calls_day", "calls_n")
+        row = {k: (int(cur[k]) if k in TOGGLES else cur[k]) for k in cols}
+        row.update({k: v for k, v in fields.items() if k in cols})
+        with self.store.lock:
+            self.store.db.execute(
+                "INSERT INTO grok_core_cfg(user_id, " + ", ".join(cols) + ") VALUES(?" + ", ?" * len(cols) + ") "
+                "ON CONFLICT(user_id) DO UPDATE SET " + ", ".join(k + "=excluded." + k for k in cols),
+                (uid, *[row[k] for k in cols]))
+            self.store.db.commit()
+        return self.get(uid)
+
+    def set_state(self, uid: int, state: str) -> dict:
+        d = self.update(uid, state=state)
+        self._note(uid, f"Grok Core {state} by you")
+        if state != "running":
+            self._exit_last = {k: v for k, v in self._exit_last.items() if k[0] != uid}
+        return d
+
+    def _note(self, uid: int, action: str, error: str | None = None):
+        f = {"last_action": _short(action, 200), "last_ts": time.time()}
+        if error is not None:
+            f["last_error"] = _short(error, 200)
+        self.update(uid, **f)
+
+    def active(self, uid: int, toggle: str | None = None) -> bool:
+        d = self.get(uid)
+        return d["state"] == "running" and has_key() and (toggle is None or bool(d.get(toggle)))
+
+    def calls_today(self, uid: int) -> int:
+        d = self.get(uid)
+        return d["calls_n"] if d.get("calls_day") == datetime.now().strftime("%Y-%m-%d") else 0
+
+    def status(self, uid: int) -> dict:
+        d = self.get(uid)
+        st = d["state"]
+        return {"state": st, "label": ("No XAI_API_KEY" if not has_key() else st.capitalize()),
+                "has_key": has_key(), "model": model_name(), "active": st == "running" and has_key(),
+                **{k: d[k] for k in TOGGLES}, "tune_interval_s": d["tune_interval_s"],
+                "calls_today": self.calls_today(uid), "max_per_day": max_per_day(), "calls_per_min": calls_per_min(),
+                "rate_limited_until": self._cooldown_until if time.time() < self._cooldown_until else None,
+                "last_action": d["last_action"], "last_ts": d["last_ts"], "last_error": d["last_error"],
+                "last_tune": d["last_tune"] or None,
+                "note": "Stopping or pausing Grok leaves the paper desk running normally."}
+
+    # ------------------------------------------------------------ xAI
+    def _budget_ok(self, uid: int) -> bool:
+        now = time.time()
+        if now < self._cooldown_until:
+            return False
+        self._calls = [t for t in self._calls if now - t < 60]
+        return len(self._calls) < calls_per_min() and self.calls_today(uid) < max_per_day()
+
+    def _count(self, uid: int):
+        self._calls.append(time.time())
+        self.update(uid, calls_day=datetime.now().strftime("%Y-%m-%d"), calls_n=self.calls_today(uid) + 1)
+
+    async def _post(self, payload: dict) -> tuple[int, dict | None]:
+        key = (os.environ.get("XAI_API_KEY") or "").strip()
+        async with httpx.AsyncClient(timeout=TIMEOUT_S) as c:
+            r = await c.post(API, headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"}, json=payload)
+        try:
+            data = r.json()
+        except ValueError:
+            data = None
+        return r.status_code, data
+
+    async def ask(self, uid: int, system: str, user: str, x: bool = False, max_tokens: int = 300) -> str | None:
+        """One Responses API call (x=True adds the x_search tool). None on no key, budget, error or rate limit."""
+        if not has_key() or not self._budget_ok(uid):
+            return None
+        payload = {"model": model_name(), "max_output_tokens": max_tokens,
+                   "input": [{"role": "system", "content": system}, {"role": "user", "content": user[:6000]}]}
+        if x:
+            payload["tools"] = [{"type": "x_search"}]
+        self._count(uid)
+        try:
+            code, data = await self._post(payload)
+        except Exception as e:  # noqa: BLE001
+            log.warning("grok call failed: %s", type(e).__name__)
+            self._note(uid, "xAI call failed", f"network: {type(e).__name__}")
+            return None
+        if code == 429:
+            self._cooldown_until = time.time() + RATE_COOLDOWN_S
+            self._note(uid, "xAI rate limit", "xAI 429: rate limited, pausing calls for 60s")
+            return None
+        if code != 200:
+            log.warning("grok http %s", code)
+            self._note(uid, "xAI error", f"xAI http {code}")
+            if not (x and code in (400, 404, 422) and self._budget_ok(uid)):
+                return None
+            payload.pop("tools", None)   # x_search unavailable for this model/account: answer without X
+            self._count(uid)
+            try:
+                code, data = await self._post(payload)
+            except Exception:  # noqa: BLE001
+                return None
+            if code != 200:
+                return None
+        return response_text(data or {}) or None
+
+    # ------------------------------------------------------------ X search
+    def _xkey(self, ref: str) -> str:
+        return ref if MINT_RE.match(ref or "") else str(ref or "").upper().lstrip("$")
+
+    def cached_x(self, ref: str) -> dict | None:
+        hit = self._x_cache.get(self._xkey(ref))
+        if hit and time.time() - hit[0] < x_cache_s():
+            return hit[1]
+        return None
+
+    async def x_check(self, uid: int, symbol: str | None, mint: str | None = None) -> dict | None:
+        """Live X check for one coin (posts, replies, engagement), cached per mint/symbol."""
+        ref = mint or symbol or ""
+        hit = self.cached_x(ref)
+        if hit:
+            return {**hit, "cached": True}
+        q = ("$" + symbol) if symbol else ""
+        if mint:
+            q = (q + " / CA " if q else "CA ") + mint
+        text = await self.ask(uid, X_SYSTEM, f"Coin: {q}. Check posts, replies/comments and views/engagement on X.",
+                              x=True, max_tokens=350)
+        d = _json(text)
+        if not d and text:
+            d = {"verdict": "neutral", "summary": text}
+        if not d:
+            return None
+        try:
+            seen = int(d.get("posts_seen") or 0)
+        except (TypeError, ValueError):
+            seen = 0
+        out = {"symbol": symbol, "mint": mint, "verdict": str(d.get("verdict") or "neutral").lower(),
+               "sentiment": _short(d.get("sentiment"), 60),
+               "reply_warnings": [_short(f, 40) for f in (d.get("reply_warnings") or d.get("flags") or [])][:5],
+               "engagement": _short(d.get("engagement") or "none", 20), "trending": bool(d.get("trending")),
+               "posts_seen": seen, "summary": _short(d.get("summary") or text, 300), "ts": time.time()}
+        for k in {self._xkey(r) for r in (mint, symbol) if r}:
+            self._x_cache[k] = (time.time(), out)
+        return {**out, "cached": False}
+
+    @staticmethod
+    def x_line(x: dict, sym: str | None) -> str:
+        s = f"X on $" + (sym or x.get("symbol") or "?") + f": {x['verdict']}"
+        if x.get("trending"):
+            s += " · trending"
+        s += f" · engagement {x.get('engagement') or 'none'}"
+        if x.get("posts_seen"):
+            s += f" · {x['posts_seen']} posts"
+        if x.get("reply_warnings"):
+            s += " · ⚠ replies: " + ", ".join(x["reply_warnings"])
+        s += ". " + (x.get("summary") or "")
+        return s + (" (cached)" if x.get("cached") else "")
+
+    # ------------------------------------------------------------ entry gate
+    async def entry_decision(self, uid: int, payload: dict) -> dict | None:
+        """{decision: BUY|SKIP, reason} or None = bypass (desk rules decide). Bypassed unless running + key + entry_gate."""
+        if not self.active(uid, "entry_gate"):
+            return None
+        mint = payload.get("mint") or ""
+        hit = self._entry_cache.get((uid, mint))
+        if hit and time.time() - hit[0] < ENTRY_CACHE_S:
+            return hit[1]
+        use_x = self.get(uid)["x_search"]
+        xnote = self.cached_x(mint) if mint else None
+        live_x = bool(use_x and not xnote)
+        system = ("You are Grok Core, the entry gate of a PAPER Solana memecoin desk. Use only the given stats"
+                  + (" plus X: search posts about this ticker/CA, read the replies for rug / dev-sell / bundle / fake-CA "
+                     "callouts, and weigh real views and engagement against bot/shill spam" if live_x else "")
+                  + "; never invent numbers. Reply strict JSON: {\"decision\":\"BUY\"|\"SKIP\",\"reason\":\"<15 words\","
+                  "\"x\":\"<25 words: X sentiment, reply warnings, engagement; empty if none\"}")
+        text = await self.ask(uid, system, json.dumps({**payload, "x_check": xnote}, default=str)[:3000], x=live_x, max_tokens=220)
+        r = _json(text)
+        dec = str((r or {}).get("decision") or "").upper()
+        if dec not in ("BUY", "SKIP"):
+            return None
+        out = {"decision": dec, "reason": _short(r.get("reason") or dec, 120)}
+        if live_x and r.get("x") and mint:
+            self._x_cache[mint] = (time.time(), {"symbol": payload.get("symbol"), "mint": mint, "verdict": "neutral",
+                                                 "sentiment": "", "reply_warnings": [], "engagement": "unknown",
+                                                 "trending": False, "posts_seen": 0, "summary": _short(r["x"], 300),
+                                                 "ts": time.time()})
+        self._entry_cache[(uid, mint)] = (time.time(), out)
+        self._note(uid, f"Entry {dec} {payload.get('symbol') or '?'}: {out['reason']}")
+        return out
+
+    # ------------------------------------------------------------ exits
+    async def exit_decision(self, uid: int, pos: dict) -> dict | None:
+        """{action: SELL|HOLD, reason} for one held coin, throttled per mint. None = no check this time."""
+        if not self.active(uid, "exit_gate"):
+            return None
+        k = (uid, pos.get("mint"))
+        now = time.time()
+        if now - self._exit_last.get(k, 0) < EXIT_EVERY_S:
+            return None
+        self._exit_last[k] = now
+        xnote = self.cached_x(pos.get("mint") or "") if self.get(uid)["x_search"] else None
+        system = ("You are Grok Core managing exits on a PAPER Solana memecoin desk. Hard stops, take-profits, trailing stops "
+                  "and rug exits already run separately. SELL only on a clear reason (momentum dying, sellers taking over, "
+                  "rug/dev-sell warnings in X replies, a stall after a pump). Never invent numbers. Reply strict JSON: "
+                  "{\"action\":\"SELL\"|\"HOLD\",\"reason\":\"<15 words\"}")
+        text = await self.ask(uid, system, json.dumps({**pos, "x_check": xnote}, default=str)[:3000], max_tokens=120)
+        r = _json(text)
+        act = str((r or {}).get("action") or "").upper()
+        if act not in ("SELL", "HOLD"):
+            return None
+        return {"action": act, "reason": _short(r.get("reason") or act, 120)}
+
+    def _pos_info(self, uid: int, p: dict, a: dict | None) -> dict:
+        t = (self.feed.tokens.get(p["mint"]) if self.feed is not None else None) or {}
+        px = t.get("price_usd")
+        a = a or {}
+        entry = a.get("entry_usd")
+        return {"mint": p["mint"], "symbol": p.get("symbol"), "cost_sol": p.get("cost_sol"),
+                "held_min": round((time.time() - (p.get("opened_at") or time.time())) / 60, 1),
+                "pnl_pct_gross": round((px / entry - 1) * 100, 1) if px and entry else None,
+                "peak_pct": round((a["peak_usd"] / entry - 1) * 100, 1) if entry and a.get("peak_usd") else None,
+                "mc_usd": t.get("mc_usd"), "liq_usd": t.get("liq_usd"), "chg_m5": t.get("chg_m5"),
+                "buys_m5": t.get("buys_m5"), "sells_m5": t.get("sells_m5"), "vol_m5": t.get("vol_m5")}
+
+    async def exit_tick(self, uid: int) -> list[dict]:
+        """Grok exit checks on open paper agent positions (only while running + exit_gate + key + paper agent running)."""
+        done = []
+        if not self.active(uid, "exit_gate"):
+            return done
+        _, agent_on = self.engine.cfg(uid)
+        if not agent_on:
+            return done
+        apos = self.engine._apos(uid)
+        for p in [p for p in self.store.positions(uid) if p.get("source") == "agent"]:
+            if not self.active(uid, "exit_gate"):   # owner paused mid-loop
+                break
+            d = await self.exit_decision(uid, self._pos_info(uid, p, apos.get(p["mint"])))
+            if not d or d["action"] != "SELL":
+                continue
+            sym = p.get("symbol") or "?"
+            ok = await self.engine._sell(uid, p["mint"], sym, 100, "grok", f"Grok exit: {d['reason']} —", reason="grok_exit")
+            if ok:
+                self._post_chat(uid, f"Grok exit: sold $" + sym + f" (paper). {d['reason']}", p["mint"], sym)
+                self._note(uid, f"Exit SELL {sym}: {d['reason']}")
+                done.append({"mint": p["mint"], "symbol": sym, "reason": d["reason"]})
+        return done
+
+    # ------------------------------------------------------------ config control
+    def apply_patch(self, uid: int, patch, why: str = "") -> tuple[list[str], list[str]]:
+        """Apply a validated paper-config patch (only while running). Returns (changes 'key old → new', rejected keys)."""
+        if self.get(uid)["state"] != "running":
+            return [], []
+        clean, rejected = clean_patch(patch)
+        if not clean:
+            return [], rejected
+        old, _ = self.engine.cfg(uid)
+        new = self.engine.save_cfg(uid, clean)
+        changes = []
+        if clean.get("preset") and new.get("preset") != old.get("preset"):
+            changes.append(f"preset {old.get('preset')} → {new.get('preset')}")
+        for k in clean:
+            if k != "preset" and new.get(k) != old.get(k):
+                changes.append(f"{k} {_fmt(old.get(k))} → {_fmt(new.get(k))}")
+        if changes:
+            msg = "Changed " + ", ".join(changes) + (f" — {_short(why, 140)}" if why else "")
+            self._post_chat(uid, msg)
+            self._note(uid, msg)
+            try:
+                self.engine.log(uid, "preset", "Grok Core: " + msg)
+            except Exception:  # noqa: BLE001
+                pass
+        return changes, rejected
+
+    def agent_action(self, uid: int, action, why: str = "") -> str | None:
+        if self.get(uid)["state"] != "running" or action not in ("start", "stop"):
+            return None
+        _, on = self.engine.cfg(uid)
+        if (action == "start") == on:
+            return None
+        self.engine.set_running(uid, action == "start", f"Grok Core: {_short(why, 80)}" if action == "stop" else "")
+        msg = ("Started" if action == "start" else "Stopped") + " the paper agent" + (f" — {_short(why, 140)}" if why else "")
+        self._post_chat(uid, msg)
+        self._note(uid, msg)
+        return msg
+
+    def snapshot(self, uid: int) -> dict:
+        cfg, on = self.engine.cfg(uid)
+        keys = ("preset", "size", "max_open", "sl", "tp1", "tp1_sell", "tp2", "trail", "max_hold_min", "sources", "min_score",
+                "mc_min", "mc_max", "liq_min", "min_holders", "min_vol_m5", "rug_filter", "copy_mode", "copy_sell", "smart_only",
+                "alert_mode", "of_gate", "of_exit", "budget_sol", "day_loss_pct")
+        with self.store.lock:
+            rows = self.store.db.execute("SELECT symbol, pnl_sol, reason FROM trades WHERE user_id=? AND source='agent' "
+                                         "AND side='sell' ORDER BY id DESC LIMIT 15", (uid,)).fetchall()
+        apos = self.engine._apos(uid)
+        return {"agent_running": on, "config": {k: cfg.get(k) for k in keys}, "presets": list(ag.PRESETS),
+                "stats": self.engine.closed_stats(uid), "day_pnl_sol": round(self.engine.day_pnl(uid), 4),
+                "recent_sells": [{"symbol": r["symbol"], "pnl_sol": round(r["pnl_sol"] or 0, 4), "reason": r["reason"]} for r in rows],
+                "open": [self._pos_info(uid, p, apos.get(p["mint"])) for p in self.store.positions(uid) if p.get("source") == "agent"]}
+
+    _PLAN = ("Reply strict JSON: {\"reply\":\"<40 words\",\"patch\":{<paper agent settings to change, or empty>},"
+             "\"agent_action\":\"start\"|\"stop\"|null,\"reason\":\"<20 words\"}. Settings use the config key names "
+             "(sl, tp1, tp2, trail, size, max_open, sources, liq_min, mc_min, mc_max, rug_filter, copy_mode, copy_sell, "
+             "of_gate, smart_only, alert_mode, preset, ...). Only PAPER settings; never Real mode, wallets or keys.")
+
+    async def tune(self, uid: int, manual: bool = False) -> dict:
+        """One review of paper results; may patch settings / start-stop the paper agent. Only while running + key."""
+        d = self.get(uid)
+        if d["state"] != "running" or not has_key():
+            return {"ok": False, "reply": "Grok Core is not running" if has_key() else "XAI_API_KEY is not set"}
+        if not manual and not d["auto_tune"]:
+            return {"ok": False, "reply": "Auto-tune is off"}
+        self.update(uid, last_tune=time.time())
+        system = ("You are Grok Core, the core trader of a PAPER Solana memecoin scalping desk, reviewing results to tune "
+                  "settings. Change settings only when the data clearly supports it (few, small changes); stop the agent only "
+                  "on a clear reason (e.g. heavy losing streak in a dead market). " + self._PLAN)
+        r = _json(await self.ask(uid, system, json.dumps(self.snapshot(uid), default=str), max_tokens=400))
+        if not r:
+            return {"ok": False, "reply": "Grok didn't answer (rate limit, budget or error)."}
+        changes, rejected = self.apply_patch(uid, r.get("patch") or {}, r.get("reason") or r.get("reply") or "auto-tune")
+        act = self.agent_action(uid, r.get("agent_action"), r.get("reason") or "")
+        if not changes and not act:
+            self._note(uid, "Review: no change — " + _short(r.get("reply") or r.get("reason"), 140))
+            if manual:
+                self._post_chat(uid, "Review: no changes. " + _short(r.get("reply"), 200))
+        return {"ok": True, "reply": _short(r.get("reply"), 300), "changes": changes, "rejected": rejected, "agent_action": act}
+
+    # ------------------------------------------------------------ paper trades from chat
+    def _resolve(self, uid: int, ref: str) -> tuple[str | None, str | None]:
+        ref = ref.strip().lstrip("$")
+        if MINT_RE.match(ref):
+            t = (self.feed.tokens.get(ref) if self.feed is not None else None) or {}
+            p = self.store.position(uid, ref) or {}
+            return ref, t.get("symbol") or p.get("symbol")
+        up = ref.upper()
+        for p in self.store.positions(uid):
+            if str(p.get("symbol") or "").upper() == up:
+                return p["mint"], p.get("symbol")
+        best = None
+        for m, t in (self.feed.tokens.items() if self.feed is not None else []):
+            if str(t.get("symbol") or "").upper() == up and t.get("source") != "sample":
+                if best is None or (t.get("liq_usd") or 0) > (best[1].get("liq_usd") or 0):
+                    best = (m, t)
+        return (best[0], best[1].get("symbol")) if best else (None, None)
+
+    async def sell_cmd(self, uid: int, ref: str) -> str:
+        if ref.lower() in ("all", "everything"):
+            pos = self.store.positions(uid)
+            if not pos:
+                return "No open paper positions."
+            sold = []
+            for p in pos:
+                if await self.engine._sell(uid, p["mint"], p.get("symbol") or "?", 100, "grok", "Grok exit (you asked) —", reason="grok_cmd"):
+                    sold.append(p.get("symbol") or "?")
+            left = len(pos) - len(sold)
+            if not sold:
+                return "Couldn't sell any position right now (no fresh quote or slippage); try again."
+            msg = f"Sold {len(sold)} paper position(s): " + ", ".join("$" + s for s in sold) + "."
+            if left:
+                msg += f" {left} left (no fresh quote), try again."
+            self._note(uid, msg)
+            return msg
+        mint, sym = self._resolve(uid, ref)
+        if not mint or not self.store.position(uid, mint):
+            return f"No open paper position for {ref}."
+        ok = await self.engine._sell(uid, mint, sym or "?", 100, "grok", "Grok exit (you asked) —", reason="grok_cmd")
+        tag = "$" + (sym or "?")
+        msg = f"Sold {tag} (paper)." if ok else f"Couldn't sell {tag} right now (no fresh quote or slippage); try again."
+        self._note(uid, msg)
+        return msg
+
+    async def buy_cmd(self, uid: int, ref: str) -> str:
+        mint, sym = self._resolve(uid, ref)
+        if not mint:
+            return f"Couldn't find {ref} in the feed. Send the mint address."
+        try:
+            r = await self.engine.grok_buy(uid, mint, "you asked Grok")
+        except Exception as e:  # noqa: BLE001  (TradeError: balance, max open, no price, rugged)
+            return "Didn't buy $" + (sym or ref) + f": {_short(str(e), 120)}"
+        msg = "Bought $" + (r.get("symbol") or sym or "?") + f" with {r['sol']:.4f} paper SOL. Normal SL/TP/trail now manage it."
+        self._note(uid, msg)
+        return msg
+
+    # ------------------------------------------------------------ chat commands
+    def status_text(self, uid: int) -> str:
+        s = self.status(uid)
+        on = lambda b: "on" if b else "off"  # noqa: E731
+        txt = (f"Grok Core: {s['state']}" + ("" if s["has_key"] else " (no XAI_API_KEY)") +
+               f" · entry gate {on(s['entry_gate'])} · exits {on(s['exit_gate'])} · auto-tune {on(s['auto_tune'])}"
+               f" · X search {on(s['x_search'])} · calls today {s['calls_today']}/{s['max_per_day']}")
+        if s["last_action"]:
+            txt += f" · last: {s['last_action']}"
+        return txt
+
+    async def handle_chat(self, uid: int, text: str) -> list[tuple[str, str]] | None:
+        """Owner commands for Grok (deterministic, before normal chat). None = not a Grok command."""
+        raw = " ".join(text.strip().split()).lstrip("/")
+        t = raw.lower()
+        if CMD_STOP.match(t):
+            self.set_state(uid, "stopped")
+            return [("grok", "Grok Core stopped. No setting changes, entry gating, exit checks or X checks from me. "
+                             "The paper desk keeps running normally on its current settings. Say “resume grok” to bring me back.")]
+        if CMD_PAUSE.match(t):
+            self.set_state(uid, "paused")
+            return [("grok", "Grok Core paused. The paper desk keeps running normally on its current settings. "
+                             "Say “resume grok” to continue.")]
+        if CMD_RESUME.match(t):
+            self.set_state(uid, "running")
+            warn = "" if has_key() else " ⚠ XAI_API_KEY is not set, so I can't act until you add it to .env."
+            return [("grok", "Grok Core running." + warn + " " + self.status_text(uid))]
+        if CMD_STATUS.match(t):
+            return [("grok", self.status_text(uid))]
+        if not t.startswith("grok "):
+            return None
+        body = raw[5:].strip()
+        m = CMD_X.match("grok " + body)
+        if m:
+            if not has_key():
+                return [("grok", "X checks need XAI_API_KEY in .env.")]
+            ref = m.group(1)
+            mint, sym = self._resolve(uid, ref)
+            if not mint and not MINT_RE.match(ref):
+                sym = ref.lstrip("$").upper()
+            x = await self.x_check(uid, sym, mint)
+            if not x:
+                return [("grok", "X check didn't run (rate limit, daily budget or xAI error). Try again in a minute.")]
+            return [("grok", self.x_line(x, sym))]
+        st = self.get(uid)["state"]
+        if st != "running":
+            return [("grok", f"Grok Core is {st}, so I won't change settings or trade. Say “resume grok” first. "
+                             "The paper desk is running normally meanwhile.")]
+        if re.match(r"^(exit|sell|close) (all|everything)$", body, re.I):
+            return [("grok", await self.sell_cmd(uid, "all"))]
+        m = CMD_SELL.match("grok " + body)
+        if m:
+            return [("grok", await self.sell_cmd(uid, m.group(1)))]
+        m = CMD_BUY.match("grok " + body)
+        if m:
+            return [("grok", await self.buy_cmd(uid, m.group(1)))]
+        if not has_key():
+            return [("grok", "I need XAI_API_KEY in .env to follow instructions. Commands that work without it: "
+                             "stop grok · pause grok · resume grok · grok status · grok sell <coin> · grok exit all.")]
+        system = ("You are Grok Core, the owner's core trader on a PAPER Solana memecoin desk. Follow the owner's instruction "
+                  "by changing paper agent settings. " + self._PLAN)
+        r = _json(await self.ask(uid, system, json.dumps({"instruction": body[:400], "desk": self.snapshot(uid)}, default=str), max_tokens=400))
+        if not r:
+            return [("grok", "Grok didn't answer (rate limit, daily budget or xAI error). Try again in a minute.")]
+        changes, rejected = self.apply_patch(uid, r.get("patch") or {}, "you asked: " + body[:80])
+        act = self.agent_action(uid, r.get("agent_action"), r.get("reason") or "you asked")
+        reply = _short(r.get("reply") or "Done.", 300)
+        if rejected:
+            reply += " (ignored: " + ", ".join(rejected[:5]) + ")"
+        if not changes and not act:
+            reply += " No settings changed."
+        return [("grok", reply)]
+
+    def _post_chat(self, uid: int, text: str, mint: str | None = None, symbol: str | None = None):
+        if self.chat is not None:
+            try:
+                self.chat.post(uid, "grok", text, mint, symbol)
+            except Exception:  # noqa: BLE001
+                log.exception("grok chat post")
+
+    # ------------------------------------------------------------ loop
+    def running_users(self) -> list[int]:
+        with self.store.lock:
+            return [r[0] for r in self.store.db.execute("SELECT user_id FROM grok_core_cfg WHERE state='running'")]
+
+    async def tick(self):
+        if not has_key():
+            return
+        for uid in self.running_users():
+            if uid in self._busy:
+                continue
+            self._busy.add(uid)
+            try:
+                await self.exit_tick(uid)
+                d = self.get(uid)
+                if d["state"] == "running" and d["auto_tune"] and time.time() - (d["last_tune"] or 0) >= d["tune_interval_s"]:
+                    if self.engine.cfg(uid)[1]:
+                        await self.tune(uid)
+            except Exception:  # noqa: BLE001
+                log.exception("grok tick failed")
+            finally:
+                self._busy.discard(uid)
+
+    async def run(self):
+        while True:
+            await self.tick()
+            await asyncio.sleep(TICK_S)
+
+    def start(self):
+        if not self._task:
+            self._task = asyncio.create_task(self.run(), name="grok")
+
+    async def stop(self):
+        if self._task:
+            self._task.cancel()
+            self._task = None

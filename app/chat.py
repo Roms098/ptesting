@@ -40,6 +40,7 @@ PERSONAS = {
     "atlas": {"name": "Atlas", "role": "Networks", "tint": "gold", "icon": "globe"},
     "ori": {"name": "Ori", "role": "Strategy", "tint": "purple", "icon": "shield"},
     "gemini": {"name": "Gemini", "role": "Advisor", "tint": "purple", "icon": "search"},
+    "grok": {"name": "Grok Core", "role": "Core Trader", "tint": "cyan", "icon": "grok"},
     "you": {"name": "You", "role": "", "tint": "you"},
 }
 
@@ -82,6 +83,7 @@ class DeskChat:
         self._last_skip_post: dict[int, float] = {}
         self._last_review: dict[int, tuple] = {}
         self._topic: str | None = None
+        self.grok = None   # GrokCore, set by main: owner commands (stop/pause/resume grok, grok status, grok x <coin>, ...)
         with store.lock:
             store.db.executescript("""
             CREATE TABLE IF NOT EXISTS chat_msg(
@@ -644,6 +646,14 @@ class DeskChat:
         if not text:
             return []
         self.post(uid, "you", text)
+        if self.grok is not None:   # Grok commands first: deterministic, instant, no LLM needed for stop/pause/resume
+            try:
+                g = await self.grok.handle_chat(uid, text)
+            except Exception:  # noqa: BLE001
+                log.exception("grok command failed")
+                g = [("grok", "Grok command failed; the paper desk is unaffected. Try again.")]
+            if g is not None:
+                return [self.post(uid, who, msg) for who, msg in g]
         if gemini or FILTER_RE.search(text):
             return await self.advise(uid, text)
         self._topic = None

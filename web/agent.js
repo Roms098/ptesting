@@ -6,6 +6,12 @@
   var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
   var SCAN_SRC = ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "liquidity", "social", "early"];   // chips (alert:* rows are not scan sources)
   var ALERT_SRC = { early: "💎 Early", heaters: "🔥 Heaters", smart: "🧠 Smart" };
+  // Grok mark: a ring broken by the signature diagonal slash (inline, currentColor, like the chat persona icons)
+  var GROK_SVG = '<svg class="grok-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">' +
+    '<path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="M16.4 5.6A7.6 7.6 0 0 0 5.4 16.2"/>' +
+    '<path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="M18.7 8.9a7.6 7.6 0 0 1-9.6 10"/>' +
+    '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M19.6 4.4 4.4 19.6"/></svg>';
+  var grok = null;
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function api(p, o) { return DD().api(p, o); }
@@ -21,12 +27,41 @@
   function load(force) {
     root = document.getElementById("agentRoot");
     if (!root) return;
+    loadGrok();
     return api("/api/agent").then(function (d) {
       data = d;
       var first = !draft;
       if (!draft) draft = JSON.parse(JSON.stringify(d.cfg));
       if (force || first || (tab !== "strategy" && tab !== "traders")) render();
     }).catch(function (e) { root.innerHTML = '<div class="ag-empty">' + esc(e.message || "Could not load agent") + "</div>"; });
+  }
+
+  function loadGrok() {
+    return api("/api/grok").then(function (g) {
+      grok = g;
+      var el = document.getElementById("grokCard");
+      if (el) el.outerHTML = grokCard();
+    }).catch(function () { /* Grok Core optional: the desk works without it */ });
+  }
+  function grokCard() {
+    if (!grok) return '<div id="grokCard"></div>';
+    var st = grok.has_key ? grok.state : "nokey";
+    var pill = { running: "Running", paused: "Paused", stopped: "Stopped", nokey: "No XAI_API_KEY" }[st];
+    var btn = function (state, label) {
+      return '<button type="button" data-grok="' + state + '"' + (grok.state === state ? ' class="on" disabled' : "") + ">" + label + "</button>";
+    };
+    var tg = function (k, label) {
+      return '<label class="ag-toggle grok-tg"><span>' + label + '</span><input type="checkbox" data-grokt="' + k + '"' + (grok[k] ? " checked" : "") + "></label>";
+    };
+    return '<div class="ag-card grok-card" id="grokCard"><h3 class="grok-h">' + GROK_SVG + ' Grok Core <span class="grok-pill ' + st + '">' + pill + "</span>" +
+      "<small>" + grok.calls_today + "/" + grok.max_per_day + " calls today</small></h3>" +
+      '<div class="ag-actions grok-btns">' + btn("running", grok.state === "stopped" ? "Start" : "Resume") + btn("paused", "Pause") + btn("stopped", "Stop") + "</div>" +
+      '<div class="grok-tgs">' + tg("entry_gate", "Entry gate") + tg("exit_gate", "Exit checks") + tg("auto_tune", "Auto-tune") + tg("x_search", "X search") + "</div>" +
+      (grok.state === "running" && grok.has_key ? '<div class="ag-actions" style="margin-top:8px"><button type="button" data-grok="tune">Review now</button></div>' : "") +
+      (grok.last_action ? '<div class="ag-muted grok-last">Last: ' + esc(grok.last_action) + "</div>" : "") +
+      (grok.last_error ? '<div class="ag-warn bad">' + esc(grok.last_error) + "</div>" : "") +
+      '<div class="ag-muted grok-note">Stopping or pausing Grok leaves the paper desk running normally.' +
+      (grok.has_key ? "" : " Add XAI_API_KEY to .env to let Grok act.") + "</div></div>";
   }
 
   function render(full) {
@@ -102,7 +137,7 @@
         '<div class="rt"><b class="' + cls(x.trades ? x.pnl_sol : null) + '">' + (x.trades ? sol(x.pnl_sol) : "—") + "</b><br><small>" +
         x.trades + " trades · " + (x.win_rate == null ? "—" : x.win_rate + "% win") + "</small></div></div>";
     }).join("");
-    return lowBal + '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + "</div>" +
+    return lowBal + grokCard() + '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + "</div>" +
       '<div class="ag-card"><h3>Positions <small>' + data.positions.length + " · " + num(s.deployed_sol, 2) + " / " + num(s.budget_sol, 2) + " SOL</small></h3>" + pos + "</div>" +
       '<div class="ag-card"><h3>Watchlist <small>' + (data.cfg.prompt ? "best match for \u201c" + esc(data.cfg.prompt) + "\u201d" : "best scores") + "</small></h3>" + wl + "</div>" +
       '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>";
@@ -511,6 +546,20 @@
       if (d.hitdetail) hitOpen[d.hitdetail] = !hitOpen[d.hitdetail];
       render(false); return;
     }
+    var gb = e.target.closest("[data-grok]");
+    if (gb) {
+      if (gb.dataset.grok === "tune") {
+        gb.disabled = true; gb.textContent = "Reviewing…";
+        api("/api/grok/tune", { method: "POST" }).then(function (r) { grok = r.status; toast(r.reply || "Grok review done."); loadGrok(); })
+          .catch(function (er) { toast(er.message, "error"); loadGrok(); });
+        return;
+      }
+      api("/api/grok", { method: "POST", body: JSON.stringify({ state: gb.dataset.grok }) }).then(function (g) {
+        grok = g; loadGrok();
+        toast(g.state === "running" ? "Grok Core running." : "Grok Core " + g.state + ". The paper desk keeps running normally.");
+      }).catch(function (er) { toast(er.message, "error"); });
+      return;
+    }
     var b = e.target.closest("[data-ag],[data-agtab],[data-agpreset],[data-agsrc],[data-cand],[data-aalsrc]");
     if (!b) return;
     if (b.dataset.aalsrc) {
@@ -580,6 +629,12 @@
     else if (a === "reset") api("/api/agent/reset", { method: "POST" }).then(function (r) { draft = r.cfg; toast("Reset to preset defaults."); load(true); });
   });
   document.addEventListener("change", function (e) {
+    if (root && root.contains(e.target) && e.target.dataset && e.target.dataset.grokt) {
+      var gp = {}; gp[e.target.dataset.grokt] = e.target.checked;
+      api("/api/grok", { method: "POST", body: JSON.stringify(gp) }).then(function (g) { grok = g; loadGrok(); })
+        .catch(function (er) { toast(er.message, "error"); loadGrok(); });
+      return;
+    }
     if (!root || !root.contains(e.target) || !draft) return;
     var el = e.target;
     if (el.dataset.aal) { draft[el.dataset.aal] = el.checked; var p = {}; p[el.dataset.aal] = el.checked; saveAlert(p); }
