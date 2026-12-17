@@ -187,6 +187,7 @@ def test_sweep_runs_while_pumpportal_is_live_and_respects_cooldowns():
     assert len(f.gt_calls) == n_gt and len(f.client.calls) == n_http
     # after the GT interval the rotation moves on to the next source (never the same call twice in a row)
     f._last_gt_sweep -= feeds.GT_ROTATE_EVERY_S + 1
+    f.gt_limit.tokens = f.gt_limit.capacity                 # 60s later the bucket has refilled (spare budget back)
     run(f.refresh())
     assert f.gt_calls[-1][0] == feeds.GT_ROTATION[1][0]
 

@@ -50,7 +50,7 @@ DS_DOWN_S = float(os.environ.get("DS_DOWN_S", "90"))       # no DexScreener succ
 GT_WIN_EVERY_S = float(os.environ.get("GT_WIN_EVERY_S", "60"))
 INFO_TTL_S = float(os.environ.get("GT_INFO_TTL_S", "900"))   # GeckoTerminal /info: at most one lookup per coin per 15 min
 LIQ_HIST_S = 900             # keep this much liquidity history for the Liquidity inflow scan
-XCHECK_S = float(os.environ.get("XCHECK_S", "15"))   # GeckoTerminal + DexScreener cross-check of held/alerted/odd coins
+XCHECK_S = float(os.environ.get("XCHECK_S", "45"))   # GeckoTerminal + DexScreener cross-check of held/alerted/odd coins (was 15s)
 XCHECK_BATCH = 30
 JUP_TOKENS = "https://lite-api.jup.ag/tokens/v2"
 USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
@@ -66,9 +66,12 @@ LIST_CAPS = {
 NEW_WINDOW_MS = 60 * 60e3               # "new": created (or first pool) under 1 h ago
 PAIR_WINDOW_MS = 6 * 3600e3             # "migrated": graduated, or an active non-curve DEX pair, under 6 h ago
 DISCOVER_EVERY_S = float(os.environ.get("DISCOVER_EVERY_S", "60"))     # DexScreener + Jupiter discovery sweep
-GT_ROTATE_EVERY_S = float(os.environ.get("GT_ROTATE_EVERY_S", "20"))   # at most one GT discovery call this often
-GT_SPARE_TOKENS = float(os.environ.get("GT_SPARE_TOKENS", "2"))        # skip GT discovery unless the bucket has this many spare
+GT_ROTATE_EVERY_S = float(os.environ.get("GT_ROTATE_EVERY_S", "60"))   # at most one background GT discovery call this often (was 20s)
+GT_SPARE_TOKENS = float(os.environ.get("GT_SPARE_TOKENS", "4"))        # skip GT discovery unless the bucket has this many spare (was 2; capped at bucket size)
 GT_FALLBACK_STEPS = int(os.environ.get("GT_FALLBACK_STEPS", "4"))      # GT discovery calls per sweep when PumpPortal is down
+GT_429_QUIET_S = float(os.environ.get("GT_429_QUIET_S", "120"))       # after a 429, background GT calls wait this long
+GT_QUOTE_RETRY_S = float(os.environ.get("GT_QUOTE_RETRY_S", "60"))     # GT /tokens/{mint} price fallback: at most once per coin this often
+GT_INFO_GAP_S = float(os.environ.get("GT_INFO_GAP_S", "20"))           # background GT /tokens/{mint}/info: at most one this often
 DISCOVER_FAIL_S = 120                   # a failed discovery endpoint is skipped this long
 TREND_MAX_MC = float(os.environ.get("PULSE_TREND_MAX_MC", "100000000"))  # Jupiter trending: skip majors above this MC
 GC_KEEP_S = float(os.environ.get("FEED_GC_KEEP_S", "7200"))           # unlisted tokens seen within this stay in memory
@@ -130,6 +133,18 @@ class RateLimiter:
         self._log_ts = 0.0
         self._log_n = 0
         self._log_eps: dict[str, int] = {}
+        self.last_429 = 0.0                # monotonic time of the last 429 (0 = none)
+
+    def background_ok(self, spare: float) -> bool:
+        """True when background GT work (Pulse discovery, holder /info) may spend a token: the cooldown is over,
+        no 429 in the last GT_429_QUIET_S, and at least `spare` tokens are free (never more than the bucket holds),
+        so charts, orderflow and held-coin lookups keep priority."""
+        now = time.monotonic()
+        if now < self.cooldown_until:
+            return False
+        if self.last_429 and now - self.last_429 < GT_429_QUIET_S:
+            return False
+        return self.headroom() >= min(spare, self.capacity)
 
     def _refill(self):
         now = time.monotonic()
@@ -161,6 +176,7 @@ class RateLimiter:
     def note_429(self, retry_after: str | None, endpoint: str = "") -> float:
         """Record a 429: start / extend the global cooldown. Returns the cooldown length in seconds."""
         self.stats["n429"] += 1
+        self.last_429 = time.monotonic()
         self.strikes += 1
         back = min(300.0, 20.0 * (2 ** (self.strikes - 1)))
         try:
@@ -335,7 +351,7 @@ def _iso_ms(s: str | None) -> int | None:
 class Feed:
     def __init__(self):
         self.client = httpx.AsyncClient(timeout=15, headers=UA, follow_redirects=True)
-        self.gt_limit = RateLimiter(int(os.environ.get("GT_CALLS_PER_MIN", "20")))
+        self.gt_limit = RateLimiter(int(os.environ.get("GT_CALLS_PER_MIN") or os.environ.get("GT_PER_MIN") or "12"))   # was 20/min
         self.tokens: dict[str, dict] = {}       # mint -> token record
         self.lists: dict[str, list[str]] = {"new": [], "stretch": [], "migrated": [], "trending": []}
         self.sol_usd: float = 0.0
@@ -349,6 +365,8 @@ class Feed:
         self._gt_win_ts: dict[str, float] = {}
         self._ds_log_ts, self._ds_log_n = 0.0, 0
         self.info_ts: dict[str, float] = {}
+        self._gt_quote_ts: dict[str, float] = {}   # mint -> last GT /tokens/{mint} price fallback attempt
+        self._gt_info_bg_ts = 0.0                   # last background GT /info call
         self.quote_cache: dict[str, tuple[float, dict]] = {}
         self.listeners: list = []               # async callbacks after each refresh
         self.on_trade = None                    # optional callback(mint, swap_dict) for real-time PumpPortal swaps
@@ -721,7 +739,7 @@ class Feed:
         GT_SPARE_TOKENS tokens (or a 429 cooldown is on), so discovery never takes a token a chart needs."""
         out: list[tuple[str, str]] = []
         for _ in range(max(0, steps)):
-            if spare_only and self.gt_limit.headroom() < GT_SPARE_TOKENS:
+            if spare_only and not self.gt_limit.background_ok(GT_SPARE_TOKENS):
                 self.src_stats.setdefault("gt_skipped", {"n": 0})["n"] += 1
                 break
             if self.gt_limit.headroom() <= 0 and time.monotonic() < self.gt_limit.cooldown_until:
@@ -740,7 +758,7 @@ class Feed:
         """Real curve progress for launchpad coins (GT /tokens/multi) and DexScreener stats for the new ones."""
         curve = [m for m in dict.fromkeys(m for m, d in pools if is_curve(d))
                  if not (self.tokens.get(m) or {}).get("complete")]
-        if curve and (not spare_only or self.gt_limit.headroom() >= GT_SPARE_TOKENS):
+        if curve and (not spare_only or self.gt_limit.background_ok(GT_SPARE_TOKENS)):
             await self._launchpad(curve[:30])
         fresh = [m for m in dict.fromkeys(m for m, _ in pools) if (self.tokens.get(m) or {}).get("vol_m5") is None]
         await self._enrich_many(fresh[:ENRICH_BATCH])
@@ -1116,7 +1134,11 @@ class Feed:
                     self.apply_holder_info(m, info)
                     return
                 # cap / 429 / miss: fall back silently to GeckoTerminal (no Helius credits)
-            await self.token_info(m)
+            # background holder lookups only use spare GT budget and never burst right after a 429
+            if (self.gt_limit.background_ok(GT_SPARE_TOKENS)
+                    and time.time() - self._gt_info_bg_ts >= GT_INFO_GAP_S):
+                self._gt_info_bg_ts = time.time()
+                await self.token_info(m)
             return
 
     async def token_info(self, mint: str) -> dict | None:
@@ -1190,7 +1212,13 @@ class Feed:
                     t["seen"] = time.time()
                     return t
             pairs = []
-        if not pairs and t.get("source") != "sample" and not (self.gt_px.get(mint) or {}).get("stale"):
+        if (not pairs and t.get("source") != "sample" and not (self.gt_px.get(mint) or {}).get("stale")
+                and time.time() - self._gt_quote_ts.get(mint, 0) >= GT_QUOTE_RETRY_S):
+            # per-coin throttle: a coin DexScreener can't price is not re-asked on every quote (agent ticks ~every few s)
+            self._gt_quote_ts[mint] = time.time()
+            if len(self._gt_quote_ts) > 2000:
+                for k in sorted(self._gt_quote_ts, key=self._gt_quote_ts.get)[:500]:
+                    self._gt_quote_ts.pop(k, None)
             j = await self.gt(f"/tokens/{mint}")
             a = (j or {}).get("data", {}).get("attributes")
             if a:
