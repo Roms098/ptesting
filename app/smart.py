@@ -368,6 +368,26 @@ class SmartTracker:
         self._need_enrich = need
         return out
 
+    def recent_sells(self, mint: str, since_ts: float, wallets: list[str] | None = None) -> list[dict]:
+        """Sells of mint by currently tracked smart wallets strictly AFTER since_ts, newest first.
+        [{wallet, label, ts}]. Wallets removed from the tracked list are ignored."""
+        labels = {w["address"]: (w.get("label") or "").strip() for w in self.wallets()}
+        with self.store.lock:
+            rows = self.store.db.execute(
+                "SELECT s.wallet, s.ts FROM smart_trades s JOIN smart_wallets w ON w.address=s.wallet "
+                "WHERE s.mint=? AND s.side='sell' AND s.ts > ? ORDER BY s.ts DESC", (mint, float(since_ts))).fetchall()
+        out = []
+        for r in rows:
+            if wallets is not None and r["wallet"] not in wallets:
+                continue
+            out.append({"wallet": r["wallet"], "label": labels.get(r["wallet"]) or short_addr(r["wallet"]), "ts": float(r["ts"])})
+        return out
+
+    def latest_sell_for(self, mint: str, since_ts: float, wallets: list[str] | None = None) -> dict | None:
+        """Newest tracked-wallet sell of mint after since_ts, or None."""
+        sells = self.recent_sells(mint, since_ts, wallets)
+        return sells[0] if sells else None
+
     def window_mints(self, now: float | None = None) -> list[str]:
         """Mints with at least one tracked buy inside the configured window, newest first."""
         now = time.time() if now is None else now
