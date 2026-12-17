@@ -1451,3 +1451,78 @@ def public_token(t: dict) -> dict:
             if out.get(k) is None and t.get(k) is not None:
                 out[k] = t[k]
     return out
+
+
+# ------------------------------------------------------------------ Pulse de-duplication (display layer only)
+_PULSE_PLACEHOLDERS = {"", "unknown", "unnamed", "none", "null", "na", "token", "newtoken"}
+
+
+def pulse_norm(s) -> str:
+    """Lower-case a symbol/name and drop whitespace + punctuation noise ('ITS CALLED FUNGU...' -> 'itscalledfungu')."""
+    import unicodedata
+    s = unicodedata.normalize("NFKC", str(s or "")).casefold()
+    return "".join(ch for ch in s if ch.isalnum())
+
+
+def pulse_identity(t: dict) -> tuple[str, str] | None:
+    """(symbol, name) key used to spot copycat launches; None when either side is empty or a placeholder."""
+    sym, name = pulse_norm(t.get("symbol")), pulse_norm(t.get("name"))
+    if sym in _PULSE_PLACEHOLDERS or name in _PULSE_PLACEHOLDERS:
+        return None
+    return sym, name
+
+
+def _num(v) -> float:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return 0.0
+    return x if x == x else 0.0
+
+
+def _pulse_traction(t: dict) -> tuple:
+    tx = t.get("tx_m5")
+    if tx is None and (t.get("buys_m5") is not None or t.get("sells_m5") is not None):
+        tx = _num(t.get("buys_m5")) + _num(t.get("sells_m5"))
+    if tx is None and (t.get("buys") is not None or t.get("sells") is not None):
+        tx = _num(t.get("buys")) + _num(t.get("sells"))
+    vol = t.get("vol_m5") if t.get("vol_m5") is not None else t.get("vol_usd")
+    created = _num(t.get("created_ms"))
+    # higher is better: traction first, then score; on a full tie the earliest launch wins (-created)
+    return (_num(tx), _num(vol), _num(t.get("liq_usd")), _num(t.get("mc_usd")), _num(t.get("score")),
+            -created if created else float("-inf"))
+
+
+def dedupe_pulse(mints: list[str], tokens: dict, held=(), smart_mints=()) -> list[str]:
+    """Collapse one Pulse column: drop repeated mints, then collapse copycat launches that share the same
+    normalized (symbol, name). Held coins and smart-wallet-flagged coins are never dropped; otherwise the
+    strongest candidate (most 5m trades/volume, liquidity, MC, then earliest) is kept. Order is preserved.
+    Only the returned list changes; the token dict itself is untouched."""
+    held, smart_mints = set(held or ()), set(smart_mints or ())
+
+    def protected(m):
+        t = tokens.get(m) or {}
+        return m in held or m in smart_mints or bool(t.get("smart")) or bool(t.get("smart_n"))
+
+    uniq, seen = [], set()
+    for m in mints:
+        if m in seen or m not in tokens:
+            continue
+        seen.add(m)
+        uniq.append(m)
+    groups: dict[tuple[str, str], list[str]] = {}
+    for m in uniq:
+        key = pulse_identity(tokens[m])
+        if key is not None:
+            groups.setdefault(key, []).append(m)
+    drop = set()
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        prot = [m for m in members if protected(m)]
+        if prot:
+            drop.update(m for m in members if m not in prot)
+            continue
+        best = max(members, key=lambda m: _pulse_traction(tokens[m]))
+        drop.update(m for m in members if m != best)
+    return [m for m in uniq if m not in drop]

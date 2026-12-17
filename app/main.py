@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from . import auth, secretslog
 secretslog.install()
 from .auth import BOT_TOKEN, DEV_AUTH, current_user
-from .feeds import Feed, public_token
+from .feeds import Feed, dedupe_pulse, public_token
 from .store import MAX_BALANCE, REFILL_SOL, Store, TradeError
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -224,6 +224,11 @@ async def pulse(cu=Depends(current_user)):
     lists = {k: [m for m in feed.lists.get(k, []) if m in feed.tokens] for k in ("new", "stretch", "migrated", "trending")}
     smart_list = smart.recent_buys(hours=24)
     lists["smart"] = [x["mint"] for x in smart_list if x["mint"] in feed.tokens]
+    smart_mints = {x["mint"] for x in smart_list}
+    try:
+        held = {p["mint"] for p in store.positions(cu["id"])}
+    except Exception:  # noqa: BLE001
+        held = set()
     live = {m: t for m, t in feed.tokens.items() if t.get("source") != "sample"}
     sig = compute_signals(live)
     # search-node tabs (same logic the agent scans), strongest first
@@ -240,9 +245,12 @@ async def pulse(cu=Depends(current_user)):
     out = {}
     for k, v in lists.items():
         if k in ("smart", "whale", "volume", "liquidity", "social", "heaters", "trending"):
-            out[k] = [pub(m) for m in v]
+            ordered = list(v)
         else:
-            out[k] = [pub(m) for m in sorted(v, key=lambda m: -(feed.tokens[m].get("smart") or 0))]
+            ordered = sorted(v, key=lambda m: -(feed.tokens[m].get("smart") or 0))
+        # display-layer dedup: repeated mints + copycat launches with the same symbol+name (feed.tokens untouched)
+        ordered = dedupe_pulse(ordered, feed.tokens, held=held, smart_mints=smart_mints)
+        out[k] = [pub(m) for m in ordered]
     return {"lists": out, "counts": {k: len(v) for k, v in out.items()}, "source": feed.status.get("source"),
             "updated": feed.status.get("updated"), "sol_usd": feed.sol_usd, "now_ms": int(time.time() * 1000),
             "smart_ok": smart.enabled}
