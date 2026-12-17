@@ -1145,3 +1145,8 @@ body.real-mode #pfStats { display: none; }
 .of-legend .s { color: #f07178; } .of-legend .b { color: #2ee6c1; } .of-legend .i { color: #4ea1ff; }
 .of-stats { margin: 6px 2px 0; font-size: 11px; line-height: 1.45; color: var(--muted); }
 .of-stats[hidden] { display: none; }
+
+/* chart BUY / SELL signals */
+.of-bar { flex-wrap: wrap; }
+.of-bar .of-chip.of-sig.on { color: #2ee6c1; border-color: rgba(46,230,193,.5); background: rgba(46,230,193,.08); }
+.sig-line .sg-b { color: #2ee6c1; } .sig-line .sg-s { color: #f07178; }

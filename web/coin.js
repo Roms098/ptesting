@@ -107,6 +107,55 @@
       g.fillStyle = "#04120e"; g.font = "bold 11px system-ui,sans-serif"; g.fillText(usd(cur), iw + 4, cy);
     }
     if (window.DDOrderflow) { try { window.DDOrderflow.overlay(g, geo, { PT: PT, priceH: priceH }); } catch (e) { console.warn("orderflow overlay", e); } }
+    // BUY / SELL signals (server: app/signals.py, closed bars only, alternating)
+    var sigOn = !window.DDOrderflow || !window.DDOrderflow.signalsOn || window.DDOrderflow.signalsOn();
+    var sigs = sigOn && viewSrc !== "gt" ? ((ch && ch.signals) || []) : [];
+    if (sigs.length) {
+      var byT = {}; cs.forEach(function (c, ii) { byT[c[0]] = ii; });
+      var stepS = ch.step || parseInt(tf, 10) * 60;
+      g.save(); g.textBaseline = "middle";
+      var placed = [];
+      sigs.forEach(function (sg) {
+        var i = byT[sg.time];
+        if (i == null) {   // tolerate a bar start offset
+          for (var q = left; q <= right; q++) if (cs[q][0] <= sg.time && sg.time < cs[q][0] + stepS) { i = q; break; }
+        }
+        if (i == null || i < left || i > right) return;
+        var buy = sg.side === "buy", col = buy ? "#19c79a" : "#ff5c6c", xx = geo.x(i);
+        var c = cs[i], lab = buy ? "BUY" : "SELL";
+        g.font = "bold 9px system-ui,sans-serif";
+        var pw = g.measureText(lab).width + 8, ph = 13, tri = 5;
+        var showLab = slot >= 7;
+        var need = tri + 3 + (showLab ? ph + 2 : 0);
+        var yTip, yBase, ly;
+        if (buy) {
+          yTip = y(c[3]) + 3; yBase = yTip + tri;
+          ly = yBase + 2 + ph / 2;
+          if (ly + ph / 2 > volTop - 1) { ly = volTop - 1 - ph / 2; }
+        } else {
+          yTip = y(c[2]) - 3; yBase = yTip - tri;
+          ly = yBase - 2 - ph / 2;
+          if (ly - ph / 2 < PT) ly = PT + ph / 2;
+        }
+        g.fillStyle = col; g.strokeStyle = "#090c12"; g.lineWidth = 1;
+        g.beginPath();
+        if (buy) { g.moveTo(xx, yTip); g.lineTo(xx - tri, yBase); g.lineTo(xx + tri, yBase); }
+        else { g.moveTo(xx, yTip); g.lineTo(xx - tri, yBase); g.lineTo(xx + tri, yBase); }
+        g.closePath(); g.fill();
+        if (showLab) {
+          var lx = Math.max(pw / 2 + 1, Math.min(iw - pw / 2 - 1, xx));
+          var clash = placed.some(function (p) { return Math.abs(p.x - lx) < (p.w + pw) / 2 + 2 && Math.abs(p.y - ly) < ph + 1; });
+          if (!clash) {
+            g.fillStyle = col;
+            if (g.roundRect) { g.beginPath(); g.roundRect(lx - pw / 2, ly - ph / 2, pw, ph, 3); g.fill(); }
+            else g.fillRect(lx - pw / 2, ly - ph / 2, pw, ph);
+            g.fillStyle = "#04120e"; g.textAlign = "center"; g.fillText(lab, lx, ly + 0.5);
+            placed.push({ x: lx, y: ly, w: pw });
+          }
+        }
+      });
+      g.restore(); g.textAlign = "left";
+    }
     if (gestures.length) drawCross(g);
   }
   function drawCross(g) {
@@ -117,8 +166,11 @@
     g.beginPath(); g.moveTo(px, 0); g.lineTo(px, geo.H); g.stroke();
     var hy = geo.y(c[4]); g.beginPath(); g.moveTo(0, hy); g.lineTo(geo.iw, hy); g.stroke(); g.restore();
     var lines = [fmtTime(c[0]), "O " + usd(c[1]) + "  H " + usd(c[2]), "L " + usd(c[3]) + "  C " + usd(c[4]), "Vol " + usd(c[5])];
+    var sigHit = null, sigOn2 = !window.DDOrderflow || !window.DDOrderflow.signalsOn || window.DDOrderflow.signalsOn();
+    if (sigOn2) ((ch && ch.signals) || []).forEach(function (sg) { var st2 = ch.step || 60; if (sg.time <= c[0] && c[0] < sg.time + st2 || sg.time === c[0]) sigHit = sg; });
+    if (sigHit) lines.push((sigHit.side === "buy" ? "BUY" : "SELL") + " · " + sigHit.reason);
     g.font = "10px system-ui,sans-serif";
-    var w = Math.max.apply(null, lines.map(function (l) { return g.measureText(l).width; })) + 12, bh = 58;
+    var w = Math.min(geo.iw - 4, Math.max.apply(null, lines.map(function (l) { return g.measureText(l).width; })) + 12), bh = 6 + lines.length * 13;
     var bx = px > geo.iw / 2 ? px - w - 8 : px + 8;
     g.fillStyle = "rgba(9,12,18,.92)"; g.strokeStyle = "#2a3344"; g.fillRect(bx, 8, w, bh); g.strokeRect(bx, 8, w, bh);
     g.fillStyle = "#e8ecf3"; g.textBaseline = "top";
@@ -401,6 +453,6 @@
     tf = b.dataset.cdtf; ch = null; view.right = null; gestures = []; tfBar(); drawChart(); loadChart();
   });
   window.addEventListener("resize", function () { if (mint) { drawChart(); renderClusters(); } });
-  window.DDCoin = { show: show, _fmt: usd, _redraw: drawChart, state: function () { return { mint: mint, tf: tf, view: viewSrc }; } };
+  window.DDCoin = { show: show, _fmt: usd, _redraw: drawChart, _signals: function () { return (ch && ch.signals) || []; }, state: function () { return { mint: mint, tf: tf, view: viewSrc }; } };
   document.addEventListener("ddtoken", function (e) { try { show(e.detail); } catch (er) { console.error("coin show", er); } });
 })();

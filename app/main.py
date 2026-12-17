@@ -428,7 +428,13 @@ async def coin_overview(mint: str, cu=Depends(current_user)):
 
 @app.get("/api/coin/{mint}/chart")
 async def coin_chart(mint: str, tf: str = "15", cu=Depends(current_user)):
-    return await coin.candles(_coin_mint(mint), tf)
+    d = await coin.candles(_coin_mint(mint), tf)
+    try:
+        d["signals"] = await coin.signals(_coin_mint(mint), tf, d)
+    except Exception as e:  # noqa: BLE001
+        log.warning("chart signals: %s", e)
+        d["signals"] = []
+    return d
 
 
 @app.get("/api/coin/{mint}/trades")

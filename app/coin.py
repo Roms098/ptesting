@@ -491,6 +491,13 @@ class CoinData:
                              "note": None if tape else "No swaps on the tape yet: footprint fills in as real trades arrive"},
                 "mc": ch.get("mc"), "ts": int(time.time())}
 
+    async def signals(self, mint: str, tf: str, chart: dict) -> list[dict]:
+        """BUY/SELL chart signals from the chart's own candles plus the real swap tape already in memory.
+        No extra external calls (candles() has just refreshed the tape via trades())."""
+        from . import signals as sg
+        tf = tf if tf in TF else "15"
+        return sg.chart_signals(chart.get("candles") or [], self.tape(mint), int(tf) * 60, time.time())
+
     async def orderflow_fp(self, mint: str, tf: str = "1", bars: int = 3) -> dict | None:
         """Light footprint for the agent (no candle call): the last few bars of the real swap tape plus the last
         swap's MC. None when the tape is empty."""

@@ -3,9 +3,10 @@
    "sell x buy" = USD of swaps that sold into the pool x swaps that bought from it at that price level. */
 (function () {
   "use strict";
-  var PREF = "ddp_of";   // {fp: bool, ov: bool}
+  var PREF = "ddp_of";   // {fp: bool, ov: bool, sig: bool}
   var pref = (function () { try { return JSON.parse(localStorage.getItem(PREF) || "{}") || {}; } catch (e) { return {}; } })();
   if (pref.ov == null) pref.ov = true;
+  if (pref.sig == null) pref.sig = true;   // BUY / SELL chart signals, on by default
   function save() { try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch (e) {} }
   var data = null, key = "", busy = false, timer = null, scrolled = "";
   var C = { buy: "#2ee6c1", sell: "#f07178", imb: "#4ea1ff", txt: "#c9d3e0", mute: "#6b7686", poc: "#e8edf5", amber: "#f5c451" };
@@ -47,7 +48,8 @@
     bar.hidden = gt;
     bar.innerHTML = '<div class="of-seg"><button type="button" data-of="chart" class="' + (!pref.fp ? "on" : "") + '">Chart</button>' +
       '<button type="button" data-of="fp" class="' + (pref.fp ? "on" : "") + '">Footprint</button></div>' +
-      '<button type="button" data-of="ov" class="of-chip' + (pref.ov ? " on" : "") + '" title="Volume profile, large trades, imbalance zones, entry/SL/TP">Orderflow ' + (pref.ov ? "on" : "off") + "</button>";
+      '<button type="button" data-of="ov" class="of-chip' + (pref.ov ? " on" : "") + '" title="Volume profile, large trades, imbalance zones, entry/SL/TP">Orderflow ' + (pref.ov ? "on" : "off") + "</button>" +
+      '<button type="button" data-of="sig" class="of-chip of-sig' + (pref.sig ? " on" : "") + '" title="BUY / SELL signals on closed candles (orderflow swaps, or EMA 9/21 + RSI + volume)">Signals ' + (pref.sig ? "on" : "off") + "</button>";
     var box = document.querySelector(".cd-chartbox");
     if (box) box.classList.toggle("of-fp", !!pref.fp && !gt);
     var foot = document.getElementById("ofFoot"); if (foot) foot.hidden = !pref.fp || gt;
@@ -145,6 +147,14 @@
       g.fillStyle = C.mute; g.font = "10px system-ui,sans-serif";
       var d = new Date(b.t * 1000), pz = function (n) { return (n < 10 ? "0" : "") + n; };
       g.fillText(pz(d.getHours()) + ":" + pz(d.getMinutes()), cx + cw / 2, H - 6);
+      if (pref.sig) {
+        var fsg = null; chartSignals().forEach(function (z) { if (z.time === b.t) fsg = z; });
+        if (fsg) {
+          var fb = fsg.side === "buy";
+          g.fillStyle = fb ? C.buy : C.sell; g.font = "bold 10px system-ui,sans-serif"; g.textAlign = "left";
+          g.fillText(fb ? "▲ BUY" : "▼ SELL", x0 + 2, 4);
+        }
+      }
       if (b.no_ticks) {
         g.fillStyle = C.mute; g.fillText("no swaps", cx + cw / 2, HD + rows * RH / 2);
         return;
@@ -237,12 +247,36 @@
     }
   }
 
+  // ------------------------------------------------------------ latest BUY / SELL signal line under the chart
+  function drawSigLine() {
+    var box = document.querySelector(".cd-chartbox"), chart = document.getElementById("cdChart");
+    if (!box || !chart) return;
+    var el = document.getElementById("sigLine");
+    if (!el) {
+      el = document.createElement("p"); el.id = "sigLine"; el.className = "of-stats sig-line";
+      var st0 = document.getElementById("ofStats");
+      var host = (st0 && st0.parentNode) || chart.parentNode;
+      if (!host) return;
+      host.insertBefore(el, st0 && st0.parentNode ? st0.nextSibling : chart.nextSibling);
+    }
+    var d = DC(), s = st(), sigs = d && d._signals ? (d._signals() || []) : [];
+    if (!pref.sig || s.view === "gt" || pref.fp) { el.hidden = true; return; }
+    el.hidden = false;
+    if (!sigs.length) { el.textContent = "Signals: none on the closed candles yet"; return; }
+    var X = sigs[sigs.length - 1], dt = new Date(X.time * 1000), pz = function (n) { return (n < 10 ? "0" : "") + n; };
+    var nb = sigs.filter(function (x) { return x.side === "buy"; }).length;
+    el.innerHTML = '<b class="' + (X.side === "buy" ? "sg-b" : "sg-s") + '">Latest ' + (X.side === "buy" ? "▲ BUY" : "▼ SELL") + "</b> " +
+      esc(pz(dt.getHours()) + ":" + pz(dt.getMinutes()) + " · " + money(X.price) + " · " + X.reason + " (" + X.source + ")") +
+      esc(" · " + nb + " buy / " + (sigs.length - nb) + " sell shown");
+  }
+
   // ------------------------------------------------------------ wiring
   document.addEventListener("click", function (e) {
     var b = e.target.closest("[data-of]");
     if (b) {
       var a = b.dataset.of;
-      if (a === "fp") pref.fp = true; else if (a === "chart") pref.fp = false; else if (a === "ov") pref.ov = !pref.ov;
+      if (a === "fp") pref.fp = true; else if (a === "chart") pref.fp = false; else if (a === "ov") pref.ov = !pref.ov; else if (a === "sig") pref.sig = !pref.sig;
+      var dc = DC(); if (a === "sig" && dc && dc._redraw) { renderBar(); dc._redraw(); return; }
       save(); draw(); load(true); return;
     }
     if (e.target.closest("[data-cdtf],[data-cdsrc]")) setTimeout(function () { renderBar(); load(true); }, 0);
@@ -250,5 +284,5 @@
   window.addEventListener("resize", function () { if (pref.fp) drawFootprint(); });
   document.addEventListener("ddtoken", function () { data = null; key = ""; scrolled = ""; setTimeout(function () { renderBar(); load(true); }, 50); });
   timer = setInterval(function () { if (inTrade()) { renderBar(); load(false); } }, 10000);
-  window.DDOrderflow = { overlay: overlay, reload: function () { load(true); }, _data: function () { return data; } };
+  window.DDOrderflow = { signalsOn: function () { return !!pref.sig; }, overlay: function (g, geo, o) { overlay(g, geo, o); try { drawSigLine(); } catch (e) { console.warn("signals", e); } }, reload: function () { load(true); }, _data: function () { return data; } };
 })();
