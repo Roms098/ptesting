@@ -52,9 +52,11 @@ def seed_if_missing(path: str, seed: str = SEED) -> bool:
 
 
 class LabLive:
-    def __init__(self, feed, smart=None, alerts=None, path: str | None = None, heat_since: dict | None = None):
+    def __init__(self, feed, smart=None, alerts=None, path: str | None = None, heat_since: dict | None = None,
+                 on_step=None):
         self.feed, self.smart, self.alerts = feed, smart, alerts
         self.heat_since = heat_since
+        self.on_step = on_step
         self.path = path or db_path()
         self.seeded = False
         self.conn = self.store = self.engine = None
@@ -169,6 +171,11 @@ class LabLive:
         c = self.candidates(now)
         self.engine.tick(now, c)
         self.status.update(ticks=self.status["ticks"] + 1, last_tick=int(now), candidates=len(c), error=None)
+        if self.on_step is not None:
+            try:
+                self.on_step(self)
+            except Exception:  # noqa: BLE001
+                log.exception("lab on_step hook")
         return len(c)
 
     async def run(self):

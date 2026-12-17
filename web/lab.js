@@ -44,6 +44,14 @@
   var REASON = { tp: "take profit", sl: "stop loss", time: "max hold", trail: "trailing stop", "copy-sell": "copy sell", stale: "no price (stale)", rug: "rug", drop: "dropped", retired: "variant retired" };
   function reason(r) { return REASON[r] || String(r || "—").replace(/_/g, " "); }
 
+  function pfStr(v) {
+    if (v == null || isNaN(v)) return "—";
+    return v >= 999 ? "∞" : Number(v).toFixed(2);
+  }
+  function pfCls(v) {
+    if (v == null || isNaN(v)) return "";
+    return v >= 1.2 ? "up" : v < 1.0 ? "down" : "";
+  }
   function coin(mint, sym) {
     return '<button type="button" class="lab-coin" data-open="' + esc(mint) + '" title="Open token">' + esc(sym || (mint || "").slice(0, 5)) + "</button>";
   }
@@ -52,12 +60,18 @@
     var st = t.stats || {}, all = t.stats_all_variants || {};
     var view = sub[t.trader] || "open";
     var ico = ICON[t.trader] || "🧪";
-    var h = '<section class="lab-card"><header class="lab-head"><h2>' + ico + " " + esc(t.label) + "</h2>" +
+    var isSync = data && data.autosync_trader === t.trader;
+    var staleWarn = (st.trades > 0 && st.stale_rate != null && st.stale_rate >= 30)
+      ? '<span class="lab-warn" title="High share of exits closed with no live price (stale feed drop)">⚠ ' + Math.round(st.stale_rate) + '% stale exits</span>'
+      : "";
+    var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>' + ico + " " + esc(t.label) + "</h2>" + staleWarn + "</div>" +
       '<div class="lab-head-right"><span class="lab-champ">champion <b>#' + esc(t.champion_pid == null ? "—" : t.champion_pid) + "</b>" +
       (t.challenger_pid ? ' · challenger #' + esc(t.challenger_pid) : " · no challenger") + "</span>" +
-      '<button type="button" class="lab-apply" data-labapply="' + esc(t.trader) + '">Copy to Agent</button></div></header>';
+      '<div class="lab-acts"><button type="button" class="lab-apply" data-labapply="' + esc(t.trader) + '">Copy to Agent</button>' +
+      '<button type="button" class="lab-sync' + (isSync ? " on" : "") + '" data-labsync="' + esc(t.trader) + '" aria-pressed="' + (isSync ? "true" : "false") + '" title="Auto-apply newly promoted champions to Paper Agent">' + (isSync ? "Auto-sync: ON" : "Auto-sync") + "</button></div></div></header>";
     h += '<div class="lab-stats">' +
       '<div><span>Win rate</span><b>' + (st.win_rate == null ? "—" : st.win_rate.toFixed(0) + "%") + "</b></div>" +
+      '<div><span>Profit factor</span><b class="' + pfCls(st.profit_factor) + '">' + pfStr(st.profit_factor) + "</b></div>" +
       '<div><span>PnL</span><b class="' + cls(st.pnl_sol) + '">' + sol(st.pnl_sol, true) + "</b></div>" +
       '<div><span>Trades</span><b>' + (st.trades || 0) + "</b></div>" +
       '<div><span>Balance</span><b>' + sol(t.champion_balance) + "</b></div></div>";
@@ -96,8 +110,8 @@
     var root = document.getElementById("labRoot");
     if (!root) return;
     var h = '<div class="lab-top"><h1>🧪 Lab</h1><span class="lab-pill">paper only</span></div>' +
-      '<p class="muted lab-intro">Quality, Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (≤40% WR auto-removed after 10 trades). ' +
-      "1 SOL each · 0.1 SOL per entry · 1% fee + 3% slippage. Tap Copy to Agent to apply any champion to your paper agent.</p>";
+      '<p class="muted lab-intro">Quality, Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
+      "1 SOL each · 0.1 SOL per entry · 1% fee + 3% slippage. Tap Copy to Agent or enable Auto-sync on one trader for your paper agent.</p>";
     if (!data && err) { root.innerHTML = h + '<p class="muted">Lab unavailable: ' + esc(err) + "</p>"; return; }
     if (!data) { root.innerHTML = h + '<p class="muted">Loading…</p>'; return; }
     if (data.enabled === false) { root.innerHTML = h + '<p class="muted">The lab is turned off on this desk (LAB_IN_DESK=0).</p>'; return; }
@@ -140,6 +154,27 @@
           ab.textContent = "Failed";
           if (DD().toast) DD().toast("Copy failed: " + (ex.message || "error"));
           setTimeout(function () { ab.textContent = "Copy to Agent"; }, 2500);
+        });
+      return;
+    }
+    var sb = e.target.closest && e.target.closest("[data-labsync]");
+    if (sb) {
+      var trs = sb.dataset.labsync;
+      var api2 = DD().api;
+      if (!api2 || !trs || sb.disabled) return;
+      var next = (data && data.autosync_trader === trs) ? null : trs;
+      sb.disabled = true;
+      api2("/api/lab/autosync", { method: "POST", body: JSON.stringify({ trader: next }) })
+        .then(function (r) {
+          if (data) data.autosync_trader = r.trader || null;
+          render();
+          if (DD().toast) {
+            DD().toast(r.trader ? ("Auto-sync ON: " + (r.label || r.trader) + " → Paper Agent") : "Lab Auto-sync turned OFF");
+          }
+        })
+        .catch(function (ex) {
+          sb.disabled = false;
+          if (DD().toast) DD().toast("Auto-sync failed: " + (ex.message || "error"));
         });
       return;
     }

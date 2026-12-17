@@ -81,7 +81,36 @@ realmod.FEED = feed
 # 🧪 Lab inside the desk: background PAPER-only lab traders on their own DB (data/lab.db). Never trades, never
 # touches agent settings. LAB_IN_DESK=0 turns it off.
 from . import lablive  # noqa: E402
-lab_live = lablive.LabLive(feed, smart, alerts, heat_since=HEAT_SINCE)
+
+
+def _sync_lab_autosync(lab=None) -> int:
+    """Apply newly promoted Lab champions to PAPER Agent for users who opted into auto-sync."""
+    lab = lab or lab_live
+    if not lablive.enabled() or lab is None or lab.engine is None:
+        return 0
+    from . import labpresets, labsim
+    synced = 0
+    for row in store.list_lab_autosync():
+        trader = row.get("trader")
+        if trader not in labsim.SPECS:
+            continue
+        try:
+            champ = lab.engine.champion(trader)
+        except Exception:  # noqa: BLE001
+            continue
+        if champ is None or champ.pid == row.get("last_pid"):
+            continue
+        uid = row["user_id"]
+        mapped = labpresets.map_lab_trader(trader, champ.params)
+        engine.save_cfg(uid, mapped)
+        store.update_lab_autosync_pid(uid, champ.pid)
+        label = labsim.LABELS.get(trader, trader)
+        engine.log(uid, "preset", f"Auto-synced Lab {label} champion #{champ.pid} to Paper Agent")
+        synced += 1
+    return synced
+
+
+lab_live = lablive.LabLive(feed, smart, alerts, heat_since=HEAT_SINCE, on_step=_sync_lab_autosync)
 
 
 # --------------------------------------------------------------- lifespan
@@ -157,9 +186,13 @@ async def heat_log(cu=Depends(current_user)):
 @app.get("/api/lab")
 async def lab_view(cu=Depends(current_user)):
     """Read-only view of the in-desk lab for the 🧪 Lab tab."""
+    sub = store.get_lab_autosync(cu["id"])
+    autosync_trader = sub["trader"] if sub else None
     if not lablive.enabled():
-        return {"paper_only": True, "enabled": False, "traders": []}
-    return await asyncio.to_thread(lab_live.view)
+        return {"paper_only": True, "enabled": False, "autosync_trader": autosync_trader, "traders": []}
+    v = await asyncio.to_thread(lab_live.view)
+    v["autosync_trader"] = autosync_trader
+    return v
 
 
 class LabApplyReq(BaseModel):
@@ -181,6 +214,43 @@ async def lab_apply(body: LabApplyReq, cu=Depends(current_user)):
     label = labsim.LABELS.get(trader, trader)
     engine.log(cu["id"], "preset", f"Copied Lab {label} champion #{champ.pid} to Paper Agent")
     return {"ok": True, "paper_only": True, "trader": trader, "label": label, "pid": champ.pid, "config": saved}
+
+
+class LabAutosyncReq(BaseModel):
+    trader: str | None = None
+
+
+@app.get("/api/lab/autosync")
+async def lab_autosync_get(cu=Depends(current_user)):
+    """Return this user's PAPER-only Lab auto-sync subscription."""
+    sub = store.get_lab_autosync(cu["id"])
+    return {
+        "paper_only": True,
+        "trader": sub["trader"] if sub else None,
+        "last_pid": sub["last_pid"] if sub else None,
+    }
+
+
+@app.post("/api/lab/autosync")
+async def lab_autosync_set(body: LabAutosyncReq, cu=Depends(current_user)):
+    """Enable (for one Lab trader) or disable (trader=null) PAPER-only Lab auto-sync."""
+    trader = (body.trader or "").strip().lower() if body.trader else None
+    if not trader:
+        store.set_lab_autosync(cu["id"], None, None)
+        return {"ok": True, "paper_only": True, "trader": None, "label": None, "last_pid": None}
+    from . import labsim
+    if trader not in labsim.SPECS:
+        raise HTTPException(400, f"Unknown lab trader: {trader}")
+    last_pid = None
+    if lablive.enabled() and lab_live.engine is not None:
+        try:
+            champ = lab_live.engine.champion(trader)
+            last_pid = champ.pid if champ is not None else None
+        except Exception:  # noqa: BLE001
+            last_pid = None
+    res = store.set_lab_autosync(cu["id"], trader, last_pid)
+    label = labsim.LABELS.get(trader, trader)
+    return {"ok": True, "paper_only": True, "trader": trader, "label": label, "last_pid": res["last_pid"]}
 
 
 

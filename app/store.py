@@ -78,6 +78,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS notes(
               id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, text TEXT, ts REAL);
             CREATE TABLE IF NOT EXISTS agent_seen(user_id INTEGER, mint TEXT, PRIMARY KEY(user_id, mint));
+            CREATE TABLE IF NOT EXISTS lab_autosync(user_id INTEGER PRIMARY KEY, trader TEXT, last_pid INTEGER);
             """)
             cols = {r[1] for r in self.db.execute("PRAGMA table_info(trades)")}
             if "reason" not in cols:
@@ -313,4 +314,41 @@ class Store:
     def del_note(self, uid: int, nid: int):
         with self.lock:
             self.db.execute("DELETE FROM notes WHERE user_id=? AND id=?", (uid, nid))
+            self.db.commit()
+
+    # ------------------------------------------------------------ lab autosync (PAPER only)
+    def get_lab_autosync(self, uid: int) -> dict | None:
+        with self.lock:
+            row = self.db.execute(
+                "SELECT user_id, trader, last_pid FROM lab_autosync WHERE user_id=?",
+                (uid,),
+            ).fetchone()
+            if not row or not row["trader"]:
+                return None
+            return dict(row)
+
+    def set_lab_autosync(self, uid: int, trader: str | None, last_pid: int | None = None) -> dict:
+        with self.lock:
+            if not trader:
+                self.db.execute("DELETE FROM lab_autosync WHERE user_id=?", (uid,))
+                self.db.commit()
+                return {"user_id": uid, "trader": None, "last_pid": None}
+            self.db.execute(
+                "INSERT INTO lab_autosync(user_id, trader, last_pid) VALUES(?,?,?) "
+                "ON CONFLICT(user_id) DO UPDATE SET trader=excluded.trader, last_pid=excluded.last_pid",
+                (uid, trader, last_pid),
+            )
+            self.db.commit()
+            return {"user_id": uid, "trader": trader, "last_pid": last_pid}
+
+    def list_lab_autosync(self) -> list[dict]:
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT user_id, trader, last_pid FROM lab_autosync WHERE trader IS NOT NULL"
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def update_lab_autosync_pid(self, uid: int, last_pid: int) -> None:
+        with self.lock:
+            self.db.execute("UPDATE lab_autosync SET last_pid=? WHERE user_id=?", (last_pid, uid))
             self.db.commit()
