@@ -351,6 +351,7 @@ class Feed:
         self.info_ts: dict[str, float] = {}
         self.quote_cache: dict[str, tuple[float, dict]] = {}
         self.listeners: list = []               # async callbacks after each refresh
+        self.on_trade = None                    # optional callback(mint, swap_dict) for real-time PumpPortal swaps
         self._tasks: list[asyncio.Task] = []
         self.watch_mints: set[str] = set()      # held positions, updated by the app
         self._last_ds_trend = 0.0
@@ -598,7 +599,19 @@ class Feed:
             t["buys"] = (t.get("buys") or 0) + (1 if kind == "buy" else 0)
             t["sells"] = (t.get("sells") or 0) + (1 if kind == "sell" else 0)
             if ev.get("solAmount") and self.sol_usd:
-                t["vol_usd"] = (t.get("vol_usd") or 0) + float(ev["solAmount"]) * self.sol_usd
+                try:
+                    swap_usd = round(float(ev["solAmount"]) * self.sol_usd, 2)
+                except (TypeError, ValueError):
+                    swap_usd = 0.0
+                if swap_usd > 0:
+                    t["vol_usd"] = (t.get("vol_usd") or 0) + swap_usd
+                    if self.on_trade is not None:
+                        try:
+                            mc_val = round(float(t["mc_usd"])) if t.get("mc_usd") else None
+                            self.on_trade(mint, {"ts": time.time(), "side": kind, "usd": swap_usd,
+                                                 "mc": mc_val, "tx": ev.get("signature"), "wallet": trader})
+                        except Exception:  # noqa: BLE001
+                            pass
             if kind == "buy" and ev.get("solAmount"):
                 try:
                     amt = float(ev["solAmount"])
@@ -1308,7 +1321,8 @@ class Feed:
         await asyncio.sleep(5)
         while True:
             wanted = (self.lists.get("new", [])[:20] + self.lists.get("stretch", [])[:20]
-                      + self.lists.get("migrated", [])[:12] + list(self.watch_mints))
+                      + self.lists.get("migrated", [])[:16] + self.lists.get("trending", [])[:12]
+                      + list(self.watch_mints))
             try:
                 await self.portal.set_trade_mints(wanted)
             except Exception as e:  # noqa: BLE001

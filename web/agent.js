@@ -350,7 +350,7 @@
     scalper: "Lab Scalper champion #5, pure lab: coins 1-30m old, $8-70K MC, liquidity ≥ $4K, 5m vol ≥ $2K, buy ratio ≥ 62%, 5m change ≥ +8%; exits on price: TP +30%, SL -15%, 10m max hold",
     quality: "Lab Quality champion #6, pure lab: coins 10-60m old, $10-80K MC, liquidity ≥ $10K, holders ≥ 50, top10 ≤ 35%, buy ratio 60-85%, ≥ 15 trades in 5m, 5m change 0..+60%; scalper exits on price: TP +30%, SL -15%, 10m max hold",
     aggressive: "More sources, bigger size, $ take-profit + re-entry",
-    orderflow: "Footprint of real swaps (1m): buys only on aggressive buying (delta ≥ +15%, 2+ buy imbalances) or buy absorption above the POC; sells on aggressive selling, a 2-bar delta flip, or a break under POC support. SL -12%, TP +25% (net), 15m max hold; rug filter and entry checks stay on",
+    orderflow: "Footprint of real swaps (1m): scans migrated/trending + momentum pools and buys on aggressive buying (delta ≥ +8%, 2+ buy imbalances) or buy absorption above the POC; sells on aggressive selling, a 2-bar delta flip, or a break under POC support. SL -12%, TP +25% (net), 15m max hold; rug filter and entry checks stay on",
     alert: "Buys right when a 💎 Early / 🔥 Heaters / 🧠 Smart alert fires. 0.1 SOL, -30% stop, half off at 2x, rest at 3x, 25% trail, 60m hold",
   };
   function alertCard(c) {

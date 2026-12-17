@@ -32,6 +32,7 @@ log = logging.getLogger("agent")
 
 TICK_S = 3
 OF_SKIP_S = 20            # orderflow said no: look again in 20s (flow changes fast)
+OF_MAX_PER_TICK = 2       # cap orderflow gate checks per tick so we don't burst-429 GeckoTerminal
 OF_EXIT_EVERY_S = 15      # orderflow exit check per held coin (one cached GT trades call)
 OF_EXIT_GRACE_S = 60      # no orderflow exit in the first minute (the entry's own bar)
 SLIPPAGE = 30.0           # fallback paper tolerance for agent fills; presets set "slippage" (buys) and "exit_slippage" (sells)
@@ -125,15 +126,16 @@ PRESETS["quality"] = {
     "rug_autosell": False, "rug_ready": False, "no_socials_mode": "off", "lab_unknown_fails": True, **_SAFE,
 }
 PRESETS["orderflow"] = {
-    # 📊 Orderflow: the usual scan + safety filters pick candidates, then the footprint of real pool swaps (GeckoTerminal
-    # trades, 1m bars) has to show aggressive buying (last-bar delta >= +15% of volume, 2+ buy imbalances and more than
-    # sell imbalances) or buy absorption, with price not under the POC. Exits: aggressive selling imbalances, delta
-    # flipping negative for 2 bars, or a break 3% under POC support with negative delta, on top of SL -12% / TP +25% net
-    # and a 15m max hold. Thin tape (< 12 swaps in 3 bars) = skip; it never forces an exit.
-    "sources": ["new", "stretch", "momentum", "heaters"], "size": 0.1, "max_open": 3, "tp1": 25, "tp1_sell": 100,
-    "tp2": 25, "sl": 12, "trail": 0, "max_hold_min": 15, "min_score": 50, "cooldown_s": 10,
-    "mc_min": 8000, "mc_max": 500000, "liq_min": 8000, "min_holders": 30, "min_vol_m5": 2000, "min_txns_m5": 20,
-    "min_buy_ratio": 50, "chg_m5_min": -10, "chg_m5_max": 80, "min_age_s": 60, "max_age_min": 360, "confirm_s": 0,
+    # 📊 Orderflow: the usual scan + safety filters pick liquid, active pools (migrated/trending first, plus momentum,
+    # heaters, new, stretch), then the footprint of real swaps (PumpPortal live tape + GeckoTerminal pool trades, 1m
+    # bars) has to show aggressive buying (delta >= +8% of volume, 2+ buy imbalances) or buy absorption, with price not
+    # under the POC. Exits: aggressive selling imbalances, delta flipping negative for 2 bars, or a break 3% under POC
+    # support with negative delta, on top of SL -12% / TP +25% net and a 15m max hold. Thin tape (< 8 swaps in 3 bars)
+    # = skip; it never forces an exit.
+    "sources": ["migrated", "trending", "momentum", "heaters", "new", "stretch"], "size": 0.1, "max_open": 3,
+    "tp1": 25, "tp1_sell": 100, "tp2": 25, "sl": 12, "trail": 0, "max_hold_min": 15, "min_score": 50, "cooldown_s": 10,
+    "mc_min": 8000, "mc_max": 2000000, "liq_min": 8000, "min_holders": 30, "min_vol_m5": 1500, "min_txns_m5": 15,
+    "min_buy_ratio": 50, "chg_m5_min": -10, "chg_m5_max": 80, "min_age_s": 60, "max_age_min": 1440, "confirm_s": 0,
     "max_run_pct": 40, "max_drop_pct": 15, "max_top10": 40, "max_dev": 10, "max_snipers": 18, "max_insiders": 20,
     "max_bundlers": 24, "require_socials": False, "watch_max": 8, "slippage": 10.0, "exit_slippage": 20.0,
     "tp_again": False, "flat_exit": False, "scale_in": False,
@@ -1897,6 +1899,7 @@ class AgentEngine:
         size = want if room >= want else (round(room, 4) if room >= max(0.02, want * 0.5) else None)
         if size is None:
             return
+        of_checks = 0
         for c in cands:
             if not c["pass"]:
                 continue
@@ -1954,8 +1957,14 @@ class AgentEngine:
                     self._skip(uid, m, c["symbol"], f"rug filter ({why})", RUG_SKIP_COOLDOWN_S)
                     continue
             if cfg.get("of_gate"):
+                if of_checks >= OF_MAX_PER_TICK:
+                    break
+                of_checks += 1
                 ok, why = await self._of_entry(m, cfg)
                 if not ok:
+                    lim = getattr(self.feed, "gt_limit", None)
+                    if why == "orderflow: no swap data yet" and lim is not None and time.monotonic() < getattr(lim, "cooldown_until", 0.0):
+                        break  # GT rate-limited right now: retry next tick instead of skipping every candidate
                     self._skip(uid, m, c["symbol"], why, OF_SKIP_S)
                     continue
                 self.log(uid, "watch", f"{c['symbol']} orderflow OK: {why}")

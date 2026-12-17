@@ -500,15 +500,21 @@ class CoinData:
 
     async def orderflow_fp(self, mint: str, tf: str = "1", bars: int = 3) -> dict | None:
         """Light footprint for the agent (no candle call): the last few bars of the real swap tape plus the last
-        swap's MC. None when the tape is empty."""
+        swap's MC. Uses fresh live swaps already on the tape (e.g. PumpPortal) before calling GeckoTerminal. None when
+        the tape is empty."""
         from . import orderflow as of
         step = int(tf if tf in ("1", "5", "15") else "1") * 60
-        await self.trades(mint)
+        now = time.time()
+        start = (int(now) // step - max(1, int(bars)) - 1) * step
         tape = self.tape(mint)
+        recent = [t for t in tape if t["ts"] >= start]
+        fresh_live = len(recent) >= 12 and (now - recent[-1]["ts"]) <= TRADES_TTL
+        if not fresh_live:
+            await self.trades(mint)
+            tape = self.tape(mint)
+            recent = [t for t in tape if t["ts"] >= start]
         if not tape:
             return None
-        start = (int(time.time()) // step - max(1, int(bars)) - 1) * step
-        recent = [t for t in tape if t["ts"] >= start]
         fp = of.footprint(recent, step, max_bars=max(1, int(bars)) + 1)
         priced = [t for t in recent if t.get("mc")]
         fp["price"] = priced[-1]["mc"] if priced else None

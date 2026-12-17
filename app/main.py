@@ -62,6 +62,7 @@ engine.smart_bonus = smart.cfg()["bonus"]
 alerts = AlertTracker(store, feed, engine, smart)
 engine.alerts_tracker = alerts
 coin = CoinData(feed, smart, store)
+feed.on_trade = lambda mint, tr: coin.remember_trades(mint, [tr])  # real-time PumpPortal swaps into orderflow tape
 engine.orderflow_fp = coin.orderflow_fp     # 📊 Orderflow preset: footprint of real swaps for entry/exit
 from .rugrisk import RugRisk  # noqa: E402
 from . import socials as _socials, rugrisk as _rugrisk  # noqa: E402
