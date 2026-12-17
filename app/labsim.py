@@ -127,6 +127,136 @@ def pkey(p: dict) -> str:
     return json.dumps(p, sort_keys=True)
 
 
+# ---------------------------------------------------------------- quote sanity (Lab PnL guard)
+# A paper fill is priced off the feed's price_usd. A quote that is off by a decimals / unit factor (e.g. a PumpPortal
+# price computed from raw token amounts, 1e6 too small, later replaced by the real DexScreener price) makes a 0.1 SOL
+# entry look like a 1,000,000x winner and books millions of SOL of fake PnL. Guards:
+#   * a quote whose implied supply (mc / price) is impossible is ignored,
+#   * a quote flagged suspect by the desk's price resolver is ignored,
+#   * a held coin whose price jumps more than MARK_JUMP_X against its last good mark without its market cap moving
+#     the same way is ignored (treated like a missing price),
+#   * no position is ever marked above MAX_MARK_MULT x its entry, and no sale may return more than that.
+SUPPLY_MIN = 1e4          # mc / price; seed positions sit at ~1e9, one ~1e11
+SUPPLY_MAX = 1e14
+MAX_MARK_MULT = 50.0      # 0.1 SOL -> at most ~4.6 SOL proceeds; real lab best is ~3x
+MARK_JUMP_X = 6.0         # one update moving the price more than this vs the last good mark needs MC confirmation
+CONFIRM_X = 4.0           # price move may exceed the market-cap move by at most this factor
+
+
+def quote_plausible(c: dict | None) -> bool:
+    """False for a missing, suspect or supply-inconsistent quote."""
+    if not c or c.get("suspect"):
+        return False
+    px, mc = _f(c.get("price")), _f(c.get("mc"))
+    if not px or px <= 0 or not mc or mc <= 0:
+        return False
+    return SUPPLY_MIN <= mc / px <= SUPPLY_MAX
+
+
+def mark_ok(pos: dict, c: dict | None) -> bool:
+    """Whether quote `c` may be used to mark / sell held position `pos`."""
+    if not quote_plausible(c):
+        return False
+    px = c["price"]
+    entry = _f(pos.get("entry_mark")) or 0.0
+    if entry > 0 and px / entry > MAX_MARK_MULT:
+        return False
+    if entry > 0 and pos.get("entry_mc") and c.get("mc"):
+        mult, mc_mult = px / entry, c["mc"] / pos["entry_mc"]
+        if mult > MARK_JUMP_X and mc_mult > 0 and mult > mc_mult * CONFIRM_X:
+            return False
+    ref = _f(pos.get("last_price")) or entry
+    if ref and ref > 0 and px / ref > MARK_JUMP_X:
+        last_mc = _f(pos.get("last_mc"))
+        if last_mc and c.get("mc"):
+            if px / ref > (c["mc"] / last_mc) * CONFIRM_X:
+                return False
+    return True
+
+
+def trade_corrupt(t: dict) -> str | None:
+    """Reason a saved closed trade is a bad-quote outlier, else None."""
+    cost, proceeds = _f(t.get("cost")), _f(t.get("proceeds"))
+    if not cost or cost <= 0 or proceeds is None:
+        return None
+    fill = proceeds / cost
+    if fill > MAX_MARK_MULT:
+        return f"impossible proceeds {fill:.3g}x cost"
+    em, xm = _f(t.get("entry_mc")), _f(t.get("exit_mc"))
+    if em and xm and em > 0 and xm > 0 and fill > MARK_JUMP_X and fill > (xm / em) * CONFIRM_X * 1.2:
+        return f"fill {fill:.3g}x disagrees with market cap {xm / em:.3g}x"
+    return None
+
+
+def sanitize_lab(store: "Store", now: float | None = None) -> dict:
+    """Startup cleanup: void saved outlier trades (moved to trades_voided, never deleted silently), repair or void
+    held positions marked with a corrupt price, then rebuild every variant balance from its ledger:
+    balance = 1 SOL + closed pnl - open cost + open partial proceeds. Legitimate rows are untouched."""
+    now = time.time() if now is None else now
+    db = store.db
+    db.execute("CREATE TABLE IF NOT EXISTS trades_voided AS SELECT *, '' AS void_reason, 0.0 AS voided_ts FROM trades WHERE 0")
+    db.execute("CREATE TABLE IF NOT EXISTS positions_voided AS SELECT *, '' AS void_reason, 0.0 AS voided_ts FROM positions WHERE 0")
+    out = {"trades_voided": 0, "positions_voided": 0, "positions_repaired": 0, "balances_fixed": 0}
+    touched: set[int] = set()
+    for t in store.q("SELECT * FROM trades"):
+        why = trade_corrupt(t)
+        if not why:
+            continue
+        cols = [k for k in t.keys()]
+        db.execute(f"INSERT INTO trades_voided({','.join(cols)},void_reason,voided_ts) VALUES({','.join('?' * len(cols))},?,?)",
+                   [t[k] for k in cols] + [why, now])
+        db.execute("DELETE FROM trades WHERE id=?", (t["id"],))
+        store.event(now, t["trader"], t["pid"], f"VOID {t['symbol']} trade #{t['id']} pnl {t['pnl']:+.4f} SOL: {why}")
+        out["trades_voided"] += 1
+        touched.add(t["pid"])
+    for pos in store.q("SELECT * FROM positions"):
+        em, ep = _f(pos["entry_mark"]), _f(pos["entry_mc"])
+        why = None
+        if em and ep and em > 0 and ep > 0 and not (SUPPLY_MIN <= ep / em <= SUPPLY_MAX):
+            why = "entry price inconsistent with entry market cap"
+        realized = _f(pos["realized"]) or 0.0
+        if not why and realized > (pos["cost"] or SIZE_SOL) * MAX_MARK_MULT:
+            why = "partial sale proceeds impossible"
+        if why:
+            cols = list(pos.keys())
+            db.execute(f"INSERT INTO positions_voided({','.join(cols)},void_reason,voided_ts) VALUES({','.join('?' * len(cols))},?,?)",
+                       [pos[k] for k in cols] + [why, now])
+            db.execute("DELETE FROM positions WHERE id=?", (pos["id"],))
+            out["positions_voided"] += 1
+            touched.add(pos["pid"])
+            continue
+        lp, lm = _f(pos["last_price"]), _f(pos["last_mc"])
+        if not em or em <= 0 or not lp or lp <= 0:
+            continue
+        mult = lp / em
+        mc_mult = (lm / ep) if lm and ep and ep > 0 and lm > 0 else None
+        bad = mult > MAX_MARK_MULT or (mult > MARK_JUMP_X and mc_mult is not None and mc_mult > 0 and mult > mc_mult * CONFIRM_X)
+        if lm and lm > 0 and not (SUPPLY_MIN <= lm / lp <= SUPPLY_MAX):
+            bad = True
+        if not bad:
+            continue
+        fixed = em * mc_mult if mc_mult and 0 < mc_mult <= MAX_MARK_MULT else em
+        try:
+            st = json.loads(pos["state"] or "{}")
+        except ValueError:
+            st = {}
+        if (_f(st.get("peak")) or 0) / em > MAX_MARK_MULT or (_f(st.get("peak")) or 0) > max(fixed, em) * MARK_JUMP_X:
+            st["peak"] = max(fixed, em)
+        db.execute("UPDATE positions SET last_price=?, state=? WHERE id=?", (fixed, json.dumps(st), pos["id"]))
+        out["positions_repaired"] += 1
+    db.commit()
+    if out["trades_voided"] or out["positions_voided"]:
+        for p in store.q("SELECT pid, balance FROM param_sets"):
+            pnl = store.q("SELECT COALESCE(SUM(pnl),0) AS s FROM trades WHERE pid=?", p["pid"])[0]["s"] or 0.0
+            op = store.q("SELECT COALESCE(SUM(cost),0) AS c, COALESCE(SUM(realized),0) AS r FROM positions WHERE pid=?", p["pid"])[0]
+            bal = START_SOL + pnl - (op["c"] or 0.0) + (op["r"] or 0.0)
+            if p["balance"] is None or abs(bal - p["balance"]) > 1e-9:
+                db.execute("UPDATE param_sets SET balance=? WHERE pid=?", (bal, p["pid"]))
+                out["balances_fixed"] += 1
+        db.commit()
+    return out
+
+
 # ---------------------------------------------------------------- candidates
 def _f(v):
     try:
@@ -162,7 +292,7 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
             kinds.append("smart")
         a_age = a_age if a_age is not None else 0
     heat = tok.get("heat") or {}
-    return {
+    out = {
         "mint": tok["mint"], "symbol": tok.get("symbol") or "?", "price": price, "mc": mc, "liq": _f(tok.get("liq_usd")),
         "holders": _f(tok.get("holders")), "top10": _f(tok.get("top10")), "dev_pct": _f(tok.get("dev_pct")),
         "age_s": (now - created / 1000.0) if created else None, "vol_m5": _f(tok.get("vol_m5")),
@@ -170,8 +300,11 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         "buy_ratio": (b / tx) if tx and b is not None else None, "chg_m5": _f(tok.get("chg_m5")),
         "heat": _f(heat.get("score")) if isinstance(heat, dict) else None,
         "alert_kinds": kinds, "alert_age_s": a_age, "alert_mult": a_mult, "rug": rug, "dropped": dropped,
-        "tags": tags or [],
+        "tags": tags or [], "suspect": bool(tok.get("suspect")),
     }
+    if not quote_plausible(out):          # suspect or price/market-cap unit mismatch: not usable by the lab
+        return None
+    return out
 
 
 # ---------------------------------------------------------------- entry filters
@@ -380,6 +513,7 @@ class Engine:
         self.log = log or (lambda m: None)
         self.hist: dict[str, deque] = {}
         self.v: dict[int, Variant] = {}
+        self.sanitized = sanitize_lab(store)
         self._load()
 
     # -- persistence
@@ -468,6 +602,8 @@ class Engine:
                     c = None
                 if c:
                     c.setdefault("ret60", None)
+            if c is not None and not mark_ok(pos, c):
+                c = None                  # corrupt / unconfirmed price spike: behave as if there is no fresh price
             if c is not None:
                 pos["last_seen"], pos["last_price"], pos["last_mc"] = now, c["price"], c["mc"]
                 pos["state"]["peak"] = max(pos["state"].get("peak", pos["entry_mark"]), c["price"])
@@ -488,7 +624,13 @@ class Engine:
         sell_tokens = remaining if frac >= 0.999 else min(remaining, pos["tokens0"] * frac)
         if remaining - sell_tokens < pos["tokens0"] * 0.02:
             sell_tokens = remaining
+        if not px or not math.isfinite(px) or px <= 0:
+            return
+        if pos["entry_mark"] and px / pos["entry_mark"] > MAX_MARK_MULT:
+            return                        # last line of defence: never book an impossible multiple
         proceeds = sell_tokens * px * (1 - SLIP) * (1 - FEE)
+        if proceeds > (pos["cost"] or SIZE_SOL) * MAX_MARK_MULT:
+            return
         pos["tokens"] -= sell_tokens
         pos["realized"] += proceeds
         self._set(v, balance=v.balance + proceeds)
@@ -518,6 +660,8 @@ class Engine:
         for m, c in cands.items():
             if m in v.positions or m in v.losers or now - v.last_exit.get(m, 0) < REENTRY_COOLDOWN_S:
                 continue
+            if not quote_plausible(c):
+                continue
             good, _ = entry_check(v.trader, v.params, c)
             if good:
                 ok.append(c)
@@ -528,6 +672,8 @@ class Engine:
             self._buy(v, c, now)
 
     def _buy(self, v, c, now):
+        if not quote_plausible(c):
+            return
         mark = c["price"]
         px = mark * (1 + SLIP)
         tokens = SIZE_SOL * (1 - FEE) / px
