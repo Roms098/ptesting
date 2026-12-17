@@ -1127,3 +1127,21 @@ body.real-mode #pfStats { display: none; }
 .lab-coin { background: none; border: 0; padding: 0; color: #7fb3ff; font: inherit; font-weight: 600; cursor: pointer; }
 .lab-empty { font-size: 12px; padding: 6px 0; }
 .heat-fast { color: #ffd166; font-weight: 700; font-size: 11px; border: 1px solid rgba(255,209,102,.45); border-radius: 999px; padding: 0 6px; white-space: nowrap; }
+
+/* Orderflow: footprint view + chart overlay controls */
+.of-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; }
+.of-bar[hidden] { display: none; }
+.of-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.of-seg button, .of-chip { background: transparent; color: var(--muted); border: 0; padding: 6px 12px; font-size: 12px; font-weight: 600; min-height: 32px; }
+.of-seg button.on { background: #131a24; color: #e8edf5; }
+.of-chip { border: 1px solid var(--line); border-radius: 99px; }
+.of-chip.on { color: #4ea1ff; border-color: rgba(78,161,255,.5); background: rgba(78,161,255,.08); }
+.cd-chartbox.of-fp #cdChart { display: none; }
+.of-foot { border: 1px solid var(--line); border-radius: 12px; background: #090c12; overflow: hidden; }
+.of-foot[hidden] { display: none; }
+.of-scroll { overflow: auto; max-height: 70vh; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.of-scroll canvas { display: block; }
+.of-legend { margin: 0; padding: 6px 10px 8px; font-size: 10.5px; line-height: 1.4; color: var(--muted); border-top: 1px solid var(--line); }
+.of-legend .s { color: #f07178; } .of-legend .b { color: #2ee6c1; } .of-legend .i { color: #4ea1ff; }
+.of-stats { margin: 6px 2px 0; font-size: 11px; line-height: 1.45; color: var(--muted); }
+.of-stats[hidden] { display: none; }

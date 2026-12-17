@@ -106,6 +106,7 @@
       g.fillStyle = "#2ee6c1"; g.fillRect(iw, cy - 9, PR - 2, 18);
       g.fillStyle = "#04120e"; g.font = "bold 11px system-ui,sans-serif"; g.fillText(usd(cur), iw + 4, cy);
     }
+    if (window.DDOrderflow) { try { window.DDOrderflow.overlay(g, geo, { PT: PT, priceH: priceH }); } catch (e) { console.warn("orderflow overlay", e); } }
     if (gestures.length) drawCross(g);
   }
   function drawCross(g) {
@@ -400,6 +401,6 @@
     tf = b.dataset.cdtf; ch = null; view.right = null; gestures = []; tfBar(); drawChart(); loadChart();
   });
   window.addEventListener("resize", function () { if (mint) { drawChart(); renderClusters(); } });
-  window.DDCoin = { show: show, _fmt: usd, _redraw: drawChart };
+  window.DDCoin = { show: show, _fmt: usd, _redraw: drawChart, state: function () { return { mint: mint, tf: tf, view: viewSrc }; } };
   document.addEventListener("ddtoken", function (e) { try { show(e.detail); } catch (er) { console.error("coin show", er); } });
 })();

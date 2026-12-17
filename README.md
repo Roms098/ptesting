@@ -22,6 +22,23 @@ transactions. Every trade is simulated against live public prices.
   /buy <mint> <sol>, /sell <mint> <pct>, /reset. Pasting a mint shows token info with quick paper-buy buttons. On
   start it sets the chat menu button to the Mini App URL.
 
+## Orderflow (Footprint)
+- **Footprint view** (Trade screen, Chart | Footprint switch): per-candle price ladder of **sold × bought** swap USD
+  per level, cells shaded by net volume, the **POC** (highest-volume level) outlined, aggressive **diagonal
+  imbalances** (>= 3x) in bold blue, a candle body on the left of each column, and **Δ** (buy − sell) / **Σ** (total)
+  above and below each bar.
+- **Chart overlays** (Orderflow on/off): traded volume profile on the right (sells red, buys green, POC outlined),
+  large-trade bubbles on the candles, stacked-imbalance and high-volume zones with labels (`5x | 3`, `1.2k | 57%`),
+  and Entry / SL / TP lines for an open paper position (net-based exits are marked ≈).
+- **Data:** only real pool swaps from GeckoTerminal `/pools/{pool}/trades`, accumulated per coin (6h, deduped) while it
+  is watched, because GeckoTerminal returns only the latest swaps. A DEX pool has no order book, so "bid × ask" is
+  executed swap flow, not resting orders. Bars without swaps on the tape say "no swaps"; nothing is estimated.
+- **API:** `GET /api/coin/{mint}/orderflow?tf=1|5|15&bars=30` -> bars, profile, big trades, zones, stats, coverage, position.
+- **📊 Orderflow preset** (Agent): the normal scan + safety filters pick candidates; the footprint must show aggressive
+  buying (last-bar delta >= +15% of volume with 2+ buy imbalances) or buy absorption, and price not under the POC.
+  Exits: aggressive selling imbalances, a 2-bar delta flip, or a break 3% under POC support, on top of SL -12% /
+  TP +25% net and a 15m max hold. Fewer than 12 swaps in 3 bars = skip; thin data never forces an exit.
+
 ## Privacy and access
 - `ALLOWED_TELEGRAM_IDS=123,456` (numeric ids; message **@userinfobot** to find yours). When it's set, the bot refuses
   everyone else (commands, pasted mints, button taps), and the API returns **403** for any other Telegram user.

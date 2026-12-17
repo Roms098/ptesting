@@ -22,6 +22,9 @@ FRESH_BATCH = 6           # at most this many new Helius wallet lookups per refr
 FRESH_TX = 10             # fewer than this many lifetime txs = fresh wallet
 MAX_HOLDERS = 25
 RUGCHECK_FULL = "https://api.rugcheck.xyz/v1/tokens/{mint}/report"
+TAPE_MAX_S = 6 * 3600     # orderflow tape: keep 6h of swaps per mint
+TAPE_MAX = 3000
+TAPE_MINTS = 40
 TF = {"1": ("minute", 1), "5": ("minute", 5), "15": ("minute", 15), "60": ("hour", 1)}
 
 
@@ -196,6 +199,7 @@ class CoinData:
         self._gt_base = GT
         self._gt_limit = getattr(feed, "gt_limit", None) or RateLimiter(int(os.environ.get("COIN_GT_CALLS_PER_MIN", "14")))   # shared with the feed: one GT budget for the whole desk
         self._fresh: dict[str, tuple[float, bool]] = {}
+        self._tape: dict[str, dict] = {}      # mint -> {key: trade}: real swaps accumulated across GT fetches (orderflow)
 
     def _cached(self, key, ttl):
         hit = self._c.get(key)
@@ -433,6 +437,72 @@ class CoinData:
             d = await self.gt(f"/pools/{pool}/trades")
             rows = parse_trades((d or {}).get("data") or [], self.factor(mint))
         now = time.time()
+        if rows:
+            self.remember_trades(mint, rows, now)
         out = {"trades": [{**t, "w": short(t["wallet"]), "age": max(0, int(now - t["ts"]))} for t in rows[:40]],
                "pressure": buy_pressure(rows, now), "mc": _f((self.feed.tokens.get(mint) or {}).get("mc_usd")), "ts": int(now)}
         return self._put(("tr", mint), out) if rows else out
+
+    # -- orderflow tape: GT returns only the latest swaps, so keep what we have seen while a coin is watched
+    def remember_trades(self, mint: str, rows: list[dict], now: float | None = None) -> int:
+        """Merge real parsed swaps into the per-mint tape (deduped by tx/ts/side/usd). Keeps TAPE_MAX_S and TAPE_MAX
+        trades per mint and TAPE_MINTS mints. Returns the tape size."""
+        now = now or time.time()
+        tape = self._tape.pop(mint, None) or {}
+        for t in rows or []:
+            if t.get("side") not in ("buy", "sell") or not t.get("ts"):
+                continue
+            k = (t.get("tx"), round(float(t["ts"]), 3), t["side"], t.get("usd"))
+            tape[k] = {"ts": t["ts"], "side": t["side"], "usd": t.get("usd"), "mc": t.get("mc"), "tx": t.get("tx")}
+        keep = sorted((v for v in tape.values() if now - v["ts"] <= TAPE_MAX_S), key=lambda v: v["ts"])[-TAPE_MAX:]
+        self._tape[mint] = {(v.get("tx"), round(float(v["ts"]), 3), v["side"], v.get("usd")): v for v in keep}
+        while len(self._tape) > TAPE_MINTS:
+            self._tape.pop(next(iter(self._tape)))
+        return len(keep)
+
+    def tape(self, mint: str) -> list[dict]:
+        return sorted((self._tape.get(mint) or {}).values(), key=lambda v: v["ts"])
+
+    async def orderflow(self, mint: str, tf: str = "1", bars: int = 30) -> dict:
+        """Footprint bars, volume profile, large trades and imbalance zones built only from real swaps on the tape.
+        Bars with candles but no swaps on the tape come back with no_ticks=True (shown as such, never filled in)."""
+        from . import orderflow as of
+        tf = tf if tf in ("1", "5", "15") else "1"
+        step = int(tf) * 60
+        bars = max(4, min(of.MAX_BARS, int(bars or 30)))
+        await self.trades(mint)
+        tape = self.tape(mint)
+        ch = await self.candles(mint, tf)
+        cs = ch.get("candles") or []
+        if tape:
+            first = int(tape[0]["ts"] // step * step)
+            cs = [c for c in cs if c[0] >= first]
+        fp = of.footprint(tape, step, candles=cs[-bars:], max_bars=bars)
+        shown = fp["bars"][0]["t"] if fp["bars"] else None
+        win = [t for t in tape if shown is not None and t["ts"] >= shown]
+        prof = of.volume_profile(win, fp["tick"])
+        priced = [t for t in tape if t.get("mc")]
+        return {"tf": tf, "step": step, "tick": fp["tick"], "bars": fp["bars"], "profile": prof,
+                "big": of.big_trades(win), "zones": of.zones(fp, prof), "stats": of.stats(fp),
+                "imb_ratio": of.IMB_RATIO, "unit": "usd", "axis": "mc",
+                "coverage": {"source": "geckoterminal_pool_trades", "trades": len(win), "tape": len(tape),
+                             "unpriced": len(tape) - len(priced),
+                             "first_ts": int(tape[0]["ts"]) if tape else None, "last_ts": int(tape[-1]["ts"]) if tape else None,
+                             "note": None if tape else "No swaps on the tape yet: footprint fills in as real trades arrive"},
+                "mc": ch.get("mc"), "ts": int(time.time())}
+
+    async def orderflow_fp(self, mint: str, tf: str = "1", bars: int = 3) -> dict | None:
+        """Light footprint for the agent (no candle call): the last few bars of the real swap tape plus the last
+        swap's MC. None when the tape is empty."""
+        from . import orderflow as of
+        step = int(tf if tf in ("1", "5", "15") else "1") * 60
+        await self.trades(mint)
+        tape = self.tape(mint)
+        if not tape:
+            return None
+        start = (int(time.time()) // step - max(1, int(bars)) - 1) * step
+        recent = [t for t in tape if t["ts"] >= start]
+        fp = of.footprint(recent, step, max_bars=max(1, int(bars)) + 1)
+        priced = [t for t in recent if t.get("mc")]
+        fp["price"] = priced[-1]["mc"] if priced else None
+        return fp
