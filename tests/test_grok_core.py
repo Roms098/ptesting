@@ -43,10 +43,11 @@ def tok(mint, sym, now=None):
 class FakeXAI:
     """Stands in for GrokCore._post: records payloads, returns queued Responses API bodies."""
     def __init__(self, replies=None, code=200):
-        self.payloads, self.replies, self.code = [], list(replies or []), code
+        self.payloads, self.replies, self.code, self.timeouts = [], list(replies or []), code, []
 
-    async def __call__(self, payload):
+    async def __call__(self, payload, timeout=None):
         self.payloads.append(payload)
+        self.timeouts.append(timeout)
         if self.code != 200:
             return self.code, {"error": "nope"}
         body = self.replies.pop(0) if self.replies else {"reply": "ok"}
@@ -57,7 +58,7 @@ class FakeXAI:
 @pytest.fixture
 def desk(monkeypatch):
     monkeypatch.setenv("XAI_API_KEY", KEY)
-    for k in ("GROK_CALLS_PER_MIN", "GROK_MAX_PER_DAY", "GROK_X_CACHE_S", "GROK_CORE_MODEL"):
+    for k in ("GROK_CALLS_PER_MIN", "GROK_MAX_PER_DAY", "GROK_X_CACHE_S", "GROK_CORE_MODEL", "GROK_TUNE_MODEL"):
         monkeypatch.delenv(k, raising=False)
     d = tempfile.mkdtemp()
     st, f = Store(os.path.join(d, "t.db")), Feed()
@@ -357,7 +358,7 @@ def test_key_never_leaks(desk, caplog):
     fx.code = 500
     asyncio.run(g.x_check(1, "LEAK"))
 
-    async def boom(payload):
+    async def boom(payload, timeout=None):
         raise RuntimeError("connect failed " + KEY)
     g._post = boom
     g._calls = []
@@ -422,3 +423,85 @@ def test_api_endpoints(desk):
     finally:
         main.store, main.grok, main.chat = old
         main.app.dependency_overrides.clear()
+
+
+# ------------------------------------------------------------------ split models (fast vs reasoning tune)
+def test_fast_model_for_entry_exit_x_and_chat(desk):
+    st, f, eng, chat, g, fx, _ = desk
+    g.set_state(1, "running")
+    fx.replies = [{"verdict": "none", "summary": "quiet"}, {"decision": "BUY"}, {"decision": "HOLD"}, {"reply": "ok", "patch": {}}]
+    asyncio.run(g.x_check(1, "GROKY"))
+    asyncio.run(g.entry_decision(1, {"mint": MINT, "symbol": "GROKY"}))
+    hold(st, f, eng)
+    asyncio.run(g.exit_tick(1))
+    ask(chat, "grok tighten SL to 12%")
+    assert len(fx.payloads) >= 3
+    assert all(p["model"] == "grok-4-1-fast-non-reasoning" for p in fx.payloads)
+    assert all(t in (None, gc.TIMEOUT_S) for t in fx.timeouts)
+
+
+def test_core_model_env_override_does_not_change_tune_model(desk, monkeypatch):
+    st, f, eng, chat, g, fx, _ = desk
+    monkeypatch.setenv("GROK_CORE_MODEL", "custom-fast")
+    g.set_state(1, "running")
+    asyncio.run(g.x_check(1, "GROKY"))
+    fx.replies = [{"reply": "fine", "patch": {}}]
+    asyncio.run(g.tune(1))
+    assert fx.payloads[0]["model"] == "custom-fast"
+    assert fx.payloads[-1]["model"] == "grok-4-1-fast-reasoning"
+
+
+def test_auto_tune_uses_reasoning_model_and_longer_timeout(desk):
+    st, f, eng, chat, g, fx, _ = desk
+    g.set_state(1, "running")
+    fx.replies = [{"reply": "fine", "patch": {}}]
+    assert asyncio.run(g.tune(1))["ok"]
+    assert fx.payloads[-1]["model"] == "grok-4-1-fast-reasoning"
+    assert fx.timeouts[-1] == gc.TUNE_TIMEOUT_S == 45.0
+
+
+def test_tune_model_env_override_and_status(desk, monkeypatch):
+    st, f, eng, chat, g, fx, _ = desk
+    assert g.status(1)["tune_model"] == "grok-4-1-fast-reasoning"
+    assert g.status(1)["model"] == "grok-4-1-fast-non-reasoning"
+    assert "tune model grok-4-1-fast-reasoning" in g.status_text(1)
+    monkeypatch.setenv("GROK_TUNE_MODEL", "custom-reasoner")
+    assert gc.tune_model_name() == "custom-reasoner" and g.status(1)["tune_model"] == "custom-reasoner"
+    assert g.status(1)["model"] == "grok-4-1-fast-non-reasoning"
+    g.set_state(1, "running")
+    fx.replies = [{"reply": "fine", "patch": {}}]
+    asyncio.run(g.tune(1))
+    assert fx.payloads[-1]["model"] == "custom-reasoner"
+
+
+def test_http_post_tune_timeout_reaches_client(monkeypatch):
+    monkeypatch.setenv("XAI_API_KEY", KEY)
+    seen = {}
+
+    class Resp:
+        status_code = 200
+
+        def json(self):
+            return {"output_text": "{\"reply\":\"fine\",\"patch\":{}}"}
+
+    class Client:
+        def __init__(self, *a, **k):
+            seen["timeout"] = k.get("timeout")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, headers=None, json=None):
+            seen["model"] = json["model"]
+            return Resp()
+    monkeypatch.setattr(gc.httpx, "AsyncClient", Client)
+    monkeypatch.delenv("GROK_TUNE_MODEL", raising=False)
+    d = tempfile.mkdtemp()
+    st = Store(os.path.join(d, "t.db"))
+    g = GrokCore(st, AgentEngine(st, Feed()), None, Feed())
+    g.set_state(1, "running")
+    asyncio.run(g.tune(1))
+    assert seen["timeout"] == 45.0 and seen["model"] == "grok-4-1-fast-reasoning"
