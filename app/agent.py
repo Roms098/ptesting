@@ -867,9 +867,9 @@ class AgentEngine:
         cfg = sanitize(stored)
         if cfg.get("preset") in labpresets.LAB_PRESETS:
             fresh = default_cfg(cfg["preset"])
-            if stored.get("lab_pid") != fresh.get("lab_pid") or stored.get("lab_synced_at") != fresh.get("lab_synced_at") \
-                    or {k: v for k, v in cfg.items() if k not in LAB_META_KEYS} != {k: v for k, v in fresh.items() if k not in LAB_META_KEYS}:
-                # the lab file changed (or the saved config drifted): full replace, like a preset switch.
+            if stored.get("lab_pid") != fresh.get("lab_pid") or stored.get("lab_synced_at") != fresh.get("lab_synced_at"):
+                # the lab file changed (new lab export): full replace, like a preset switch.
+                # Manual edits on the same lab_pid/lab_synced_at are kept; re-selecting the preset resets them.
                 # Open positions are untouched: they keep the exit snapshot stored on agent_pos.
                 with self.store.lock:
                     self.store.db.execute("UPDATE agent_cfg SET cfg=? WHERE user_id=?", (json.dumps(fresh), uid))
