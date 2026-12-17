@@ -4,7 +4,11 @@ Sources:
   * PumpPortal websocket (wss://pumpportal.fun/api/data, no key) — new tokens, migrations,
     and (if the free connection allows it) trades on tokens currently on screen or held.
   * DexScreener public API — socials, images, fallback prices.
-  * GeckoTerminal — cached fallback only, lightly polled, used when PumpPortal is down.
+  * DexScreener discovery — latest token profiles, latest/top boosts, latest community takeovers (every DEX).
+  * Jupiter tokens v2 (lite-api, keyless) — newest tokens on every launchpad + 1h top-trending tokens.
+  * GeckoTerminal — one throttled discovery call per tick even while PumpPortal is live (network-wide new and
+    trending pools, plus Meteora DBC / Raydium LaunchLab / LetsBonk / pump.fun / PumpSwap pools), and the
+    main source when PumpPortal is down. It only spends spare tokens of the shared rate limiter.
   * CoinGecko / pump.fun — SOL/USD price.
   * Optional Helius (HELIUS_API_KEY) — holder count and top-10 share. Skipped if unset.
 If everything is down the feed falls back to clearly labeled SAMPLE data.
@@ -36,7 +40,7 @@ UA = {"User-Agent": "DualDeskPaper/1.0 (paper-trading demo)", "Accept": "applica
 FEED_REFRESH_S = int(os.environ.get("GT_REFRESH_S", "180"))  # GeckoTerminal fallback sweep
 HOLDER_ENRICH_S = int(os.environ.get("HOLDER_ENRICH_S", "6"))   # one holders lookup every N seconds
 ENRICH_EVERY_S = float(os.environ.get("ENRICH_EVERY_S", "6"))    # DexScreener stats sweep (was 25s)
-ENRICH_BATCH = 90            # tokens per sweep, fetched as parallel chunks of 30
+ENRICH_BATCH = int(os.environ.get("ENRICH_BATCH", "150"))   # tokens per sweep, fetched as parallel chunks of 30 (was 90)
 PORTAL_PRICE_FRESH_S = 8     # use PumpPortal trade/create prices younger than this for fills
 FINAL_STRETCH_MIN = 35.0     # bonding % to count as "final stretch"
 WHALE_SOL = float(os.environ.get("WHALE_SOL", "5"))   # a single buy of at least this many SOL counts as a whale buy
@@ -48,6 +52,65 @@ INFO_TTL_S = float(os.environ.get("GT_INFO_TTL_S", "900"))   # GeckoTerminal /in
 LIQ_HIST_S = 900             # keep this much liquidity history for the Liquidity inflow scan
 XCHECK_S = float(os.environ.get("XCHECK_S", "15"))   # GeckoTerminal + DexScreener cross-check of held/alerted/odd coins
 XCHECK_BATCH = 30
+JUP_TOKENS = "https://lite-api.jup.ag/tokens/v2"
+USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+USDT_MINT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
+QUOTE_MINTS = {SOL_MINT, USDC_MINT, USDT_MINT}     # quote/stable coins are never Pulse tokens
+# Pulse list sizes (was new 120 / stretch 80 / migrated 80 / trending 40)
+LIST_CAPS = {
+    "new": int(os.environ.get("PULSE_NEW_CAP", "250")),
+    "stretch": int(os.environ.get("PULSE_STRETCH_CAP", "150")),
+    "migrated": int(os.environ.get("PULSE_MIGRATED_CAP", "200")),
+    "trending": int(os.environ.get("PULSE_TRENDING_CAP", "120")),
+}
+NEW_WINDOW_MS = 60 * 60e3               # "new": created (or first pool) under 1 h ago
+PAIR_WINDOW_MS = 6 * 3600e3             # "migrated": graduated, or an active non-curve DEX pair, under 6 h ago
+DISCOVER_EVERY_S = float(os.environ.get("DISCOVER_EVERY_S", "60"))     # DexScreener + Jupiter discovery sweep
+GT_ROTATE_EVERY_S = float(os.environ.get("GT_ROTATE_EVERY_S", "20"))   # at most one GT discovery call this often
+GT_SPARE_TOKENS = float(os.environ.get("GT_SPARE_TOKENS", "2"))        # skip GT discovery unless the bucket has this many spare
+GT_FALLBACK_STEPS = int(os.environ.get("GT_FALLBACK_STEPS", "4"))      # GT discovery calls per sweep when PumpPortal is down
+DISCOVER_FAIL_S = 120                   # a failed discovery endpoint is skipped this long
+TREND_MAX_MC = float(os.environ.get("PULSE_TREND_MAX_MC", "100000000"))  # Jupiter trending: skip majors above this MC
+GC_KEEP_S = float(os.environ.get("FEED_GC_KEEP_S", "7200"))           # unlisted tokens seen within this stay in memory
+_TX = {"sort": "h24_tx_count_desc"}
+# GeckoTerminal discovery rotation: network-wide pools cover every Solana DEX; the launchpad dexes add curve coins.
+GT_ROTATION: tuple[tuple[str, dict], ...] = (
+    ("/new_pools", {"page": 1}),
+    ("/trending_pools", {"duration": "5m"}),
+    ("/dexes/pump-fun/pools", _TX),
+    ("/new_pools", {"page": 2}),
+    ("/dexes/meteora-dbc/pools", _TX),
+    ("/trending_pools", {"duration": "1h"}),
+    ("/dexes/raydium-launchlab/pools", _TX),
+    ("/dexes/pumpswap/pools", _TX),
+    ("/dexes/letsbonk-fun/pools", _TX),
+    ("/new_pools", {"page": 3}),
+)
+DS_DISCOVERY = ("/token-boosts/top/v1", "/token-boosts/latest/v1", "/token-profiles/latest/v1",
+                "/community-takeovers/latest/v1")
+
+
+def launchpad_dex(lp) -> str:
+    """Jupiter 'launchpad' label (pump.fun, met-dbc, letsbonk.fun, launchlab, ...) -> a curve dex id, or ''."""
+    x = (lp or "").lower().strip()
+    if not x:
+        return ""
+    x = {"pump.fun": "pumpfun", "met-dbc": "meteora-dbc", "meteora dbc": "meteora-dbc", "letsbonk.fun": "letsbonk",
+         "bonk.fun": "letsbonk", "raydium launchlab": "launchlab", "bags.fun": "bags", "boop.fun": "boop"}.get(x, x)
+    x = x.replace(".fun", "").replace(" ", "-")
+    return x if is_curve(x) else ""
+
+
+def on_curve(t: dict) -> bool:
+    """Still trading on a launchpad bonding curve (pump.fun, Meteora DBC, LaunchLab, LetsBonk, ...)."""
+    if t.get("complete") or t.get("amm_seen"):
+        return False
+    if t.get("curve_dex"):
+        return True
+    d = t.get("dex") or ""
+    if d:
+        return is_curve(d)
+    return str(t.get("mint") or "").endswith("pump")
 
 
 class RateLimiter:
@@ -87,6 +150,13 @@ class RateLimiter:
                     self.stats["calls"] += 1
                     return True
                 await asyncio.sleep(max(0.05, (1 - self.tokens) * 60.0 / self.per_minute))
+
+    def headroom(self) -> float:
+        """Spare tokens right now (0 during a 429 cooldown). Background discovery only spends spare tokens."""
+        if time.monotonic() < self.cooldown_until:
+            return 0.0
+        self._refill()
+        return self.tokens
 
     def note_429(self, retry_after: str | None, endpoint: str = "") -> float:
         """Record a 429: start / extend the global cooldown. Returns the cooldown length in seconds."""
@@ -285,6 +355,10 @@ class Feed:
         self.watch_mints: set[str] = set()      # held positions, updated by the app
         self._last_ds_trend = 0.0
         self._last_gt_sweep = 0.0
+        self._gt_rot = 0                        # position in GT_ROTATION
+        self._gt_trend: list[str] = []          # last GeckoTerminal trending_pools mints
+        self._disc_fail: dict[str, float] = {}  # discovery endpoint -> last failure
+        self.src_stats: dict[str, dict] = {}    # discovery source -> {"n": tokens last call, "ok": ts, "calls": n}
         self.scanned = 0                        # unique tokens seen since start
         self.portal = PumpPortal(self.apply_portal_event)
         self.helius = Helius()
@@ -389,7 +463,7 @@ class Feed:
         quote_id = (rel.get("quote_token", {}).get("data") or {}).get("id", "")
         dex = (rel.get("dex", {}).get("data") or {}).get("id", "")
         mint = base_id.removeprefix("solana_")
-        if not mint or mint == SOL_MINT:
+        if not mint or mint in QUOTE_MINTS:
             return None
         inc = included.get(base_id, {}).get("attributes", {})
         name = a.get("name", "")
@@ -426,6 +500,12 @@ class Feed:
                 t["mc_usd"] = t["price_usd"] * self.supply[mint]
             _push_spark(t, t.get("price_usd"))
         _push_liq(t)
+        if is_curve(dex) and not t.get("complete"):
+            t["curve_dex"] = dex
+        elif dex and not is_curve(dex) and t.get("curve_dex") and dex in ("pumpswap", "raydium", "raydium-cpmm",
+                                                                          "meteora-damm-v2", "meteora", "raydium-clmm"):
+            t["complete"], t["bonding"] = True, 100.0          # a launchpad coin now has its AMM pool: graduated
+            t.pop("curve_dex", None)
         if dex == "pump-fun":
             t["curve_pool"] = a.get("address")
             t.setdefault("created_ms", created)
@@ -442,7 +522,8 @@ class Feed:
                     t["complete"] = True
                     t["bonding"] = 100.0
             t.setdefault("created_ms", created)
-        if (t.get("bonding") is None or t.get("bonding_est")) and not t.get("complete") and t.get("mc_usd") and self.sol_usd:
+        if ((t.get("bonding") is None or t.get("bonding_est")) and not t.get("complete") and t.get("mc_usd") and self.sol_usd
+                and t.get("dex") == "pumpfun"):                # the estimate is pump.fun's curve maths only
             t["bonding"] = self._estimate_bonding(t["mc_usd"])
             t["bonding_est"] = True
         self.tokens[mint] = t
@@ -488,6 +569,9 @@ class Feed:
         if ev.get("_bonding") is not None:
             t["bonding"] = ev["_bonding"]
             t["bonding_est"] = False
+            if not t.get("complete") and not t.get("curve_dex") and not t.get("amm_seen"):
+                # PumpPortal only reports curve progress for launchpad coins (pump.fun, or the pool it names)
+                t["curve_dex"] = ev.get("pool") if is_curve(ev.get("pool")) else "pump-fun"
         price_sol = ev.get("_price_sol")
         if price_sol:
             t["price_sol"] = price_sol
@@ -537,119 +621,204 @@ class Feed:
                            pumpportal=self.portal.status(), helius=self.helius.status())
 
     def _rebuild_lists(self):
+        """Sort every live token into Pulse columns, any Solana DEX:
+        new      - curve coins and fresh DEX pairs (Raydium, Meteora, Orca, ...) created under 1 h ago
+        stretch  - bonding-curve coins at >= FINAL_STRETCH_MIN % that have not graduated
+        migrated - graduated coins, plus active non-curve DEX pairs 1-6 h old"""
         now = time.time() * 1000
         new, stretch, migrated = [], [], []
         for m, t in self.tokens.items():
-            if t.get("source") == "sample":
+            if t.get("source") == "sample" or m in QUOTE_MINTS:
                 continue
+            created = t.get("created_ms")
             if t.get("complete"):
-                if now - (t.get("migrated_ms") or t.get("created_ms") or now) < 6 * 3600 * 1000:
+                if now - (t.get("migrated_ms") or created or now) < PAIR_WINDOW_MS:
                     migrated.append(m)
-            elif (t.get("bonding") or 0) >= FINAL_STRETCH_MIN:
-                stretch.append(m)
-            elif t.get("created_ms") and now - t["created_ms"] < 60 * 60e3:
+            elif on_curve(t):
+                if (t.get("bonding") or 0) >= FINAL_STRETCH_MIN:
+                    stretch.append(m)
+                elif created and now - created < NEW_WINDOW_MS:
+                    new.append(m)
+            elif created and now - created < NEW_WINDOW_MS:
                 new.append(m)
+            elif created and t.get("dex") and now - created < PAIR_WINDOW_MS:
+                migrated.append(m)
         new.sort(key=lambda m: -(self.tokens[m].get("created_ms") or 0))
         stretch.sort(key=lambda m: -(self.tokens[m].get("bonding") or 0))
         migrated.sort(key=lambda m: -(self.tokens[m].get("migrated_ms") or self.tokens[m].get("created_ms") or 0))
-        self.lists["new"] = new[:120]
-        self.lists["stretch"] = stretch[:80]
-        self.lists["migrated"] = migrated[:80]
+        self.lists["new"] = new[:LIST_CAPS["new"]]
+        self.lists["stretch"] = stretch[:LIST_CAPS["stretch"]]
+        self.lists["migrated"] = migrated[:LIST_CAPS["migrated"]]
 
     # ------------------------------------------------------------ refresh
     async def refresh(self, force_gt: bool = False):
+        """One feed tick. Every source runs whether or not PumpPortal is live:
+        * GeckoTerminal: one rotation call per GT_ROTATE_EVERY_S, only from spare rate-limit tokens (never starving
+          charts, orderflow or the cross-check); GT_FALLBACK_STEPS calls per sweep when PumpPortal is down.
+        * DexScreener + Jupiter discovery every DISCOVER_EVERY_S (both keyless, far below their limits)."""
         await self.refresh_sol()
         portal_live = self.portal.healthy and any(self.lists[k] for k in ("new", "stretch", "migrated"))
-        if portal_live and not force_gt:
-            if time.time() - self._last_ds_trend > 180:
-                try:
-                    tr = await self._ds_trending()
-                    if tr or not self.lists.get("trending"):
-                        self.lists["trending"] = tr
-                except Exception as e:  # noqa: BLE001
-                    self._err(f"trending: {e}")
-                self._last_ds_trend = time.time()
-            self._rebuild_lists()
-            self.status.update(source="live", updated=time.time(),
-                               pumpportal=self.portal.status(), helius=self.helius.status())
-            self._gc()
-            return
+        fallback = force_gt or not portal_live
+        now = time.time()
+        pools: list[tuple[str, str]] = []
+        if fallback:
+            pools = await self._gt_rotate(GT_FALLBACK_STEPS, spare_only=False)
+            self._last_gt_sweep = now
+        elif now - self._last_gt_sweep >= GT_ROTATE_EVERY_S:
+            pools = await self._gt_rotate(1, spare_only=True)
+            self._last_gt_sweep = now
+        if pools:
+            await self._after_gt(pools, spare_only=not fallback)
+        if fallback or now - self._last_ds_trend >= DISCOVER_EVERY_S:
+            try:
+                tr = await self._discover()
+                if tr or not self.lists.get("trending"):
+                    self.lists["trending"] = tr[:LIST_CAPS["trending"]]     # a failed sweep keeps the last list
+            except Exception as e:  # noqa: BLE001
+                self._err(f"discover: {e}")
+            self._last_ds_trend = time.time()
 
-        newp: list[tuple[str, str]] = []
-        for page in (1,):
-            newp += await self._pools("/new_pools", {"page": page})
-        curve = await self._pools("/dexes/pump-fun/pools", {"sort": "h24_tx_count_desc"})
-        swaps = await self._pools("/dexes/pumpswap/pools", {"sort": "h24_tx_count_desc"})
-        trend_mints = await self._ds_trending()
-        self._last_ds_trend = time.time()
-        self._last_gt_sweep = time.time()
-
-        live = bool(newp or curve or swaps) or any(self.lists[k] for k in ("new", "stretch", "migrated"))
+        live = portal_live or bool(pools) or any(self.lists.get(k) for k in ("new", "stretch", "migrated", "trending"))
         if not live:
             if not any(self.lists.values()):
                 self._load_samples()
             self.status.update(source=self.status.get("source", "sample"), updated=time.time(),
-                               pumpportal=self.portal.status(), helius=self.helius.status())
+                               pumpportal=self.portal.status(), helius=self.helius.status(), sources=self.src_stats)
             return
-
-        pump_mints = list(dict.fromkeys(m for m, d in newp + curve + swaps if m.endswith("pump") or d == "pump-fun"))
-        await self._launchpad(pump_mints[:60])
-        await self._dexscreener_enrich(list(dict.fromkeys(pump_mints[:150] + trend_mints)))
-
-        now = time.time() * 1000
-        new_curve = [m for m, d in newp if d == "pump-fun"]
-        new_list = [m for m in dict.fromkeys(new_curve) if not self.tokens[m].get("complete")]
-        new_list.sort(key=lambda m: -(self.tokens[m].get("created_ms") or 0))
-        # keep previously seen fresh pairs (<30 min) so the list doesn't shrink between sweeps
-        for m in self.lists.get("new", []):
-            t = self.tokens.get(m)
-            if t and m not in new_list and not t.get("complete") and now - (t.get("created_ms") or 0) < 30 * 60e3:
-                new_list.append(m)
-        new_list.sort(key=lambda m: -(self.tokens[m].get("created_ms") or 0))
-
-        stretch = [m for m in dict.fromkeys([m for m, d in curve + newp if d == "pump-fun"])
-                   if not self.tokens[m].get("complete") and (self.tokens[m].get("bonding") or 0) >= FINAL_STRETCH_MIN]
-        stretch.sort(key=lambda m: -(self.tokens[m].get("bonding") or 0))
-
-        migrated = [m for m in dict.fromkeys([m for m, d in newp + swaps if d == "pumpswap"] +
-                                             [m for m in pump_mints if self.tokens[m].get("complete")])
-                    if m.endswith("pump") or self.tokens[m].get("complete")]
-        migrated.sort(key=lambda m: -(self.tokens[m].get("migrated_ms") or self.tokens[m].get("created_ms") or 0))
-
         self._rebuild_lists()
-        if trend_mints or not self.lists.get("trending"):
-            self.lists["trending"] = list(dict.fromkeys(trend_mints))[:40]      # a failed DexScreener call keeps the last list
-        self.status.update(source="live", updated=time.time(),
-                           pumpportal=self.portal.status(), helius=self.helius.status())
+        self.status.update(source="live", updated=time.time(), pumpportal=self.portal.status(),
+                           helius=self.helius.status(), sources=self.src_stats)
         self._gc()
-        for cb in self.listeners:
-            try:
-                await cb()
-            except Exception as e:  # noqa: BLE001
-                log.exception("listener failed: %s", e)
+        if fallback:
+            for cb in self.listeners:
+                try:
+                    await cb()
+                except Exception as e:  # noqa: BLE001
+                    log.exception("listener failed: %s", e)
 
-    async def _ds_trending(self) -> list[str]:
-        """Discover: DexScreener top boosted + latest profiled Solana tokens (keyless, generous limits)."""
-        mints: list[str] = []
-        for path in ("/token-boosts/top/v1", "/token-boosts/latest/v1", "/token-profiles/latest/v1"):
-            try:
-                if self.ds_fail_ts and time.time() - self.ds_fail_ts < 60 and not mints:
-                    continue                  # DexScreener failed within the last minute: don't stall the sweep on it
-                r = await self.client.get(f"{DS}{path}", timeout=DS_TIMEOUT_S)
-                r.raise_for_status()
-                for x in r.json() or []:
-                    if x.get("chainId") == "solana" and x.get("tokenAddress"):
-                        mints.append(x["tokenAddress"])
-            except Exception as e:  # noqa: BLE001
-                self._err(f"DexScreener {path}: {e}")
-        mints = list(dict.fromkeys(mints))[:60]
-        for m in mints:
-            self.tokens.setdefault(m, {"mint": m, "source": "live", "seen": time.time()})
-        await self._dexscreener_enrich(mints)
-        ok = [m for m in mints if self.tokens[m].get("price_usd")]
+    def _note_src(self, name: str, n: int) -> None:
+        st = self.src_stats.setdefault(name, {"n": 0, "ok": 0, "calls": 0})
+        st["calls"] += 1
+        st["n"] = n
+        if n:
+            st["ok"] = int(time.time())
+
+    async def _gt_rotate(self, steps: int, spare_only: bool) -> list[tuple[str, str]]:
+        """Walk the GeckoTerminal discovery rotation. spare_only: stop as soon as the shared bucket has fewer than
+        GT_SPARE_TOKENS tokens (or a 429 cooldown is on), so discovery never takes a token a chart needs."""
+        out: list[tuple[str, str]] = []
+        for _ in range(max(0, steps)):
+            if spare_only and self.gt_limit.headroom() < GT_SPARE_TOKENS:
+                self.src_stats.setdefault("gt_skipped", {"n": 0})["n"] += 1
+                break
+            if self.gt_limit.headroom() <= 0 and time.monotonic() < self.gt_limit.cooldown_until:
+                break
+            path, params = GT_ROTATION[self._gt_rot % len(GT_ROTATION)]
+            self._gt_rot += 1
+            got = await self._pools(path, params)
+            name = "gt" + path + ("?" + "&".join(f"{k}={v}" for k, v in params.items() if k != "sort") if params else "")
+            self._note_src(name, len(got))
+            if path == "/trending_pools" and got:
+                self._gt_trend = list(dict.fromkeys(m for m, _ in got))
+            out += got
+        return out
+
+    async def _after_gt(self, pools: list[tuple[str, str]], spare_only: bool) -> None:
+        """Real curve progress for launchpad coins (GT /tokens/multi) and DexScreener stats for the new ones."""
+        curve = [m for m in dict.fromkeys(m for m, d in pools if is_curve(d))
+                 if not (self.tokens.get(m) or {}).get("complete")]
+        if curve and (not spare_only or self.gt_limit.headroom() >= GT_SPARE_TOKENS):
+            await self._launchpad(curve[:30])
+        fresh = [m for m in dict.fromkeys(m for m, _ in pools) if (self.tokens.get(m) or {}).get("vol_m5") is None]
+        await self._enrich_many(fresh[:ENRICH_BATCH])
+
+    async def _enrich_many(self, mints: list[str]) -> None:
+        """DexScreener stats for many coins: chunks of 30, up to 5 requests in flight."""
+        chunks = [mints[i:i + 30] for i in range(0, len(mints), 30)]
+        for i in range(0, len(chunks), 5):
+            await asyncio.gather(*(self._dexscreener_enrich(c) for c in chunks[i:i + 5]))
+
+    async def _get_json(self, name: str, url: str, params: dict | None = None):
+        """Keyless discovery GET with a per-endpoint failure pause (DISCOVER_FAIL_S)."""
+        if time.time() - self._disc_fail.get(name, 0) < DISCOVER_FAIL_S:
+            return None
+        try:
+            r = await self.client.get(url, params=params, timeout=DS_TIMEOUT_S)
+            r.raise_for_status()
+            return r.json()
+        except Exception as e:  # noqa: BLE001
+            self._disc_fail[name] = time.time()
+            self._err(f"{name}: {e}")
+            return None
+
+    def _seed(self, mint: str) -> dict:
+        t = self.tokens.get(mint)
+        if t is None:
+            t = self.tokens[mint] = {"mint": mint, "source": "live"}
+            self.scanned += 1
+        t["seen"] = time.time()
+        return t
+
+    def apply_jup_tokens(self, rows: list[dict], trending: bool = False) -> list[str]:
+        """Jupiter tokens v2 rows -> token records (identity, creation time, launchpad). Prices come only from the
+        usual DexScreener/GeckoTerminal resolver, never from here. Returns the mints kept."""
+        out = []
+        for x in rows or []:
+            m = x.get("id")
+            if not m or m in QUOTE_MINTS:
+                continue
+            if trending and (_f(x.get("mcap")) or 0) > TREND_MAX_MC:
+                continue                          # majors (SOL, ZEC, JUP, ...) are not memecoin trending
+            t = self._seed(m)
+            if x.get("symbol"):
+                t.setdefault("symbol", x["symbol"])
+            if x.get("name"):
+                t.setdefault("name", x["name"])
+            if x.get("icon") and not t.get("image"):
+                t["image"] = x["icon"]
+            created = _iso_ms((x.get("firstPool") or {}).get("createdAt")) or _iso_ms(x.get("createdAt"))
+            if created and not t.get("created_ms"):
+                t["created_ms"] = created
+            cd = launchpad_dex(x.get("launchpad"))
+            if cd and not t.get("complete") and not t.get("dex"):
+                t["curve_dex"] = cd
+                t["dex"] = norm_dex(cd)
+            if x.get("holderCount") is not None and t.get("holders") is None:
+                t["holders"] = x.get("holderCount")
+            out.append(m)
+        return out
+
+    async def _discover(self) -> list[str]:
+        """Discovery sweep over keyless sources that span every Solana DEX. New coins land in the token pool (and so
+        in new/stretch/migrated by their state); boosted/profiled/takeover/trending coins form the trending list.
+        Only coins that got a real price are listed as trending."""
+        trend: list[str] = []
+        for path in DS_DISCOVERY:
+            j = await self._get_json("DexScreener " + path, f"{DS}{path}")
+            got = [x["tokenAddress"] for x in (j if isinstance(j, list) else [])
+                   if x.get("chainId") == "solana" and x.get("tokenAddress") and x["tokenAddress"] not in QUOTE_MINTS]
+            self._note_src("ds" + path, len(got))
+            for m in got:
+                self._seed(m)
+            trend += got
+        j = await self._get_json("Jupiter recent", f"{JUP_TOKENS}/recent")
+        recent = self.apply_jup_tokens(j if isinstance(j, list) else [])
+        self._note_src("jup/recent", len(recent))
+        j = await self._get_json("Jupiter toptrending", f"{JUP_TOKENS}/toptrending/1h", {"limit": 100})
+        jtrend = self.apply_jup_tokens(j if isinstance(j, list) else [], trending=True)
+        self._note_src("jup/toptrending/1h", len(jtrend))
+        trend = list(dict.fromkeys(self._gt_trend + trend + jtrend))
+        need = [m for m in dict.fromkeys(trend + recent) if (self.tokens.get(m) or {}).get("vol_m5") is None
+                or not (self.tokens.get(m) or {}).get("price_usd")]
+        await self._enrich_many(need[:ENRICH_BATCH + 60])
+        ok = [m for m in trend if m in self.tokens and self.tokens[m].get("price_usd")]
         for m in ok:
             self.tokens[m]["seen"] = time.time()
         return ok
+
+    async def _ds_trending(self) -> list[str]:
+        """Back-compat alias: the full discovery sweep."""
+        return await self._discover()
 
     async def _launchpad(self, mints: list[str]):
         for i in range(0, len(mints), 30):
@@ -888,12 +1057,14 @@ class Feed:
         t.setdefault("name", (p.get("baseToken") or {}).get("name"))
         if p.get("dexId") == "pumpswap":
             t["complete"] = True
+        elif is_curve(p.get("dexId")) and not t.get("complete"):
+            t.setdefault("curve_dex", p.get("dexId"))
         if not t.get("created_ms") and p.get("pairCreatedAt"):
             t["created_ms"] = p["pairCreatedAt"]
 
     def _gc(self):
         keep = {m for lst in self.lists.values() for m in lst}
-        cutoff = time.time() - 3600
+        cutoff = time.time() - GC_KEEP_S
         for m in list(self.tokens):
             if m not in keep and self.tokens[m].get("seen", 0) < cutoff and not self.tokens[m].get("pinned"):
                 del self.tokens[m]
@@ -1152,8 +1323,8 @@ class Feed:
             try:
                 now = time.time()
                 ids = list(dict.fromkeys(
-                    self.lists.get("new", [])[:70] + self.lists.get("stretch", [])[:40]
-                    + self.lists.get("migrated", [])[:30] + self.lists.get("trending", [])[:40] + list(self.watch_mints)))
+                    self.lists.get("new", [])[:150] + self.lists.get("stretch", [])[:60]
+                    + self.lists.get("migrated", [])[:80] + self.lists.get("trending", [])[:80] + list(self.watch_mints)))
                 need = []
                 for m in ids:
                     t = self.tokens.get(m) or {}
@@ -1180,8 +1351,8 @@ class Feed:
             return 0
         now = time.time()
         ids = list(dict.fromkeys(
-            self.lists.get("new", [])[:70] + self.lists.get("stretch", [])[:40] + self.lists.get("migrated", [])[:30]
-            + self.lists.get("trending", [])[:40] + list(self.watch_mints)))
+            self.lists.get("new", [])[:150] + self.lists.get("stretch", [])[:60] + self.lists.get("migrated", [])[:80]
+            + self.lists.get("trending", [])[:80] + list(self.watch_mints)))
         ids = [m for m in ids if m in self.tokens and self.tokens[m].get("source") != "sample"
                and now - self._gt_win_ts.get(m, 0) >= GT_WIN_EVERY_S]
         ids.sort(key=lambda m: self._gt_win_ts.get(m, 0))
@@ -1228,7 +1399,7 @@ def public_token(t: dict) -> dict:
             "bonding", "bonding_est", "complete", "created_ms", "migrated_ms", "holders", "top10", "dev_pct",
             "twitter", "website", "telegram", "pool", "ds_pair", "dex", "chg_m5", "chg_h1", "chg_h6", "chg_h24", "source", "quote",
             "vol_m5", "vol_h1", "vol_h6", "vol_h24", "tx_m5", "tx_h1", "tx_h6", "tx_h24", "buys_m5", "sells_m5", "snipers", "insiders", "bundlers", "smart", "smart_n", "smart_wallets", "smart_last_ts", "heat", "spark", "whale_sol", "whale_n", "whale_last_ts",
-            "description", "price_src", "suspect", "suspect_why", "dead_pool")
+            "description", "price_src", "suspect", "suspect_why", "dead_pool", "curve_dex")
     out = {k: t.get(k) for k in keys}
     out["price_age"] = round(time.time() - t["price_ts"], 1) if t.get("price_ts") else None
     out["suspect"] = bool(t.get("suspect"))
