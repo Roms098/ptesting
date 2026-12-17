@@ -8,8 +8,11 @@
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function sol(v, plus) {
     if (v == null || isNaN(v)) return "—";
-    var s = (v > 0 && plus ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(3);
-    return s + " SOL";
+    var a = Math.abs(v), sign = (v > 0 && plus ? "+" : v < 0 ? "−" : "");
+    // compact for big values so the stat cards never overflow on a phone
+    var num = a >= 1e9 ? (a / 1e9).toFixed(2) + "B" : a >= 1e6 ? (a / 1e6).toFixed(2) + "M"
+      : a >= 1e4 ? (a / 1e3).toFixed(1) + "K" : a.toFixed(3);
+    return sign + num + " SOL";
   }
   function pct(v, plus) {
     if (v == null || isNaN(v)) return "—";
