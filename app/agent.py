@@ -141,6 +141,22 @@ PRESETS["orderflow"] = {
     "tp_again": False, "flat_exit": False, "scale_in": False,
     "of_gate": True, "of_exit": True, **_SAFE,
 }
+PRESETS["copy"] = {
+    # 🪞 Copy Trade (paper): copies tracked smart wallets only. Buys a coin as soon as >= copy_min_wallets tracked wallets
+    # bought it within the last copy_max_age_s seconds (uses smart_n / smart_last_ts, so ONE tracked wallet is enough by
+    # default; the multi-wallet "smart" flag / min_wallets setting is not required). With copy_sell on, the paper position
+    # is sold when a tracked wallet sells that coin AFTER our entry. No socials / 5m-txn / watch requirements (a fresh copy
+    # should not wait), but the rug filter, liquidity / MC limits, safety caps, SL / TP / trail and day-loss limits stay on.
+    "sources": ["smart"], "smart_only": True, "copy_mode": True, "copy_sell": True,
+    "copy_min_wallets": 1, "copy_max_age_s": 180,
+    "size": 0.1, "max_open": 3, "tp1": 30, "tp1_sell": 100, "tp2": 60, "sl": 15, "trail": 12, "max_hold_min": 60,
+    "min_score": 0, "cooldown_s": 5, "mc_min": 5000, "mc_max": 5000000, "liq_min": 5000, "min_holders": 0,
+    "min_vol_m5": 0, "min_txns_m5": 0, "min_buy_ratio": 0, "chg_m5_min": -100, "chg_m5_max": 1000, "min_age_s": 0,
+    "max_age_min": 0, "confirm_s": 0, "max_run_pct": 0, "max_drop_pct": 0, "max_top10": 45, "max_dev": 10,
+    "max_snipers": 25, "max_insiders": 25, "max_bundlers": 30, "require_socials": False, "require_more_buys": False,
+    "watch_max": 8, "slippage": 10.0, "exit_slippage": 20.0, "rug_filter": True, "alert_mode": False,
+    "flat_exit": False, "scale_in": False, "no_socials_mode": "off", **_SAFE,
+}
 # Position-management defaults per preset (Romz, Dec 9): scale-in only on Alert; sell-if-flat off on Calm; TP-again on all.
 PRESETS["calm"]["flat_exit"] = False
 PRESETS["alert"]["scale_in"] = True
@@ -148,7 +164,8 @@ PRESETS["alert"]["scale_in"] = True
 for _n, _m in (("calm", "skip"), ("balanced", "skip"), ("aggressive", "cautious"), ("alert", "cautious"), ("scalper", "off"), ("quality", "off"), ("orderflow", "cautious")):
     PRESETS[_n]["no_socials_mode"] = _m
 PRESET_LABELS = {"calm": "Calm", "balanced": "Balanced", "aggressive": "Aggressive", "alert": "⚡ Alert", "scalper": "🧪 Scalper (lab)",
-                 "quality": "🧪 Quality (lab)", "orderflow": "📊 Orderflow"}
+                 "quality": "🧪 Quality (lab)", "orderflow": "📊 Orderflow",
+                 "copy": "🪞 Copy Trade"}
 CAUTIOUS_SIZE_X = float(os.environ.get("NOSOC_SIZE_X", 0.5))
 CAUTIOUS_SL_MAX = float(os.environ.get("NOSOC_SL_MAX", 10))
 CAUTIOUS_SL_FRAC = float(os.environ.get("NOSOC_SL_FRAC", 2 / 3))
@@ -157,7 +174,8 @@ CAUTIOUS_FREE_PCT = float(os.environ.get("NOSOC_FREE_PCT", 25))
 SNAP_KEYS = ("preset", "tp1", "tp1_sell", "tp2", "sl", "trail", "max_hold_min", "take_profit_usd", "tp_again", "tp_again_step_pct",
              "tp_again_sell_pct", "flat_exit", "flat_min", "flat_band_pct", "be_arm_pct", "be_floor_pct", "exit_gross", "rug_autosell",
              "rug_ready", "free_ride_pct", "scale_in", "scale_in_gain_pct", "scale_in_max", "exit_slippage",
-             "of_exit", "of_tf", "of_bars", "of_min_trades", "of_exit_sell_imb", "of_exit_delta_pct", "of_exit_flip_bars", "of_poc_break_pct")
+             "of_exit", "of_tf", "of_bars", "of_min_trades", "of_exit_sell_imb", "of_exit_delta_pct", "of_exit_flip_bars", "of_poc_break_pct",
+             "copy_sell")
 ALERT_SRCS = ("early", "heaters", "smart")
 ALERT_SCAN_S = 5           # how often the agent asks the alert tracker to look for new signals while Trade on alerts is on
 # Alert candidates skip the preset's entry-quality filters (age, holders, volume, buy ratio, score...): the alert already
@@ -193,9 +211,12 @@ COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "fr
           # max_buy_ratio: buy ratio cap (100 = off); the lab's "buy share too one-sided" cap.
           "lab_unknown_fails": False, "max_buy_ratio": 100,
           # 📊 Orderflow gate/exit (orderflow.py), off unless the preset turns them on: footprint of real pool swaps.
-          **_of.OF_DEFAULTS}
-INT_KEYS = {"of_bars", "of_min_trades", "of_min_buy_imb", "of_exit_sell_imb", "of_exit_flip_bars", "pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
-NUM_KEYS = {"of_bars": (1, 10), "of_min_trades": (1, 1000), "of_min_delta_pct": (0, 100), "of_min_buy_imb": (0, 50), "of_exit_sell_imb": (1, 50), "of_exit_delta_pct": (0, 100), "of_exit_flip_bars": (1, 5), "of_poc_break_pct": (0, 50),
+          **_of.OF_DEFAULTS,
+          # 🪞 Copy Trade: copy_mode = buy coins tracked smart wallets bought recently (smart_n >= copy_min_wallets within
+          # copy_max_age_s); copy_sell = paper-sell when a tracked wallet sells the coin after our entry.
+          "copy_mode": False, "copy_sell": False, "copy_min_wallets": 1, "copy_max_age_s": 180}
+INT_KEYS = {"copy_min_wallets", "copy_max_age_s", "of_bars", "of_min_trades", "of_min_buy_imb", "of_exit_sell_imb", "of_exit_flip_bars", "pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
+NUM_KEYS = {"copy_min_wallets": (1, 20), "copy_max_age_s": (15, 86400), "of_bars": (1, 10), "of_min_trades": (1, 1000), "of_min_delta_pct": (0, 100), "of_min_buy_imb": (0, 50), "of_exit_sell_imb": (1, 50), "of_exit_delta_pct": (0, 100), "of_exit_flip_bars": (1, 5), "of_poc_break_pct": (0, 50),
             "alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
             "ind_candle_s": (5, 300), "ind_ema_fast": (2, 50), "ind_ema_slow": (3, 100), "ind_rsi_len": (3, 50), "ind_rsi_max": (50, 100),
             "size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
@@ -472,7 +493,8 @@ def sanitize(cfg: dict) -> dict:
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
                    "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
-                   "of_gate", "of_exit", "of_absorb"):
+                   "of_gate", "of_exit", "of_absorb",
+                   "copy_mode", "copy_sell"):
             out[k] = bool(v)
         elif k == "of_tf":
             out[k] = str(v) if str(v) in ("1", "5") else "1"
@@ -684,8 +706,23 @@ def evaluate(t: dict, cfg: dict) -> dict:
     if t.get("smart"):
         score += cfg.get("smart_bonus", 10)
         chk("smart", "Smart wallets", t["smart"], True)
-    elif cfg.get("smart_only"):
+    elif cfg.get("smart_only") and not cfg.get("copy_mode"):
         hard_fail.append("not smart-flagged")
+    if cfg.get("copy_mode"):
+        # Copy Trade: any tracked wallet buy counts (smart_n), not only the multi-wallet "smart" signal; it must be fresh.
+        need = int(cfg.get("copy_min_wallets") or 1)
+        n = int(t.get("smart_n") or 0)
+        last = t.get("smart_last_ts")
+        age_s = float(cfg.get("copy_max_age_s") or 180)
+        if n < need:
+            hard_fail.append("not a smart-wallet buy", f"{n} tracked wallet buy(s), needs {need}")
+            chk("copy", "Copy: smart wallets", n, False)
+        elif not last or time.time() - float(last) > age_s:
+            ago = f"{time.time() - float(last):.0f}s ago" if last else "unknown"
+            hard_fail.append("smart buy too old", f"last smart-wallet buy {ago} (copy freshness {age_s:g}s)")
+            chk("copy", "Copy: smart wallets", n, False)
+        else:
+            chk("copy", "Copy: smart wallets", n, True)
     score = int(max(0, min(100, round(score))))
     fails = list(hard_fail) + ([f"score {score} < {cfg['min_score']}"] if score < cfg["min_score"] else [])
     return {"score": score, "pass": not fails, "fails": fails, "fail_why": list(why) + ([fails[-1]] if len(fails) > len(why) else []), "checks": checks}
@@ -1074,6 +1111,9 @@ class AgentEngine:
         k = cfg.get("_usd_k")
         head = f"{cfg['preset']} · {npass}/{len(cands)} pass · {nwatch} watching"
         det = [f"Sources: {scan_summary(self._src_counts.get(uid, {}), cfg['sources'])}"]
+        note = self.copy_note(cfg)
+        if note:
+            det.append(note)
         if top:
             det.append("Top reject: " + ", ".join(f"{d} ({n})" for d, n in top))
         if near_s:
@@ -1081,6 +1121,27 @@ class AgentEngine:
         if k:
             det.append(f"USD limits x{k} (SOL ${self.feed.sol_usd:.0f})")
         return head + "\n" + "\n".join(det)
+
+    def copy_status(self) -> dict:
+        tr = getattr(self, "smart_tracker", None)
+        try:
+            n = len(tr.wallets()) if tr else 0
+        except Exception:  # noqa: BLE001
+            n = 0
+        return {"helius": bool(tr and tr.enabled), "wallets": n}
+
+    def copy_note(self, cfg: dict) -> str | None:
+        """Why Copy Trade cannot copy anything yet (no Helius key / no tracked wallets), else None."""
+        if not cfg.get("copy_mode"):
+            return None
+        st = self.copy_status()
+        if not st["helius"] and not st["wallets"]:
+            return "Copy Trade: Helius key missing (HELIUS_API_KEY) and no tracked smart wallets, so no wallet buys are seen"
+        if not st["helius"]:
+            return "Copy Trade: Helius key missing (HELIUS_API_KEY), so tracked wallet buys are not being recorded"
+        if not st["wallets"]:
+            return "Copy Trade: no tracked smart wallets yet; add wallets in the Smart wallets tab"
+        return None
 
     def alert_candidates(self, uid: int, cfg: dict, now: float) -> list[dict]:
         """Trade on alerts: tokens whose selected-source alert fired within alert_window_s and scored >= alert_min_score.
@@ -1128,8 +1189,14 @@ class AgentEngine:
         for src in cfg["sources"]:
             counts[src] = {"found": 0, "pass": 0}
             if src == "smart":
-                mints = tr.window_mints() if tr else [m for m, t in self.feed.tokens.items()
-                                                      if t.get("smart_last_ts") or t.get("smart")]
+                if cfg.get("copy_mode") and tr:
+                    # Copy Trade looks back copy_max_age_s (independent of the Smart wallets "window" setting)
+                    lim = float(cfg.get("copy_max_age_s") or 180)
+                    tnow = time.time()
+                    mints = [x["mint"] for x in tr.recent_buys(hours=max(24, lim / 3600), now=tnow) if tnow - x["last_ts"] <= lim]
+                else:
+                    mints = tr.window_mints() if tr else [m for m, t in self.feed.tokens.items()
+                                                          if t.get("smart_last_ts") or t.get("smart")]
             elif src == "momentum":
                 mints = list(dict.fromkeys(whale_mints(self.feed.tokens)[:40] + volume_breakout_mints(self.feed.tokens)[:40]))[:60]
             elif src == "heaters":
@@ -1431,6 +1498,7 @@ class AgentEngine:
                 "sol_usd": self.feed.sol_usd, "feed": self.feed.status.get("source"), "balance_sol": self.store.user(uid).get("balance_sol"),
                 "ai": self.gemini.status(bool(cfg.get("ai_gate"))),
                 "paused": self.pause_state(uid, cfg), "low_balance": self.low_balance(uid, cfg),
+                "smart": self.copy_status(), "copy_note": self.copy_note(cfg),
                 "limits": effective_limits(cfg, self.feed.sol_usd)}
 
     # ------------------------------------------------------------ loop
@@ -1718,6 +1786,16 @@ class AgentEngine:
                     sold = await sell(100, "tpusd", f"Take profit ${ecfg['take_profit_usd']:g}")
                 if sold:
                     continue
+                # 1b) copy sell: a tracked smart wallet sold this coin after our entry -> paper sell (SL/TP above still win)
+                if ecfg.get("copy_sell"):
+                    tr = getattr(self, "smart_tracker", None)
+                    opened = a.get("opened_at")
+                    hit = tr.latest_sell_for(m, float(opened)) if tr and opened else None
+                    if hit:
+                        who = hit.get("label") or hit["wallet"][:4] + "…" + hit["wallet"][-4:]
+                        self._pos_update(uid, m, upd)
+                        await sell(100, "copy_sell", f"Copy sell: {who} sold", "copy_sell")
+                        continue
                 # 2) take profit (net)
                 if not tp_again:
                     if basis >= ecfg["tp2"] and not (unit == "price" and ecfg["tp2"] == ecfg["tp1"]):

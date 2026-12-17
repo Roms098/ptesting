@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
-  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)", orderflow: "📊 Orderflow" };
+  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)", orderflow: "📊 Orderflow", copy: "🪞 Copy Trade" };
   var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
   var SCAN_SRC = ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "liquidity", "social", "early"];   // chips (alert:* rows are not scan sources)
   var ALERT_SRC = { early: "💎 Early", heaters: "🔥 Heaters", smart: "🧠 Smart" };
@@ -253,7 +253,7 @@
   }
   function renderLog() {
     if (!data.log.length) return '<div class="ag-card"><div class="ag-empty">No decisions yet. Press Start.</div></div>';
-    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down", pause: "down", resume: "up", balance: "down", rug_early: "down", free_ride: "up", fade: "", stale: "", preset: "", of_exit: "down" };
+    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down", pause: "down", resume: "up", balance: "down", rug_early: "down", free_ride: "up", fade: "", stale: "", preset: "", of_exit: "down", copy_sell: "" };
     return '<div class="ag-card ag-log">' + data.log.map(function (l) {
       var parts = String(l.msg || "").split("\n"), body = esc(parts[0]);
       if (parts.length > 1)   // compact SCAN line: tap to expand per-source counts, top rejects, near misses
@@ -351,8 +351,25 @@
     quality: "Lab Quality champion #6, pure lab: coins 10-60m old, $10-80K MC, liquidity ≥ $10K, holders ≥ 50, top10 ≤ 35%, buy ratio 60-85%, ≥ 15 trades in 5m, 5m change 0..+60%; scalper exits on price: TP +30%, SL -15%, 10m max hold",
     aggressive: "More sources, bigger size, $ take-profit + re-entry",
     orderflow: "Footprint of real swaps (1m): scans migrated/trending + momentum pools and buys on aggressive buying (delta ≥ +8%, 2+ buy imbalances) or buy absorption above the POC; sells on aggressive selling, a 2-bar delta flip, or a break under POC support. SL -12%, TP +25% (net), 15m max hold; rug filter and entry checks stay on",
+    copy: "Paper copy trade of tracked smart wallets only: buys a coin when 1+ tracked wallets bought it in the last 180s (Min copy wallets / Copy freshness adjustable), sells when a tracked wallet sells it after our entry (Mirror wallet sells). Rug filter, liquidity, SL/TP/trail stay on",
     alert: "Buys right when a 💎 Early / 🔥 Heaters / 🧠 Smart alert fires. 0.1 SOL, -30% stop, half off at 2x, rest at 3x, 25% trail, 60m hold",
   };
+  function copyCard(c) {
+    var st = (data && data.smart) || null;
+    var note = "";
+    if (st && (!st.helius || !st.wallets)) {
+      note = !st.helius && !st.wallets ? "Helius key missing (HELIUS_API_KEY) and no tracked smart wallets: nothing to copy yet."
+        : !st.helius ? "Helius key missing (HELIUS_API_KEY): tracked wallet buys and sells are not being recorded."
+        : "No tracked smart wallets yet: add wallets in the Smart wallets tab.";
+    }
+    return '<div class="ag-card"><h3>🪞 Copy Trade <small>paper · smart wallets</small></h3>' +
+      pmToggle(c, "copy_mode", "Copy tracked smart-wallet buys", "Buy a coin when tracked wallets bought it recently (works with 1 wallet)") +
+      pmToggle(c, "copy_sell", "Mirror wallet sells", "Paper-sell when a tracked wallet sells the coin after our entry. Stop loss / take profit stay as backstops") +
+      '<div class="ag-fields" style="margin-top:8px"><label>Min copy wallets<input type="number" inputmode="numeric" step="1" min="1" data-aaln="copy_min_wallets" value="' + esc(c.copy_min_wallets) + '"><em>tracked wallets that bought</em></label>' +
+      '<label>Copy freshness (s)<input type="number" inputmode="numeric" step="1" min="15" data-aaln="copy_max_age_s" value="' + esc(c.copy_max_age_s) + '"><em>skip buys older than this</em></label></div>' +
+      (note ? '<p class="ag-muted" style="margin:8px 0 0;color:#f5a623">⚠️ ' + esc(note) + "</p>" : "") +
+      '<small class="ag-muted">Saves as you change it. Wallet checks run about every 18s, so copies follow with a short delay.</small></div>';
+  }
   function alertCard(c) {
     var chips = Object.keys(ALERT_SRC).map(function (k) {
       return '<button type="button" data-aalsrc="' + k + '" class="' + ((c.alert_sources || []).indexOf(k) >= 0 ? "on" : "") + '">' + ALERT_SRC[k] + "</button>";
@@ -408,7 +425,7 @@
       '<p class="ag-muted" style="margin:10px 0 0">' + esc(PRESET_INFO[c.preset] || "") + "</p>" +
       '<h3 style="margin-top:12px">Scan source</h3><div class="ag-chipsel">' + SCAN_SRC.map(function (k) {
         return '<button type="button" data-agsrc="' + k + '" class="' + ((c.sources || []).indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
-      }).join("") + '</div><small class="ag-muted">Tap to add or remove. Choosing a preset again resets these.</small></div>' + alertCard(c) +
+      }).join("") + '</div><small class="ag-muted">Tap to add or remove. Choosing a preset again resets these.</small></div>' + alertCard(c) + copyCard(c) +
       positionCard(c) +
       '<div class="ag-card"><div class="ag-sum" style="grid-template-columns:1fr">' + rows + "</div></div>" +
       '<div class="ag-actions"><button type="button" data-ag="adv">Edit settings (stop loss, take profit, slippage...)</button></div>';
@@ -462,7 +479,7 @@
       field("budget_sol", "Strategy budget (SOL)", "max deployed") + field("day_loss_pct", "Daily loss limit (%)", "of budget, then Stop") + field("pause_losses", "Pause after N losses", "in a row (net); Resume button", "1") + field("pause_resume_min", "Auto-resume after (min)", "0 = only Resume", "1") +
       field("be_arm_pct", "Breakeven stop after net %", "stop moves to breakeven, 0 = only after a TP") + "</div></details>";
     if (!ADVANCED) return presetOnly(c);
-    return prompt + presets + summary(c) + entries + positionCard(c) + mf + sf + mg + rl +
+    return prompt + presets + summary(c) + entries + copyCard(c) + positionCard(c) + mf + sf + mg + rl +
       '<p class="ag-muted" style="margin:6px 2px">Everything here applies when you press Save. Preset-only view and the Trade on alerts card save instantly.</p><div class="ag-actions"><button type="button" data-ag="adv">Presets only</button><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
   }
 
