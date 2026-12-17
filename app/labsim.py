@@ -26,6 +26,8 @@ FEE = 0.01          # per side
 SLIP = 0.03         # per side
 MUTATE_EVERY = 10   # champion closed trades between challengers
 PROMOTE_MIN_TRADES = 10
+PROMOTE_MIN_PF = 1.2
+PROMOTE_MAX_STALE_RATE = 35.0
 CHALLENGER_MAX_LIFE_S = 6 * 3600
 STALE_CLOSE_S = 300
 REENTRY_COOLDOWN_S = 300
@@ -561,11 +563,13 @@ def stats(trades: list[dict]) -> dict:
     ts = sorted(trades, key=lambda t: t["exit_ts"])
     n = len(ts)
     out = {"trades": n, "wins": 0, "win_rate": None, "avg_win": None, "avg_loss": None, "pnl_sol": 0.0,
-           "profit_factor": None, "max_drawdown": 0.0, "avg_hold_s": None, "best": None, "worst": None}
+           "profit_factor": None, "max_drawdown": 0.0, "avg_hold_s": None, "best": None, "worst": None,
+           "stale_exits": 0, "stale_rate": None}
     if not n:
         return out
     wins = [t["pnl"] for t in ts if t["pnl"] > 0]
     losses = [t["pnl"] for t in ts if t["pnl"] <= 0]
+    stale_exits = sum(1 for t in ts if t.get("reason") == "stale")
     out["wins"] = len(wins)
     out["win_rate"] = round(len(wins) / n * 100, 1)
     out["avg_win"] = round(sum(wins) / len(wins), 5) if wins else None
@@ -573,6 +577,8 @@ def stats(trades: list[dict]) -> dict:
     out["pnl_sol"] = round(sum(t["pnl"] for t in ts), 5)
     gl = -sum(losses)
     out["profit_factor"] = round(sum(wins) / gl, 2) if gl > 0 else (None if not wins else 999.0)
+    out["stale_exits"] = stale_exits
+    out["stale_rate"] = round(stale_exits / n * 100, 1)
     eq = peak = dd = 0.0
     for t in ts:
         eq += t["pnl"]
@@ -842,14 +848,14 @@ class Engine:
 
     # -- bad streak reset
     def _window(self, pid, n=None):
-        return list(reversed(self.store.q("SELECT pnl,hold_s,exit_ts FROM trades WHERE pid=? ORDER BY exit_ts DESC, id DESC LIMIT ?",
+        return list(reversed(self.store.q("SELECT pnl,hold_s,exit_ts,reason FROM trades WHERE pid=? ORDER BY exit_ts DESC, id DESC LIMIT ?",
                                           pid, n or BAD_STREAK_N)))
 
     def _best_set(self, trader):
         """Best-performing param set anywhere in the lab (>= BEST_MIN_TRADES trades, pnl > 0); same trader if possible."""
         rows = []
         for r in self.store.q("SELECT pid,trader,params FROM param_sets"):
-            s = stats(self.store.q("SELECT pnl,hold_s,exit_ts FROM trades WHERE pid=?", r["pid"]))
+            s = stats(self.store.q("SELECT pnl,hold_s,exit_ts,reason FROM trades WHERE pid=?", r["pid"]))
             if s["trades"] >= BEST_MIN_TRADES and s["pnl_sol"] > 0:
                 rows.append(((r["trader"] == trader), s["win_rate"] or 0, s["pnl_sol"], r))
         if not rows:
@@ -870,9 +876,13 @@ class Engine:
         if ch and ch.n_closed >= 3:
             cw = self._window(ch.pid)
             cs = stats(cw)
-            if (cs["win_rate"] or 0) > BAD_STREAK_WR and (cs["win_rate"] or 0) > ws["win_rate"] and cs["pnl_sol"] >= ws["pnl_sol"]:
+            if ((cs["win_rate"] or 0.0) > BAD_STREAK_WR
+                    and (cs["profit_factor"] or 0.0) >= PROMOTE_MIN_PF
+                    and (cs["stale_rate"] or 0.0) <= PROMOTE_MAX_STALE_RATE
+                    and (cs["win_rate"] or 0.0) > ws["win_rate"]
+                    and cs["pnl_sol"] >= ws["pnl_sol"]):
                 self._promote(trader, champ, ch, now, ws, cs, note=tag)
-                self.store.event(now, trader, ch.pid, f"{tag} -> promoted challenger #{ch.pid} (WR {cs['win_rate']}%, pnl {cs['pnl_sol']})")
+                self.store.event(now, trader, ch.pid, f"{tag} -> promoted challenger #{ch.pid} (WR {cs['win_rate']}%, PF {cs['profit_factor']}, pnl {cs['pnl_sol']})")
                 self.log(f"[{trader}] {tag} -> promoted challenger #{ch.pid}")
                 return True
         best_pid, best = self._best_set(trader)
@@ -906,17 +916,25 @@ class Engine:
         if ch:
             n = ch.n_closed
             if n >= PROMOTE_MIN_TRADES:
-                hs = stats(self.store.q("SELECT pnl,hold_s,exit_ts FROM trades WHERE pid=?", ch.pid))
+                hs = stats(self.store.q("SELECT pnl,hold_s,exit_ts,reason FROM trades WHERE pid=?", ch.pid))
                 if (hs["win_rate"] or 0.0) <= BAD_STREAK_WR:
                     self._reject(ch, now, f"auto-removed: {n} trades {hs['win_rate']}% WR (<= {BAD_STREAK_WR:g}% WR)")
                     return
-                ct = [t for t in self.store.q("SELECT pnl,hold_s,exit_ts FROM trades WHERE pid=? AND exit_ts>=?", champ.pid, ch.created_ts)]
+                sr = hs["stale_rate"] or 0.0
+                if sr > PROMOTE_MAX_STALE_RATE:
+                    self._reject(ch, now, f"too many stale exits: {sr}% (> {PROMOTE_MAX_STALE_RATE:g}%)")
+                    return
+                pf = hs["profit_factor"] or 0.0
+                if pf < PROMOTE_MIN_PF:
+                    self._reject(ch, now, f"profit factor {pf} (< {PROMOTE_MIN_PF:g})")
+                    return
+                ct = [t for t in self.store.q("SELECT pnl,hold_s,exit_ts,reason FROM trades WHERE pid=? AND exit_ts>=?", champ.pid, ch.created_ts)]
                 cs = stats(ct)
                 cwr = cs["win_rate"] or 0.0
                 if hs["win_rate"] > cwr and hs["pnl_sol"] >= cs["pnl_sol"]:
                     self._promote(trader, champ, ch, now, cs, hs)
                 else:
-                    self._reject(ch, now, f"challenger WR {hs['win_rate']}% pnl {hs['pnl_sol']} vs champion WR {cwr}% pnl {cs['pnl_sol']} (window)")
+                    self._reject(ch, now, f"challenger WR {hs['win_rate']}% PF {pf} pnl {hs['pnl_sol']} vs champion WR {cwr}% pnl {cs['pnl_sol']} (window)")
             elif now - ch.created_ts > CHALLENGER_MAX_LIFE_S:
                 self._reject(ch, now, f"inconclusive: only {n} trades in {CHALLENGER_MAX_LIFE_S // 3600}h")
             return
