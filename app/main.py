@@ -5,6 +5,7 @@ PAPER TRADING ONLY. No wallets, no private keys, no on-chain transactions.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -61,6 +62,7 @@ engine.smart_bonus = smart.cfg()["bonus"]
 alerts = AlertTracker(store, feed, engine, smart)
 engine.alerts_tracker = alerts
 coin = CoinData(feed, smart, store)
+engine.orderflow_fp = coin.orderflow_fp     # 📊 Orderflow preset: footprint of real swaps for entry/exit
 from .rugrisk import RugRisk  # noqa: E402
 from . import socials as _socials, rugrisk as _rugrisk  # noqa: E402
 _socials.BOOK = _socials.SocialBook(store)
@@ -431,6 +433,33 @@ async def coin_trades(mint: str, cu=Depends(current_user)):
     return await coin.trades(_coin_mint(mint))
 
 
+@app.get("/api/coin/{mint}/orderflow")
+async def coin_orderflow(mint: str, tf: str = "1", bars: int = 30, cu=Depends(current_user)):
+    """Footprint + orderflow overlays from real swaps, plus this user's open paper position lines (entry/SL/TP)."""
+    from . import orderflow as _of
+    m = _coin_mint(mint)
+    d = await coin.orderflow(m, tf, bars)
+    d["position"] = None
+    try:
+        pos = store.position(cu["id"], m)
+        if pos and pos.get("tokens"):
+            with store.lock:
+                r = store.db.execute("SELECT * FROM agent_pos WHERE user_id=? AND mint=?", (cu["id"], m)).fetchone()
+            ap = dict(r) if r else None
+            ecfg = None
+            if ap:
+                cfg, _ = engine.cfg(cu["id"])
+                try:
+                    snap = json.loads(ap["snap"]) if ap.get("snap") else None
+                except (TypeError, ValueError):
+                    snap = None
+                ecfg = {**cfg, **(snap or engine.snap_for(cfg))}     # read-only: never writes the snapshot
+            d["position"] = _of.position_levels(pos, ap, ecfg, coin.supply(m), feed.sol_usd)
+    except Exception as e:  # noqa: BLE001
+        log.warning("orderflow position lines: %s", e)
+    return d
+
+
 @app.get("/api/portfolio")
 async def portfolio(cu=Depends(current_user)):
     return await portfolio_data(cu["id"])
@@ -702,6 +731,11 @@ async def real_js():
 @app.get("/coin.js")
 async def coin_js():
     return _web_file("coin.js", "text/javascript")
+
+
+@app.get("/orderflow.js")
+async def orderflow_js():
+    return _web_file("orderflow.js", "text/javascript")
 
 
 @app.get("/agent.js")

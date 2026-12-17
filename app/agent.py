@@ -19,6 +19,7 @@ from . import entrygate as eg
 from . import rugrisk, rugready
 from . import socials as soc
 from . import labpresets
+from . import orderflow as _of
 from .rugfilter import RugFilter
 from .heaters import rank_heaters
 from .early import early_mints
@@ -30,6 +31,9 @@ from .indicators import TickBook, momentum_gate, dip_gate, pullback_gate
 log = logging.getLogger("agent")
 
 TICK_S = 3
+OF_SKIP_S = 20            # orderflow said no: look again in 20s (flow changes fast)
+OF_EXIT_EVERY_S = 15      # orderflow exit check per held coin (one cached GT trades call)
+OF_EXIT_GRACE_S = 60      # no orderflow exit in the first minute (the entry's own bar)
 SLIPPAGE = 30.0           # fallback paper tolerance for agent fills; presets set "slippage" (buys) and "exit_slippage" (sells)
 PRICE_FRESH_S = 15        # skip tokens without a price at least this fresh
 SCAN_LOG_EVERY_S = 60
@@ -120,14 +124,29 @@ PRESETS["quality"] = {
     "be_arm_pct": 0, "verify_entry": False, "rug_filter": False, "exit_gross": True, "liq_drop_skip": False,
     "rug_autosell": False, "rug_ready": False, "no_socials_mode": "off", "lab_unknown_fails": True, **_SAFE,
 }
+PRESETS["orderflow"] = {
+    # 📊 Orderflow: the usual scan + safety filters pick candidates, then the footprint of real pool swaps (GeckoTerminal
+    # trades, 1m bars) has to show aggressive buying (last-bar delta >= +15% of volume, 2+ buy imbalances and more than
+    # sell imbalances) or buy absorption, with price not under the POC. Exits: aggressive selling imbalances, delta
+    # flipping negative for 2 bars, or a break 3% under POC support with negative delta, on top of SL -12% / TP +25% net
+    # and a 15m max hold. Thin tape (< 12 swaps in 3 bars) = skip; it never forces an exit.
+    "sources": ["new", "stretch", "momentum", "heaters"], "size": 0.1, "max_open": 3, "tp1": 25, "tp1_sell": 100,
+    "tp2": 25, "sl": 12, "trail": 0, "max_hold_min": 15, "min_score": 50, "cooldown_s": 10,
+    "mc_min": 8000, "mc_max": 500000, "liq_min": 8000, "min_holders": 30, "min_vol_m5": 2000, "min_txns_m5": 20,
+    "min_buy_ratio": 50, "chg_m5_min": -10, "chg_m5_max": 80, "min_age_s": 60, "max_age_min": 360, "confirm_s": 0,
+    "max_run_pct": 40, "max_drop_pct": 15, "max_top10": 40, "max_dev": 10, "max_snipers": 18, "max_insiders": 20,
+    "max_bundlers": 24, "require_socials": False, "watch_max": 8, "slippage": 10.0, "exit_slippage": 20.0,
+    "tp_again": False, "flat_exit": False, "scale_in": False,
+    "of_gate": True, "of_exit": True, **_SAFE,
+}
 # Position-management defaults per preset (Romz, Dec 9): scale-in only on Alert; sell-if-flat off on Calm; TP-again on all.
 PRESETS["calm"]["flat_exit"] = False
 PRESETS["alert"]["scale_in"] = True
 # no_socials_mode (coin has no X, no website, no Telegram): skip | cautious (half size, tighter stop, free ride at +25%) | off
-for _n, _m in (("calm", "skip"), ("balanced", "skip"), ("aggressive", "cautious"), ("alert", "cautious"), ("scalper", "off"), ("quality", "off")):
+for _n, _m in (("calm", "skip"), ("balanced", "skip"), ("aggressive", "cautious"), ("alert", "cautious"), ("scalper", "off"), ("quality", "off"), ("orderflow", "cautious")):
     PRESETS[_n]["no_socials_mode"] = _m
 PRESET_LABELS = {"calm": "Calm", "balanced": "Balanced", "aggressive": "Aggressive", "alert": "⚡ Alert", "scalper": "🧪 Scalper (lab)",
-                 "quality": "🧪 Quality (lab)"}
+                 "quality": "🧪 Quality (lab)", "orderflow": "📊 Orderflow"}
 CAUTIOUS_SIZE_X = float(os.environ.get("NOSOC_SIZE_X", 0.5))
 CAUTIOUS_SL_MAX = float(os.environ.get("NOSOC_SL_MAX", 10))
 CAUTIOUS_SL_FRAC = float(os.environ.get("NOSOC_SL_FRAC", 2 / 3))
@@ -135,7 +154,8 @@ CAUTIOUS_FREE_PCT = float(os.environ.get("NOSOC_FREE_PCT", 25))
 # Exit rules a position keeps from the moment it was opened (stored on agent_pos.snap): a preset switch never changes them.
 SNAP_KEYS = ("preset", "tp1", "tp1_sell", "tp2", "sl", "trail", "max_hold_min", "take_profit_usd", "tp_again", "tp_again_step_pct",
              "tp_again_sell_pct", "flat_exit", "flat_min", "flat_band_pct", "be_arm_pct", "be_floor_pct", "exit_gross", "rug_autosell",
-             "rug_ready", "free_ride_pct", "scale_in", "scale_in_gain_pct", "scale_in_max", "exit_slippage")
+             "rug_ready", "free_ride_pct", "scale_in", "scale_in_gain_pct", "scale_in_max", "exit_slippage",
+             "of_exit", "of_tf", "of_bars", "of_min_trades", "of_exit_sell_imb", "of_exit_delta_pct", "of_exit_flip_bars", "of_poc_break_pct")
 ALERT_SRCS = ("early", "heaters", "smart")
 ALERT_SCAN_S = 5           # how often the agent asks the alert tracker to look for new signals while Trade on alerts is on
 # Alert candidates skip the preset's entry-quality filters (age, holders, volume, buy ratio, score...): the alert already
@@ -169,9 +189,12 @@ COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "fr
           "exit_gross": False, "liq_drop_skip": True,
           # Lab-exact unknown handling (🧪 Quality (lab)): unknown age / liquidity / 5m buy data fail, like lab/traders.py.
           # max_buy_ratio: buy ratio cap (100 = off); the lab's "buy share too one-sided" cap.
-          "lab_unknown_fails": False, "max_buy_ratio": 100}
-INT_KEYS = {"pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
-NUM_KEYS = {"alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
+          "lab_unknown_fails": False, "max_buy_ratio": 100,
+          # 📊 Orderflow gate/exit (orderflow.py), off unless the preset turns them on: footprint of real pool swaps.
+          **_of.OF_DEFAULTS}
+INT_KEYS = {"of_bars", "of_min_trades", "of_min_buy_imb", "of_exit_sell_imb", "of_exit_flip_bars", "pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
+NUM_KEYS = {"of_bars": (1, 10), "of_min_trades": (1, 1000), "of_min_delta_pct": (0, 100), "of_min_buy_imb": (0, 50), "of_exit_sell_imb": (1, 50), "of_exit_delta_pct": (0, 100), "of_exit_flip_bars": (1, 5), "of_poc_break_pct": (0, 50),
+            "alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
             "ind_candle_s": (5, 300), "ind_ema_fast": (2, 50), "ind_ema_slow": (3, 100), "ind_rsi_len": (3, 50), "ind_rsi_max": (50, 100),
             "size": (0.001, 100), "max_open": (1, 50), "tp1": (1, 10000), "tp1_sell": (0, 100), "tp2": (1, 10000),
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
@@ -446,8 +469,11 @@ def sanitize(cfg: dict) -> dict:
             v = max(lo, min(hi, v))
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
-                   "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails"):
+                   "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
+                   "of_gate", "of_exit", "of_absorb"):
             out[k] = bool(v)
+        elif k == "of_tf":
+            out[k] = str(v) if str(v) in ("1", "5") else "1"
         elif k == "no_socials_mode":
             out[k] = v if v in ("off", "skip", "cautious") else "off"
         elif k == "ind_mode":
@@ -787,6 +813,8 @@ class AgentEngine:
                     store.db.execute(f"ALTER TABLE agent_src ADD COLUMN {col} {typ}")
             store.db.commit()
         self._alert_scan_ts = 0.0
+        self._of_last: dict[str, float] = {}
+        self.orderflow_fp = None     # set by main: async (mint, tf, bars) -> footprint of real swaps (CoinData.orderflow_fp)
         self._bal_log: dict[int, float] = {}
 
     # ---------------------------------------------------------- config
@@ -872,7 +900,9 @@ class AgentEngine:
             snap = self.snap_for(cfg)
             a["snap"] = json.dumps(snap)
             self._pos_update(uid, mint, {"snap": a["snap"]})
-        return {**cfg, **snap}
+        # a snapshot taken before the orderflow keys existed keeps orderflow exits off (a preset switch never adds them)
+        old = {k: v for k, v in _of.OF_DEFAULTS.items() if k in SNAP_KEYS and k not in snap}
+        return {**cfg, **old, **snap}
 
     def reset_cfg(self, uid: int) -> dict:
         cur, _ = self.cfg(uid)
@@ -905,7 +935,7 @@ class AgentEngine:
             self.store.db.execute("DELETE FROM agent_log WHERE user_id=? AND id NOT IN "
                                   "(SELECT id FROM agent_log WHERE user_id=? ORDER BY id DESC LIMIT 300)", (uid, uid))
             self.store.db.commit()
-        if self.notifier and kind in ("enter", "tp1", "tp2", "tpusd", "sl", "trail", "timeout", "stop", "rug", "rug_early", "free_ride", "fade", "stale"):
+        if self.notifier and kind in ("enter", "tp1", "tp2", "tpusd", "sl", "trail", "timeout", "stop", "rug", "rug_early", "free_ride", "fade", "stale", "of_exit"):
             try:
                 asyncio.get_running_loop().create_task(self.notifier(uid, f"🤖 Paper agent: {msg}"))
             except RuntimeError:
@@ -1552,6 +1582,31 @@ class AgentEngine:
         label = "2m" if secs == 120 else "10m"
         self.log(uid, "skip", f"Skipped {sym}: no fresh price (ignoring {label})")
 
+    async def _of_footprint(self, mint: str, cfg: dict) -> dict | None:
+        src = getattr(self, "orderflow_fp", None)
+        if not src:
+            return None
+        try:
+            return await src(mint, str(cfg.get("of_tf") or "1"), int(cfg.get("of_bars") or 3))
+        except Exception as e:  # noqa: BLE001
+            log.warning("orderflow %s: %s", mint, e)
+            return None
+
+    async def _of_entry(self, mint: str, cfg: dict) -> tuple[bool, str]:
+        """📊 Orderflow entry gate. No tape = skip (missing data is never a yes)."""
+        fp = await self._of_footprint(mint, cfg)
+        if not fp:
+            return False, "orderflow: no swap data yet"
+        return _of.entry_signal(fp, cfg, fp.get("price"))
+
+    async def _of_exit(self, mint: str, ecfg: dict, now: float) -> str | None:
+        last = self._of_last.get(mint, 0)
+        if now - last < OF_EXIT_EVERY_S:
+            return None
+        self._of_last[mint] = now
+        fp = await self._of_footprint(mint, ecfg)
+        return _of.exit_signal(fp, ecfg, fp.get("price")) if fp else None
+
     def _skip(self, uid, mint, sym, msg, secs=SKIP_COOLDOWN_S):
         self._skip_until[(uid, mint)] = time.time() + secs
         self.log(uid, "skip", f"Skipped {sym}: {msg} (ignoring {secs}s)")
@@ -1728,6 +1783,13 @@ class AgentEngine:
                     if px <= peak * (1 - ecfg["trail"] / 100):
                         await sell(100, "trail", f"Trailing stop ({ecfg['trail']:g}% off peak)")
                         continue
+                # 3b) 📊 orderflow exit (aggressive selling / delta flip / POC break), throttled per coin
+                if ecfg.get("of_exit") and now - (a.get("opened_at") or now) >= OF_EXIT_GRACE_S:
+                    why = await self._of_exit(m, ecfg, now)
+                    if why:
+                        self._pos_update(uid, m, upd)
+                        await sell(100, "of_exit", f"Orderflow exit ({why})", "orderflow")
+                        continue
                 # 4) flat / stale exit
                 if ecfg.get("flat_exit"):
                     fref, fsince = a.get("flat_ref"), a.get("flat_since")
@@ -1891,6 +1953,12 @@ class AgentEngine:
                 if why:
                     self._skip(uid, m, c["symbol"], f"rug filter ({why})", RUG_SKIP_COOLDOWN_S)
                     continue
+            if cfg.get("of_gate"):
+                ok, why = await self._of_entry(m, cfg)
+                if not ok:
+                    self._skip(uid, m, c["symbol"], why, OF_SKIP_S)
+                    continue
+                self.log(uid, "watch", f"{c['symbol']} orderflow OK: {why}")
             if cfg.get("ask_before"):
                 self.log(uid, "skip", f"{c['symbol']} passes (score {c['score']}), but 'Ask before each entry' is on")
                 self.store.agent_seen(uid, m)
