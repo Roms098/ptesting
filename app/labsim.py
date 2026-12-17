@@ -55,9 +55,31 @@ SPECS = {
         "buy_ratio_min": (0.62, 0.52, 0.78, 0.02), "min_tx_m5": (20, 8, 80, 4), "chg_m5_min": (8, 0, 30, 2),
         "tp_pct": (30, 25, 40, 2.5), "sl_pct": (15, 8, 22, 1.5), "max_hold_m": (10, 4, 20, 1),
     },
+    "copy": {
+        "copy_min_wallets": (1, 1, 3, 1), "copy_max_age_s": (180, 60, 600, 30), "copy_sell": (1, 0, 1, 1),
+        "mc_min": (5000, 2000, 30000, 1000), "mc_max": (150000, 40000, 500000, 20000), "liq_min": (4000, 2000, 15000, 1000),
+        "tp_pct": (35, 20, 80, 5), "sl_pct": (18, 8, 30, 2), "max_hold_m": (15, 5, 60, 5),
+    },
+    "heaters": {
+        "alert_max_age_s": (300, 60, 1200, 60), "vol_m5_min": (3000, 500, 15000, 500),
+        "buys_m5_min": (15, 5, 80, 5), "buy_ratio_min": (0.58, 0.50, 0.78, 0.02),
+        "rise_min_pct": (2.0, 0.0, 15.0, 1.0), "mc_min": (8000, 4000, 30000, 1000),
+        "mc_max": (120000, 40000, 350000, 20000), "max_alert_mult": (1.6, 1.1, 3.0, 0.1),
+        "tp_pct": (35, 20, 80, 5), "sl_pct": (18, 8, 30, 2), "max_hold_m": (20, 5, 90, 5),
+    },
+    "early": {
+        "alert_max_age_s": (240, 60, 900, 60), "vol_m5_min": (1500, 300, 10000, 300),
+        "buys_m5_min": (10, 4, 60, 4), "buy_ratio_min": (0.58, 0.50, 0.78, 0.02),
+        "rise_min_pct": (1.0, 0.0, 12.0, 1.0), "mc_min": (4000, 2000, 20000, 1000),
+        "mc_max": (60000, 20000, 200000, 10000), "max_alert_mult": (1.5, 1.1, 3.0, 0.1),
+        "tp_pct": (40, 20, 100, 5), "sl_pct": (20, 10, 35, 2), "max_hold_m": (15, 5, 60, 5),
+    },
 }
-LABELS = {"quality": "Quality", "momentum": "Alert momentum", "scalper": "Scalper"}
-ORDER = ("quality", "momentum", "scalper")
+LABELS = {
+    "quality": "Quality", "momentum": "Alert momentum", "scalper": "Scalper",
+    "copy": "Copy Trade", "heaters": "Heaters", "early": "Early",
+}
+ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early")
 
 
 def default_params(trader: str) -> dict:
@@ -268,19 +290,22 @@ def _f(v):
         return None
 
 
-def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list | None = None) -> dict | None:
-    """Normalize a desk token dict (+ optional alerts-feed row) into the fields the traders use."""
+def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list | None = None,
+                   smart_buys: list[dict] | None = None, smart_sells: list[dict] | None = None) -> dict | None:
+    """Normalize a desk token dict (+ optional alerts-feed row & smart-wallet trades) into the fields the traders use."""
     price, mc = _f(tok.get("price_usd")), _f(tok.get("mc_usd"))
     if not tok.get("mint") or not price or price <= 0 or not mc or mc <= 0 or tok.get("source") == "sample":
         return None
     b, s = _f(tok.get("buys_m5")), _f(tok.get("sells_m5"))
     tx = (b or 0) + (s or 0)
     created = _f(tok.get("created_ms"))
-    kinds, a_age, a_mult, rug, dropped = [], None, None, False, False
+    kinds, alert_ages, a_age, a_mult, rug, dropped = [], {}, None, None, False, False
     if alert:
         for k, ts in (("early", alert.get("early_ts")), (alert.get("reg_src"), alert.get("reg_ts"))):
-            if k and ts and k not in kinds:
-                kinds.append(k)
+            if k and ts:
+                if k not in kinds:
+                    kinds.append(k)
+                alert_ages[k] = max(0.0, now - float(ts))
         last = max([x for x in (alert.get("early_ts"), alert.get("reg_ts"), alert.get("first_ts")) if x] or [0])
         a_age = (now - last) if last else None
         if alert.get("alert_mc"):
@@ -291,6 +316,36 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         if "smart" not in kinds:
             kinds.append("smart")
         a_age = a_age if a_age is not None else 0
+    raw_buys = smart_buys if smart_buys is not None else tok.get("smart_buys")
+    norm_buys = []
+    if raw_buys:
+        for item in raw_buys:
+            ts = _f(item.get("ts"))
+            if ts is None:
+                continue
+            norm_buys.append({
+                "wallet": item.get("wallet") or "",
+                "label": item.get("label") or "",
+                "ts": ts,
+                "age_s": max(0.0, now - ts),
+            })
+    raw_sells = smart_sells if smart_sells is not None else tok.get("smart_sells")
+    norm_sells = []
+    if raw_sells:
+        for item in raw_sells:
+            ts = _f(item.get("ts"))
+            if ts is None:
+                continue
+            norm_sells.append({"wallet": item.get("wallet") or "", "label": item.get("label") or "", "ts": ts})
+    if norm_buys:
+        copy_wallets = list(dict.fromkeys([x["wallet"] or x["label"] for x in norm_buys if x["wallet"] or x["label"]]))
+        copy_n = len(copy_wallets)
+        copy_age_s = min(x["age_s"] for x in norm_buys)
+    else:
+        copy_wallets = list(tok.get("smart_wallets") or [])
+        copy_n = int(_f(tok.get("smart_n")) or 0)
+        slast = _f(tok.get("smart_last_ts"))
+        copy_age_s = max(0.0, now - slast) if slast is not None else None
     heat = tok.get("heat") or {}
     out = {
         "mint": tok["mint"], "symbol": tok.get("symbol") or "?", "price": price, "mc": mc, "liq": _f(tok.get("liq_usd")),
@@ -299,8 +354,10 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         "buys_m5": b, "sells_m5": s, "tx_m5": tx or _f(tok.get("tx_m5")),
         "buy_ratio": (b / tx) if tx and b is not None else None, "chg_m5": _f(tok.get("chg_m5")),
         "heat": _f(heat.get("score")) if isinstance(heat, dict) else None,
-        "alert_kinds": kinds, "alert_age_s": a_age, "alert_mult": a_mult, "rug": rug, "dropped": dropped,
+        "alert_kinds": kinds, "alert_ages": alert_ages, "alert_age_s": a_age, "alert_mult": a_mult, "rug": rug, "dropped": dropped,
         "tags": tags or [], "suspect": bool(tok.get("suspect")),
+        "smart_buys": norm_buys, "smart_sells": norm_sells,
+        "copy_wallets": copy_wallets, "copy_n": copy_n, "copy_age_s": copy_age_s,
     }
     if not quote_plausible(out):          # suspect or price/market-cap unit mismatch: not usable by the lab
         return None
@@ -369,12 +426,73 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
         if r60 is not None and r60 < 0:
             return False, "turning down"
         return True, ""
+    if trader == "copy":
+        buys = c.get("smart_buys") or []
+        if buys:
+            fresh = {x.get("wallet") or x.get("label") for x in buys
+                     if x.get("age_s") is not None and x["age_s"] <= p["copy_max_age_s"] and (x.get("wallet") or x.get("label"))}
+            n_w = len(fresh)
+        else:
+            n_w = int(c.get("copy_n") or 0)
+            age_s = c.get("copy_age_s")
+            if age_s is None or age_s > p["copy_max_age_s"]:
+                n_w = 0
+        if n_w < p["copy_min_wallets"]:
+            return False, "no fresh copy buy"
+        if not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
+            return False, "mc"
+        if c["liq"] is None or c["liq"] < p["liq_min"]:
+            return False, "liq"
+        return True, ""
+    if trader == "heaters":
+        has_alert = any(k in ("heaters", "heater") for k in c["alert_kinds"])
+        has_tag = "heaters" in c["tags"]
+        if not has_alert and not has_tag:
+            return False, "no heaters signal"
+        if has_alert:
+            ages = c.get("alert_ages") or {}
+            a_age = ages.get("heaters", ages.get("heater", c["alert_age_s"]))
+            if a_age is None or a_age > p["alert_max_age_s"]:
+                if not has_tag:
+                    return False, "stale heaters alert"
+        if not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
+            return False, "mc"
+        if c["alert_mult"] is not None and c["alert_mult"] > p["max_alert_mult"]:
+            return False, "chasing"
+        if (c["vol_m5"] or 0) < p["vol_m5_min"] or (c["buys_m5"] or 0) < p["buys_m5_min"]:
+            return False, "traction"
+        if br is None or br < p["buy_ratio_min"]:
+            return False, "buy ratio"
+        rise = c.get("ret60")
+        if (rise if rise is not None else (c["chg_m5"] or 0)) < p["rise_min_pct"]:
+            return False, "not rising"
+        return True, ""
+    if trader == "early":
+        if "early" not in c["alert_kinds"]:
+            return False, "no early alert"
+        a_age = (c.get("alert_ages") or {}).get("early", c["alert_age_s"])
+        if a_age is None or a_age > p["alert_max_age_s"]:
+            return False, "stale early alert"
+        if not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
+            return False, "mc"
+        if c["alert_mult"] is not None and c["alert_mult"] > p["max_alert_mult"]:
+            return False, "chasing"
+        if (c["vol_m5"] or 0) < p["vol_m5_min"] or (c["buys_m5"] or 0) < p["buys_m5_min"]:
+            return False, "traction"
+        if br is None or br < p["buy_ratio_min"]:
+            return False, "buy ratio"
+        rise = c.get("ret60")
+        if (rise if rise is not None else (c["chg_m5"] or 0)) < p["rise_min_pct"]:
+            return False, "not rising"
+        return True, ""
     return False, "?"
 
 
 def entry_score(trader: str, c: dict) -> float:
     if trader == "scalper":
         return c["chg_m5"] or 0
+    if trader == "copy":
+        return (c.get("copy_n") or 0) * 100000.0 - (c.get("copy_age_s") or 0.0)
     return (c["vol_m5"] or 0)
 
 
@@ -412,7 +530,22 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
             return [(1.0, "flat")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
-    elif trader == "scalper":
+    elif trader == "copy":
+        if gain <= -p["sl_pct"]:
+            return [(1.0, "sl")]
+        if gain >= p["tp_pct"]:
+            return [(1.0, "tp")]
+        if p.get("copy_sell", 1):
+            sells = c.get("smart_sells") or []
+            copied = set(st.get("copy_wallets") or [])
+            for s in sells:
+                ts = _f(s.get("ts"))
+                if ts is not None and ts > pos["entry_ts"]:
+                    if not copied or s.get("wallet") in copied or s.get("label") in copied:
+                        return [(1.0, "copy-sell")]
+        if held_m >= p["max_hold_m"]:
+            return [(1.0, "time")]
+    elif trader in ("scalper", "heaters", "early"):
         if gain <= -p["sl_pct"]:
             return [(1.0, "sl")]
         if gain >= p["tp_pct"]:
@@ -681,9 +814,24 @@ class Engine:
                 "known_holders": c["holders"] is not None, "buy_ratio": c["buy_ratio"] and round(c["buy_ratio"], 3),
                 "vol_m5": c["vol_m5"], "chg_m5": c["chg_m5"], "alerts": c["alert_kinds"],
                 "age_m": c["age_s"] and round(c["age_s"] / 60, 1), "tags": c["tags"]}
+        st = {"peak": mark, "meta": meta, "tokens0": tokens, "role": v.role}
+        if v.trader == "copy":
+            buys = c.get("smart_buys") or []
+            if buys:
+                max_age = v.params.get("copy_max_age_s", 180)
+                cw = []
+                for x in buys:
+                    if x.get("age_s") is not None and x["age_s"] <= max_age:
+                        if x.get("wallet"):
+                            cw.append(x["wallet"])
+                        if x.get("label"):
+                            cw.append(x["label"])
+                st["copy_wallets"] = list(dict.fromkeys(cw))
+            else:
+                st["copy_wallets"] = list(c.get("copy_wallets") or [])
         pos = {"pid": v.pid, "mint": c["mint"], "symbol": c["symbol"], "entry_ts": now, "entry_mark": mark,
                "entry_mc": c["mc"], "tokens": tokens, "tokens0": tokens, "cost": SIZE_SOL, "realized": 0.0,
-               "state": {"peak": mark, "meta": meta, "tokens0": tokens, "role": v.role}, "last_seen": now, "last_price": mark, "last_mc": c["mc"], "role": v.role}
+               "state": st, "last_seen": now, "last_price": mark, "last_mc": c["mc"], "role": v.role}
         pos["id"] = self.store.x("INSERT INTO positions(pid,mint,symbol,entry_ts,entry_mark,entry_mc,tokens,cost,realized,state,last_seen,last_price,last_mc)"
                                  " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", v.pid, c["mint"], c["symbol"], now, mark, c["mc"],
                                  tokens, SIZE_SOL, 0.0, json.dumps(pos["state"]), now, mark, c["mc"])
@@ -715,14 +863,14 @@ class Engine:
         if len(w) < BAD_STREAK_N:
             return False
         ws = stats(w)
-        if ws["win_rate"] >= BAD_STREAK_WR:
+        if ws["win_rate"] > BAD_STREAK_WR:
             return False
-        tag = f"reset: {BAD_STREAK_N} trades {ws['win_rate']:g}% WR"
+        tag = f"reset: {BAD_STREAK_N} trades {ws['win_rate']:g}% WR (<= {BAD_STREAK_WR:g}% WR)"
         ch = self.challenger(trader)
         if ch and ch.n_closed >= 3:
             cw = self._window(ch.pid)
             cs = stats(cw)
-            if (cs["win_rate"] or 0) > ws["win_rate"] and cs["pnl_sol"] >= ws["pnl_sol"]:
+            if (cs["win_rate"] or 0) > BAD_STREAK_WR and (cs["win_rate"] or 0) > ws["win_rate"] and cs["pnl_sol"] >= ws["pnl_sol"]:
                 self._promote(trader, champ, ch, now, ws, cs, note=tag)
                 self.store.event(now, trader, ch.pid, f"{tag} -> promoted challenger #{ch.pid} (WR {cs['win_rate']}%, pnl {cs['pnl_sol']})")
                 self.log(f"[{trader}] {tag} -> promoted challenger #{ch.pid}")
@@ -758,8 +906,12 @@ class Engine:
         if ch:
             n = ch.n_closed
             if n >= PROMOTE_MIN_TRADES:
+                hs = stats(self.store.q("SELECT pnl,hold_s,exit_ts FROM trades WHERE pid=?", ch.pid))
+                if (hs["win_rate"] or 0.0) <= BAD_STREAK_WR:
+                    self._reject(ch, now, f"auto-removed: {n} trades {hs['win_rate']}% WR (<= {BAD_STREAK_WR:g}% WR)")
+                    return
                 ct = [t for t in self.store.q("SELECT pnl,hold_s,exit_ts FROM trades WHERE pid=? AND exit_ts>=?", champ.pid, ch.created_ts)]
-                cs, hs = stats(ct), stats(self.store.q("SELECT pnl,hold_s,exit_ts FROM trades WHERE pid=?", ch.pid))
+                cs = stats(ct)
                 cwr = cs["win_rate"] or 0.0
                 if hs["win_rate"] > cwr and hs["pnl_sol"] >= cs["pnl_sol"]:
                     self._promote(trader, champ, ch, now, cs, hs)
@@ -795,7 +947,7 @@ class Engine:
 
 # ---------------------------------------------------------------- bad streak reset
 BAD_STREAK_N = 10
-BAD_STREAK_WR = 30.0     # last 10 closed trades with WR under this -> reset champion
+BAD_STREAK_WR = 40.0     # >= 10 closed trades with WR <= 40% -> auto-remove challenger / reset champion
 BEST_MIN_TRADES = 5      # a param set needs this many trades to count as "best performing"
 # +1: higher value = stricter entry filter, -1: lower = stricter, 0: exit setting (no strictness)
 STRICT_DIR = {
@@ -807,6 +959,12 @@ STRICT_DIR = {
                  "flat_exit_m": 0, "max_hold_m": 0},
     "scalper": {"age_min_m": 1, "age_max_m": -1, "mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1,
                 "buy_ratio_min": 1, "min_tx_m5": 1, "chg_m5_min": 1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
+    "copy": {"copy_min_wallets": 1, "copy_max_age_s": -1, "copy_sell": 0, "mc_min": 1, "mc_max": -1,
+             "liq_min": 1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
+    "heaters": {"alert_max_age_s": -1, "vol_m5_min": 1, "buys_m5_min": 1, "buy_ratio_min": 1, "rise_min_pct": 1,
+                "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
+    "early": {"alert_max_age_s": -1, "vol_m5_min": 1, "buys_m5_min": 1, "buy_ratio_min": 1, "rise_min_pct": 1,
+              "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
 }
 
 

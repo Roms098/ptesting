@@ -95,9 +95,13 @@ def test_view_reports_champion_stats_open_and_closed_per_trader():
     seed = sqlite3.connect(f"file:{lablive.SEED}?mode=ro", uri=True)
     champ = dict(seed.execute("SELECT trader, pid FROM param_sets WHERE role='champion'").fetchall())
     for t in v["traders"]:
-        assert t["champion_pid"] == champ[t["trader"]]
-        n = seed.execute("SELECT COUNT(*) FROM trades WHERE pid=?", (t["champion_pid"],)).fetchone()[0]
-        assert t["stats"]["trades"] == n
+        if t["trader"] in champ:
+            assert t["champion_pid"] == champ[t["trader"]]
+            n = seed.execute("SELECT COUNT(*) FROM trades WHERE pid=?", (t["champion_pid"],)).fetchone()[0]
+            assert t["stats"]["trades"] == n
+        else:
+            assert t["champion_pid"] is not None
+            assert t["stats"]["trades"] == 0
         for o in t["open"]:
             assert {"mint", "symbol", "entry_mc", "move_pct", "role", "pid"} <= set(o)
         for c in t["recent"]:
@@ -164,7 +168,7 @@ def test_api_lab_is_read_only_and_does_not_change_agent(monkeypatch):
         r = c.get("/api/lab")
         assert r.status_code == 200
         d = r.json()
-        assert d["paper_only"] is True and len(d["traders"]) == 3
+        assert d["paper_only"] is True and len(d["traders"]) == len(labsim.ORDER)
         assert c.post("/api/lab").status_code == 405
         after = c.get("/api/agent").json()
         bk = before.get("config") or before.get("cfg")

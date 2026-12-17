@@ -40,7 +40,8 @@
     if (s < 5400) return Math.round(s / 60) + "m";
     return (s / 3600).toFixed(1) + "h";
   }
-  var REASON = { tp: "take profit", sl: "stop loss", time: "max hold", trail: "trailing stop", stale: "no price (stale)", rug: "rug", drop: "dropped", retired: "variant retired" };
+  var ICON = { quality: "🧪", momentum: "📈", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎" };
+  var REASON = { tp: "take profit", sl: "stop loss", time: "max hold", trail: "trailing stop", "copy-sell": "copy sell", stale: "no price (stale)", rug: "rug", drop: "dropped", retired: "variant retired" };
   function reason(r) { return REASON[r] || String(r || "—").replace(/_/g, " "); }
 
   function coin(mint, sym) {
@@ -50,9 +51,11 @@
   function traderCard(t) {
     var st = t.stats || {}, all = t.stats_all_variants || {};
     var view = sub[t.trader] || "open";
-    var h = '<section class="lab-card"><header class="lab-head"><h2>🧪 ' + esc(t.label) + "</h2>" +
-      '<span class="lab-champ">champion <b>#' + esc(t.champion_pid == null ? "—" : t.champion_pid) + "</b>" +
-      (t.challenger_pid ? ' · challenger #' + esc(t.challenger_pid) : " · no challenger") + "</span></header>";
+    var ico = ICON[t.trader] || "🧪";
+    var h = '<section class="lab-card"><header class="lab-head"><h2>' + ico + " " + esc(t.label) + "</h2>" +
+      '<div class="lab-head-right"><span class="lab-champ">champion <b>#' + esc(t.champion_pid == null ? "—" : t.champion_pid) + "</b>" +
+      (t.challenger_pid ? ' · challenger #' + esc(t.challenger_pid) : " · no challenger") + "</span>" +
+      '<button type="button" class="lab-apply" data-labapply="' + esc(t.trader) + '">Copy to Agent</button></div></header>';
     h += '<div class="lab-stats">' +
       '<div><span>Win rate</span><b>' + (st.win_rate == null ? "—" : st.win_rate.toFixed(0) + "%") + "</b></div>" +
       '<div><span>PnL</span><b class="' + cls(st.pnl_sol) + '">' + sol(st.pnl_sol, true) + "</b></div>" +
@@ -93,8 +96,8 @@
     var root = document.getElementById("labRoot");
     if (!root) return;
     var h = '<div class="lab-top"><h1>🧪 Lab</h1><span class="lab-pill">paper only</span></div>' +
-      '<p class="muted lab-intro">Quality, Alert momentum and Scalper traders with their champion and challenger settings, ' +
-      "1 SOL each · 0.1 SOL per entry · 1% fee + 3% slippage per side. Separate from your agent.</p>";
+      '<p class="muted lab-intro">Quality, Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (≤40% WR auto-removed after 10 trades). ' +
+      "1 SOL each · 0.1 SOL per entry · 1% fee + 3% slippage. Tap Copy to Agent to apply any champion to your paper agent.</p>";
     if (!data && err) { root.innerHTML = h + '<p class="muted">Lab unavailable: ' + esc(err) + "</p>"; return; }
     if (!data) { root.innerHTML = h + '<p class="muted">Loading…</p>'; return; }
     if (data.enabled === false) { root.innerHTML = h + '<p class="muted">The lab is turned off on this desk (LAB_IN_DESK=0).</p>'; return; }
@@ -118,6 +121,28 @@
   window.addEventListener("hashchange", function () { if (onLab()) { render(); load(); startTimer(); } });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && onLab()) load(); });
   document.addEventListener("click", function (e) {
+    var ab = e.target.closest && e.target.closest("[data-labapply]");
+    if (ab) {
+      var tr = ab.dataset.labapply;
+      var api = DD().api;
+      if (!api || !tr || ab.disabled) return;
+      ab.disabled = true;
+      ab.textContent = "Copying…";
+      api("/api/lab/apply", { method: "POST", body: JSON.stringify({ trader: tr }) })
+        .then(function (r) {
+          ab.textContent = "Copied ✓";
+          ab.classList.add("ok");
+          if (DD().toast) DD().toast("Copied " + (r.label || tr) + " #" + r.pid + " to Paper Agent");
+          setTimeout(function () { ab.disabled = false; ab.textContent = "Copy to Agent"; ab.classList.remove("ok"); }, 2500);
+        })
+        .catch(function (ex) {
+          ab.disabled = false;
+          ab.textContent = "Failed";
+          if (DD().toast) DD().toast("Copy failed: " + (ex.message || "error"));
+          setTimeout(function () { ab.textContent = "Copy to Agent"; }, 2500);
+        });
+      return;
+    }
     var b = e.target.closest && e.target.closest("[data-labsub]");
     if (!b) return;
     var p = b.dataset.labsub.split(":");

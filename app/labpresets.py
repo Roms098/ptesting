@@ -101,3 +101,64 @@ def load(path: str | None = None) -> dict:
         return _cache["data"] or {}
     _cache.update(mtime=(path, mt), data=data)
     return data
+
+
+def map_lab_trader(trader: str, p: dict) -> dict:
+    """Map ANY Lab trader's champion params -> a complete PAPER agent config dict.
+    Uses a non-LAB_PRESETS preset name ('balanced', 'copy', or 'alert') so agent.cfg() never
+    auto-resets the copied settings back to app/lab_presets.json."""
+    num = lambda k: float(p[k]) if p.get(k) is not None else None  # noqa: E731
+    if trader in ("scalper", "quality"):
+        out = map_params(trader, p)
+        out.update(preset="balanced", copy_mode=False, copy_sell=False, smart_only=False,
+                   alert_mode=False, of_gate=False, of_exit=False)
+        return out
+    out = {**PURE_LAB, "copy_mode": False, "copy_sell": False, "smart_only": False,
+           "of_gate": False, "of_exit": False}
+    if trader == "copy":
+        tp = num("tp_pct") if num("tp_pct") is not None else 35.0
+        out.update(
+            preset="copy", sources=["smart"], smart_only=True, copy_mode=True,
+            copy_sell=bool(p.get("copy_sell", 1)),
+            copy_min_wallets=int(round(num("copy_min_wallets") or 1)),
+            copy_max_age_s=int(round(num("copy_max_age_s") or 180)),
+            alert_mode=False, max_open=3, min_age_s=0, max_age_min=0,
+            min_txns_m5=0, min_buy_ratio=0, chg_m5_min=-100, require_more_buys=False,
+            mc_min=num("mc_min") if num("mc_min") is not None else 5000.0,
+            mc_max=num("mc_max") if num("mc_max") is not None else 150000.0,
+            liq_min=num("liq_min") if num("liq_min") is not None else 4000.0,
+            tp1=tp, tp2=tp, tp1_sell=100,
+            sl=num("sl_pct") if num("sl_pct") is not None else 18.0,
+            max_hold_min=int(round(num("max_hold_m") or 15)),
+        )
+        return out
+    # alert-driven traders: heaters, early, momentum
+    if trader == "heaters":
+        alert_srcs, srcs = ["heaters"], ["heaters"]
+    elif trader == "early":
+        alert_srcs, srcs = ["early"], ["early"]
+    else:
+        alert_srcs, srcs = ["early", "heaters", "smart"], ["heaters", "smart"]
+    out.update(
+        preset="alert", alert_mode=True, alert_sources=alert_srcs, sources=srcs, max_open=4,
+        alert_window_s=int(round(num("alert_max_age_s") or 300)),
+        min_vol_m5=num("vol_m5_min") if num("vol_m5_min") is not None else 0.0,
+        min_txns_m5=int(round(num("buys_m5_min") or 0)),
+        min_buy_ratio=_pct(num("buy_ratio_min")) if num("buy_ratio_min") is not None else 55.0,
+        chg_m5_min=num("rise_min_pct") if num("rise_min_pct") is not None else 0.0,
+        mc_min=num("mc_min") if num("mc_min") is not None else 4000.0,
+        mc_max=num("mc_max") if num("mc_max") is not None else 150000.0,
+        sl=num("sl_pct") if num("sl_pct") is not None else 18.0,
+        max_hold_min=int(round(num("max_hold_m") or 20)),
+    )
+    if trader == "momentum":
+        act = num("trail_activate") if num("trail_activate") is not None else 20.0
+        out.update(
+            trail=num("trail_pct") if num("trail_pct") is not None else 20.0,
+            tp1=max(50.0, act * 2.0), tp1_sell=50, tp2=max(100.0, act * 4.0),
+            flat_exit=True, flat_min=int(round(num("flat_exit_m") or 20)),
+        )
+    else:
+        tp = num("tp_pct") if num("tp_pct") is not None else 35.0
+        out.update(tp1=tp, tp2=tp, tp1_sell=100, trail=0)
+    return out
