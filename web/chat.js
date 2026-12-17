@@ -25,6 +25,7 @@
     shield: '<path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 3 5 6.5v5c0 4.2 2.8 7.2 7 8.5 4.2-1.3 7-4.3 7-8.5v-5z"/>',
     bolt: '<path fill="currentColor" d="M13 2 4 13h7l-1 9 9-11h-7z"/>',
     search: '<circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    grok: '<path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="M16.4 5.6A7.6 7.6 0 0 0 5.4 16.2"/><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="M18.7 8.9a7.6 7.6 0 0 1-9.6 10"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M19.6 4.4 4.4 19.6"/>',
     globe: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 12h16M12 4c2.8 3 2.8 13 0 16M12 4C9.2 7 9.2 17 12 20" fill="none" stroke="currentColor" stroke-width="1.8"/>'
   };
   function ICONS(p) {
@@ -114,6 +115,23 @@
     if (logEl) logEl.addEventListener("click", function (e) {
       var b = e.target.closest && e.target.closest("[data-apply]"); if (b && !b.disabled) applySugg(b);
     });
+    var form = $("chatForm");
+    if (form && !$("grokHints")) {
+      var h = document.createElement("div");
+      h.id = "grokHints"; h.className = "grok-hints";
+      h.innerHTML = '<span class="grok-hint-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14">' + ICON.grok + "</svg></span>" +
+        ["grok status", "pause grok", "stop grok", "resume grok", "grok check x ", "grok exit all"].map(function (c) {
+          return '<button type="button" data-grokcmd="' + esc(c) + '">' + esc(c.trim()) + "</button>";
+        }).join("");
+      form.parentNode.insertBefore(h, form);
+      h.addEventListener("click", function (e) {
+        var b = e.target.closest && e.target.closest("[data-grokcmd]"); if (!b) return;
+        var inp = $("chatText"); if (!inp) return;
+        var c = b.dataset.grokcmd;
+        if (/ $/.test(c)) { inp.value = c; inp.focus(); return; }   // needs a coin: let the owner finish typing
+        inp.value = c; send(null, false);
+      });
+    }
     var box = $("chatBanter");
     if (box) box.addEventListener("change", function () {
       DD().api("/api/chat/banter", { method: "POST", body: JSON.stringify({ banter: box.checked }) })

@@ -823,6 +823,7 @@ class AgentEngine:
         self._gate_why: dict[tuple, str] = {}
         self.rugs = RugFilter()
         self.gemini = gemini_gate()
+        self.grok = None              # GrokCore (grok_core.py), set by main; bypassed unless the owner has Grok running
         self._task: asyncio.Task | None = None
         with store.lock:
             store.db.executescript("""
@@ -2059,6 +2060,14 @@ class AgentEngine:
                     continue
                 if ai and ai.get("decision") == "BUY":
                     self.log(uid, "enter", f"AI BUY {c['symbol']} ({ai.get('confidence') or 0}): {ai.get('reason') or 'ok'}")
+            gk = self.grok
+            if gk is not None:   # Grok Core entry gate: None (paused/stopped/no key/no answer) = desk rules decide
+                gd = await gk.entry_decision(uid, self._ai_payload(c, tok or {}, cfg))
+                if gd and gd.get("decision") == "SKIP":
+                    self._skip(uid, m, c["symbol"], f"Grok SKIP: {gd.get('reason') or 'no reason'}", VERIFY_SKIP_S)
+                    continue
+                if gd and gd.get("decision") == "BUY":
+                    self.log(uid, "enter", f"Grok BUY {c['symbol']}: {gd.get('reason') or 'ok'}")
             self.store.agent_seen(uid, m)
             self._watch.pop((uid, m), None)
             try:
@@ -2106,6 +2115,39 @@ class AgentEngine:
                 except Exception:  # noqa: BLE001
                     log.exception("alert record")
             return  # one entry per tick
+
+    async def grok_buy(self, uid: int, mint: str, why: str = "Grok Core") -> dict:
+        """Paper buy asked for through Grok Core (owner chat command). Same sizing, slippage and exit snapshot as an
+        agent entry, so the normal SL/TP/trail manage it. Raises TradeError when it can't buy. PAPER only."""
+        cfg, _ = self.cfg(uid)
+        if self.store.position(uid, mint):
+            raise TradeError("already holding this coin")
+        if len(self._apos(uid)) >= int(cfg.get("max_open") or 1):
+            raise TradeError(f"max open positions ({cfg.get('max_open')}) reached")
+        if mint in self.rugged_mints():
+            raise TradeError("coin is flagged as rugged")
+        tok = await self.feed.quote(mint, max_age=10)
+        if not tok or not tok.get("price_sol"):
+            raise TradeError("no fresh price for this coin")
+        tok = dict(tok)
+        tok.setdefault("mint", mint)
+        r = self.store.buy(uid, tok, float(cfg["size"]), float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd,
+                           source="agent", reason="grok")
+        entry_usd = r["fill_price_usd"]
+        now = time.time()
+        with self.store.lock:
+            self.store.db.execute("INSERT OR REPLACE INTO agent_pos(user_id, mint, entry_usd, peak_usd, tp1_done, opened_at, "
+                                  "adds, last_fill_usd, ladder_ref_usd, tp_steps, last_tp_px, stop_floor_usd, flat_ref, flat_since) "
+                                  "VALUES(?,?,?,?,0,?,0,?,?,0,NULL,NULL,NULL,NULL)",
+                                  (uid, mint, entry_usd, entry_usd, now, entry_usd, entry_usd))
+            self.store.db.execute("UPDATE agent_pos SET snap=? WHERE user_id=? AND mint=?",
+                                  (json.dumps(self.snap_for(cfg)), uid, mint))
+            self.store.db.execute("INSERT OR REPLACE INTO agent_src(user_id, mint, src, opened_at, alert_src, alert_mc, alert_ts) "
+                                  "VALUES(?,?,?,?,NULL,NULL,NULL)", (uid, mint, "grok", now))
+            self.store.db.commit()
+        self.store.agent_seen(uid, mint)
+        self.log(uid, "enter", f"Grok bought {r.get('symbol') or '?'} with {r['sol']:.4f} SOL ({why})")
+        return r
 
     async def _scale_in(self, uid: int, cfg: dict, positions: list, now: float) -> None:
         """Add on strength (paper): a held coin that keeps making new highs, with healthy buys and volume, gets one more

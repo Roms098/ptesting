@@ -45,6 +45,7 @@ def webapp_url() -> str:
 from .agent import (AgentEngine, compute_signals, whale_mints, volume_breakout_mints,  # noqa: E402
                     liquidity_inflow_mints, social_mints)
 from .chat import DeskChat, PERSONAS  # noqa: E402
+from .grok_core import GrokCore  # noqa: E402
 from . import real as realmod  # noqa: E402
 from . import markets as marketsmod  # noqa: E402
 from .smart import SmartTracker  # noqa: E402
@@ -69,6 +70,9 @@ from . import socials as _socials, rugrisk as _rugrisk  # noqa: E402
 _socials.BOOK = _socials.SocialBook(store)
 rugrisk_svc = RugRisk(store, feed, engine.rugs, engine, chat)
 engine.chat = chat
+grok = GrokCore(store, engine, chat, feed)   # Grok Core: owner-controlled AI core trader (PAPER only)
+engine.grok = grok
+chat.grok = grok
 from .leaders import Leaders  # noqa: E402
 leaders = Leaders(store, feed, smart, alerts, coin)
 smart.leaders = leaders
@@ -91,6 +95,7 @@ async def lifespan(app: FastAPI):
     feed.start()
     engine.start()
     chat.start()
+    grok.start()
     rugrisk_svc.start()
     smart.start()
     tasks = []
@@ -130,6 +135,7 @@ async def lifespan(app: FastAPI):
     await lab_live.stop()
     await engine.stop()
     await chat.stop()
+    await grok.stop()
     await rugrisk_svc.stop()
     await smart.stop()
     await leaders.stop()
@@ -522,6 +528,49 @@ async def agent_stop(cu=Depends(current_user)):
 @app.post("/api/agent/reset")
 async def agent_reset(cu=Depends(current_user)):
     return {"cfg": engine.reset_cfg(cu["id"])}
+
+
+@app.get("/api/grok")
+async def grok_get(cu=Depends(current_user)):
+    """Grok Core status (never includes the API key)."""
+    store.user(cu["id"])
+    return grok.status(cu["id"])
+
+
+@app.post("/api/grok")
+async def grok_set(body: dict, cu=Depends(current_user)):
+    """Owner control: state running|paused|stopped and the entry_gate / exit_gate / auto_tune / x_search toggles."""
+    body = body or {}
+    uid = cu["id"]
+    store.user(uid)
+    if "state" in body:
+        st = str(body["state"])
+        if st not in ("running", "paused", "stopped"):
+            raise HTTPException(400, "state must be running, paused or stopped")
+        if st != grok.get(uid)["state"]:
+            grok.set_state(uid, st)
+            chat.post(uid, "grok", {"running": "Grok Core running.", "paused": "Grok Core paused. The paper desk keeps running normally.",
+                                    "stopped": "Grok Core stopped. The paper desk keeps running normally on its current settings."}[st])
+    patch = {k: bool(body[k]) for k in ("entry_gate", "exit_gate", "auto_tune", "x_search") if k in body}
+    if "tune_interval_s" in body:
+        try:
+            patch["tune_interval_s"] = float(body["tune_interval_s"])
+        except (TypeError, ValueError):
+            raise HTTPException(400, "tune_interval_s must be a number")
+    if patch:
+        grok.update(uid, **patch)
+    return grok.status(uid)
+
+
+@app.post("/api/grok/tune")
+async def grok_tune(cu=Depends(current_user)):
+    """One Grok review/tune right now (only while Grok is running and XAI_API_KEY is set)."""
+    uid = cu["id"]
+    st = grok.status(uid)
+    if st["state"] != "running" or not st["has_key"]:
+        raise HTTPException(409, "Grok Core must be running with XAI_API_KEY set")
+    res = await grok.tune(uid, manual=True)
+    return {**res, "status": grok.status(uid)}
 
 
 @app.get("/api/chat")
