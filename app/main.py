@@ -162,6 +162,27 @@ async def lab_view(cu=Depends(current_user)):
     return await asyncio.to_thread(lab_live.view)
 
 
+class LabApplyReq(BaseModel):
+    trader: str
+
+
+@app.post("/api/lab/apply")
+async def lab_apply(body: LabApplyReq, cu=Depends(current_user)):
+    """Copy a Lab trader's current champion settings onto this user's PAPER Agent."""
+    if not lablive.enabled() or lab_live.engine is None:
+        raise HTTPException(400, "Lab is not running")
+    from . import labpresets, labsim
+    trader = (body.trader or "").strip().lower()
+    if trader not in labsim.SPECS:
+        raise HTTPException(400, f"Unknown lab trader: {trader}")
+    champ = lab_live.engine.champion(trader)
+    mapped = labpresets.map_lab_trader(trader, champ.params)
+    saved = engine.save_cfg(cu["id"], mapped)
+    label = labsim.LABELS.get(trader, trader)
+    engine.log(cu["id"], "preset", f"Copied Lab {label} champion #{champ.pid} to Paper Agent")
+    return {"ok": True, "paper_only": True, "trader": trader, "label": label, "pid": champ.pid, "config": saved}
+
+
 
 # ------------------------------------------------------------------- API
 class Amount(BaseModel):

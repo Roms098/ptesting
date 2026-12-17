@@ -26,7 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lab_seed.db")
 POLL_S = float(os.environ.get("LAB_POLL_S", "6"))
 ALERT_EVERY_S = 15
-LABELS = {"quality": "Quality", "momentum": "Alert momentum", "scalper": "Scalper"}
+LABELS = labsim.LABELS
 
 
 def enabled() -> bool:
@@ -112,6 +112,26 @@ class LabLive:
             self._alerts_ts = now
         return self._alerts
 
+    def _copy_open_since(self) -> dict[str, float]:
+        """Earliest entry_ts per mint held by any active copy variant (for mirror-sell lookups, zero network calls)."""
+        if self.engine is None:
+            return {}
+        since: dict[str, float] = {}
+        for v in self.engine.variants("copy"):
+            for m, pos in v.positions.items():
+                et = float(pos.get("entry_ts") or 0)
+                if m not in since or et < since[m]:
+                    since[m] = et
+        return since
+
+    def _smart_sells_for(self, mint: str, since_ts: float | None) -> list[dict] | None:
+        if since_ts is None or self.smart is None or not hasattr(self.smart, "recent_sells"):
+            return None
+        try:
+            return self.smart.recent_sells(mint, since_ts)
+        except Exception:  # noqa: BLE001
+            return None
+
     def candidates(self, now: float) -> dict[str, dict]:
         toks: dict[str, dict] = {}
         tags: dict[str, list] = {}
@@ -126,17 +146,22 @@ class LabLive:
             toks.setdefault(m, public_token(self.feed.tokens[m]))
             tags.setdefault(m, []).append("disc")
         alerts = self._alert_rows(now)
+        copy_since = self._copy_open_since()
         out = {}
         for m, t in toks.items():
             t.setdefault("mint", m)
-            c = labsim.make_candidate(t, now, alerts.get(m), tags.get(m))
+            sells = self._smart_sells_for(m, copy_since.get(m))
+            c = labsim.make_candidate(t, now, alerts.get(m), tags.get(m), smart_sells=sells)
             if c:
                 out[m] = c
         return out
 
     def lookup(self, mint):
         t = self.feed.tokens.get(mint)
-        return labsim.make_candidate(public_token(t), time.time(), self._alerts.get(mint)) if t else None
+        if not t:
+            return None
+        sells = self._smart_sells_for(mint, self._copy_open_since().get(mint))
+        return labsim.make_candidate(public_token(t), time.time(), self._alerts.get(mint), smart_sells=sells)
 
     # ------------------------------------------------------------ loop
     def step(self, now: float | None = None) -> int:
