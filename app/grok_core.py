@@ -26,10 +26,12 @@ from . import agent as ag
 log = logging.getLogger("grok")
 API = "https://api.x.ai/v1/responses"
 DEFAULT_MODEL = "grok-4-1-fast-non-reasoning"   # grok-4 family supports server-side tools (x_search) on the Responses API
+DEFAULT_TUNE_MODEL = "grok-4-1-fast-reasoning"  # auto-tune review only: deeper thinking, not on the scalp path
 STATES = ("running", "paused", "stopped")
 TOGGLES = ("entry_gate", "exit_gate", "auto_tune", "x_search")
 TICK_S = 10
 TIMEOUT_S = 25.0
+TUNE_TIMEOUT_S = 45.0      # reasoning review needs more time to finish
 ENTRY_CACHE_S = 600
 EXIT_EVERY_S = 60          # at most one Grok exit check per held coin per minute
 RATE_COOLDOWN_S = 60       # after an xAI 429, no calls for this long
@@ -61,6 +63,10 @@ def has_key() -> bool:
 
 def model_name() -> str:
     return (os.environ.get("GROK_CORE_MODEL") or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+
+
+def tune_model_name() -> str:
+    return (os.environ.get("GROK_TUNE_MODEL") or DEFAULT_TUNE_MODEL).strip() or DEFAULT_TUNE_MODEL
 
 
 # ---------------------------------------------------------------- paper config safety
@@ -253,7 +259,7 @@ class GrokCore:
         d = self.get(uid)
         st = d["state"]
         return {"state": st, "label": ("No XAI_API_KEY" if not has_key() else st.capitalize()),
-                "has_key": has_key(), "model": model_name(), "active": st == "running" and has_key(),
+                "has_key": has_key(), "model": model_name(), "tune_model": tune_model_name(), "active": st == "running" and has_key(),
                 **{k: d[k] for k in TOGGLES}, "tune_interval_s": d["tune_interval_s"],
                 "calls_today": self.calls_today(uid), "max_per_day": max_per_day(), "calls_per_min": calls_per_min(),
                 "rate_limited_until": self._cooldown_until if time.time() < self._cooldown_until else None,
@@ -273,9 +279,9 @@ class GrokCore:
         self._calls.append(time.time())
         self.update(uid, calls_day=datetime.now().strftime("%Y-%m-%d"), calls_n=self.calls_today(uid) + 1)
 
-    async def _post(self, payload: dict) -> tuple[int, dict | None]:
+    async def _post(self, payload: dict, timeout: float | None = None) -> tuple[int, dict | None]:
         key = (os.environ.get("XAI_API_KEY") or "").strip()
-        async with httpx.AsyncClient(timeout=TIMEOUT_S) as c:
+        async with httpx.AsyncClient(timeout=timeout or TIMEOUT_S) as c:
             r = await c.post(API, headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"}, json=payload)
         try:
             data = r.json()
@@ -283,17 +289,19 @@ class GrokCore:
             data = None
         return r.status_code, data
 
-    async def ask(self, uid: int, system: str, user: str, x: bool = False, max_tokens: int = 300) -> str | None:
-        """One Responses API call (x=True adds the x_search tool). None on no key, budget, error or rate limit."""
+    async def ask(self, uid: int, system: str, user: str, x: bool = False, max_tokens: int = 300,
+                  model: str | None = None, timeout: float | None = None) -> str | None:
+        """One Responses API call (x=True adds the x_search tool). None on no key, budget, error or rate limit.
+        model defaults to model_name() (fast); timeout defaults to TIMEOUT_S."""
         if not has_key() or not self._budget_ok(uid):
             return None
-        payload = {"model": model_name(), "max_output_tokens": max_tokens,
+        payload = {"model": model or model_name(), "max_output_tokens": max_tokens,
                    "input": [{"role": "system", "content": system}, {"role": "user", "content": user[:6000]}]}
         if x:
             payload["tools"] = [{"type": "x_search"}]
         self._count(uid)
         try:
-            code, data = await self._post(payload)
+            code, data = await self._post(payload, timeout=timeout)
         except Exception as e:  # noqa: BLE001
             log.warning("grok call failed: %s", type(e).__name__)
             self._note(uid, "xAI call failed", f"network: {type(e).__name__}")
@@ -310,7 +318,7 @@ class GrokCore:
             payload.pop("tools", None)   # x_search unavailable for this model/account: answer without X
             self._count(uid)
             try:
-                code, data = await self._post(payload)
+                code, data = await self._post(payload, timeout=timeout)
             except Exception:  # noqa: BLE001
                 return None
             if code != 200:
@@ -526,7 +534,8 @@ class GrokCore:
         system = ("You are Grok Core, the core trader of a PAPER Solana memecoin scalping desk, reviewing results to tune "
                   "settings. Change settings only when the data clearly supports it (few, small changes); stop the agent only "
                   "on a clear reason (e.g. heavy losing streak in a dead market). " + self._PLAN)
-        r = _json(await self.ask(uid, system, json.dumps(self.snapshot(uid), default=str), max_tokens=400))
+        r = _json(await self.ask(uid, system, json.dumps(self.snapshot(uid), default=str), max_tokens=400,
+                                 model=tune_model_name(), timeout=TUNE_TIMEOUT_S))
         if not r:
             return {"ok": False, "reply": "Grok didn't answer (rate limit, budget or error)."}
         changes, rejected = self.apply_patch(uid, r.get("patch") or {}, r.get("reason") or r.get("reply") or "auto-tune")
@@ -599,7 +608,8 @@ class GrokCore:
         on = lambda b: "on" if b else "off"  # noqa: E731
         txt = (f"Grok Core: {s['state']}" + ("" if s["has_key"] else " (no XAI_API_KEY)") +
                f" · entry gate {on(s['entry_gate'])} · exits {on(s['exit_gate'])} · auto-tune {on(s['auto_tune'])}"
-               f" · X search {on(s['x_search'])} · calls today {s['calls_today']}/{s['max_per_day']}")
+               f" · X search {on(s['x_search'])} · calls today {s['calls_today']}/{s['max_per_day']}"
+               f" · model {s['model']} · tune model {s['tune_model']}")
         if s["last_action"]:
             txt += f" · last: {s['last_action']}"
         return txt
