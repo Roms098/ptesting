@@ -54,4 +54,7 @@ if [ -z "${ALLOWED_TELEGRAM_IDS:-}" ] && [ "${ALLOW_PUBLIC_BOT:-0}" != "1" ]; th
   echo "NOTE: ALLOWED_TELEGRAM_IDS is empty, so the bot stays OFF (set it in .env)."
 fi
 echo "Server on 127.0.0.1:$PORT (logs: $LOG_DIR/server.log)"
-"$PY" -m uvicorn app.main:app --host 127.0.0.1 --port "$PORT" --proxy-headers --forwarded-allow-ips="*" 2>&1 | tee -a "$LOG_DIR/server.log"
+# Local browser polling logs (INFO: 127.0.0.1 - "GET /api/...") are off by default; DESK_ACCESS_LOG=1 turns them back on.
+ACCESS_LOG_ARGS=(--no-access-log)
+[ "${DESK_ACCESS_LOG:-0}" = "1" ] && ACCESS_LOG_ARGS=()
+"$PY" -m uvicorn app.main:app --host 127.0.0.1 --port "$PORT" --proxy-headers --forwarded-allow-ips="*" "${ACCESS_LOG_ARGS[@]}" 2>&1 | tee -a "$LOG_DIR/server.log"

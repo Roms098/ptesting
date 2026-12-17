@@ -197,7 +197,7 @@ class CoinData:
         self._supply_cache: dict = {}
         from .feeds import RateLimiter, GT
         self._gt_base = GT
-        self._gt_limit = getattr(feed, "gt_limit", None) or RateLimiter(int(os.environ.get("COIN_GT_CALLS_PER_MIN", "14")))   # shared with the feed: one GT budget for the whole desk
+        self._gt_limit = getattr(feed, "gt_limit", None) or RateLimiter(int(os.environ.get("COIN_GT_CALLS_PER_MIN", "12")))   # shared with the feed: one GT budget for the whole desk
         self._fresh: dict[str, tuple[float, bool]] = {}
         self._tape: dict[str, dict] = {}      # mint -> {key: trade}: real swaps accumulated across GT fetches (orderflow)
 
