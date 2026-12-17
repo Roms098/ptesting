@@ -215,19 +215,22 @@ async def reset(cu=Depends(current_user)):
     return {"balance_sol": store.user(cu["id"])["balance_sol"]}
 
 
+PULSE_SIGNAL_CAP = int(os.environ.get("PULSE_SIGNAL_CAP", "120"))   # whale/volume/liquidity/social/heaters tabs (was 60)
+
+
 @app.get("/api/pulse")
 async def pulse(cu=Depends(current_user)):
-    lists = {k: [m for m in feed.lists.get(k, []) if m in feed.tokens] for k in ("new", "stretch", "migrated")}
+    lists = {k: [m for m in feed.lists.get(k, []) if m in feed.tokens] for k in ("new", "stretch", "migrated", "trending")}
     smart_list = smart.recent_buys(hours=24)
     lists["smart"] = [x["mint"] for x in smart_list if x["mint"] in feed.tokens]
     live = {m: t for m, t in feed.tokens.items() if t.get("source") != "sample"}
     sig = compute_signals(live)
     # search-node tabs (same logic the agent scans), strongest first
-    lists["whale"] = whale_mints(live)[:60]
-    lists["volume"] = volume_breakout_mints(live)[:60]
-    lists["liquidity"] = liquidity_inflow_mints(live)[:60]
-    lists["social"] = social_mints(live)[:60]
-    lists["heaters"] = rank_heaters(live, HEAT_SINCE)[:60]
+    lists["whale"] = whale_mints(live)[:PULSE_SIGNAL_CAP]
+    lists["volume"] = volume_breakout_mints(live)[:PULSE_SIGNAL_CAP]
+    lists["liquidity"] = liquidity_inflow_mints(live)[:PULSE_SIGNAL_CAP]
+    lists["social"] = social_mints(live)[:PULSE_SIGNAL_CAP]
+    lists["heaters"] = rank_heaters(live, HEAT_SINCE)[:PULSE_SIGNAL_CAP]
 
     def pub(m):
         d = public_token(feed.tokens[m])
@@ -235,7 +238,7 @@ async def pulse(cu=Depends(current_user)):
         return d
     out = {}
     for k, v in lists.items():
-        if k in ("smart", "whale", "volume", "liquidity", "social", "heaters"):
+        if k in ("smart", "whale", "volume", "liquidity", "social", "heaters", "trending"):
             out[k] = [pub(m) for m in v]
         else:
             out[k] = [pub(m) for m in sorted(v, key=lambda m: -(feed.tokens[m].get("smart") or 0))]

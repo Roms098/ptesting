@@ -107,13 +107,23 @@
     meteora: { label: "Meteora", fam: "meteora" },
     orca: { label: "Orca", fam: "orca" },
     phoenix: { label: "Phoenix", fam: "other" },
-    lifinity: { label: "Lifinity", fam: "other" }
+    lifinity: { label: "Lifinity", fam: "other" },
+    launchlab: { label: "LaunchLab", fam: "raydium" },
+    letsbonk: { label: "LetsBonk", fam: "other" },
+    moonshot: { label: "Moonshot", fam: "other" },
+    boop: { label: "Boop", fam: "other" },
+    bags: { label: "Bags", fam: "other" }
   };
   function dexNorm(d) {
     d = String(d || "").toLowerCase();
     if (!d) return "";
     if (d === "pump-fun" || d === "pumpfun" || d === "pump") return "pumpfun";
     if (d.indexOf("pumpswap") >= 0 || d.indexOf("pump-amm") >= 0) return "pumpswap";
+    if (d.indexOf("launchlab") >= 0) return "launchlab";
+    if (d.indexOf("letsbonk") >= 0 || d === "bonk") return "letsbonk";
+    if (d === "moonit" || d.indexOf("moonshot") >= 0) return "moonshot";
+    if (d.indexOf("boop") >= 0) return "boop";
+    if (d.indexOf("bags") >= 0) return "bags";
     if (d.indexOf("raydium") >= 0) return "raydium";
     if (d.indexOf("meteora") >= 0 || d.indexOf("meteor") >= 0) return "meteora";
     if (d === "orca" || d.indexOf("whirlpool") >= 0) return "orca";
@@ -562,6 +572,9 @@
     { mint: "PREVIEW6", symbol: "NIB", name: "Nib Paper", mc_usd: 1900, liq_usd: 400, vol_usd: 40, buys: 1, sells: 4, bonding: 3, created_ms: Date.now() - 8000, holders: 4, top10: 70, dev_pct: 8, source: "preview", chg_m5: -3, chg_h24: -6.2 }
   ];
   var NODE_LISTS = ["smart", "whale", "volume", "liquidity", "social", "heaters"];
+  // Pulse lists can now hold 120-250 coins from every Solana DEX; paint at most this many rows per column so the
+  // Pixel 7 stays smooth (the count badge still shows the full list size).
+  var PULSE_RENDER_MAX = 100;
   var heatSort = "hot";
   var ALL_LISTS = ["new", "stretch", "migrated"].concat(NODE_LISTS);
   var NODE_EMPTY = {
@@ -649,7 +662,7 @@
       if (haveLive && pack.raw.length && !pack.rows.length) empty = "No tokens match these filters.";
       else if (haveLive && NODE_LISTS.indexOf(k) >= 0 && k !== "smart") empty = NODE_EMPTY[k];
       else if (haveLive && k !== "smart") empty = "No tokens in this list yet.";
-      paintList($("list-" + k), pack.rows, empty);
+      paintList($("list-" + k), pack.rows.slice(0, PULSE_RENDER_MAX), empty);
     });
     document.querySelectorAll("[data-list]").forEach(function (btn) {
       var on = btn.dataset.list === state.list;
