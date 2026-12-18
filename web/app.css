@@ -1186,3 +1186,21 @@ body.real-mode #pfStats { display: none; }
 .grok-log-list { max-height: 320px; overflow-y: auto; }
 .grok-log-list i { flex: none; min-width: 44px; font-style: normal; }
 .grok-log-list span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Scalper arena (Lab) */
+.arena-best { font-size: 12px; margin: 6px 0; }
+.arena-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.arena-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.arena-tbl td { max-width: none; }
+.arena-tbl td:nth-child(2) { white-space: normal; min-width: 110px; }
+.arena-diff { display: block; font-size: 10.5px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
+.arena-top td { background: rgba(255,209,102,0.07); }
+.arena-more { margin-top: 6px; }
+.arena-params tr.arena-chg td { color: #ffd166; }
+.arena-log { margin-top: 8px; font-size: 12px; }
+.arena-log summary { cursor: pointer; font-weight: 600; }
+.arena-log ul { list-style: none; padding: 0; margin: 4px 0 0; }
+.arena-log li { padding: 3px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.arena-log i { font-style: normal; color: var(--muted); margin-right: 4px; }
+
+.arena-round { font-size: 12px; margin: 4px 0; overflow-wrap: anywhere; }
