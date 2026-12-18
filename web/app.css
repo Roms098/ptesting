@@ -795,7 +795,7 @@ body.real-mode #pfStats { display: none; }
 .chat-role.purple { color: #c4b5fd; }
 .chat-role.gold { color: #e3b341; }
 .chat-meta time { margin-left: auto; color: var(--faint); font-size: 11px; flex: none; }
-.chat-bub { background: #0e1219; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.chat-bub { background: #0e1219; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
 .chat-tok { color: var(--teal); text-decoration: none; font-weight: 700; }
 .chat-ask { display: flex; align-items: center; gap: 8px; flex: none; min-width: 0; }
 .chat-ask input { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--panel); border-radius: 99px; padding: 10px 14px; }
@@ -1178,3 +1178,11 @@ body.real-mode #pfStats { display: none; }
 .grok-hints { display: flex; gap: 6px; overflow-x: auto; padding: 4px 2px 6px; align-items: center; scrollbar-width: none; }
 .grok-hints button { flex: none; border: 1px solid var(--line); background: var(--panel); color: #7dd3fc; border-radius: 99px; padding: 4px 10px; font-size: 11px; cursor: pointer; }
 .grok-hint-ico { color: #7dd3fc; display: grid; place-items: center; flex: none; }
+
+/* Grok log (Agent → Strategy → Grok Core card) */
+.grok-log { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; }
+.grok-log summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.grok-log summary small { color: var(--faint); font-weight: 400; }
+.grok-log-list { max-height: 320px; overflow-y: auto; }
+.grok-log-list i { flex: none; min-width: 44px; font-style: normal; }
+.grok-log-list span { min-width: 0; overflow-wrap: anywhere; }

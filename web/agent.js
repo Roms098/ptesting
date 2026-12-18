@@ -12,6 +12,7 @@
     '<path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="M18.7 8.9a7.6 7.6 0 0 1-9.6 10"/>' +
     '<path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M19.6 4.4 4.4 19.6"/></svg>';
   var grok = null;
+  var grokLogOpen = false, grokLog = null;
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function api(p, o) { return DD().api(p, o); }
@@ -41,8 +42,40 @@
       grok = g;
       var el = document.getElementById("grokCard");
       if (el) el.outerHTML = grokCard();
+      if (grokLogOpen && el) loadGrokLog();
     }).catch(function () { /* Grok Core optional: the desk works without it */ });
   }
+  function grokLogHtml() {
+    var body = "";
+    if (grokLogOpen) {
+      if (!grokLog) body = '<div class="ag-empty">Loading…</div>';
+      else if (!grokLog.length) body = '<div class="ag-empty">No Grok activity yet.</div>';
+      else body = '<div class="ag-log grok-log-list">' + grokLog.map(function (l) {
+        var col = { entry: "up", exit: "", review: "", tune: "", state: "", error: "down", chat: "", x: "" };
+        return "<div><time>" + t(l.ts) + '</time><i class="' + (col[l.kind] || "") + '">' + esc(l.kind) + "</i><span>" + esc(l.msg) + "</span></div>";
+      }).join("") + "</div>";
+    }
+    return '<details class="grok-log" id="grokLog"' + (grokLogOpen ? " open" : "") + '><summary>Grok log <small>history · free to view</small></summary>' +
+      (grokLogOpen ? '<div class="ag-actions" style="margin:6px 0"><button type="button" data-groklog="refresh">Refresh</button></div>' : "") +
+      body + "</details>";
+  }
+  function loadGrokLog() {
+    return api("/api/grok/log?limit=100").then(function (d) {
+      grokLog = (d && d.log) || [];
+      var el = document.getElementById("grokCard");
+      if (el) el.outerHTML = grokCard();
+    }).catch(function () { grokLog = grokLog || []; });
+  }
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (!d || d.id !== "grokLog") return;
+    if (d.open !== grokLogOpen) { grokLogOpen = d.open; if (d.open) loadGrokLog(); }
+  }, true);
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-groklog]");
+    if (b) { e.preventDefault(); loadGrokLog(); }
+  });
+
   function grokCard() {
     if (!grok) return '<div id="grokCard"></div>';
     var st = grok.has_key ? grok.state : "nokey";
@@ -60,6 +93,7 @@
       (grok.state === "running" && grok.has_key ? '<div class="ag-actions" style="margin-top:8px"><button type="button" data-grok="tune">Review now</button></div>' : "") +
       (grok.last_action ? '<div class="ag-muted grok-last">Last: ' + esc(grok.last_action) + "</div>" : "") +
       (grok.last_error ? '<div class="ag-warn bad">' + esc(grok.last_error) + "</div>" : "") +
+      grokLogHtml() +
       '<div class="ag-muted grok-note">Stopping or pausing Grok leaves the paper desk running normally.' +
       (grok.has_key ? "" : " Add XAI_API_KEY to .env to let Grok act.") + "</div></div>";
   }

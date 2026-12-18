@@ -120,7 +120,7 @@
       var h = document.createElement("div");
       h.id = "grokHints"; h.className = "grok-hints";
       h.innerHTML = '<span class="grok-hint-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14">' + ICON.grok + "</svg></span>" +
-        ["grok status", "pause grok", "stop grok", "resume grok", "grok check x ", "grok exit all"].map(function (c) {
+        ["grok status", "grok log", "pause grok", "stop grok", "resume grok", "grok check x ", "grok exit all"].map(function (c) {
           return '<button type="button" data-grokcmd="' + esc(c) + '">' + esc(c.trim()) + "</button>";
         }).join("");
       form.parentNode.insertBefore(h, form);
