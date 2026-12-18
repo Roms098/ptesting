@@ -9,7 +9,7 @@
   ARENA_REBUY_COOLDOWN_S (60 s) if the token still passes that bot's filters and is not a rug. Tokens the bot lost on,
   and exits that were not a profitable take profit, keep the lab rules (losers blocked, 300 s cooldown).
   Existing lab traders are not changed.
-- Elimination: a bot with >= ELIM_MIN_TRADES (10) closed trades is eliminated when its win rate <= 40% (same as the
+- Elimination: only at the end of a 100-trade round, after the best bot is chosen. A bot with >= ELIM_MIN_TRADES (10) closed trades in that round is eliminated when its win rate <= 40% (same as the
   lab's BAD_STREAK_WR) or when it has negative PnL and sits in the bottom 5 of the ranking. Its seat is refilled by a
   mutated copy of one of the top 3 bots, starting fresh at 1 SOL, so the arena always has 30 bots.
 - Ranking: realized paper PnL, tie-break win rate, then profit factor.
@@ -171,8 +171,7 @@ class Arena:
             self._exits(b, now, cands)
         for b in list(self.bots.values()):
             self._entries(b, now, cands)
-        self._eliminate(now)
-        self._rounds(now)
+        self._rounds(now)   # elimination happens only when a 100-trade round ends
 
     def _exits(self, b: Bot, now, cands):
         for mint, pos in list(b.positions.items()):
@@ -276,23 +275,40 @@ class Arena:
         rows.sort(key=key)
         return rows
 
-    def _eliminate(self, now):
-        ranked = self.ranking()
+    def _eliminate(self, now, scores, winner):
+        """Called only at the end of a 100-trade round, after the best bot is chosen.
+        Losers are judged on that round's trades. The round winner and the current #1 are never removed.
+        A seat already replaced earlier in the round is skipped, so its new bot is not removed before it trades."""
+        by_id = {d["bot_id"]: d for d in scores}
+        ranked = sorted(self.bots.values(), key=lambda b: (
+            -(by_id[b.id]["pnl_sol"] if b.id in by_id else 0.0), b.slot))
         n = len(ranked)
+        overall_best = self.ranking()[0][0].id
         out = []
-        for i, (b, s) in enumerate(ranked):
-            if i == 0 or s["trades"] < ELIM_MIN_TRADES:
+        for i, b in enumerate(ranked):
+            d = by_id.get(b.id)
+            if d is None or b.id == overall_best or (winner and b.id == winner["bot_id"]):
+                continue
+            if d["trades"] < ELIM_MIN_TRADES:
                 continue
             rank = i + 1
-            wr = s["win_rate"] if s["win_rate"] is not None else 0.0
+            wr = d["win_rate"] if d["win_rate"] is not None else 0.0
             if wr <= ELIM_MAX_WR:
-                out.append((b, s, f"{s['trades']} trades, {wr:g}% win rate (<= {ELIM_MAX_WR:g}%)"))
-            elif s["pnl_sol"] < 0 and rank > n - ELIM_BOTTOM_N:
-                out.append((b, s, f"negative PnL {s['pnl_sol']:+.4f} SOL and rank {rank}/{n} (bottom {ELIM_BOTTOM_N})"))
+                out.append((b, d, f"round: {d['trades']} trades, {wr:g}% win rate (<= {ELIM_MAX_WR:g}%)"))
+            elif d["pnl_sol"] < 0 and rank > n - ELIM_BOTTOM_N:
+                out.append((b, d, f"round: negative PnL {d['pnl_sol']:+.4f} SOL and rank {rank}/{n} (bottom {ELIM_BOTTOM_N})"))
+        # if nobody met the 10-trade bar, still remove the worst bot of the round when it lost money
+        if not out:
+            losers = [b for b in ranked if b.id in by_id and by_id[b.id]["pnl_sol"] < 0
+                      and b.id != overall_best and not (winner and b.id == winner["bot_id"])]
+            if losers:
+                b = losers[-1]
+                d = by_id[b.id]
+                out.append((b, d, f"round: worst bot, PnL {d['pnl_sol']:+.4f} SOL"))
         if not out:
             return
         gone = {b.slot for b, _, _ in out}
-        parents = [b for b, _ in ranked if b.slot not in gone][:TOP_PARENTS]
+        parents = [b for b in ranked if b.slot not in gone][:TOP_PARENTS]
         if not parents:
             return
         active_keys = {labsim.pkey(b.params) for b in self.bots.values()}
@@ -379,6 +395,7 @@ class Arena:
                          end_id, now, ROUND_TRADES, json.dumps(w) if w else None, cur["round"])
             self.store.x("INSERT INTO arena_rounds(round,start_id,started_ts) VALUES(?,?,?)", cur["round"] + 1, end_id, now)
             self.log(now, "round", w["slot"] if w else None, w["bot_id"] if w else None, msg)
+            self._eliminate(now, scores, w)
 
     def rounds_view(self) -> dict:
         cur = self._q("SELECT * FROM arena_rounds WHERE end_id IS NULL ORDER BY round DESC LIMIT 1")[0]

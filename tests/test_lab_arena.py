@@ -89,8 +89,9 @@ def test_elimination_and_replacement_start_fresh_at_one_sol():
     add_trades(a, a.bots[2], [0.01] * 5 + [-0.01] * 5, now)       # 50% WR, pnl 0 -> stays
     add_trades(a, a.bots[3], [0.01] * 3 + [-0.01] * 7, now)       # 30% WR -> eliminated
     add_trades(a, a.bots[4], [-0.01] * 4, now)                    # only 4 trades -> not judged yet
+    add_trades(a, a.bots[5], [0.0001] * 76, now)                   # fill the round to 100 closed trades
     old3 = a.bots[3].id
-    a._eliminate(now)
+    a._rounds(now)
     assert a.bots[3].id != old3 and a.bots[3].gen == 2
     assert abs(a.bots[3].balance - 1.0) < 1e-9
     assert a.bots[3].origin.startswith("mutated from #")
@@ -110,7 +111,8 @@ def test_negative_pnl_bottom_rank_is_eliminated():
     # 45% WR but negative PnL (big losses) -> eliminated only because it is at the bottom
     add_trades(a, a.bots[7], [0.001] * 5 + [-0.02] * 5 + [0.001], now)
     add_trades(a, a.bots[1], [0.02] * 10, now)
-    a._eliminate(now)
+    add_trades(a, a.bots[5], [0.0001] * 79, now)                   # fill the round to 100 closed trades
+    a._rounds(now)
     assert a.bots[7].gen == 2
 
 
@@ -149,3 +151,17 @@ def test_round_progress_counts_trades_since_round_start():
     a._rounds(now)
     v = a.view()
     assert v["round"] == 1 and v["round_trades"] == 12 and v["last_round"] is None
+
+
+def test_losers_stay_until_the_round_reaches_100_trades():
+    a = labarena.Arena(mk())
+    now = time.time()
+    add_trades(a, a.bots[1], [0.02] * 10, now)
+    add_trades(a, a.bots[3], [0.01] * 3 + [-0.01] * 7, now)       # 30% WR, but round not finished
+    old3 = a.bots[3].id
+    a._rounds(now)
+    assert a.bots[3].id == old3 and a.view()["round_trades"] == 20
+    add_trades(a, a.bots[5], [0.0001] * 80, now)
+    a._rounds(now)
+    assert a.view()["last_round"]["winner"]["slot"] == 1
+    assert a.bots[3].id != old3 and a.bots[3].gen == 2
