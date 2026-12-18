@@ -3,6 +3,7 @@
 (function () {
   "use strict";
   var data = null, err = null, timer = null, sub = {};
+  var arena = null, showAll = false, showBest = false;
   var REFRESH_MS = 8000;
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -106,6 +107,53 @@
     return h + "</section>";
   }
 
+  function arenaCard() {
+    if (!arena || arena.enabled === false) return "";
+    var rows = arena.leaderboard || [], best = arena.best;
+    var h = '<section class="lab-card arena"><header class="lab-head"><div class="lab-head-left"><h2>🏁 Scalper arena</h2>' +
+      '<span class="lab-pill">paper only</span></div><div class="lab-head-right"><span class="lab-champ">' + (arena.active || 0) +
+      " bots · " + (arena.start_sol || 1) + " SOL each · eliminated " + (arena.eliminated_total || 0) + "</span></div></header>";
+    var ru = arena.rules || {};
+    h += '<p class="lab-note muted">30 scalper bots with different filters compete on paper. Ranked by realized PnL (tie: win rate, profit factor). ' +
+      "After a take-profit sell, a bot may re-buy the same token after " + (ru.rebuy_cooldown_s || 60) + "s if it still passes its filters and is not a rug. " +
+      "A bot with " + (ru.elim_min_trades || 10) + "+ trades is eliminated at ≤" + (ru.elim_max_wr || 40) + "% win rate, or with negative PnL in the bottom " +
+      (ru.elim_bottom_n || 5) + "; its seat gets a mutated copy of a top bot, fresh at " + (arena.start_sol || 1) + " SOL.</p>";
+    if (best) {
+      h += '<div class="arena-best"><b>🏆 Best: bot #' + esc(best.bot) + (best.gen > 1 ? " <small>gen " + esc(best.gen) + "</small>" : "") + "</b> · " +
+        '<span class="' + cls(best.pnl_sol) + '">' + sol(best.pnl_sol, true) + "</span> · " + (best.trades || 0) + " trades · " +
+        (best.win_rate == null ? "—" : best.win_rate.toFixed(0) + "%") + " win" +
+        '<div class="arena-acts"><button type="button" class="lab-sync" data-arenabest="1">' + (showBest ? "Hide settings" : "Best bot settings") + "</button>" +
+        '<button type="button" class="lab-apply" data-arenaapply="1">Copy best to Agent</button></div></div>"'
+      if (showBest) {
+        var bp = best.params || {}, d = arena.defaults || {};
+        h += '<table class="lab-tbl arena-params"><thead><tr><th>Setting</th><th>Best #' + esc(best.bot) + "</th><th>Lab default</th></tr></thead><tbody>";
+        Object.keys(d).forEach(function (k) {
+          var ch = bp[k] !== d[k];
+          h += "<tr" + (ch ? ' class="arena-chg"' : "") + "><td>" + esc(k) + "</td><td>" + esc(bp[k]) + "</td><td>" + esc(d[k]) + "</td></tr>";
+        });
+        h += "</tbody></table>";
+      }
+    }
+    if (!rows.length) return h + '<p class="muted lab-empty">Arena starting…</p></section>';
+    var list = showAll ? rows : rows.slice(0, 10);
+    h += '<div class="arena-scroll"><table class="lab-tbl arena-tbl"><thead><tr><th>#</th><th>Bot</th><th>Trades</th><th>Win</th><th>PnL</th><th>Balance</th></tr></thead><tbody>';
+    list.forEach(function (r) {
+      h += '<tr' + (r.rank === 1 ? ' class="arena-top"' : "") + "><td>" + r.rank + "</td><td><b>#" + esc(r.bot) + "</b>" +
+        (r.gen > 1 ? ' <small>g' + esc(r.gen) + "</small>" : "") + '<small class="arena-diff">' + esc(r.diff) + "</small></td><td>" + (r.trades || 0) +
+        (r.rebuys ? ' <small>↻' + r.rebuys + "</small>" : "") + "</td><td>" + (r.win_rate == null ? "—" : r.win_rate.toFixed(0) + "%") +
+        '</td><td class="' + cls(r.pnl_sol) + '">' + sol(r.pnl_sol, true) + "</td><td>" + sol(r.balance) + "</td></tr>";
+    });
+    h += "</tbody></table></div>";
+    if (rows.length > 10) h += '<button type="button" class="lab-sync arena-more" data-arenaall="1">' + (showAll ? "Show top 10" : "Show all " + rows.length) + "</button>";
+    var lg = arena.log || [];
+    if (lg.length) {
+      h += '<details class="arena-log"><summary>Eliminations &amp; replacements <small>(' + (arena.eliminated_total || 0) + ')</small></summary><ul>';
+      lg.forEach(function (e) { h += "<li><i>" + ago(e.ts) + "</i> " + esc(e.msg) + "</li>"; });
+      h += "</ul></details>";
+    }
+    return h + "</section>";
+  }
+
   function render() {
     var root = document.getElementById("labRoot");
     if (!root) return;
@@ -118,6 +166,7 @@
     var s = data.status || {};
     h += '<p class="muted lab-status">' + (s.last_tick ? "Updated " + ago(s.last_tick) : "Starting…") + " · " + (s.candidates || 0) + " coins scanned" +
       (s.error ? ' · <span class="down">error: ' + esc(s.error) + "</span>" : "") + "</p>";
+    h += arenaCard();
     (data.traders || []).forEach(function (t) { h += traderCard(t); });
     root.innerHTML = h;
   }
@@ -126,6 +175,7 @@
     var api = DD().api;
     if (!api) return;
     api("/api/lab").then(function (d) { data = d; err = null; render(); }).catch(function (e) { err = e.message || "error"; render(); });
+    api("/api/lab/arena").then(function (d) { arena = d; render(); }).catch(function () { arena = null; });
   }
   function onLab() { return location.hash.replace(/^#/, "") === "lab"; }
   function startTimer() {
@@ -135,6 +185,29 @@
   window.addEventListener("hashchange", function () { if (onLab()) { render(); load(); startTimer(); } });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && onLab()) load(); });
   document.addEventListener("click", function (e) {
+    var bb = e.target.closest && e.target.closest("[data-arenabest]");
+    if (bb) { showBest = !showBest; render(); return; }
+    var ba = e.target.closest && e.target.closest("[data-arenaall]");
+    if (ba) { showAll = !showAll; render(); return; }
+    var bc = e.target.closest && e.target.closest("[data-arenaapply]");
+    if (bc) {
+      var api3 = DD().api;
+      if (!api3 || bc.disabled) return;
+      bc.disabled = true;
+      bc.textContent = "Copying…";
+      api3("/api/lab/arena/apply", { method: "POST", body: "{}" })
+        .then(function (r) {
+          bc.textContent = "Copied ✓";
+          if (DD().toast) DD().toast("Copied arena best bot #" + r.bot + " to Paper Agent");
+          setTimeout(function () { bc.disabled = false; bc.textContent = "Copy best to Agent"; }, 2500);
+        })
+        .catch(function (ex) {
+          bc.disabled = false;
+          bc.textContent = "Copy best to Agent";
+          if (DD().toast) DD().toast("Copy failed: " + (ex.message || "error"));
+        });
+      return;
+    }
     var ab = e.target.closest && e.target.closest("[data-labapply]");
     if (ab) {
       var tr = ab.dataset.labapply;

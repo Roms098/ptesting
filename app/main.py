@@ -195,6 +195,31 @@ async def lab_view(cu=Depends(current_user)):
     return v
 
 
+@app.get("/api/lab/arena")
+async def lab_arena_view(cu=Depends(current_user)):
+    """Read-only leaderboard of the 30-bot PAPER scalper arena in the Lab."""
+    if not lablive.enabled() or lab_live.engine is None or lab_live.arena is None:
+        return {"paper_only": True, "enabled": False, "leaderboard": []}
+    v = await asyncio.to_thread(lab_live.arena.view)
+    v["enabled"] = True
+    return v
+
+
+@app.post("/api/lab/arena/apply")
+async def lab_arena_apply(cu=Depends(current_user)):
+    """Copy the best arena bot's settings onto this user's PAPER Agent (only when the user taps the button)."""
+    if not lablive.enabled() or lab_live.engine is None or lab_live.arena is None:
+        raise HTTPException(400, "Lab is not running")
+    from . import labpresets
+    best = lab_live.arena.best_params()
+    if not best:
+        raise HTTPException(400, "Arena has no bots")
+    slot, params = best
+    saved = engine.save_cfg(cu["id"], labpresets.map_lab_trader("scalper", params))
+    engine.log(cu["id"], "preset", f"Copied Lab arena best scalper bot #{slot} to Paper Agent")
+    return {"ok": True, "paper_only": True, "bot": slot, "label": "Arena best scalper", "config": saved}
+
+
 class LabApplyReq(BaseModel):
     trader: str
 

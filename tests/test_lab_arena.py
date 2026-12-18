@@ -1,0 +1,126 @@
+"""Scalper arena (app/labarena.py): 30 paper scalper bots, re-buy after take profit, elimination, 1 SOL starts."""
+import os, sqlite3, tempfile, time
+os.environ.setdefault("DESK_SKIP_DOTENV", "1")
+from app import labarena, labsim
+
+
+def mk():
+    conn = sqlite3.connect(os.path.join(tempfile.mkdtemp(), "lab.db"))
+    return labsim.Store(conn)
+
+
+def cand(m, now, price=0.0001, **kw):
+    c = {"mint": m, "symbol": m.upper(), "price": price, "mc": 30000, "liq": 15000, "holders": None, "top10": None,
+         "dev_pct": None, "age_s": 600, "vol_m5": 5000, "buys_m5": 40, "sells_m5": 15, "tx_m5": 55, "buy_ratio": 40 / 55,
+         "chg_m5": 12, "alert_kinds": [], "alert_ages": {}, "alert_age_s": None, "alert_mult": None, "rug": False,
+         "dropped": False, "tags": [], "suspect": False, "ret60": 1.0}
+    c.update(kw)
+    return c
+
+
+def add_trades(a, bot, pnls, now):
+    for i, p in enumerate(pnls):
+        a.store.x("INSERT INTO arena_trades(bot,mint,symbol,entry_ts,exit_ts,cost,proceeds,pnl,pnl_pct,hold_s,reason,rebuy)"
+                  " VALUES(?,?,?,?,?,?,?,?,?,?,?,0)", bot.id, f"x{i}", "X", now - 100, now - 50 + i, 0.1, 0.1 + p, p, p * 1000, 50, "tp" if p > 0 else "sl")
+
+
+def test_thirty_bots_start_with_one_sol_and_distinct_settings():
+    a = labarena.Arena(mk())
+    assert len(a.bots) == 30
+    assert all(abs(b.balance - 1.0) < 1e-9 for b in a.bots.values())
+    assert a.bots[1].params == labsim.default_params("scalper")
+    assert len({labsim.pkey(b.params) for b in a.bots.values()}) == 30
+    for b in a.bots.values():
+        for k, (d, lo, hi, st) in labsim.SPECS["scalper"].items():
+            assert lo <= b.params[k] <= hi
+        assert labsim._valid("scalper", b.params)
+
+
+def test_reload_keeps_bots():
+    st = mk()
+    a = labarena.Arena(st)
+    b = labarena.Arena(st)
+    assert len(b.bots) == 30 and b.bots[5].id == a.bots[5].id
+
+
+def test_rebuy_after_take_profit_but_losers_stay_blocked():
+    a = labarena.Arena(mk())
+    b = a.bots[1]
+    now = time.time()
+    c = cand("aaa", now)
+    a.tick(now, {"aaa": c})
+    assert "aaa" in b.positions
+    up = cand("aaa", now + 30, price=0.0001 * 1.45)
+    a.tick(now + 30, {"aaa": up})
+    tr = a.store.q("SELECT * FROM arena_trades WHERE bot=?", b.id)
+    assert len(tr) == 1 and tr[0]["reason"] == "tp" and tr[0]["pnl"] > 0
+    # 30 s later: still inside the 60 s re-buy cooldown
+    a._entries(b, now + 60, {"aaa": cand("aaa", now + 60, price=0.000145)})
+    assert "aaa" not in b.positions
+    # after 60 s the bot buys the same good token again
+    a._entries(b, now + 95, {"aaa": cand("aaa", now + 95, price=0.000145)})
+    assert "aaa" in b.positions and b.positions["aaa"]["state"]["rebuy"]
+    # rug: never re-bought
+    b2 = a.bots[2]
+    b2.last_exit["rrr"] = (now, "tp", 0.01)
+    a._entries(b2, now + 100, {"rrr": cand("rrr", now + 100, rug=True)})
+    assert "rrr" not in b2.positions
+    # a losing token stays blocked even long after
+    b3 = a.bots[3]
+    b3.last_exit["lll"] = (now, "sl", -0.02)
+    b3.losers.add("lll")
+    a._entries(b3, now + 5000, {"lll": cand("lll", now + 5000)})
+    assert "lll" not in b3.positions
+    # a profitable exit that was not take profit keeps the 300 s lab cooldown
+    b4 = a.bots[4]
+    b4.last_exit["ttt"] = (now, "time", 0.005)
+    assert not a._can_enter(b4, "ttt", now + 100)
+    assert a._can_enter(b4, "ttt", now + 301)
+
+
+def test_lab_engine_still_blocks_reentry_for_300s():
+    assert labsim.REENTRY_COOLDOWN_S == 300
+
+
+def test_elimination_and_replacement_start_fresh_at_one_sol():
+    a = labarena.Arena(mk())
+    now = time.time()
+    add_trades(a, a.bots[1], [0.02] * 10, now)                    # good bot, rank 1
+    add_trades(a, a.bots[2], [0.01] * 5 + [-0.01] * 5, now)       # 50% WR, pnl 0 -> stays
+    add_trades(a, a.bots[3], [0.01] * 3 + [-0.01] * 7, now)       # 30% WR -> eliminated
+    add_trades(a, a.bots[4], [-0.01] * 4, now)                    # only 4 trades -> not judged yet
+    old3 = a.bots[3].id
+    a._eliminate(now)
+    assert a.bots[3].id != old3 and a.bots[3].gen == 2
+    assert abs(a.bots[3].balance - 1.0) < 1e-9
+    assert a.bots[3].origin.startswith("mutated from #")
+    assert a.bots[2].gen == 1 and a.bots[4].gen == 1
+    assert len(a.bots) == 30
+    kinds = [r["kind"] for r in a.store.q("SELECT kind FROM arena_log ORDER BY id")]
+    assert "eliminate" in kinds and "replace" in kinds
+    v = a.view()
+    assert v["eliminated_total"] == 1 and v["best"]["bot"] == 1
+    assert all("balance" in r for r in v["leaderboard"])
+    assert v["leaderboard"][0]["pnl_sol"] > 0
+
+
+def test_negative_pnl_bottom_rank_is_eliminated():
+    a = labarena.Arena(mk())
+    now = time.time()
+    # 45% WR but negative PnL (big losses) -> eliminated only because it is at the bottom
+    add_trades(a, a.bots[7], [0.001] * 5 + [-0.02] * 5 + [0.001], now)
+    add_trades(a, a.bots[1], [0.02] * 10, now)
+    a._eliminate(now)
+    assert a.bots[7].gen == 2
+
+
+def test_arena_does_not_touch_lab_tables():
+    st = mk()
+    eng = labsim.Engine(st)
+    before = st.q("SELECT COUNT(*) AS n FROM param_sets")[0]["n"]
+    a = labarena.Arena(st)
+    now = time.time()
+    a.tick(now, {"aaa": cand("aaa", now)})
+    assert st.q("SELECT COUNT(*) AS n FROM param_sets")[0]["n"] == before
+    assert st.q("SELECT COUNT(*) AS n FROM trades")[0]["n"] == 0
+    assert len(eng.v) == before

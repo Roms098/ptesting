@@ -17,7 +17,7 @@ import shutil
 import sqlite3
 import time
 
-from . import labsim
+from . import labarena, labsim
 from .feeds import public_token
 
 log = logging.getLogger("lablive")
@@ -60,6 +60,7 @@ class LabLive:
         self.path = path or db_path()
         self.seeded = False
         self.conn = self.store = self.engine = None
+        self.arena = None
         self._alerts: dict[str, dict] = {}
         self._alerts_ts = 0.0
         self._task = None
@@ -74,6 +75,7 @@ class LabLive:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.store = labsim.Store(self.conn)
         self.engine = labsim.Engine(self.store, lookup=self.lookup)
+        self.arena = labarena.Arena(self.store, lookup=self.lookup)
         self.status["seeded_from_snapshot"] = self.seeded
 
     # ------------------------------------------------------------ candidate feed (same sources as lab/feed.py)
@@ -170,6 +172,12 @@ class LabLive:
         now = time.time() if now is None else now
         c = self.candidates(now)
         self.engine.tick(now, c)
+        if self.arena is not None:
+            try:
+                self.arena.tick(now, c)      # 30-bot scalper arena, same candidates, no extra network calls
+            except Exception as e:  # noqa: BLE001
+                self.status["arena_error"] = f"{type(e).__name__}: {e}"[:200]
+                log.exception("arena step")
         self.status.update(ticks=self.status["ticks"] + 1, last_tick=int(now), candidates=len(c), error=None)
         if self.on_step is not None:
             try:

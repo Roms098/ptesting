@@ -1,0 +1,349 @@
+"""Scalper arena: 30 PAPER scalper bots in the Lab, each with its own 1 SOL paper account.
+
+- Bot #1 uses the Lab scalper defaults (labsim.default_params("scalper")); bots #2..#30 start from those defaults with
+  different filter / exit settings spread deterministically across labsim.SPECS["scalper"] (golden-ratio
+  low-discrepancy sampling, snapped to each param's step).
+- Same sim as the lab: 1 SOL start, 0.1 SOL per entry, max 4 open, 1% fee + 3% slippage per side, same entry filters,
+  exits, quote guards and the same in-memory candidate feed (no network calls).
+- Re-buy: after a bot sells a token with a take-profit exit in profit, it may buy that token again after
+  ARENA_REBUY_COOLDOWN_S (60 s) if the token still passes that bot's filters and is not a rug. Tokens the bot lost on,
+  and exits that were not a profitable take profit, keep the lab rules (losers blocked, 300 s cooldown).
+  Existing lab traders are not changed.
+- Elimination: a bot with >= ELIM_MIN_TRADES (10) closed trades is eliminated when its win rate <= 40% (same as the
+  lab's BAD_STREAK_WR) or when it has negative PnL and sits in the bottom 5 of the ranking. Its seat is refilled by a
+  mutated copy of one of the top 3 bots, starting fresh at 1 SOL, so the arena always has 30 bots.
+- Ranking: realized paper PnL, tie-break win rate, then profit factor.
+
+PAPER only: no wallets, no signing, no agent settings.
+"""
+from __future__ import annotations
+
+import json
+import math
+import random
+import time
+
+from . import labsim
+
+ARENA_SIZE = 30
+ARENA_START_SOL = labsim.START_SOL          # 1.0 SOL per bot, also for replacements
+ARENA_REBUY_COOLDOWN_S = 60
+ELIM_MIN_TRADES = 10
+ELIM_MAX_WR = labsim.BAD_STREAK_WR          # 40%
+ELIM_BOTTOM_N = 5
+TOP_PARENTS = 3
+LOG_KEEP = 500
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS arena_bots(id INTEGER PRIMARY KEY AUTOINCREMENT, slot INTEGER, gen INTEGER, parent_id INTEGER,
+  params TEXT, origin TEXT, created_ts REAL, status TEXT, balance REAL, eliminated_ts REAL, note TEXT);
+CREATE TABLE IF NOT EXISTS arena_positions(id INTEGER PRIMARY KEY AUTOINCREMENT, bot INTEGER, mint TEXT, symbol TEXT,
+  entry_ts REAL, entry_mark REAL, entry_mc REAL, tokens REAL, cost REAL, realized REAL, state TEXT,
+  last_seen REAL, last_price REAL, last_mc REAL);
+CREATE TABLE IF NOT EXISTS arena_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, bot INTEGER, mint TEXT, symbol TEXT,
+  entry_ts REAL, exit_ts REAL, entry_mc REAL, exit_mc REAL, cost REAL, proceeds REAL, pnl REAL, pnl_pct REAL,
+  hold_s REAL, reason TEXT, rebuy INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS arena_log(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, kind TEXT, slot INTEGER, bot INTEGER, msg TEXT);
+CREATE INDEX IF NOT EXISTS ix_arena_trades_bot ON arena_trades(bot);
+"""
+
+SHORT = {"age_min_m": "age≥", "age_max_m": "age≤", "mc_min": "mc≥", "mc_max": "mc≤", "liq_min": "liq≥",
+         "vol_m5_min": "vol≥", "buy_ratio_min": "br≥", "min_tx_m5": "tx≥", "chg_m5_min": "chg≥",
+         "tp_pct": "tp", "sl_pct": "sl", "max_hold_m": "hold"}
+KEYS = list(labsim.SPECS["scalper"])
+
+
+def _grid(k):
+    d, lo, hi, step = labsim.SPECS["scalper"][k]
+    n = int(round((hi - lo) / step))
+    return [labsim._clip("scalper", k, lo + i * step) for i in range(n + 1)]
+
+
+def initial_params() -> list[dict]:
+    """30 deterministic param sets: #1 = scalper defaults, the rest spread over the scalper ranges."""
+    base = labsim.default_params("scalper")
+    out, seen = [dict(base)], {labsim.pkey(base)}
+    phi = (math.sqrt(5) - 1) / 2
+    i, attempt = 1, 0
+    while len(out) < ARENA_SIZE and attempt < 5000:
+        attempt += 1
+        p = dict(base)
+        for j, k in enumerate(KEYS):
+            g = _grid(k)
+            u = ((i + 1) * (phi * (j + 1) % 1.0) + j * 0.37) % 1.0
+            p[k] = g[min(len(g) - 1, int(u * len(g)))]
+        i += 1
+        if not labsim._valid("scalper", p) or labsim.pkey(p) in seen:
+            continue
+        seen.add(labsim.pkey(p))
+        out.append(p)
+    return out
+
+
+def diff_text(p: dict, base: dict | None = None) -> str:
+    base = base or labsim.default_params("scalper")
+    parts = []
+    for k in KEYS:
+        if k in p and p[k] != base.get(k):
+            v = p[k]
+            if k == "buy_ratio_min":
+                v = f"{v * 100:.0f}%"
+            elif k in ("mc_min", "mc_max", "liq_min", "vol_m5_min"):
+                v = f"{v / 1000:g}k"
+            parts.append(f"{SHORT[k]}{v}")
+    return " · ".join(parts) if parts else "lab defaults"
+
+
+class Bot:
+    def __init__(self, row):
+        self.id = row["id"]
+        self.slot = row["slot"]
+        self.gen = row["gen"]
+        self.origin = row["origin"]
+        self.params = json.loads(row["params"])
+        self.balance = row["balance"]
+        self.created_ts = row["created_ts"]
+        self.positions: dict[str, dict] = {}
+        self.losers: set[str] = set()
+        self.last_exit: dict[str, tuple[float, str, float]] = {}   # mint -> (ts, reason, pnl)
+
+
+class Arena:
+    def __init__(self, store, lookup=None, rng: random.Random | None = None):
+        self.store = store
+        self.db = store.db
+        self.lookup = lookup
+        self.rng = rng or random.Random()
+        self.db.executescript(SCHEMA)
+        self.db.commit()
+        self.bots: dict[int, Bot] = {}
+        self._load()
+
+    # ------------------------------------------------------------ persistence
+    def _q(self, sql, *a):
+        return self.store.q(sql, *a)
+
+    def _new_bot(self, slot, gen, params, parent_id, origin, now) -> Bot:
+        bid = self.store.x("INSERT INTO arena_bots(slot,gen,parent_id,params,origin,created_ts,status,balance)"
+                           " VALUES(?,?,?,?,?,?,'active',?)", slot, gen, parent_id, labsim.pkey(params), origin, now,
+                           ARENA_START_SOL)
+        b = Bot(self._q("SELECT * FROM arena_bots WHERE id=?", bid)[0])
+        self.bots[slot] = b
+        return b
+
+    def _load(self):
+        for r in self._q("SELECT * FROM arena_bots WHERE status='active' ORDER BY id"):
+            self.bots[r["slot"]] = Bot(r)
+        if not self.bots:
+            now = time.time()
+            for slot, p in enumerate(initial_params(), start=1):
+                self._new_bot(slot, 1, p, None, "start", now)
+            self.log(now, "start", None, None, f"Arena started: {len(self.bots)} scalper bots, {ARENA_START_SOL:g} SOL each")
+        for b in self.bots.values():
+            for r in self._q("SELECT * FROM arena_positions WHERE bot=?", b.id):
+                r["state"] = json.loads(r["state"])
+                r["tokens0"] = r["state"].get("tokens0", r["tokens"])
+                b.positions[r["mint"]] = r
+            for r in self._q("SELECT mint,pnl,exit_ts,reason FROM arena_trades WHERE bot=? ORDER BY exit_ts, id", b.id):
+                b.last_exit[r["mint"]] = (r["exit_ts"], r["reason"], r["pnl"])
+                if r["pnl"] < 0:
+                    b.losers.add(r["mint"])
+
+    def _set_balance(self, b: Bot, bal: float):
+        b.balance = bal
+        self.store.x("UPDATE arena_bots SET balance=? WHERE id=?", bal, b.id)
+
+    def log(self, now, kind, slot, bot, msg):
+        self.store.x("INSERT INTO arena_log(ts,kind,slot,bot,msg) VALUES(?,?,?,?,?)", now, kind, slot, bot, msg)
+        self.db.execute("DELETE FROM arena_log WHERE id <= (SELECT MAX(id) FROM arena_log) - ?", (LOG_KEEP,))
+        self.db.commit()
+
+    # ------------------------------------------------------------ step
+    def tick(self, now: float, cands: dict[str, dict]):
+        for b in list(self.bots.values()):
+            self._exits(b, now, cands)
+        for b in list(self.bots.values()):
+            self._entries(b, now, cands)
+        self._eliminate(now)
+
+    def _exits(self, b: Bot, now, cands):
+        for mint, pos in list(b.positions.items()):
+            c = cands.get(mint)
+            if c is None and self.lookup and now - pos.get("_lk", 0) > 20:
+                pos["_lk"] = now
+                try:
+                    c = self.lookup(mint)
+                except Exception:  # noqa: BLE001
+                    c = None
+                if c:
+                    c.setdefault("ret60", None)
+            if c is not None and not labsim.mark_ok(pos, c):
+                c = None
+            if c is not None:
+                pos["last_seen"], pos["last_price"], pos["last_mc"] = now, c["price"], c["mc"]
+                pos["state"]["peak"] = max(pos["state"].get("peak", pos["entry_mark"]), c["price"])
+                self.store.x("UPDATE arena_positions SET last_seen=?,last_price=?,last_mc=?,state=? WHERE id=?",
+                             now, c["price"], c["mc"], json.dumps(pos["state"]), pos["id"])
+            acts = labsim.exit_actions("scalper", b.params, pos, c, now)
+            if c is None and now - (pos.get("last_seen") or pos["entry_ts"]) > labsim.STALE_CLOSE_S:
+                acts = [(1.0, "stale")]
+            if acts:
+                self._sell(b, pos, c["price"] if c else pos["last_price"], c["mc"] if c else pos["last_mc"], now, acts[0][1])
+
+    def _sell(self, b: Bot, pos, px, mc, now, reason):
+        if not px or not math.isfinite(px) or px <= 0:
+            return
+        if pos["entry_mark"] and px / pos["entry_mark"] > labsim.MAX_MARK_MULT:
+            return
+        proceeds = pos["tokens"] * px * (1 - labsim.SLIP) * (1 - labsim.FEE)
+        if proceeds > (pos["cost"] or labsim.SIZE_SOL) * labsim.MAX_MARK_MULT:
+            return
+        pnl = proceeds - pos["cost"]
+        self.store.x("INSERT INTO arena_trades(bot,mint,symbol,entry_ts,exit_ts,entry_mc,exit_mc,cost,proceeds,pnl,pnl_pct,hold_s,reason,rebuy)"
+                     " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)", b.id, pos["mint"], pos["symbol"], pos["entry_ts"], now,
+                     pos["entry_mc"], mc, pos["cost"], proceeds, pnl, pnl / pos["cost"] * 100, now - pos["entry_ts"], reason,
+                     1 if pos["state"].get("rebuy") else 0)
+        self.store.x("DELETE FROM arena_positions WHERE id=?", pos["id"])
+        b.positions.pop(pos["mint"], None)
+        self._set_balance(b, b.balance + proceeds)
+        b.last_exit[pos["mint"]] = (now, reason, pnl)
+        if pnl < 0:
+            b.losers.add(pos["mint"])
+
+    def _can_enter(self, b: Bot, m: str, now: float) -> bool:
+        if m in b.positions or m in b.losers:
+            return False
+        last = b.last_exit.get(m)
+        if last is None:
+            return True
+        ts, reason, pnl = last
+        if reason == "tp" and pnl > 0:          # re-buy a token that just hit take profit
+            return now - ts >= ARENA_REBUY_COOLDOWN_S
+        return now - ts >= labsim.REENTRY_COOLDOWN_S
+
+    def _entries(self, b: Bot, now, cands):
+        if len(b.positions) >= labsim.MAX_OPEN or b.balance < labsim.SIZE_SOL:
+            return
+        ok = []
+        for m, c in cands.items():
+            if not self._can_enter(b, m, now):
+                continue
+            if not labsim.quote_plausible(c):
+                continue
+            good, _ = labsim.entry_check("scalper", b.params, c)
+            if good:
+                ok.append(c)
+        ok.sort(key=lambda c: -labsim.entry_score("scalper", c))
+        for c in ok:
+            if len(b.positions) >= labsim.MAX_OPEN or b.balance < labsim.SIZE_SOL:
+                break
+            self._buy(b, c, now)
+
+    def _buy(self, b: Bot, c, now):
+        mark = c["price"]
+        tokens = labsim.SIZE_SOL * (1 - labsim.FEE) / (mark * (1 + labsim.SLIP))
+        last = b.last_exit.get(c["mint"])
+        rebuy = bool(last and last[1] == "tp" and last[2] > 0)
+        st = {"peak": mark, "tokens0": tokens, "rebuy": rebuy}
+        pid = self.store.x("INSERT INTO arena_positions(bot,mint,symbol,entry_ts,entry_mark,entry_mc,tokens,cost,realized,state,last_seen,last_price,last_mc)"
+                           " VALUES(?,?,?,?,?,?,?,?,0,?,?,?,?)", b.id, c["mint"], c["symbol"], now, mark, c["mc"], tokens,
+                           labsim.SIZE_SOL, json.dumps(st), now, mark, c["mc"])
+        b.positions[c["mint"]] = {"id": pid, "mint": c["mint"], "symbol": c["symbol"], "entry_ts": now, "entry_mark": mark,
+                                  "entry_mc": c["mc"], "tokens": tokens, "tokens0": tokens, "cost": labsim.SIZE_SOL,
+                                  "realized": 0.0, "state": st, "last_seen": now, "last_price": mark, "last_mc": c["mc"]}
+        self._set_balance(b, b.balance - labsim.SIZE_SOL)
+
+    # ------------------------------------------------------------ ranking / elimination
+    def bot_stats(self, b: Bot) -> dict:
+        return labsim.stats(self._q("SELECT pnl,hold_s,exit_ts,reason FROM arena_trades WHERE bot=?", b.id))
+
+    def ranking(self) -> list[tuple[Bot, dict]]:
+        rows = [(b, self.bot_stats(b)) for b in self.bots.values()]
+
+        def key(x):
+            s = x[1]
+            pf = s["profit_factor"]
+            return (-s["pnl_sol"], -(s["win_rate"] if s["win_rate"] is not None else -1),
+                    -(pf if pf is not None else -1), x[0].slot)
+        rows.sort(key=key)
+        return rows
+
+    def _eliminate(self, now):
+        ranked = self.ranking()
+        n = len(ranked)
+        out = []
+        for i, (b, s) in enumerate(ranked):
+            if i == 0 or s["trades"] < ELIM_MIN_TRADES:
+                continue
+            rank = i + 1
+            wr = s["win_rate"] if s["win_rate"] is not None else 0.0
+            if wr <= ELIM_MAX_WR:
+                out.append((b, s, f"{s['trades']} trades, {wr:g}% win rate (<= {ELIM_MAX_WR:g}%)"))
+            elif s["pnl_sol"] < 0 and rank > n - ELIM_BOTTOM_N:
+                out.append((b, s, f"negative PnL {s['pnl_sol']:+.4f} SOL and rank {rank}/{n} (bottom {ELIM_BOTTOM_N})"))
+        if not out:
+            return
+        gone = {b.slot for b, _, _ in out}
+        parents = [b for b, _ in ranked if b.slot not in gone][:TOP_PARENTS]
+        if not parents:
+            return
+        active_keys = {labsim.pkey(b.params) for b in self.bots.values()}
+        for b, s, why in out:
+            self._retire(b, now, why, s)
+            parent = self.rng.choice(parents)
+            newp, changes = self._mutate(parent, active_keys)
+            active_keys.add(labsim.pkey(newp))
+            nb = self._new_bot(b.slot, b.gen + 1, newp, parent.id, f"mutated from #{parent.slot}", now)
+            info = ", ".join(f"{k} {a}->{c}" for k, (a, c) in changes.items()) or "same settings"
+            self.log(now, "replace", b.slot, nb.id,
+                     f"Seat #{b.slot}: new bot (gen {nb.gen}) = mutated copy of #{parent.slot} ({info}); starts at {ARENA_START_SOL:g} SOL")
+
+    def _mutate(self, parent: Bot, tried: set) -> tuple[dict, dict]:
+        for _ in range(10):
+            p, ch = labsim.mutate("scalper", parent.params, self.rng, tried)
+            if ch and labsim.pkey(p) not in tried:
+                return p, ch
+        return dict(parent.params), {}
+
+    def _retire(self, b: Bot, now, why, s):
+        # close any open paper positions at their last good price so the eliminated bot's record is final
+        for mint, pos in list(b.positions.items()):
+            self._sell(b, pos, pos["last_price"], pos["last_mc"], now, "eliminated")
+            if mint in b.positions:       # unsellable mark: drop at cost (0 PnL)
+                self.store.x("DELETE FROM arena_positions WHERE id=?", pos["id"])
+                b.positions.pop(mint, None)
+                self._set_balance(b, b.balance + pos["cost"])
+        self.store.x("UPDATE arena_bots SET status='eliminated', eliminated_ts=?, note=? WHERE id=?", now, why, b.id)
+        self.bots.pop(b.slot, None)
+        self.log(now, "eliminate", b.slot, b.id,
+                 f"Eliminated #{b.slot} (gen {b.gen}): {why}; PnL {s['pnl_sol']:+.4f} SOL")
+
+    # ------------------------------------------------------------ view
+    def view(self, log_n: int = 15) -> dict:
+        ranked = self.ranking()
+        base = labsim.default_params("scalper")
+        elim = self._q("SELECT COUNT(*) AS n FROM arena_bots WHERE status='eliminated'")[0]["n"]
+        rebuys = self._q("SELECT COUNT(*) AS n FROM arena_trades WHERE rebuy=1")[0]["n"]
+        rows = []
+        for i, (b, s) in enumerate(ranked):
+            rb = self._q("SELECT COUNT(*) AS n FROM arena_trades WHERE bot=? AND rebuy=1", b.id)[0]["n"]
+            rows.append({
+                "rank": i + 1, "bot": b.slot, "gen": b.gen, "origin": b.origin,
+                "diff": diff_text(b.params, base), "trades": s["trades"], "win_rate": s["win_rate"],
+                "profit_factor": s["profit_factor"], "pnl_sol": s["pnl_sol"], "balance": round(b.balance, 4),
+                "open": len(b.positions), "rebuys": rb, "params": b.params,
+            })
+        log = self._q("SELECT ts,kind,slot,msg FROM arena_log WHERE kind IN ('eliminate','replace','start')"
+                      " ORDER BY id DESC LIMIT ?", log_n)
+        return {"paper_only": True, "size": ARENA_SIZE, "active": len(self.bots), "start_sol": ARENA_START_SOL,
+                "eliminated_total": elim, "rebuys": rebuys, "leaderboard": rows,
+                "best": rows[0] if rows else None, "defaults": base, "log": log,
+                "rules": {"rebuy_cooldown_s": ARENA_REBUY_COOLDOWN_S, "elim_min_trades": ELIM_MIN_TRADES,
+                          "elim_max_wr": ELIM_MAX_WR, "elim_bottom_n": ELIM_BOTTOM_N}}
+
+    def best_params(self) -> tuple[int, dict] | None:
+        ranked = self.ranking()
+        if not ranked:
+            return None
+        b = ranked[0][0]
+        return b.slot, dict(b.params)
