@@ -1202,3 +1202,5 @@ body.real-mode #pfStats { display: none; }
 .arena-log ul { list-style: none; padding: 0; margin: 4px 0 0; }
 .arena-log li { padding: 3px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .arena-log i { font-style: normal; color: var(--muted); margin-right: 4px; }
+
+.arena-round { font-size: 12px; margin: 4px 0; overflow-wrap: anywhere; }

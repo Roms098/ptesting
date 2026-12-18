@@ -118,6 +118,23 @@
       "After a take-profit sell, a bot may re-buy the same token after " + (ru.rebuy_cooldown_s || 60) + "s if it still passes its filters and is not a rug. " +
       "A bot with " + (ru.elim_min_trades || 10) + "+ trades is eliminated at ≤" + (ru.elim_max_wr || 40) + "% win rate, or with negative PnL in the bottom " +
       (ru.elim_bottom_n || 5) + "; its seat gets a mutated copy of a top bot, fresh at " + (arena.start_sol || 1) + " SOL.</p>";
+    var rd = arena.round || 1, lr = arena.last_round, ld = arena.leader, hist = arena.history || [];
+    function botTag(w) { return "bot #" + esc(w.slot) + (w.gen > 1 ? " g" + esc(w.gen) : ""); }
+    function wr(w) { return w.win_rate == null ? "—" : Number(w.win_rate).toFixed(0) + "%"; }
+    h += '<div class="arena-round"><b>Round ' + esc(rd) + "</b> · Trades this round: " + (arena.round_trades || 0) + "/" + (arena.round_size || 100) +
+      (ld ? " · Leader: " + botTag(ld) + ' <span class="' + cls(ld.pnl_sol) + '">' + sol(ld.pnl_sol, true) + "</span>" : " · Leader: —") + "</div>";
+    if (lr) {
+      var w = lr.winner;
+      h += '<div class="arena-round">Last round ' + esc(lr.round) + " winner: " + (w ? "🏆 " + botTag(w) + ' · <span class="' + cls(w.pnl_sol) + '">' +
+        sol(w.pnl_sol, true) + "</span> · " + wr(w) + " win · " + w.trades + " trades" + '<small class="arena-diff">' + esc(w.diff) + "</small>"
+        : "no bot had " + (arena.round_min_trades || 3) + "+ trades") + "</div>";
+    }
+    if (hist.length > 1) {
+      h += '<details class="arena-log"><summary>Past round winners <small>(' + hist.length + ')</small></summary><ul>';
+      hist.forEach(function (x) { h += "<li>Round " + esc(x.round) + ": " + (x.winner ? botTag(x.winner) + ' <span class="' + cls(x.winner.pnl_sol) + '">' +
+        sol(x.winner.pnl_sol, true) + "</span> · " + wr(x.winner) + " win · " + x.winner.trades + " trades" : "no winner") + "</li>"; });
+      h += "</ul></details>";
+    }
     if (best) {
       h += '<div class="arena-best"><b>🏆 Best: bot #' + esc(best.bot) + (best.gen > 1 ? " <small>gen " + esc(best.gen) + "</small>" : "") + "</b> · " +
         '<span class="' + cls(best.pnl_sol) + '">' + sol(best.pnl_sol, true) + "</span> · " + (best.trades || 0) + " trades · " +
@@ -147,7 +164,7 @@
     if (rows.length > 10) h += '<button type="button" class="lab-sync arena-more" data-arenaall="1">' + (showAll ? "Show top 10" : "Show all " + rows.length) + "</button>";
     var lg = arena.log || [];
     if (lg.length) {
-      h += '<details class="arena-log"><summary>Eliminations &amp; replacements <small>(' + (arena.eliminated_total || 0) + ')</small></summary><ul>';
+      h += '<details class="arena-log"><summary>Arena log <small>(' + (arena.eliminated_total || 0) + ')</small></summary><ul>';
       lg.forEach(function (e) { h += "<li><i>" + ago(e.ts) + "</i> " + esc(e.msg) + "</li>"; });
       h += "</ul></details>";
     }

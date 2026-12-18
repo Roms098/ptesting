@@ -124,3 +124,28 @@ def test_arena_does_not_touch_lab_tables():
     assert st.q("SELECT COUNT(*) AS n FROM param_sets")[0]["n"] == before
     assert st.q("SELECT COUNT(*) AS n FROM trades")[0]["n"] == 0
     assert len(eng.v) == before
+
+
+def test_round_ends_at_100_trades_and_picks_best_with_min_trades():
+    a = labarena.Arena(mk())
+    now = time.time()
+    add_trades(a, a.bots[5], [0.5], now)                       # one lucky trade: not eligible (< 3 trades)
+    add_trades(a, a.bots[6], [0.03] * 4, now)
+    add_trades(a, a.bots[7], [0.05, 0.05, -0.01, 0.01], now)
+    add_trades(a, a.bots[8], [-0.01] * 91, now)
+    a._rounds(now)
+    v = a.view()
+    assert v["round"] == 2 and v["round_trades"] == 0
+    w = v["last_round"]["winner"]
+    assert w["slot"] == 6 and w["trades"] == 4
+    assert any(r["kind"] == "round" for r in a.store.q("SELECT kind FROM arena_log"))
+
+
+def test_round_progress_counts_trades_since_round_start():
+    a = labarena.Arena(mk())
+    now = time.time()
+    for slot in range(1, 31):
+        add_trades(a, a.bots[slot], [0.01] if slot <= 12 else [], now)
+    a._rounds(now)
+    v = a.view()
+    assert v["round"] == 1 and v["round_trades"] == 12 and v["last_round"] is None

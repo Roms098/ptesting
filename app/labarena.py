@@ -33,6 +33,9 @@ ELIM_MAX_WR = labsim.BAD_STREAK_WR          # 40%
 ELIM_BOTTOM_N = 5
 TOP_PARENTS = 3
 LOG_KEEP = 500
+ROUND_TRADES = 100          # a round ends at 100 closed arena trades (all bots together)
+ROUND_MIN_TRADES = 3        # a bot needs this many closed trades in the round to be declared best
+ROUND_HISTORY = 10
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS arena_bots(id INTEGER PRIMARY KEY AUTOINCREMENT, slot INTEGER, gen INTEGER, parent_id INTEGER,
@@ -45,6 +48,8 @@ CREATE TABLE IF NOT EXISTS arena_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, bo
   hold_s REAL, reason TEXT, rebuy INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS arena_log(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, kind TEXT, slot INTEGER, bot INTEGER, msg TEXT);
 CREATE INDEX IF NOT EXISTS ix_arena_trades_bot ON arena_trades(bot);
+CREATE TABLE IF NOT EXISTS arena_rounds(round INTEGER PRIMARY KEY, start_id INTEGER, end_id INTEGER, started_ts REAL,
+  ended_ts REAL, trades INTEGER, winner TEXT);
 """
 
 SHORT = {"age_min_m": "age≥", "age_max_m": "age≤", "mc_min": "mc≥", "mc_max": "mc≤", "liq_min": "liq≥",
@@ -118,6 +123,8 @@ class Arena:
         self.db.commit()
         self.bots: dict[int, Bot] = {}
         self._load()
+        if not self._q("SELECT round FROM arena_rounds LIMIT 1"):
+            self.store.x("INSERT INTO arena_rounds(round,start_id,started_ts) VALUES(1,?,?)", self._max_trade_id(), time.time())
 
     # ------------------------------------------------------------ persistence
     def _q(self, sql, *a):
@@ -165,6 +172,7 @@ class Arena:
         for b in list(self.bots.values()):
             self._entries(b, now, cands)
         self._eliminate(now)
+        self._rounds(now)
 
     def _exits(self, b: Bot, now, cands):
         for mint, pos in list(b.positions.items()):
@@ -318,6 +326,73 @@ class Arena:
         self.log(now, "eliminate", b.slot, b.id,
                  f"Eliminated #{b.slot} (gen {b.gen}): {why}; PnL {s['pnl_sol']:+.4f} SOL")
 
+
+    # ------------------------------------------------------------ 100-trade rounds
+    def _max_trade_id(self) -> int:
+        return self._q("SELECT COALESCE(MAX(id),0) AS m FROM arena_trades")[0]["m"]
+
+    def _round_scores(self, start_id: int, end_id: int | None = None) -> list[dict]:
+        """Per bot (one generation of one seat) stats for trades with start_id < id <= end_id.
+        Scored per bot, not per seat: when a seat is replaced mid-round, the eliminated bot keeps its own round record
+        and the replacement starts its own, so two different settings are never mixed."""
+        sql = ("SELECT t.bot, b.slot, b.gen, b.params, t.pnl, t.hold_s, t.exit_ts, t.reason FROM arena_trades t"
+               " JOIN arena_bots b ON b.id=t.bot WHERE t.id>?" + (" AND t.id<=?" if end_id is not None else ""))
+        args = (start_id,) if end_id is None else (start_id, end_id)
+        by: dict[int, dict] = {}
+        for r in self._q(sql, *args):
+            d = by.setdefault(r["bot"], {"bot_id": r["bot"], "slot": r["slot"], "gen": r["gen"],
+                                         "params": json.loads(r["params"]), "rows": []})
+            d["rows"].append(r)
+        out = []
+        for d in by.values():
+            st = labsim.stats(d.pop("rows"))
+            d.update(trades=st["trades"], win_rate=st["win_rate"], profit_factor=st["profit_factor"], pnl_sol=st["pnl_sol"])
+            d["diff"] = diff_text(d["params"])
+            out.append(d)
+
+        def key(d):
+            pf = d["profit_factor"]
+            return (-d["pnl_sol"], -(d["win_rate"] if d["win_rate"] is not None else -1),
+                    -(pf if pf is not None else -1), d["slot"])
+        out.sort(key=key)
+        return out
+
+    def _rounds(self, now):
+        while True:
+            cur = self._q("SELECT * FROM arena_rounds WHERE end_id IS NULL ORDER BY round DESC LIMIT 1")[0]
+            ids = [r["id"] for r in self._q("SELECT id FROM arena_trades WHERE id>? ORDER BY id LIMIT ?",
+                                           cur["start_id"], ROUND_TRADES)]
+            if len(ids) < ROUND_TRADES:
+                return
+            end_id = ids[-1]
+            scores = self._round_scores(cur["start_id"], end_id)
+            ok = [d for d in scores if d["trades"] >= ROUND_MIN_TRADES]
+            w = ok[0] if ok else None
+            if w:
+                w = {k: w[k] for k in ("bot_id", "slot", "gen", "trades", "win_rate", "profit_factor", "pnl_sol", "diff", "params")}
+                msg = (f"Round {cur['round']} done ({ROUND_TRADES} trades): best bot #{w['slot']}"
+                       f"{'' if w['gen'] == 1 else ' gen ' + str(w['gen'])} PnL {w['pnl_sol']:+.4f} SOL, "
+                       f"{(w['win_rate'] or 0):g}% win, {w['trades']} trades")
+            else:
+                msg = f"Round {cur['round']} done ({ROUND_TRADES} trades): no bot had {ROUND_MIN_TRADES}+ trades, no winner"
+            self.store.x("UPDATE arena_rounds SET end_id=?, ended_ts=?, trades=?, winner=? WHERE round=?",
+                         end_id, now, ROUND_TRADES, json.dumps(w) if w else None, cur["round"])
+            self.store.x("INSERT INTO arena_rounds(round,start_id,started_ts) VALUES(?,?,?)", cur["round"] + 1, end_id, now)
+            self.log(now, "round", w["slot"] if w else None, w["bot_id"] if w else None, msg)
+
+    def rounds_view(self) -> dict:
+        cur = self._q("SELECT * FROM arena_rounds WHERE end_id IS NULL ORDER BY round DESC LIMIT 1")[0]
+        n = self._q("SELECT COUNT(*) AS n FROM arena_trades WHERE id>?", cur["start_id"])[0]["n"]
+        scores = self._round_scores(cur["start_id"])
+        leader = next((d for d in scores if d["trades"] >= ROUND_MIN_TRADES), None) or (scores[0] if scores else None)
+        hist = []
+        for r in self._q("SELECT * FROM arena_rounds WHERE end_id IS NOT NULL ORDER BY round DESC LIMIT ?", ROUND_HISTORY):
+            hist.append({"round": r["round"], "ended_ts": r["ended_ts"], "trades": r["trades"],
+                         "winner": json.loads(r["winner"]) if r["winner"] else None})
+        strip = lambda d: d and {k: v for k, v in d.items() if k != "params"}  # noqa: E731
+        return {"round": cur["round"], "round_trades": n, "round_size": ROUND_TRADES, "round_min_trades": ROUND_MIN_TRADES,
+                "leader": strip(leader), "last_round": hist[0] if hist else None, "history": hist}
+
     # ------------------------------------------------------------ view
     def view(self, log_n: int = 15) -> dict:
         ranked = self.ranking()
@@ -333,11 +408,12 @@ class Arena:
                 "profit_factor": s["profit_factor"], "pnl_sol": s["pnl_sol"], "balance": round(b.balance, 4),
                 "open": len(b.positions), "rebuys": rb, "params": b.params,
             })
-        log = self._q("SELECT ts,kind,slot,msg FROM arena_log WHERE kind IN ('eliminate','replace','start')"
+        log = self._q("SELECT ts,kind,slot,msg FROM arena_log WHERE kind IN ('eliminate','replace','start','round')"
                       " ORDER BY id DESC LIMIT ?", log_n)
         return {"paper_only": True, "size": ARENA_SIZE, "active": len(self.bots), "start_sol": ARENA_START_SOL,
                 "eliminated_total": elim, "rebuys": rebuys, "leaderboard": rows,
                 "best": rows[0] if rows else None, "defaults": base, "log": log,
+                **self.rounds_view(),
                 "rules": {"rebuy_cooldown_s": ARENA_REBUY_COOLDOWN_S, "elim_min_trades": ELIM_MIN_TRADES,
                           "elim_max_wr": ELIM_MAX_WR, "elim_bottom_n": ELIM_BOTTOM_N}}
 
