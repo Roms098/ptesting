@@ -36,6 +36,8 @@ ENTRY_CACHE_S = 600
 EXIT_EVERY_S = 60          # at most one Grok exit check per held coin per minute
 RATE_COOLDOWN_S = 60       # after an xAI 429, no calls for this long
 TUNE_MIN_S, TUNE_MAX_S = 60, 86400
+LOG_CAP = 300              # Grok log keeps the last N rows per user
+LOG_KINDS = ("entry", "exit", "review", "tune", "state", "error", "chat", "x")
 
 
 def _env_num(name: str, default: float) -> float:
@@ -159,6 +161,7 @@ CMD_STOP = re.compile(r"^(stop grok|grok stop)$")
 CMD_PAUSE = re.compile(r"^(pause grok|grok pause)$")
 CMD_RESUME = re.compile(r"^(resume grok|start grok|grok start|grok resume)$")
 CMD_STATUS = re.compile(r"^(grok status|grok)$")
+CMD_LOG = re.compile(r"^(?:grok logs?|logs? grok)$")
 CMD_X = re.compile(r"^grok (?:check x|x|x check)\s+\$?(\S+)$", re.I)
 CMD_SELL = re.compile(r"^grok (?:sell|exit|close)\s+\$?(\S+)$", re.I)
 CMD_BUY = re.compile(r"^grok buy\s+\$?(\S+)$", re.I)
@@ -177,6 +180,25 @@ X_SYSTEM = (
 )
 
 
+def _log_kind(action: str, error: str | None = None) -> str:
+    a = str(action or "").lower()
+    if error is not None or a.startswith("xai"):
+        return "error"
+    if a.startswith("entry "):
+        return "entry"
+    if a.startswith("exit "):
+        return "exit"
+    if a.startswith("review"):
+        return "review"
+    if a.startswith("changed ") or "the paper agent" in a:
+        return "tune"
+    if a.startswith("grok core "):
+        return "state"
+    if a.startswith("x "):
+        return "x"
+    return "chat"
+
+
 class GrokCore:
     def __init__(self, store, engine, chat=None, feed=None):
         self.store, self.engine, self.chat = store, engine, chat
@@ -190,6 +212,9 @@ class GrokCore:
         self._task: asyncio.Task | None = None
         with store.lock:
             store.db.executescript("""
+            CREATE TABLE IF NOT EXISTS grok_log(
+              id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, ts REAL, kind TEXT, msg TEXT);
+            CREATE INDEX IF NOT EXISTS grok_log_user ON grok_log(user_id, id);
             CREATE TABLE IF NOT EXISTS grok_core_cfg(
               user_id INTEGER PRIMARY KEY, state TEXT NOT NULL DEFAULT 'stopped',
               entry_gate INTEGER NOT NULL DEFAULT 1, exit_gate INTEGER NOT NULL DEFAULT 1,
@@ -241,11 +266,50 @@ class GrokCore:
             self._exit_last = {k: v for k, v in self._exit_last.items() if k[0] != uid}
         return d
 
-    def _note(self, uid: int, action: str, error: str | None = None):
+    def _note(self, uid: int, action: str, error: str | None = None, kind: str | None = None):
         f = {"last_action": _short(action, 200), "last_ts": time.time()}
         if error is not None:
             f["last_error"] = _short(error, 200)
         self.update(uid, **f)
+        msg = action if error is None else f"{action}: {error}"
+        self.log_add(uid, kind or _log_kind(action, error), msg)
+
+    # ------------------------------------------------------------ Grok log (history; DB only, never calls xAI)
+    @staticmethod
+    def _scrub(msg: str) -> str:
+        key = (os.environ.get("XAI_API_KEY") or "").strip()
+        s = str(msg or "")
+        if key:
+            s = s.replace(key, "[redacted]")
+        return re.sub(r"(?i)bearer\s+[A-Za-z0-9._\-]+", "Bearer [redacted]", s)
+
+    def log_add(self, uid: int, kind: str, msg: str):
+        kind = kind if kind in LOG_KINDS else "grok"
+        try:
+            with self.store.lock:
+                self.store.db.execute("INSERT INTO grok_log(user_id, ts, kind, msg) VALUES(?,?,?,?)",
+                                      (uid, time.time(), kind, _short(self._scrub(msg), 300)))
+                self.store.db.execute("DELETE FROM grok_log WHERE user_id=? AND id NOT IN "
+                                      "(SELECT id FROM grok_log WHERE user_id=? ORDER BY id DESC LIMIT ?)", (uid, uid, LOG_CAP))
+                self.store.db.commit()
+        except Exception:  # noqa: BLE001  (logging must never break trading)
+            log.exception("grok log write")
+
+    def log_rows(self, uid: int, limit: int = 100) -> list[dict]:
+        limit = max(1, min(LOG_CAP, int(limit or 100)))
+        with self.store.lock:
+            rows = self.store.db.execute("SELECT id, ts, kind, msg FROM grok_log WHERE user_id=? ORDER BY id DESC LIMIT ?",
+                                         (uid, limit)).fetchall()
+        return [{"id": r["id"], "ts": r["ts"], "kind": r["kind"], "msg": self._scrub(r["msg"])} for r in rows]
+
+    def log_text(self, uid: int, n: int = 15) -> str:
+        rows = self.log_rows(uid, n)
+        if not rows:
+            return "Grok log is empty so far. Entry decisions, exit checks, reviews, setting changes and errors will show here."
+        lines = [f"Grok log (last {len(rows)}, newest first):"]
+        for r in rows:
+            lines.append(datetime.fromtimestamp(r["ts"]).strftime("%H:%M:%S") + f" [{r['kind']}] {r['msg']}")
+        return "\n".join(lines)
 
     def active(self, uid: int, toggle: str | None = None) -> bool:
         d = self.get(uid)
@@ -456,14 +520,19 @@ class GrokCore:
             if not self.active(uid, "exit_gate"):   # owner paused mid-loop
                 break
             d = await self.exit_decision(uid, self._pos_info(uid, p, apos.get(p["mint"])))
-            if not d or d["action"] != "SELL":
+            if not d:
                 continue
             sym = p.get("symbol") or "?"
+            if d["action"] != "SELL":
+                self._note(uid, f"Exit HOLD {sym}: {d['reason']}", kind="exit")
+                continue
             ok = await self.engine._sell(uid, p["mint"], sym, 100, "grok", f"Grok exit: {d['reason']} —", reason="grok_exit")
             if ok:
                 self._post_chat(uid, f"Grok exit: sold $" + sym + f" (paper). {d['reason']}", p["mint"], sym)
-                self._note(uid, f"Exit SELL {sym}: {d['reason']}")
+                self._note(uid, f"Exit SELL {sym}: {d['reason']}", kind="exit")
                 done.append({"mint": p["mint"], "symbol": sym, "reason": d["reason"]})
+            else:
+                self._note(uid, f"Exit SELL {sym} failed (sell didn't go through): {d['reason']}", kind="exit")
         return done
 
     # ------------------------------------------------------------ config control
@@ -632,6 +701,8 @@ class GrokCore:
             return [("grok", "Grok Core running." + warn + " " + self.status_text(uid))]
         if CMD_STATUS.match(t):
             return [("grok", self.status_text(uid))]
+        if CMD_LOG.match(t):
+            return [("grok", self.log_text(uid, 15))]
         if not t.startswith("grok "):
             return None
         body = raw[5:].strip()
@@ -646,6 +717,7 @@ class GrokCore:
             x = await self.x_check(uid, sym, mint)
             if not x:
                 return [("grok", "X check didn't run (rate limit, daily budget or xAI error). Try again in a minute.")]
+            self._note(uid, "X " + self.x_line(x, sym), kind="x")
             return [("grok", self.x_line(x, sym))]
         st = self.get(uid)["state"]
         if st != "running":
@@ -674,6 +746,7 @@ class GrokCore:
             reply += " (ignored: " + ", ".join(rejected[:5]) + ")"
         if not changes and not act:
             reply += " No settings changed."
+            self._note(uid, "Chat: “" + _short(body, 80) + "” — no settings changed. " + _short(r.get("reply"), 120), kind="chat")
         return [("grok", reply)]
 
     def _post_chat(self, uid: int, text: str, mint: str | None = None, symbol: str | None = None):

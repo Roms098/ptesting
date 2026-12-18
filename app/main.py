@@ -628,6 +628,12 @@ async def grok_get(cu=Depends(current_user)):
     return grok.status(cu["id"])
 
 
+@app.get("/api/grok/log")
+async def grok_log_get(limit: int = 100, cu=Depends(current_user)):
+    """Grok Core history, newest first. Reads the saved log only: never calls xAI."""
+    return {"log": grok.log_rows(cu["id"], limit)}
+
+
 @app.post("/api/grok")
 async def grok_set(body: dict, cu=Depends(current_user)):
     """Owner control: state running|paused|stopped and the entry_gate / exit_gate / auto_tune / x_search toggles."""

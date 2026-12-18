@@ -505,3 +505,97 @@ def test_http_post_tune_timeout_reaches_client(monkeypatch):
     g.set_state(1, "running")
     asyncio.run(g.tune(1))
     assert seen["timeout"] == 45.0 and seen["model"] == "grok-4-1-fast-reasoning"
+
+
+# ------------------------------------------------------------------ Grok log (history)
+def test_grok_log_records_notes_and_kinds(desk):
+    st, f, eng, chat, g, fx, d = desk
+    g.set_state(1, "running")
+    fx.replies = [{"decision": "SKIP", "reason": "thin liquidity"}]
+    assert asyncio.run(g.entry_decision(1, {"mint": MINT, "symbol": "GROKY"}))["decision"] == "SKIP"
+    hold(st, f, eng)
+    eng.set_running(1, True)
+    fx.replies = [{"action": "HOLD", "reason": "trend intact"}]
+    asyncio.run(g.exit_tick(1))
+    fx.replies = [{"reply": "steady", "patch": {}}]
+    assert asyncio.run(g.tune(1))["ok"]
+    fx.replies = [{"reply": "ok", "patch": {"sl": 12}}]
+    asyncio.run(g.tune(1))
+    fx.code = 429
+    asyncio.run(g.ask(1, "s", "u"))
+    rows = g.log_rows(1)
+    kinds = [r["kind"] for r in rows]
+    msgs = [r["msg"] for r in rows]
+    assert rows[0]["id"] > rows[-1]["id"]                       # newest first
+    assert "state" in kinds and "entry" in kinds and "exit" in kinds and "review" in kinds and "tune" in kinds
+    assert "error" in kinds
+    assert any(m.startswith("Entry SKIP GROKY") for m in msgs)
+    assert any(m.startswith("Exit HOLD GROKY") for m in msgs)
+    assert any(m.startswith("Review: no change") for m in msgs)
+    assert any("Grok Core running by you" in m for m in msgs)
+    # persists across reload
+    g2 = GrokCore(Store(os.path.join(d, "t.db")), eng, None, f)
+    assert len(g2.log_rows(1)) == len(rows)
+    # per user
+    assert g.log_rows(2) == []
+
+
+def test_grok_log_cap(desk):
+    st, f, eng, chat, g, fx, _ = desk
+    for i in range(gc.LOG_CAP + 25):
+        g.log_add(1, "review", f"row {i}")
+    g.log_add(2, "review", "other user")
+    rows = g.log_rows(1, 1000)
+    assert len(rows) == gc.LOG_CAP and rows[0]["msg"] == f"row {gc.LOG_CAP + 24}"
+    assert [r["msg"] for r in g.log_rows(2)] == ["other user"]
+
+
+def test_grok_log_endpoint_reads_db_without_xai(desk):
+    from fastapi.testclient import TestClient
+    import app.main as main
+    st, f, eng, chat, g, fx, _ = desk
+    g.set_state(1, "running")
+    g._note(1, "Entry BUY GROKY: ok")
+    old = (main.store, main.grok, main.chat)
+    main.store, main.grok, main.chat = st, g, chat
+    try:
+        main.app.dependency_overrides[main.current_user] = lambda: {"id": 1, "auth": "test"}
+        c = TestClient(main.app)
+        n = len(fx.payloads)
+        r = c.get("/api/grok/log")
+        assert r.status_code == 200
+        rows = r.json()["log"]
+        assert rows[0]["kind"] == "entry" and rows[0]["msg"] == "Entry BUY GROKY: ok" and rows[0]["ts"] > 0
+        assert len(fx.payloads) == n and g.calls_today(1) == 0
+        assert KEY not in r.text
+    finally:
+        main.store, main.grok, main.chat = old
+        main.app.dependency_overrides.clear()
+
+
+def test_grok_log_never_stores_key(desk):
+    st, f, eng, chat, g, fx, _ = desk
+    g._note(1, "xAI error", f"bad key {KEY} Bearer {KEY}")
+    g.log_add(1, "chat", "echo " + KEY)
+    blob = json.dumps(g.log_rows(1))
+    assert KEY not in blob and "[redacted]" in blob
+    with st.lock:
+        raw = json.dumps([tuple(r) for r in st.db.execute("SELECT * FROM grok_log").fetchall()])
+    assert KEY not in raw
+
+
+def test_chat_grok_log_command_no_xai(desk):
+    st, f, eng, chat, g, fx, _ = desk
+    assert "empty" in ask(chat, "grok log")[-1]["text"] or "empty" in grok_msgs(chat)[-1]
+    g.set_state(1, "paused")
+    g._note(1, "Entry SKIP GROKY: thin")
+    for cmd in ("grok log", "grok logs", "/grok log"):
+        out = asyncio.run(g.handle_chat(1, cmd))
+        assert out and out[0][0] == "grok"
+        txt = out[0][1]
+        assert "newest first" in txt and "[entry] Entry SKIP GROKY: thin" in txt and "[state] Grok Core paused" in txt
+        assert txt.index("Entry SKIP") < txt.index("Grok Core paused")
+    ask(chat, "grok logs")
+    assert "[entry] Entry SKIP GROKY: thin" in grok_msgs(chat)[-1]
+    assert fx.payloads == [] and g.calls_today(1) == 0
+    assert KEY not in grok_msgs(chat)[-1]
