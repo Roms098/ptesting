@@ -128,7 +128,7 @@
     h += '<p class="lab-note muted">Arena top-1 bot #11 entries (age ' + esc(p.age_min_m) + "-" + esc(p.age_max_m) + "m · MC $" + esc(p.mc_min) + "-" + esc(p.mc_max) +
       " · liq ≥ $" + esc(p.liq_min) + " · vol ≥ $" + esc(p.vol_m5_min) + " · ≥ " + esc(p.min_tx_m5) + " tx · buys ≥ " + Math.round((p.buy_ratio_min || 0) * 100) +
       "% · chg ≥ +" + esc(p.chg_m5_min) + "%) · TP +" + esc(p.tp_pct) + "% · SL −" + esc(p.sl_pct) + "% · hold " + esc(p.max_hold_m) +
-      "m. Rug checks: no rug/dropped coins, dev ≤ 15%, holders ≥ " + esc(p.holders_min) + ", top-10 ≤ " + esc(p.top10_max) + "% (when known).</p>";
+      "m. Strict rug checks: holders ≥ " + esc(p.holders_min) + " and top-10 ≤ " + esc(p.top10_max) + "% must be known (unknown = skipped), dev ≤ 15%, no rug/dropped coins, desk rug badge must be below " + esc(p.rug_score_max || 50) + "/100, liquidity not down " + esc(p.liq_drop_max || 30) + "%+ in 10 min. Sells at once if the coin turns into a rug.</p>";
     var d = a.diag;
     if (d) {
       var rr = d.rug_reasons || {}, bl = d.blocked || {};

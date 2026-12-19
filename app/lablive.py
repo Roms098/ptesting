@@ -77,8 +77,17 @@ class LabLive:
         self.store = labsim.Store(self.conn)
         self.engine = labsim.Engine(self.store, lookup=self.lookup, seed_arena_challenger=True)
         self.engine.buy_hook = self.on_pinned_buy
+        self.engine.rug_assess = self._rug_assess
         self.arena = labarena.Arena(self.store, lookup=self.lookup)
         self.status["seeded_from_snapshot"] = self.seeded
+
+    def _rug_assess(self, mint):
+        """The desk's rug-risk badge for a coin ({"level","score","reasons"}), or None when the coin is not in the feed."""
+        tok = self.feed.tokens.get(mint)
+        if not tok:
+            return None
+        from . import rugrisk
+        return rugrisk.assess_tok(tok)
 
     # ------------------------------------------------------------ candidate feed (same sources as lab/feed.py)
     def _pulse_lists(self) -> dict[str, list[str]]:

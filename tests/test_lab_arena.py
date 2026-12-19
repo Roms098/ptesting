@@ -235,12 +235,60 @@ def test_arena_rug_variant_view_payload():
     assert v["open"] == [] and v["exit_reasons"] == {} and v["recent"] == []
 
 
-def test_pinned_buy_hook_fires_only_for_pinned_variant():
+GOOD = dict(vol_m5=9000, tx_m5=100, buy_ratio=0.8, chg_m5=6, liq=9000, mc=20000, age_s=1200, holders=120, top10=20)
+
+
+def _pinned_engine(level="ok", score=10):
     st = mk()
     eng = labsim.Engine(st, seed_arena_challenger=True)
+    eng.rug_assess = lambda m: {"level": level, "score": score, "reasons": []}
+    return st, eng
+
+
+def test_pinned_buy_hook_fires_only_for_pinned_variant():
+    st, eng = _pinned_engine()
     got = []
     eng.buy_hook = lambda v, c: got.append((v.role, c["mint"]))
     now = time.time()
-    c = cand("good", now, vol_m5=9000, tx_m5=100, buy_ratio=0.8, chg_m5=6, liq=9000, mc=20000, age_s=1200)
-    eng.tick(now, {"good": c})
+    eng.tick(now, {"good": cand("good", now, **GOOD)})
     assert got and all(role == "pinned" for role, _ in got)
+
+
+def test_pinned_blocks_unknown_holders_and_rug_badge_and_draining_liquidity():
+    now = time.time()
+    st, eng = _pinned_engine()
+    pin = eng.variants("quality", "pinned")[0]
+    assert eng._pinned_ok(pin, cand("a", now, **GOOD))[0] is True
+    assert eng._pinned_ok(pin, cand("b", now, **dict(GOOD, holders=None))) == (False, "unknown")      # unverified is not safe
+    assert eng._pinned_ok(pin, cand("c", now, **dict(GOOD, top10=None))) == (False, "unknown")
+    assert eng._pinned_ok(pin, cand("d", now, **dict(GOOD, liq_drop=45.0))) == (False, "liq drop")
+    assert eng._pinned_ok(pin, cand("e", now, **dict(GOOD, rug=True))) == (False, "rug/dropped")
+    _, eng2 = _pinned_engine(level="rug", score=90)                                                   # desk badge says RUG
+    assert eng2._pinned_ok(eng2.variants("quality", "pinned")[0], cand("f", now, **GOOD)) == (False, "rug risk")
+    _, eng3 = _pinned_engine(level="ok", score=61)                                                    # RugCheck-style score >= 50
+    assert eng3._pinned_ok(eng3.variants("quality", "pinned")[0], cand("g", now, **GOOD)) == (False, "rug risk")
+    eng3.rug_assess = None                                                                            # badge unreadable: fail closed
+    assert eng3._pinned_ok(eng3.variants("quality", "pinned")[0], cand("h", now, **GOOD)) == (False, "rug check unavailable")
+
+
+def test_pinned_sells_when_the_coin_turns_into_a_rug():
+    now = time.time()
+    st, eng = _pinned_engine()
+    eng.tick(now, {"good": cand("good", now, **GOOD)})
+    pin = eng.variants("quality", "pinned")[0]
+    assert "good" in pin.positions
+    eng.rug_assess = lambda m: {"level": "rug", "score": 90, "reasons": []}
+    eng.tick(now + 7, {"good": cand("good", now + 7, **GOOD)})
+    assert "good" not in pin.positions
+    assert st.q("SELECT reason FROM trades WHERE pid=?", pin.pid)[0]["reason"] == "rug"
+
+
+def test_old_pinned_variant_gets_strict_rug_rules_on_upgrade():
+    st = mk()
+    eng = labsim.Engine(st, seed_arena_challenger=True)
+    pin = eng.variants("quality", "pinned")[0]
+    old = {k: v for k, v in pin.params.items() if k not in ("strict_rug", "liq_drop_max", "rug_score_max")}
+    st.x("UPDATE param_sets SET params=? WHERE pid=?", labsim.pkey(old), pin.pid)
+    eng2 = labsim.Engine(st, seed_arena_challenger=True)
+    p2 = eng2.variants("quality", "pinned")[0].params
+    assert p2["strict_rug"] is True and p2["rug_score_max"] == 50 and p2["liq_drop_max"] == 30
