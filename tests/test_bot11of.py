@@ -1,4 +1,4 @@
-"""bot#11 + orderflow lab trader (replaces Alert momentum): arena bot #11 entries + order-flow gate/exit + rug checks. PAPER only."""
+"""bot#11 + orderflow lab trader (replaces Alert momentum): arena bot #11 entries + order-flow gate/exit, no RugCheck badge. PAPER only."""
 import json
 import os
 import random
@@ -33,9 +33,9 @@ def _engine():
 
 def test_replaces_momentum_in_lab():
     assert "bot11of" in labsim.ORDER and "momentum" not in labsim.ORDER and len(labsim.ORDER) == 6
-    assert labsim.LABELS["bot11of"] == "bot#11 + orderflow"
+    assert labsim.LABELS["bot11of"] == "Bot#11 + orderflow"
     p = labsim.default_params("bot11of")
-    assert p["fp_gate"] and p["fp_exit"] and p["exit_style"] == "scalper" and p["strict_rug"]
+    assert p["fp_gate"] and p["fp_exit"] and p["exit_style"] == "scalper" and "strict_rug" not in p
     assert p["buy_ratio_min"] == 0.74 and p["min_tx_m5"] == 80 and p["tp_pct"] == 30 and p["sl_pct"] == 14
 
 
@@ -49,7 +49,7 @@ def test_entry_rules_and_orderflow_gate():
     ok, why = labsim.entry_check("bot11of", p, _cand(fp={"action": "wait", "delta": -50}))
     assert not ok and why == "orderflow delta"
     assert labsim.entry_check("bot11of", p, _cand(buys_m5=30, sells_m5=30))[1] == "buys"   # bot #11 buy-share / tx rules
-    assert labsim.entry_check("bot11of", p, _cand(holders=None))[1] == "unknown"           # strict rug: unknown holders blocked
+    assert labsim.entry_check("bot11of", p, _cand(holders=None))[0]                        # no strict rug mode: unknown holders pass
 
 
 def test_seeded_from_live_arena_bot_11_and_old_momentum_retired():
@@ -79,14 +79,14 @@ def test_trades_with_rug_gate_and_orderflow_exit():
     assert e.store.q("SELECT reason FROM trades WHERE pid=?", ch.pid)[0]["reason"] == "orderflow-sell"
 
 
-def test_rug_badge_blocks_entry_and_unreadable_badge_blocks_too():
+def test_no_rugcheck_badge_gate():
     e = _engine()
-    e.rug_assess = lambda mint: {"level": "rug", "score": 90, "reasons": []}
+    e.rug_assess = None                      # RugCheck badge unreadable: bot#11 + orderflow does not care
     e.tick(NOW, {"MINTA": _cand()})
-    assert not e.champion("bot11of").positions
-    e.rug_assess = None
-    e.tick(NOW + 1, {"MINTA": _cand()})
-    assert not e.champion("bot11of").positions
+    assert "MINTA" in e.champion("bot11of").positions
+    e.rug_assess = lambda mint: {"level": "rug", "score": 90, "reasons": []}
+    e.tick(NOW + 5, {"MINTA": _cand()})      # badge says rug: still held (flagged rug/dropped coins are still blocked/sold)
+    assert "MINTA" in e.champion("bot11of").positions
 
 
 def test_mutation_keeps_scalper_exits_and_gate():

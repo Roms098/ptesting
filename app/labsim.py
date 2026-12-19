@@ -88,14 +88,13 @@ SPECS = {
     },
 }
 LABELS = {
-    "quality": "Quality", "momentum": "Alert momentum", "bot11of": "bot#11 + orderflow", "scalper": "Scalper",
+    "quality": "Quality", "momentum": "Alert momentum", "bot11of": "Bot#11 + orderflow", "scalper": "Scalper",
     "copy": "Copy Trade", "heaters": "Heaters", "early": "Early",
 }
 ORDER = ("quality", "bot11of", "scalper", "copy", "heaters", "early")   # "momentum" (Alert momentum) was replaced by bot11of
 EXTRA_DEFAULTS = {   # params a trader needs that are not tunable SPECS entries (optional caps, gates, borrowed exits, rug rules)
     "bot11of": {"vol_m5_min": 6500, "exit_style": "scalper", "tp_pct": 30, "sl_pct": 14, "max_hold_m": 15,
-                "fp_gate": True, "fp_exit": True, "fp_delta_min": 0,
-                "strict_rug": True, "liq_drop_max": 30, "rug_score_max": 50},
+                "fp_gate": True, "fp_exit": True, "fp_delta_min": 0},   # no strict_rug: no RugCheck badge gate / rug exit
 }
 
 
@@ -723,7 +722,7 @@ class Engine:
                     live, src = self._arena_live()
                     p.update(live)
                     # NB: must not contain "arena bot #11" - _seed_arena_challenger treats that text as "pinned bot already seeded"
-                    changes = {"seed": ["-", "bot#11 + orderflow: " + src.replace("arena bot #11", "arena seat 11") + " + order flow + rug checks"]}
+                    changes = {"seed": ["-", "bot#11 + orderflow: " + src.replace("arena bot #11", "arena seat 11") + " + order flow"]}
                 self._new_variant(t, p, "champion", None, changes, time.time())
         for v in self.v.values():
             for r in self.store.q("SELECT * FROM positions WHERE pid=?", v.pid):
