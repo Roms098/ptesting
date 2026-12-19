@@ -265,8 +265,18 @@ class LabLive:
         reasons: dict[str, int] = {}
         for x in tr:
             reasons[x["reason"]] = reasons.get(x["reason"], 0) + 1
-        recent = self.store.q("SELECT mint, symbol, pnl, pnl_pct, exit_ts, reason FROM trades WHERE pid=? ORDER BY exit_ts DESC, id DESC LIMIT 6", p["pid"])
-        n_open = len(self.store.q("SELECT id FROM positions WHERE pid=?", p["pid"]))
+        recent = self.store.q("SELECT pid, role, mint, symbol, entry_ts, exit_ts, entry_mc, exit_mc, pnl, pnl_pct, hold_s, reason "
+                              "FROM trades WHERE pid=? ORDER BY exit_ts DESC, id DESC LIMIT 12", p["pid"])
+        now = time.time()
+        feed_tokens = getattr(getattr(self, "feed", None), "tokens", None) or {}
+        opens = []
+        for r in self.store.q("SELECT * FROM positions WHERE pid=? ORDER BY entry_ts", p["pid"]):
+            tok = feed_tokens.get(r["mint"]) or {}
+            px = tok.get("price_usd") if not tok.get("suspect") else None
+            move = (px / r["entry_mark"] - 1) * 100 if px and r["entry_mark"] else None
+            opens.append({"pid": p["pid"], "role": p["role"], "mint": r["mint"], "symbol": r["symbol"], "entry_ts": r["entry_ts"],
+                          "entry_mc": r["entry_mc"], "move_pct": round(move, 1) if move is not None else None,
+                          "age_s": int(now - r["entry_ts"]), "suspect": bool(tok.get("suspect"))})
         eng = getattr(self, "engine", None)
         d = (getattr(eng, "diag", None) or {}).get(p["pid"]) or {}
         diag = None
@@ -277,4 +287,4 @@ class LabLive:
         return {"pid": p["pid"], "role": p["role"], "status": p["status"], "note": p.get("note"),
                 "champion_pid": champ and champ["pid"], "balance": round(p["balance"], 4),
                 "params": json.loads(p["params"]), "stats": labsim.stats(tr), "created_ts": p["created_ts"],
-                "exit_reasons": reasons, "recent": recent, "open": n_open, "diag": diag}
+                "exit_reasons": reasons, "recent": recent, "open": opens, "diag": diag}

@@ -232,7 +232,7 @@ def test_arena_rug_variant_view_payload():
     psets = st.q("SELECT * FROM param_sets")
     v = lablive.LabLive._arena_rug_view(type("S", (), {"store": st})(), psets)
     assert v and v["role"] == "pinned" and v["params"]["holders_min"] == 50 and v["stats"]["trades"] == 0
-    assert v["open"] == 0 and v["exit_reasons"] == {} and v["recent"] == []
+    assert v["open"] == [] and v["exit_reasons"] == {} and v["recent"] == []
 
 
 def test_pinned_buy_hook_fires_only_for_pinned_variant():

@@ -137,17 +137,33 @@
         (Object.keys(bl).length ? " (" + Object.keys(bl).map(function (k) { return esc(k) + " " + esc(bl[k]); }).join(", ") + ")" : "") +
         ". Since the app started: <b>" + esc(d.rug_blocked_total || 0) + "</b> coins blocked" +
         (Object.keys(rr).length ? " (" + Object.keys(rr).map(function (k) { return esc(k) + " " + esc(rr[k]); }).join(", ") + ")" : "") +
-        " · open now: " + esc(a.open || 0) + ".</p>";
+        " · open now: " + (a.open || []).length + ".</p>";
     }
     var er = a.exit_reasons || {};
     if (Object.keys(er).length) {
       h += '<p class="lab-note muted">Exits: ' + Object.keys(er).map(function (k) { return esc(reason(k)) + " " + esc(er[k]); }).join(" · ") + "</p>";
     }
-    if (a.recent && a.recent.length) {
-      h += '<table class="lab-tbl"><thead><tr><th>Coin</th><th>PnL</th><th>Exit</th><th>When</th></tr></thead><tbody>';
-      a.recent.forEach(function (c) {
-        h += "<tr><td>" + coin(c.mint, c.symbol) + '</td><td class="' + cls(c.pnl) + '">' + sol(c.pnl, true) + "<small> " + pct(c.pnl_pct, true) +
-          "</small></td><td>" + esc(reason(c.reason)) + "</td><td>" + ago(c.exit_ts) + "</td></tr>";
+    var view = sub.arena_rug || "open", opn = a.open || [], rec = a.recent || [];
+    h += '<div class="lab-sub">' +
+      '<button type="button" data-labsub="arena_rug:open" class="' + (view === "open" ? "on" : "") + '">Open (' + opn.length + ")</button>" +
+      '<button type="button" data-labsub="arena_rug:closed" class="' + (view === "open" ? "" : "on") + '">Recent closed</button></div>';
+    if (view === "open") {
+      if (!opn.length) h += '<p class="muted lab-empty">No open paper trades.</p>';
+      else {
+        h += '<table class="lab-tbl"><thead><tr><th>Coin</th><th>Variant</th><th>Entry MC</th><th>Move</th><th>Held</th></tr></thead><tbody>';
+        opn.forEach(function (o) {
+          h += "<tr><td>" + coin(o.mint, o.symbol) + "</td><td>" + esc(o.role) + " #" + esc(o.pid) + "</td><td>" + usd(o.entry_mc) + "</td>" +
+            '<td class="' + cls(o.move_pct) + '">' + (o.suspect ? "⚠ " : "") + pct(o.move_pct, true) + "</td><td>" + dur(o.age_s) + "</td></tr>";
+        });
+        h += "</tbody></table>";
+      }
+    } else if (!rec.length) {
+      h += '<p class="muted lab-empty">No closed trades yet.</p>';
+    } else {
+      h += '<table class="lab-tbl"><thead><tr><th>Coin</th><th>Variant</th><th>PnL</th><th>Exit</th><th>When</th></tr></thead><tbody>';
+      rec.forEach(function (c) {
+        h += "<tr><td>" + coin(c.mint, c.symbol) + '</td><td>' + esc(c.role) + " #" + esc(c.pid) + '</td><td class="' + cls(c.pnl) + '">' +
+          sol(c.pnl, true) + '<small> ' + pct(c.pnl_pct, true) + "</small></td><td>" + esc(reason(c.reason)) + "</td><td>" + ago(c.exit_ts) + "</td></tr>";
       });
       h += "</tbody></table>";
     }
