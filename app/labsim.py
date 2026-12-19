@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+import os
 import random
 import sqlite3
 import time
@@ -105,7 +106,9 @@ def _valid(trader, p) -> bool:
 
 
 OPTIONAL = {   # optional entry caps: name -> (lo, hi, step)
-    "chg_m5_max": (40, 300, 20), "buy_ratio_max": (0.80, 0.95, 0.025), "vol_m5_min": (500, 15000, 500)}
+    "chg_m5_max": (40, 300, 20), "buy_ratio_max": (0.80, 0.95, 0.025), "vol_m5_min": (500, 15000, 500),
+    "fp_delta_min": (0, 2000, 100)}   # order-flow: min candle delta (USD) to enter; only used when fp_gate is on
+FP_DEFAULT = os.environ.get("LAB_FP_GATE", "0").strip().lower() in ("1", "true", "on", "yes")   # paper trial: order-flow gate for every bot
 BORROWED_EXITS = {   # exit params of a borrowed style (ranges from that style's SPECS): name -> (lo, hi, step)
     "scalper": {"tp_pct": (25, 40, 2.5), "sl_pct": (8, 22, 1.5), "max_hold_m": (4, 20, 1)}}
 
@@ -293,7 +296,8 @@ def _f(v):
 
 
 def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list | None = None,
-                   smart_buys: list[dict] | None = None, smart_sells: list[dict] | None = None) -> dict | None:
+                   smart_buys: list[dict] | None = None, smart_sells: list[dict] | None = None,
+                   fp: dict | None = None) -> dict | None:
     """Normalize a desk token dict (+ optional alerts-feed row & smart-wallet trades) into the fields the traders use."""
     price, mc = _f(tok.get("price_usd")), _f(tok.get("mc_usd"))
     if not tok.get("mint") or not price or price <= 0 or not mc or mc <= 0 or tok.get("source") == "sample":
@@ -360,6 +364,9 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         "tags": tags or [], "suspect": bool(tok.get("suspect")),
         "smart_buys": norm_buys, "smart_sells": norm_sells,
         "copy_wallets": copy_wallets, "copy_n": copy_n, "copy_age_s": copy_age_s,
+        # order flow (app/footprint.py); all None when the token has no footprint data yet
+        "fp_action": (fp or {}).get("action"), "fp_delta": _f((fp or {}).get("delta")), "fp_total": _f((fp or {}).get("total")),
+        "fp_buy_stack": bool((fp or {}).get("stacked_buy")), "fp_sell_stack": bool((fp or {}).get("stacked_sell")),
     }
     if not quote_plausible(out):          # suspect or price/market-cap unit mismatch: not usable by the lab
         return None
@@ -373,6 +380,14 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
         return False, "rug/dropped"
     if c["dev_pct"] is not None and c["dev_pct"] > 15:
         return False, "dev"
+    if p.get("fp_gate", FP_DEFAULT):
+        # order flow: no footprint data = pass (like unknown holders); a sell / divergence read blocks the entry
+        if c.get("fp_action") in ("sell", "caution"):
+            return False, "orderflow " + c["fp_action"]
+        if p.get("fp_buy_only") and c.get("fp_action") is not None and c["fp_action"] != "buy":
+            return False, "orderflow no buy setup"
+        if p.get("fp_delta_min") is not None and c.get("fp_delta") is not None and c["fp_delta"] < p["fp_delta_min"]:
+            return False, "orderflow delta"
     br = c["buy_ratio"]
     # optional caps (only present in sets that asked for them): don't chase vertical pumps / fake 95%+ buy share
     if p.get("chg_m5_max") is not None and c["chg_m5"] is not None and c["chg_m5"] > p["chg_m5_max"]:
@@ -517,6 +532,8 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
     st = pos["state"]
     if c["rug"] or c["dropped"]:
         return [(1.0, "rug/dropped")]
+    if p.get("fp_exit", FP_DEFAULT) and held_m >= 0.5 and c.get("fp_action") == "sell" and c.get("fp_sell_stack"):
+        return [(1.0, "orderflow-sell")]      # stacked sell imbalance + negative delta + below prev POC
     trader = p.get("exit_style", trader)      # a param set may borrow another style's exits (e.g. scalper exits)
     if trader == "quality":
         sl = -p["sl_pct"] if not st.get("tp1") else 0.0     # breakeven stop after first TP

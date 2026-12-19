@@ -166,17 +166,28 @@ class LabLive:
         for m, t in toks.items():
             t.setdefault("mint", m)
             sells = self._smart_sells_for(m, copy_since.get(m))
-            c = labsim.make_candidate(t, now, alerts.get(m), tags.get(m), smart_sells=sells)
+            c = labsim.make_candidate(t, now, alerts.get(m), tags.get(m), smart_sells=sells, fp=self._fp_for(m))
             if c:
                 out[m] = c
         return out
+
+    def _fp_for(self, mint):
+        """Order-flow read for a token from the desk feed's footprint Book (feed.fp). None if not wired / no data."""
+        book = getattr(self.feed, "fp", None)
+        if book is None:
+            return None
+        try:
+            return book.summary(mint)
+        except Exception:
+            return None
 
     def lookup(self, mint):
         t = self.feed.tokens.get(mint)
         if not t:
             return None
         sells = self._smart_sells_for(mint, self._copy_open_since().get(mint))
-        return labsim.make_candidate(public_token(t), time.time(), self._alerts.get(mint), smart_sells=sells)
+        return labsim.make_candidate(public_token(t), time.time(), self._alerts.get(mint), smart_sells=sells,
+                                       fp=self._fp_for(mint))
 
     # ------------------------------------------------------------ loop
     def step(self, now: float | None = None) -> int:

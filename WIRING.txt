@@ -1,0 +1,23 @@
+1) app/feeds.py (Feed.__init__, near line 372, where self.on_trade = None):
+     from .footprint import Book
+     self.fp = Book(tf_s=60, price_fn=lambda m: (self.tokens.get(m) or {}).get("price_usd"))
+     # chain: keep any existing on_trade
+     _old = self.on_trade
+     def _both(mint, sw):
+         self.fp.on_trade(mint, sw)
+         if _old: _old(mint, sw)
+     self.on_trade = _both
+   (if the token dict is not self.tokens, drop price_fn; PumpPortal swaps usually carry a price/mc field.)
+2) API route (same style as /api/pulse):
+     @app.get("/api/lab/footprint")
+     def fp(mint: str, n: int = 10):
+         return {"candles": feed.fp.get(mint, n), "signal": feed.fp.signal(mint)}
+3) web: <script src="footprint.js"></script> + <div id="fp"></div>, then
+     fetch("/api/lab/footprint?mint="+mint).then(r=>r.json()).then(d=>renderFootprint(document.getElementById("fp"), d.candles))
+
+4) AGENT (already patched in this zip): lablive.py reads feed.fp.summary(mint) and labsim.make_candidate() exposes
+   fp_action / fp_delta / fp_total / fp_buy_stack / fp_sell_stack to every bot.
+   Order flow is OFF for bots until you switch it on (so nothing changes by surprise):
+     all bots, paper trial:   export LAB_FP_GATE=1      (then restart the desk)
+     one param set:           add fp_gate=1, fp_delta_min=100, fp_exit=1 (optional fp_buy_only=1)
+   No footprint data for a token = order flow does not block it.
