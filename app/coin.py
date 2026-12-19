@@ -16,6 +16,7 @@ log = logging.getLogger("coin")
 HOLDERS_TTL = 60          # holders/metrics cache (s)
 REPORT_TTL = 90
 TRADES_TTL = 6
+FP_SRC: dict = {}      # mint -> 'live' (PumpPortal tape) | 'gt' (GeckoTerminal), set by orderflow_fp
 CHART_TTL = 30
 FRESH_TTL = 3600          # per-wallet "new wallet" lookups
 FRESH_BATCH = 6           # at most this many new Helius wallet lookups per refresh
@@ -509,6 +510,9 @@ class CoinData:
         tape = self.tape(mint)
         recent = [t for t in tape if t["ts"] >= start]
         fresh_live = len(recent) >= 12 and (now - recent[-1]["ts"]) <= TRADES_TTL
+        if len(FP_SRC) > 2000:
+            FP_SRC.clear()
+        FP_SRC[mint] = "live" if fresh_live else "gt"
         if not fresh_live:
             await self.trades(mint)
             tape = self.tape(mint)

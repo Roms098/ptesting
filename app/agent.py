@@ -20,6 +20,12 @@ from . import rugrisk, rugready
 from . import socials as soc
 from . import labpresets
 from . import orderflow as _of
+import os as _os_of
+try:
+    from . import coin as _coin_fp
+except ImportError:      # pragma: no cover
+    class _coin_fp:          # noqa: N801
+        FP_SRC: dict = {}
 from .rugfilter import RugFilter
 from .heaters import rank_heaters
 from .early import early_mints
@@ -32,6 +38,9 @@ log = logging.getLogger("agent")
 
 TICK_S = 3
 OF_SKIP_S = 20            # orderflow said no: look again in 20s (flow changes fast)
+OF_FAST = _os_of.environ.get("OF_FAST", "1").strip().lower() not in ("0", "false", "off", "no")
+OF_SKIP_FAST_S = 8        # FAST: re-look this soon after a 'no' when the data came from the live tape
+OF_MAX_LIVE_PER_TICK = 20 # FAST: live-tape checks make no network call, so they do not use the GT budget
 OF_MAX_PER_TICK = 2       # cap orderflow gate checks per tick so we don't burst-429 GeckoTerminal
 OF_EXIT_EVERY_S = 15      # orderflow exit check per held coin (one cached GT trades call)
 OF_EXIT_GRACE_S = 60      # no orderflow exit in the first minute (the entry's own bar)
@@ -1993,6 +2002,7 @@ class AgentEngine:
         if size is None:
             return
         of_checks = 0
+        of_live = 0
         for c in cands:
             if not c["pass"]:
                 continue
@@ -2050,15 +2060,20 @@ class AgentEngine:
                     self._skip(uid, m, c["symbol"], f"rug filter ({why})", RUG_SKIP_COOLDOWN_S)
                     continue
             if cfg.get("of_gate"):
-                if of_checks >= OF_MAX_PER_TICK:
+                if of_checks >= OF_MAX_PER_TICK or of_live >= OF_MAX_LIVE_PER_TICK:
                     break
-                of_checks += 1
+                _coin_fp.FP_SRC.pop(m, None)
                 ok, why = await self._of_entry(m, cfg)
+                fast_live = OF_FAST and _coin_fp.FP_SRC.get(m) == "live"
+                if fast_live:
+                    of_live += 1      # live PumpPortal tape: no GeckoTerminal call
+                else:
+                    of_checks += 1
                 if not ok:
                     lim = getattr(self.feed, "gt_limit", None)
                     if why == "orderflow: no swap data yet" and lim is not None and time.monotonic() < getattr(lim, "cooldown_until", 0.0):
                         break  # GT rate-limited right now: retry next tick instead of skipping every candidate
-                    self._skip(uid, m, c["symbol"], why, OF_SKIP_S)
+                    self._skip(uid, m, c["symbol"], why, OF_SKIP_FAST_S if fast_live else OF_SKIP_S)
                     continue
                 self.log(uid, "watch", f"{c['symbol']} orderflow OK: {why}")
             if cfg.get("ask_before"):
