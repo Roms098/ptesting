@@ -53,7 +53,8 @@ def seed_if_missing(path: str, seed: str = SEED) -> bool:
 
 class LabLive:
     def __init__(self, feed, smart=None, alerts=None, path: str | None = None, heat_since: dict | None = None,
-                 on_step=None):
+                 on_step=None, on_pinned_buy=None):
+        self.on_pinned_buy = on_pinned_buy
         self.feed, self.smart, self.alerts = feed, smart, alerts
         self.heat_since = heat_since
         self.on_step = on_step
@@ -75,6 +76,7 @@ class LabLive:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.store = labsim.Store(self.conn)
         self.engine = labsim.Engine(self.store, lookup=self.lookup, seed_arena_challenger=True)
+        self.engine.buy_hook = self.on_pinned_buy
         self.arena = labarena.Arena(self.store, lookup=self.lookup)
         self.status["seeded_from_snapshot"] = self.seeded
 

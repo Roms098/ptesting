@@ -2130,7 +2130,8 @@ class AgentEngine:
                     log.exception("alert record")
             return  # one entry per tick
 
-    async def grok_buy(self, uid: int, mint: str, why: str = "Grok Core") -> dict:
+    async def grok_buy(self, uid: int, mint: str, why: str = "Grok Core", reason: str = "grok", src: str = "grok",
+                       verb: str = "Grok bought") -> dict:
         """Paper buy asked for through Grok Core (owner chat command). Same sizing, slippage and exit snapshot as an
         agent entry, so the normal SL/TP/trail manage it. Raises TradeError when it can't buy. PAPER only."""
         cfg, _ = self.cfg(uid)
@@ -2146,7 +2147,7 @@ class AgentEngine:
         tok = dict(tok)
         tok.setdefault("mint", mint)
         r = self.store.buy(uid, tok, float(cfg["size"]), float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd,
-                           source="agent", reason="grok")
+                           source="agent", reason=reason)
         entry_usd = r["fill_price_usd"]
         now = time.time()
         with self.store.lock:
@@ -2157,11 +2158,17 @@ class AgentEngine:
             self.store.db.execute("UPDATE agent_pos SET snap=? WHERE user_id=? AND mint=?",
                                   (json.dumps(self.snap_for(cfg)), uid, mint))
             self.store.db.execute("INSERT OR REPLACE INTO agent_src(user_id, mint, src, opened_at, alert_src, alert_mc, alert_ts) "
-                                  "VALUES(?,?,?,?,NULL,NULL,NULL)", (uid, mint, "grok", now))
+                                  "VALUES(?,?,?,?,NULL,NULL,NULL)", (uid, mint, src, now))
             self.store.db.commit()
         self.store.agent_seen(uid, mint)
-        self.log(uid, "enter", f"Grok bought {r.get('symbol') or '?'} with {r['sol']:.4f} SOL ({why})")
+        self.log(uid, "enter", f"{verb} {r.get('symbol') or '?'} with {r['sol']:.4f} SOL ({why})")
         return r
+
+    async def lab_copy_buy(self, uid: int, mint: str) -> dict:
+        """Paper buy that mirrors a BUY of the Lab's pinned Arena #1 + rug bot. Only the buy is copied: sizing, slippage and the
+        exit snapshot are this user's own Agent settings, so the Agent decides when to sell. PAPER only."""
+        return await self.grok_buy(uid, mint, why="copied from Lab Arena #1 + rug; your Agent manages the exit",
+                                   reason="labcopy", src="labcopy", verb="Copy buy:")
 
     async def _scale_in(self, uid: int, cfg: dict, positions: list, now: float) -> None:
         """Add on strength (paper): a held coin that keeps making new highs, with healthy buys and volume, gets one more

@@ -654,6 +654,7 @@ class Engine:
     def __init__(self, store: Store, rng: random.Random | None = None, mutate_every: int = MUTATE_EVERY,
                  lookup=None, log=None, seed_arena_challenger: bool = False):
         self.seed_arena = seed_arena_challenger
+        self.buy_hook = None            # optional fn(variant, candidate), called after a PINNED variant opens a position
         self.diag: dict[int, dict] = {}
         self.store, self.rng = store, rng or random.Random()
         self.mutate_every = mutate_every
@@ -909,6 +910,11 @@ class Engine:
         self._set(v, balance=v.balance - SIZE_SOL)
         self.store.event(now, v.trader, v.pid, f"OPEN {c['symbol']} mc ${c['mc']:,.0f}")
         self.log(f"[{v.trader}#{v.pid}] OPEN {c['symbol']} mc ${c['mc']:,.0f}")
+        if v.role == "pinned" and self.buy_hook is not None:
+            try:
+                self.buy_hook(v, c)
+            except Exception:  # noqa: BLE001  (a copy-buy problem must never break the lab)
+                pass
 
     # -- bad streak reset
     def _window(self, pid, n=None):

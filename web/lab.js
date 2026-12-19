@@ -115,7 +115,10 @@
     var roleTxt = a.role === "pinned" ? "running on its own (always trading)" : a.role === "challenger" ? "testing as challenger vs champion #" + esc(a.champion_pid)
       : a.role === "champion" ? "promoted to Quality champion" : a.role === "rejected" ? "rejected" : esc(a.role);
     var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁🛡 Arena #1 + rug</h2></div>' +
-      '<div class="lab-head-right"><span class="lab-champ">#' + esc(a.pid) + " · <b>" + roleTxt + "</b></span></div></header>";
+      '<div class="lab-head-right"><span class="lab-champ">#' + esc(a.pid) + " · <b>" + roleTxt + "</b></span>" +
+      '<div class="lab-acts"><button type="button" class="lab-apply" data-labapply="arena_rug">Copy to Agent</button>' +
+      '<button type="button" class="lab-sync' + (data && data.copybuy ? " on" : "") + '" data-labcopybuy="1" aria-pressed="' + (data && data.copybuy ? "true" : "false") +
+      '" title="When this bot buys a coin, your Paper Agent buys it too. Your Agent decides when to sell.">' + (data && data.copybuy ? "Copy buys: ON" : "Copy buys") + "</button></div></div></header>";
     h += '<div class="lab-stats">' +
       '<div><span>Win rate</span><b>' + (st.win_rate == null ? "—" : st.win_rate.toFixed(0) + "%") + "</b></div>" +
       '<div><span>Profit factor</span><b class="' + pfCls(st.profit_factor) + '">' + pfStr(st.profit_factor) + "</b></div>" +
@@ -290,6 +293,24 @@
           ab.textContent = "Failed";
           if (DD().toast) DD().toast("Copy failed: " + (ex.message || "error"));
           setTimeout(function () { ab.textContent = "Copy to Agent"; }, 2500);
+        });
+      return;
+    }
+    var cb = e.target.closest && e.target.closest("[data-labcopybuy]");
+    if (cb) {
+      var api3 = DD().api;
+      if (!api3 || cb.disabled) return;
+      var want = !(data && data.copybuy);
+      cb.disabled = true;
+      api3("/api/lab/copybuy", { method: "POST", body: JSON.stringify({ on: want }) })
+        .then(function (r) {
+          if (data) data.copybuy = !!r.on;
+          render();
+          if (DD().toast) DD().toast(r.on ? "Copy buys ON: your Paper Agent buys what this bot buys and manages the sell itself (Agent must be running)" : "Copy buys turned OFF");
+        })
+        .catch(function (ex) {
+          cb.disabled = false;
+          if (DD().toast) DD().toast("Copy buys failed: " + (ex.message || "error"));
         });
       return;
     }

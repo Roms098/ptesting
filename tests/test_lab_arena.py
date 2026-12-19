@@ -233,3 +233,14 @@ def test_arena_rug_variant_view_payload():
     v = lablive.LabLive._arena_rug_view(type("S", (), {"store": st})(), psets)
     assert v and v["role"] == "pinned" and v["params"]["holders_min"] == 50 and v["stats"]["trades"] == 0
     assert v["open"] == 0 and v["exit_reasons"] == {} and v["recent"] == []
+
+
+def test_pinned_buy_hook_fires_only_for_pinned_variant():
+    st = mk()
+    eng = labsim.Engine(st, seed_arena_challenger=True)
+    got = []
+    eng.buy_hook = lambda v, c: got.append((v.role, c["mint"]))
+    now = time.time()
+    c = cand("good", now, vol_m5=9000, tx_m5=100, buy_ratio=0.8, chg_m5=6, liq=9000, mc=20000, age_s=1200)
+    eng.tick(now, {"good": c})
+    assert got and all(role == "pinned" for role, _ in got)
