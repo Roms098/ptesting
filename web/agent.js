@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
-  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)", orderflow: "📊 Orderflow", copy: "🪞 Copy Trade" };
+  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)", arena1: "🏁 Arena #1 (lab)", orderflow: "📊 Orderflow", copy: "🪞 Copy Trade" };
   var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
   var SCAN_SRC = ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "liquidity", "social", "early"];   // chips (alert:* rows are not scan sources)
   var ALERT_SRC = { early: "💎 Early", heaters: "🔥 Heaters", smart: "🧠 Smart" };
@@ -414,6 +414,7 @@
   try { ADVANCED = localStorage.getItem("ag_adv") === "1"; } catch (e) {}
   function setAdvanced(v) { ADVANCED = v; try { localStorage.setItem("ag_adv", v ? "1" : "0"); } catch (e) {} }
   var PRESET_INFO = {
+    arena1: "Lab arena top bot #11 (79% win, +5.7 SOL): coins 4-90m old, $5-60K MC, liquidity ≥ $6K, 5m vol ≥ $6.5K, ≥ 80 trades in 5m, buy ratio ≥ 74%, 5m change ≥ +4%; exits on price: TP +30%, SL -14%, 15m max hold",
     calm: "Just-migrated tokens, small size, -8% stop, +15% take profit (net)",
     balanced: "Final stretch + migrated, -10% stop, +15% take profit (net, after fees)",
     scalper: "Lab Scalper champion #5, pure lab: coins 1-30m old, $8-70K MC, liquidity ≥ $4K, 5m vol ≥ $2K, buy ratio ≥ 62%, 5m change ≥ +8%; exits on price: TP +30%, SL -15%, 10m max hold",
@@ -474,11 +475,14 @@
       '<small class="ag-muted">Saves as you change it.</small></div>';
   }
 
+  // 🏁 Arena Top 1: copies the settings of the Lab scalper arena's current #1 bot (live, paper) onto the Agent
+  var ARENA_CHIP = '<button type="button" data-agarena="1">🏁 Arena Top 1 (live)</button>';
+
   function presetOnly(c) {
     var P = (data && data.presets) || {};
     var chips = Object.keys(PRESET_NAMES).map(function (k) {
       return '<button type="button" data-agpreset="' + k + '" class="' + (c.preset === k ? "on" : "") + '">' + PRESET_NAMES[k] + "</button>";
-    }).join("");
+    }).join("") + ARENA_CHIP;
     var p = P[c.preset] || {};
     var rows = [
       ["Scans", (c.sources || []).map(function (s) { return SRC_NAMES[s] || s; }).join(", ") || "none"],
@@ -506,7 +510,7 @@
       '<small class="ag-muted">Type what to scan for. Source words (trending, new, final, migrated, smart; whale or volume = Momentum) pick the scan sources, "socials" turns on Require socials, other words (like dog or pepe) match coin names. Applies when you press Save at the bottom.</small></div>';
     var presets = '<div class="ag-card"><h3>Preset</h3><div class="ag-chipsel">' + Object.keys(PRESET_NAMES).map(function (k) {
       return '<button type="button" data-agpreset="' + k + '" class="' + (c.preset === k ? "on" : "") + '">' + PRESET_NAMES[k] + "</button>";
-    }).join("") + '</div><h3 style="margin-top:10px">Scan source</h3><div class="ag-chipsel">' + SCAN_SRC.map(function (k) {
+    }).join("") + ARENA_CHIP + '</div><h3 style="margin-top:10px">Scan source</h3><div class="ag-chipsel">' + SCAN_SRC.map(function (k) {
       return '<button type="button" data-agsrc="' + k + '" class="' + (c.sources.indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
     }).join("") + "</div></div>" + alertCard(c);
     var entries = '<div class="ag-card"><h3>Entries &amp; exits</h3><div class="ag-fields">' +
@@ -594,8 +598,17 @@
       }).catch(function (er) { toast(er.message, "error"); });
       return;
     }
-    var b = e.target.closest("[data-ag],[data-agtab],[data-agpreset],[data-agsrc],[data-cand],[data-aalsrc]");
+    var b = e.target.closest("[data-ag],[data-agtab],[data-agpreset],[data-agsrc],[data-cand],[data-aalsrc],[data-agarena]");
     if (!b) return;
+    if (b.dataset.agarena) {
+      if (b.disabled) return;
+      b.disabled = true;
+      api("/api/lab/arena/apply", { method: "POST", body: "{}" }).then(function (r) {
+        draft = r.config; toast("Arena Top 1 (bot #" + r.bot + ") applied."); return load(true);
+      }).catch(function (er) { toast(er.message || "Arena Top 1 failed", "error"); })
+        .then(function () { b.disabled = false; });
+      return;
+    }
     if (b.dataset.aalsrc) {
       var as = (draft.alert_sources || []).slice(), ai = as.indexOf(b.dataset.aalsrc);
       if (ai >= 0) as.splice(ai, 1); else as.push(b.dataset.aalsrc);

@@ -1,4 +1,4 @@
-"""Scalper arena (app/labarena.py): 30 paper scalper bots, re-buy after take profit, elimination, 1 SOL starts."""
+"""Scalper arena (app/labarena.py): 22 paper scalper bots, re-buy after take profit, elimination, 1 SOL starts."""
 import os, sqlite3, tempfile, time
 os.environ.setdefault("DESK_SKIP_DOTENV", "1")
 from app import labarena, labsim
@@ -26,10 +26,10 @@ def add_trades(a, bot, pnls, now):
 
 def test_thirty_bots_start_with_one_sol_and_distinct_settings():
     a = labarena.Arena(mk())
-    assert len(a.bots) == 30
+    assert len(a.bots) == 22
     assert all(abs(b.balance - 1.0) < 1e-9 for b in a.bots.values())
     assert a.bots[1].params == labsim.default_params("scalper")
-    assert len({labsim.pkey(b.params) for b in a.bots.values()}) == 30
+    assert len({labsim.pkey(b.params) for b in a.bots.values()}) == 22
     for b in a.bots.values():
         for k, (d, lo, hi, st) in labsim.SPECS["scalper"].items():
             assert lo <= b.params[k] <= hi
@@ -40,7 +40,7 @@ def test_reload_keeps_bots():
     st = mk()
     a = labarena.Arena(st)
     b = labarena.Arena(st)
-    assert len(b.bots) == 30 and b.bots[5].id == a.bots[5].id
+    assert len(b.bots) == 22 and b.bots[5].id == a.bots[5].id
 
 
 def test_rebuy_after_take_profit_but_losers_stay_blocked():
@@ -96,7 +96,7 @@ def test_elimination_and_replacement_start_fresh_at_one_sol():
     assert abs(a.bots[3].balance - 1.0) < 1e-9
     assert a.bots[3].origin.startswith("mutated from #")
     assert a.bots[2].gen == 1 and a.bots[4].gen == 1
-    assert len(a.bots) == 30
+    assert len(a.bots) == 22
     kinds = [r["kind"] for r in a.store.q("SELECT kind FROM arena_log ORDER BY id")]
     assert "eliminate" in kinds and "replace" in kinds
     v = a.view()
@@ -146,7 +146,7 @@ def test_round_ends_at_100_trades_and_picks_best_with_min_trades():
 def test_round_progress_counts_trades_since_round_start():
     a = labarena.Arena(mk())
     now = time.time()
-    for slot in range(1, 31):
+    for slot in range(1, 23):
         add_trades(a, a.bots[slot], [0.01] if slot <= 12 else [], now)
     a._rounds(now)
     v = a.view()
@@ -165,3 +165,16 @@ def test_losers_stay_until_the_round_reaches_100_trades():
     a._rounds(now)
     assert a.view()["last_round"]["winner"]["slot"] == 1
     assert a.bots[3].id != old3 and a.bots[3].gen == 2
+
+
+def test_old_30_bot_arena_is_trimmed_to_22_best_on_load():
+    st = mk()
+    a = labarena.Arena(st)
+    now = time.time()
+    for slot in range(23, 31):                       # simulate an arena saved with the old 30 bots
+        a._new_bot(slot, 1, labarena.initial_params()[0], None, "start", now)
+    add_trades(a, a.bots[26], [0.05] * 5, now)       # slot 26 is a top bot: it must survive the trim
+    assert len(a.bots) == 30
+    b = labarena.Arena(st)                           # reload: the 8 lowest-ranked bots are retired
+    assert len(b.bots) == 22 and 26 in b.bots
+    assert b.ranking()[0][0].slot == 26

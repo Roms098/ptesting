@@ -174,7 +174,7 @@ class LabLive:
         self.engine.tick(now, c)
         if self.arena is not None:
             try:
-                self.arena.tick(now, c)      # 30-bot scalper arena, same candidates, no extra network calls
+                self.arena.tick(now, c)      # 22-bot scalper arena, same candidates, no extra network calls
             except Exception as e:  # noqa: BLE001
                 self.status["arena_error"] = f"{type(e).__name__}: {e}"[:200]
                 log.exception("arena step")

@@ -114,7 +114,7 @@
       '<span class="lab-pill">paper only</span></div><div class="lab-head-right"><span class="lab-champ">' + (arena.active || 0) +
       " bots · " + (arena.start_sol || 1) + " SOL each · eliminated " + (arena.eliminated_total || 0) + "</span></div></header>";
     var ru = arena.rules || {};
-    h += '<p class="lab-note muted">30 scalper bots with different filters compete on paper. Ranked by realized PnL (tie: win rate, profit factor). ' +
+    h += '<p class="lab-note muted">22 scalper bots with different filters compete on paper. Ranked by realized PnL (tie: win rate, profit factor). ' +
       "After a take-profit sell, a bot may re-buy the same token after " + (ru.rebuy_cooldown_s || 60) + "s if it still passes its filters and is not a rug. " +
       "After each 100 trades, the best bot is chosen, then losers are removed: a bot with " + (ru.elim_min_trades || 10) + "+ trades in the round at ≤" + (ru.elim_max_wr || 40) + "% win rate, or with negative PnL in the bottom " +
       (ru.elim_bottom_n || 5) + "; its seat gets a mutated copy of a top bot, fresh at " + (arena.start_sol || 1) + " SOL.</p>";
