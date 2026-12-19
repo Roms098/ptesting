@@ -221,7 +221,7 @@ class LabLive:
         for t in labsim.ORDER:
             champ = next((p for p in psets if p["trader"] == t and p["role"] == "champion"), None)
             chal = next((p for p in psets if p["trader"] == t and p["role"] == "challenger"), None)
-            tt = q("SELECT pid, pnl, hold_s, exit_ts, reason FROM trades WHERE trader=?", t)
+            tt = q("SELECT pid, pnl, hold_s, exit_ts, reason FROM trades WHERE trader=? AND role!='pinned'", t)
             ct = [x for x in tt if champ and x["pid"] == champ["pid"]]
             reasons: dict[str, int] = {}
             for x in ct:
@@ -239,7 +239,7 @@ class LabLive:
                                   "entry_mc": r["entry_mc"], "move_pct": round(move, 1) if move is not None else None,
                                   "age_s": int(now - r["entry_ts"]), "suspect": bool(tok.get("suspect"))})
             closed = q("SELECT pid, role, mint, symbol, entry_ts, exit_ts, entry_mc, exit_mc, pnl, pnl_pct, hold_s, reason "
-                       "FROM trades WHERE trader=? ORDER BY exit_ts DESC, id DESC LIMIT ?", t, recent)
+                       "FROM trades WHERE trader=? AND role!='pinned' ORDER BY exit_ts DESC, id DESC LIMIT ?", t, recent)
             out.append({
                 "trader": t, "label": LABELS.get(t, t),
                 "champion_pid": champ and champ["pid"], "challenger_pid": chal and chal["pid"],
@@ -253,13 +253,26 @@ class LabLive:
                 "arena_rug": self._arena_rug_view(psets), "db": os.path.basename(self.path)}
 
     def _arena_rug_view(self, psets) -> dict | None:
-        """The Quality-trader variant seeded from arena bot #11 + rug checks (see labsim.Engine._seed_arena_challenger)."""
-        seeded = [p for p in psets if p["trader"] == "quality" and '"seed"' in (p.get("changes") or "")]
+        """The pinned Quality-trader variant seeded from arena bot #11 + rug checks (see labsim.Engine._seed_arena_challenger)."""
+        seeded = [p for p in psets if p["trader"] == "quality" and ('"seed"' in (p.get("changes") or "") or p["role"] == "pinned")]
         if not seeded:
             return None
         p = max(seeded, key=lambda x: x["pid"])
         champ = next((x for x in psets if x["trader"] == "quality" and x["role"] == "champion"), None)
         tr = self.store.q("SELECT pnl, hold_s, exit_ts, reason FROM trades WHERE pid=?", p["pid"])
+        reasons: dict[str, int] = {}
+        for x in tr:
+            reasons[x["reason"]] = reasons.get(x["reason"], 0) + 1
+        recent = self.store.q("SELECT mint, symbol, pnl, pnl_pct, exit_ts, reason FROM trades WHERE pid=? ORDER BY exit_ts DESC, id DESC LIMIT 6", p["pid"])
+        n_open = len(self.store.q("SELECT id FROM positions WHERE pid=?", p["pid"]))
+        eng = getattr(self, "engine", None)
+        d = (getattr(eng, "diag", None) or {}).get(p["pid"]) or {}
+        diag = None
+        if d:
+            diag = dict(d.get("now") or {})
+            diag["rug_blocked_total"] = len(d.get("rug_blocked") or ())
+            diag["rug_reasons"] = dict(d.get("rug_reasons") or {})
         return {"pid": p["pid"], "role": p["role"], "status": p["status"], "note": p.get("note"),
                 "champion_pid": champ and champ["pid"], "balance": round(p["balance"], 4),
-                "params": json.loads(p["params"]), "stats": labsim.stats(tr), "created_ts": p["created_ts"]}
+                "params": json.loads(p["params"]), "stats": labsim.stats(tr), "created_ts": p["created_ts"],
+                "exit_reasons": reasons, "recent": recent, "open": n_open, "diag": diag}

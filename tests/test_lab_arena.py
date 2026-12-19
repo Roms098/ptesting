@@ -180,18 +180,39 @@ def test_old_30_bot_arena_is_trimmed_to_16_best_on_load():
     assert b.ranking()[0][0].slot == 26
 
 
-def test_quality_trader_gets_arena_bot11_challenger_with_rug_checks_once():
+def test_arena_bot11_rug_variant_is_pinned_and_seeded_once():
     st = mk()
     eng = labsim.Engine(st, seed_arena_challenger=True)
-    ch = eng.challenger("quality")
-    assert ch is not None and ch.params["holders_min"] == 50 and ch.params["top10_max"] == 35
-    assert ch.params["vol_m5_min"] == 6500 and ch.params["exit_style"] == "scalper" and ch.params["tp_pct"] == 30
-    assert ch.params["sl_pct"] == 14 and ch.params["age_max_m"] == 90 and ch.params["min_tx_m5"] == 80
-    eng2 = labsim.Engine(st, seed_arena_challenger=True)                          # restart: no second challenger
-    assert len([v for v in eng2.variants("quality") if v.role == "challenger"]) == 1
-    eng2._reject(eng2.challenger("quality"), time.time(), "test")
-    eng3 = labsim.Engine(st, seed_arena_challenger=True)                          # rejected once: never re-seeded
-    assert eng3.challenger("quality") is None or eng3.challenger("quality").pid != ch.pid
+    pin = eng.variants("quality", "pinned")
+    assert len(pin) == 1
+    p = pin[0].params
+    assert p["holders_min"] == 50 and p["top10_max"] == 35 and p["vol_m5_min"] == 6500
+    assert p["exit_style"] == "scalper" and p["tp_pct"] == 30 and p["sl_pct"] == 14 and p["age_max_m"] == 90 and p["min_tx_m5"] == 80
+    assert eng.challenger("quality") is None or eng.challenger("quality").role == "challenger"
+    eng2 = labsim.Engine(st, seed_arena_challenger=True)                          # restart: no second pinned variant
+    assert len(eng2.variants("quality", "pinned")) == 1
+
+
+def test_pinned_variant_copies_live_arena_bot11_settings():
+    st = mk()
+    a = labarena.Arena(st)
+    b = a.bots[11]
+    newp = dict(b.params, liq_min=7000, max_hold_m=14, sl_pct=14)
+    st.x("UPDATE arena_bots SET params=? WHERE id=?", labsim.pkey(newp), b.id)
+    eng = labsim.Engine(st, seed_arena_challenger=True)
+    p = eng.variants("quality", "pinned")[0].params
+    assert p["liq_min"] == 7000 and p["max_hold_m"] == 14 and p["holders_min"] == 50 and p["top10_max"] == 35
+
+
+def test_pinned_variant_does_not_block_challenger_and_is_never_judged():
+    st = mk()
+    eng = labsim.Engine(st, seed_arena_challenger=True)
+    champ = eng.champion("quality")
+    pin = eng.variants("quality", "pinned")[0]
+    eng._new_variant("quality", dict(champ.params, liq_min=9000), "challenger", champ.pid, {}, time.time())
+    for _ in range(3):
+        eng._evolve("quality", time.time())
+    assert pin.role == "pinned" and pin.entries
 
 
 def test_quality_entry_has_volume_filter_when_set():
@@ -210,4 +231,5 @@ def test_arena_rug_variant_view_payload():
     eng = labsim.Engine(st, seed_arena_challenger=True)
     psets = st.q("SELECT * FROM param_sets")
     v = lablive.LabLive._arena_rug_view(type("S", (), {"store": st})(), psets)
-    assert v and v["role"] == "challenger" and v["params"]["holders_min"] == 50 and v["stats"]["trades"] == 0
+    assert v and v["role"] == "pinned" and v["params"]["holders_min"] == 50 and v["stats"]["trades"] == 0
+    assert v["open"] == 0 and v["exit_reasons"] == {} and v["recent"] == []

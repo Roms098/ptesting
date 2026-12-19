@@ -645,10 +645,16 @@ class Variant:
         self.n_closed = 0
 
 
+ARENA_RUG_PARAMS = dict(age_min_m=4, age_max_m=90, mc_min=5000, mc_max=60000, liq_min=6000, holders_min=50, top10_max=35,
+                        buy_ratio_min=0.74, min_tx_m5=80, chg_m5_min=4, vol_m5_min=6500,
+                        exit_style="scalper", tp_pct=30, sl_pct=14, max_hold_m=15)
+
+
 class Engine:
     def __init__(self, store: Store, rng: random.Random | None = None, mutate_every: int = MUTATE_EVERY,
                  lookup=None, log=None, seed_arena_challenger: bool = False):
         self.seed_arena = seed_arena_challenger
+        self.diag: dict[int, dict] = {}
         self.store, self.rng = store, rng or random.Random()
         self.mutate_every = mutate_every
         self.lookup = lookup            # optional fn(mint)->candidate for held coins missing from the feed
@@ -669,7 +675,7 @@ class Engine:
             for r in self.store.q("SELECT * FROM positions WHERE pid=?", v.pid):
                 r["state"] = json.loads(r["state"])
                 r["tokens0"] = r["state"].get("tokens0", r["tokens"])
-                r["role"] = r["state"].get("role", "champion" if v.role not in ("champion", "challenger") else v.role)
+                r["role"] = r["state"].get("role", "champion" if v.role not in ("champion", "challenger", "pinned") else v.role)
                 v.positions[r["mint"]] = r
             for r in self.store.q("SELECT mint,pnl,exit_ts FROM trades WHERE pid=?", v.pid):
                 v.n_closed += 1
@@ -680,22 +686,55 @@ class Engine:
             self._seed_arena_challenger()
 
     def _seed_arena_challenger(self):
-        """Once per database: put arena top-1 bot #11's entries + the Quality rug checks (holders >= 50, top 10 <= 35%, dev <= 15%,
-        rug/dropped never) with scalper exits into the Quality trader as its challenger. The normal rules then judge it against the
-        champion; it is only promoted if it wins, and it is never re-seeded once tried (or rejected)."""
-        if self.challenger("quality"):
+        """Once per database: add arena top-1 bot #11's entries + the Quality rug checks (holders >= 50, top 10 <= 35%, dev <= 15%,
+        rug/dropped never) with scalper exits as a PINNED paper variant of the Quality trader. Pinned = it trades on its own
+        1 SOL paper balance all the time, but it is never judged, rejected, promoted or mutated, and it does not take the
+        challenger slot, so it keeps running next to the normal champion/challenger. Seeded only once per database."""
+        if self.store.q("SELECT pid FROM param_sets WHERE role='pinned' OR changes LIKE '%arena bot #11%' LIMIT 1"):
             return
         p = default_params("quality")
-        p.update(age_min_m=4, age_max_m=90, mc_min=5000, mc_max=60000, liq_min=6000, holders_min=50, top10_max=35,
-                 buy_ratio_min=0.74, min_tx_m5=80, chg_m5_min=4, vol_m5_min=6500,
-                 exit_style="scalper", tp_pct=30, sl_pct=14, max_hold_m=15)
-        if pkey(p) in self._tried("quality"):
-            return
+        p.update(ARENA_RUG_PARAMS)               # fallback values, used only if arena bot #11 can't be read
+        src = "fallback settings"
+        try:                                     # the LIVE settings of arena bot #11 (latest active bot in seat 11)
+            rows = self.store.q("SELECT params, gen FROM arena_bots WHERE slot=11 AND status='active' ORDER BY id DESC LIMIT 1")
+            if rows:
+                live = json.loads(rows[0]["params"])
+                for k in ("age_min_m", "age_max_m", "mc_min", "mc_max", "liq_min", "vol_m5_min", "buy_ratio_min", "min_tx_m5",
+                          "chg_m5_min", "tp_pct", "sl_pct", "max_hold_m"):
+                    if k in live:
+                        p[k] = live[k]
+                src = f"live arena bot #11 (gen {rows[0]['gen']})"
+        except Exception:                        # noqa: BLE001  (arena tables not created yet on a brand-new database)
+            pass
+        p.update(exit_style="scalper", holders_min=50, top10_max=35)     # the rug checks, always on
         now = time.time()
-        v = self._new_variant("quality", p, "challenger", self.champion("quality").pid,
-                              {"seed": ["-", "arena bot #11 + rug checks"]}, now)
-        self.store.event(now, "quality", v.pid, f"CHALLENGER #{v.pid}: arena top-1 bot #11 entries + rug checks (holders>=50, top10<=35%)")
-        self.log(f"[quality] seeded challenger #{v.pid}: arena bot #11 + rug checks")
+        v = self._new_variant("quality", p, "pinned", None, {"seed": ["-", "arena bot #11 + rug checks (pinned)"]}, now)
+        self.store.x("UPDATE param_sets SET note=? WHERE pid=?", f"pinned: {src} + rug checks, runs on its own, not judged", v.pid)
+        self.store.event(now, "quality", v.pid, f"PINNED #{v.pid}: arena top-1 bot #11 entries + rug checks (holders>=50, top10<=35%, dev<=15%)")
+        self.log(f"[quality] seeded pinned #{v.pid}: arena bot #11 + rug checks")
+
+    def _diag_pinned(self, v: Variant, cands):
+        """Why a pinned variant does / does not trade: right now vs. bot #11's entry rules, and how many coins matching bot #11
+        were stopped only by the rug checks (counted once per coin since the app started)."""
+        d = self.diag.setdefault(v.pid, {"rug_blocked": set(), "rug_reasons": {}, "now": {}})
+        loose = dict(v.params, holders_min=0, top10_max=10 ** 6)
+        seen = passed = rugb = 0
+        blocked: dict[str, int] = {}
+        for m, c in cands.items():
+            seen += 1
+            ok, why = entry_check(v.trader, v.params, c)
+            if ok:
+                passed += 1
+                continue
+            if why in ("rug/dropped", "dev", "holders", "top10"):
+                c2 = dict(c, rug=False, dropped=False, dev_pct=None)
+                if entry_check(v.trader, loose, c2)[0]:
+                    rugb += 1
+                    blocked[why] = blocked.get(why, 0) + 1
+                    if m not in d["rug_blocked"]:
+                        d["rug_blocked"].add(m)
+                        d["rug_reasons"][why] = d["rug_reasons"].get(why, 0) + 1
+        d["now"] = {"feed": seen, "pass": passed, "rug_blocked": rugb, "blocked": blocked}
 
     def _new_variant(self, trader, params, role, parent, changes, now, marker=0):
         pid = self.store.x("INSERT INTO param_sets(trader,params,role,parent_pid,created_ts,status,changes,balance,entries,marker)"
@@ -801,7 +840,7 @@ class Engine:
             self.store.event(now, v.trader, v.pid, f"PARTIAL {pos['symbol']} {reason} {frac:.0%}")
             return
         pnl = pos["realized"] - pos["cost"]
-        role = v.role if v.role in ("champion", "challenger") else pos.get("role", "champion")
+        role = v.role if v.role in ("champion", "challenger", "pinned") else pos.get("role", "champion")
         self.store.x("INSERT INTO trades(pid,trader,role,mint,symbol,entry_ts,exit_ts,entry_mc,exit_mc,cost,proceeds,pnl,pnl_pct,hold_s,reason,meta)"
                      " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v.pid, v.trader, role, pos["mint"], pos["symbol"],
                      pos["entry_ts"], now, pos["entry_mc"], mc, pos["cost"], pos["realized"], pnl, pnl / pos["cost"] * 100,
@@ -816,6 +855,8 @@ class Engine:
         self.log(f"[{v.trader}#{v.pid}] CLOSE {pos['symbol']} {reason} {pnl:+.4f} SOL")
 
     def _entries(self, v: Variant, now, cands):
+        if v.role == "pinned":
+            self._diag_pinned(v, cands)
         if len(v.positions) >= MAX_OPEN or v.balance < SIZE_SOL:
             return
         ok = []

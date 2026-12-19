@@ -112,7 +112,7 @@
     var a = data && data.arena_rug;
     if (!a) return "";
     var st = a.stats || {}, p = a.params || {};
-    var roleTxt = a.role === "challenger" ? "testing as challenger vs champion #" + esc(a.champion_pid)
+    var roleTxt = a.role === "pinned" ? "running on its own (always trading)" : a.role === "challenger" ? "testing as challenger vs champion #" + esc(a.champion_pid)
       : a.role === "champion" ? "promoted to Quality champion" : a.role === "rejected" ? "rejected" : esc(a.role);
     var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁🛡 Arena #1 + rug</h2></div>' +
       '<div class="lab-head-right"><span class="lab-champ">#' + esc(a.pid) + " · <b>" + roleTxt + "</b></span></div></header>";
@@ -126,6 +126,28 @@
       " · liq ≥ $" + esc(p.liq_min) + " · vol ≥ $" + esc(p.vol_m5_min) + " · ≥ " + esc(p.min_tx_m5) + " tx · buys ≥ " + Math.round((p.buy_ratio_min || 0) * 100) +
       "% · chg ≥ +" + esc(p.chg_m5_min) + "%) · TP +" + esc(p.tp_pct) + "% · SL −" + esc(p.sl_pct) + "% · hold " + esc(p.max_hold_m) +
       "m. Rug checks: no rug/dropped coins, dev ≤ 15%, holders ≥ " + esc(p.holders_min) + ", top-10 ≤ " + esc(p.top10_max) + "% (when known).</p>";
+    var d = a.diag;
+    if (d) {
+      var rr = d.rug_reasons || {}, bl = d.blocked || {};
+      h += '<p class="lab-note"><b>Will it trade?</b> Right now: ' + esc(d.feed || 0) + " coins scanned · <b>" + esc(d.pass || 0) + "</b> pass bot #11 + rug checks · " +
+        esc(d.rug_blocked || 0) + " matched bot #11 but were blocked by rug checks" +
+        (Object.keys(bl).length ? " (" + Object.keys(bl).map(function (k) { return esc(k) + " " + esc(bl[k]); }).join(", ") + ")" : "") +
+        ". Since the app started: <b>" + esc(d.rug_blocked_total || 0) + "</b> coins blocked" +
+        (Object.keys(rr).length ? " (" + Object.keys(rr).map(function (k) { return esc(k) + " " + esc(rr[k]); }).join(", ") + ")" : "") +
+        " · open now: " + esc(a.open || 0) + ".</p>";
+    }
+    var er = a.exit_reasons || {};
+    if (Object.keys(er).length) {
+      h += '<p class="lab-note muted">Exits: ' + Object.keys(er).map(function (k) { return esc(reason(k)) + " " + esc(er[k]); }).join(" · ") + "</p>";
+    }
+    if (a.recent && a.recent.length) {
+      h += '<table class="lab-tbl"><thead><tr><th>Coin</th><th>PnL</th><th>Exit</th><th>When</th></tr></thead><tbody>';
+      a.recent.forEach(function (c) {
+        h += "<tr><td>" + coin(c.mint, c.symbol) + '</td><td class="' + cls(c.pnl) + '">' + sol(c.pnl, true) + "<small> " + pct(c.pnl_pct, true) +
+          "</small></td><td>" + esc(reason(c.reason)) + "</td><td>" + ago(c.exit_ts) + "</td></tr>";
+      });
+      h += "</tbody></table>";
+    }
     if (a.note) h += '<p class="lab-note muted">' + esc(a.note) + "</p>";
     return h + "</section>";
   }
@@ -198,7 +220,7 @@
     var root = document.getElementById("labRoot");
     if (!root) return;
     var h = '<div class="lab-top"><h1>🧪 Lab</h1><span class="lab-pill">paper only</span></div>' +
-      '<p class="muted lab-intro">Quality, Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
+      '<p class="muted lab-intro">Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
       "1 SOL each · 0.1 SOL per entry · 1% fee + 3% slippage. Tap Copy to Agent or enable Auto-sync on one trader for your paper agent.</p>";
     if (!data && err) { root.innerHTML = h + '<p class="muted">Lab unavailable: ' + esc(err) + "</p>"; return; }
     if (!data) { root.innerHTML = h + '<p class="muted">Loading…</p>'; return; }
@@ -208,7 +230,7 @@
       (s.error ? ' · <span class="down">error: ' + esc(s.error) + "</span>" : "") + "</p>";
     h += arenaCard();
     h += arenaRugCard();
-    (data.traders || []).forEach(function (t) { h += traderCard(t); });
+    (data.traders || []).forEach(function (t) { if (t.trader !== "quality") h += traderCard(t); });   // Quality card hidden: Arena #1 + rug replaces it
     root.innerHTML = h;
   }
 
