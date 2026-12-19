@@ -47,9 +47,11 @@ def test_seeding_fresh_and_existing_3_trader_db():
         )
     e2 = labsim.Engine(st2, random.Random(2))
     assert e2.champion("quality").pid == 1
-    assert e2.champion("momentum").pid == 2
     assert e2.champion("scalper").pid == 3
     assert e2.champion("quality").n_closed == 1
+    # old Alert momentum champion is retired (history kept), bot#11 + orderflow takes its place
+    assert not e2.variants("momentum", "champion") and e2.v[2].role == "retired" and not e2.v[2].entries
+    assert e2.champion("bot11of").pid > 3
     for tr in ("copy", "heaters", "early"):
         ch = e2.champion(tr)
         assert ch.pid > 3

@@ -48,7 +48,7 @@ def _pct(v):
 def map_params(trader: str, p: dict) -> dict:
     """Lab param set -> the desk preset overlay (pure-lab base + mapped lab params)."""
     out = {**PURE_LAB, "max_open": PURE_LAB_MAX_OPEN.get(trader, 4)}
-    if trader == "quality":
+    if trader in ("quality", "bot11of"):
         out["lab_unknown_fails"] = True          # lab Quality: unknown age / liquidity / 5m buy data / MC fail
     num = lambda k: float(p[k]) if p.get(k) is not None else None  # noqa: E731
     if num("age_min_m") is not None:
@@ -108,10 +108,10 @@ def map_lab_trader(trader: str, p: dict) -> dict:
     Uses a non-LAB_PRESETS preset name ('balanced', 'copy', or 'alert') so agent.cfg() never
     auto-resets the copied settings back to app/lab_presets.json."""
     num = lambda k: float(p[k]) if p.get(k) is not None else None  # noqa: E731
-    if trader in ("scalper", "quality"):
+    if trader in ("scalper", "quality", "bot11of"):
         out = map_params(trader, p)
         out.update(preset="balanced", copy_mode=False, copy_sell=False, smart_only=False,
-                   alert_mode=False, of_gate=False, of_exit=False)
+                   alert_mode=False, of_gate=bool(p.get("fp_gate")), of_exit=bool(p.get("fp_exit")))
         return out
     out = {**PURE_LAB, "copy_mode": False, "copy_sell": False, "smart_only": False,
            "of_gate": False, "of_exit": False}

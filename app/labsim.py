@@ -58,6 +58,15 @@ SPECS = {
         "buy_ratio_min": (0.62, 0.52, 0.78, 0.02), "min_tx_m5": (20, 8, 80, 4), "chg_m5_min": (8, 0, 30, 2),
         "tp_pct": (30, 25, 40, 2.5), "sl_pct": (15, 8, 22, 1.5), "max_hold_m": (10, 4, 20, 1),
     },
+    "bot11of": {   # arena top-1 bot #11 entries + order-flow gate/exit + rug checks; exits borrowed from the scalper style
+        "mc_min": (5000, 4000, 25000, 1000), "mc_max": (60000, 40000, 150000, 5000),
+        "liq_min": (6000, 4000, 20000, 1000), "holders_min": (50, 20, 150, 10),
+        "buy_ratio_min": (0.74, 0.50, 0.80, 0.02), "top10_max": (35, 20, 50, 5),
+        "age_min_m": (4, 3, 30, 1), "age_max_m": (90, 60, 720, 10),
+        "min_tx_m5": (80, 5, 100, 5), "chg_m5_min": (4, -15, 10, 2),
+        "sl_pct": (14, 8, 40, 1), "tp1_pct": (50, 25, 100, 5), "tp1_frac": (0.5, 0.25, 0.75, 0.25),
+        "tp2_pct": (100, 60, 300, 20), "max_hold_m": (15, 4, 360, 1),
+    },
     "copy": {
         "copy_min_wallets": (1, 1, 3, 1), "copy_max_age_s": (180, 60, 600, 30), "copy_sell": (1, 0, 1, 1),
         "mc_min": (5000, 2000, 30000, 1000), "mc_max": (150000, 40000, 500000, 20000), "liq_min": (4000, 2000, 15000, 1000),
@@ -79,14 +88,21 @@ SPECS = {
     },
 }
 LABELS = {
-    "quality": "Quality", "momentum": "Alert momentum", "scalper": "Scalper",
+    "quality": "Quality", "momentum": "Alert momentum", "bot11of": "bot#11 + orderflow", "scalper": "Scalper",
     "copy": "Copy Trade", "heaters": "Heaters", "early": "Early",
 }
-ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early")
+ORDER = ("quality", "bot11of", "scalper", "copy", "heaters", "early")   # "momentum" (Alert momentum) was replaced by bot11of
+EXTRA_DEFAULTS = {   # params a trader needs that are not tunable SPECS entries (optional caps, gates, borrowed exits, rug rules)
+    "bot11of": {"vol_m5_min": 6500, "exit_style": "scalper", "tp_pct": 30, "sl_pct": 14, "max_hold_m": 15,
+                "fp_gate": True, "fp_exit": True, "fp_delta_min": 0,
+                "strict_rug": True, "liq_drop_max": 30, "rug_score_max": 50},
+}
 
 
 def default_params(trader: str) -> dict:
-    return {k: v[0] for k, v in SPECS[trader].items()}
+    p = {k: v[0] for k, v in SPECS[trader].items()}
+    p.update(EXTRA_DEFAULTS.get(trader, {}))
+    return p
 
 
 def _clip(trader, k, v, p=None):
@@ -395,7 +411,7 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
     if p.get("buy_ratio_max") is not None and br is not None and br > p["buy_ratio_max"]:
         return False, "buy share too one-sided"
     age_m = c["age_s"] / 60 if c["age_s"] is not None else None
-    if trader == "quality":
+    if trader in ("quality", "bot11of"):
         if p.get("strict_rug"):
             # strict rug mode (pinned Arena #1 + rug bot): unverified holder data is NOT assumed safe, and a coin whose liquidity
             # is draining is skipped. (The desk rug-risk badge is checked separately by Engine._rug_gate.)
@@ -697,9 +713,18 @@ class Engine:
     def _load(self):
         for r in self.store.q("SELECT * FROM param_sets WHERE status IN ('active','retiring')"):
             self.v[r["pid"]] = Variant(r)
+        for v in list(self.v.values()):      # traders no longer in ORDER (old Alert momentum): stop entries, let open positions close
+            if v.trader not in ORDER and v.role not in ("retired", "rejected", "reset"):
+                self._set(v, role="retired", entries=False)
         for t in ORDER:
             if not any(x.trader == t and x.role == "champion" for x in self.v.values()):
-                self._new_variant(t, default_params(t), "champion", None, {}, time.time())
+                p, changes = default_params(t), {}
+                if t == "bot11of":
+                    live, src = self._arena_live()
+                    p.update(live)
+                    # NB: must not contain "arena bot #11" - _seed_arena_challenger treats that text as "pinned bot already seeded"
+                    changes = {"seed": ["-", "bot#11 + orderflow: " + src.replace("arena bot #11", "arena seat 11") + " + order flow + rug checks"]}
+                self._new_variant(t, p, "champion", None, changes, time.time())
         for v in self.v.values():
             for r in self.store.q("SELECT * FROM positions WHERE pid=?", v.pid):
                 r["state"] = json.loads(r["state"])
@@ -713,6 +738,21 @@ class Engine:
                     v.losers.add(r["mint"])
         if self.seed_arena:
             self._seed_arena_challenger()
+
+    ARENA_KEYS = ("age_min_m", "age_max_m", "mc_min", "mc_max", "liq_min", "vol_m5_min", "buy_ratio_min", "min_tx_m5",
+                  "chg_m5_min", "tp_pct", "sl_pct", "max_hold_m")
+
+    def _arena_live(self) -> tuple[dict, str]:
+        """The LIVE entry/exit settings of arena bot #11 (latest active bot in seat 11) -> ({param: value}, source text).
+        ({}, 'fallback settings') when the arena tables do not exist yet or seat 11 is empty."""
+        try:
+            rows = self.store.q("SELECT params, gen FROM arena_bots WHERE slot=11 AND status='active' ORDER BY id DESC LIMIT 1")
+            if rows:
+                live = json.loads(rows[0]["params"])
+                return {k: live[k] for k in self.ARENA_KEYS if k in live}, f"live arena bot #11 (gen {rows[0]['gen']})"
+        except Exception:                        # noqa: BLE001  (arena tables not created yet on a brand-new database)
+            pass
+        return {}, "fallback settings"
 
     def _seed_arena_challenger(self):
         """Once per database: add arena top-1 bot #11's entries + the Quality rug checks (holders >= 50, top 10 <= 35%, dev <= 15%,
@@ -728,18 +768,8 @@ class Engine:
             return
         p = default_params("quality")
         p.update(ARENA_RUG_PARAMS)               # fallback values, used only if arena bot #11 can't be read
-        src = "fallback settings"
-        try:                                     # the LIVE settings of arena bot #11 (latest active bot in seat 11)
-            rows = self.store.q("SELECT params, gen FROM arena_bots WHERE slot=11 AND status='active' ORDER BY id DESC LIMIT 1")
-            if rows:
-                live = json.loads(rows[0]["params"])
-                for k in ("age_min_m", "age_max_m", "mc_min", "mc_max", "liq_min", "vol_m5_min", "buy_ratio_min", "min_tx_m5",
-                          "chg_m5_min", "tp_pct", "sl_pct", "max_hold_m"):
-                    if k in live:
-                        p[k] = live[k]
-                src = f"live arena bot #11 (gen {rows[0]['gen']})"
-        except Exception:                        # noqa: BLE001  (arena tables not created yet on a brand-new database)
-            pass
+        live, src = self._arena_live()
+        p.update(live)
         p.update(exit_style="scalper", holders_min=50, top10_max=35, strict_rug=True, liq_drop_max=30, rug_score_max=50)  # rug checks, always on
         now = time.time()
         v = self._new_variant("quality", p, "pinned", None, {"seed": ["-", "arena bot #11 + rug checks (pinned)"]}, now)
@@ -889,7 +919,7 @@ class Engine:
                 pos["state"]["peak"] = max(pos["state"].get("peak", pos["entry_mark"]), c["price"])
                 self.store.x("UPDATE positions SET last_seen=?,last_price=?,last_mc=?,state=? WHERE id=?",
                              now, c["price"], c["mc"], json.dumps(pos["state"]), pos["id"])
-            if c is not None and v.role == "pinned" and v.params.get("strict_rug") and self._pinned_rug_exit(v, c):
+            if c is not None and v.params.get("strict_rug") and self._pinned_rug_exit(v, c):
                 self._sell(v, pos, 1.0, c["price"], c["mc"], now, "rug")
                 if mint not in v.positions:
                     continue
@@ -948,7 +978,7 @@ class Engine:
                 continue
             if not quote_plausible(c):
                 continue
-            good, _ = self._pinned_ok(v, c) if v.role == "pinned" else entry_check(v.trader, v.params, c)
+            good, _ = self._pinned_ok(v, c) if (v.role == "pinned" or v.params.get("strict_rug")) else entry_check(v.trader, v.params, c)
             if good:
                 ok.append(c)
         ok.sort(key=lambda c: -entry_score(v.trader, c))
@@ -1124,6 +1154,9 @@ STRICT_DIR = {
     "quality": {"mc_min": 1, "mc_max": -1, "liq_min": 1, "holders_min": 1, "buy_ratio_min": 1, "top10_max": -1,
                 "age_min_m": 1, "age_max_m": -1, "min_tx_m5": 1, "chg_m5_min": 1, "sl_pct": 0, "tp1_pct": 0,
                 "tp1_frac": 0, "tp2_pct": 0, "max_hold_m": 0},
+    "bot11of": {"mc_min": 1, "mc_max": -1, "liq_min": 1, "holders_min": 1, "buy_ratio_min": 1, "top10_max": -1,
+                "age_min_m": 1, "age_max_m": -1, "min_tx_m5": 1, "chg_m5_min": 1, "vol_m5_min": 1, "fp_delta_min": 1,
+                "sl_pct": 0, "tp_pct": 0, "tp1_pct": 0, "tp1_frac": 0, "tp2_pct": 0, "max_hold_m": 0},
     "momentum": {"alert_max_age_s": -1, "vol_m5_min": 1, "buys_m5_min": 1, "buy_ratio_min": 1, "rise_min_pct": 1,
                  "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "trail_activate": 0, "trail_pct": 0, "sl_pct": 0,
                  "flat_exit_m": 0, "max_hold_m": 0},

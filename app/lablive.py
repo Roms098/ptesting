@@ -1,6 +1,6 @@
 """🧪 Lab inside the desk: the box lab (/workspace/desk-lab) ported as a background PAPER-only module.
 
-- Runs the lab's quality / momentum / scalper traders (app/labsim.py, copied from the lab) with their champion and
+- Runs the lab's quality / bot#11 + orderflow / scalper traders (app/labsim.py, copied from the lab) with their champion and
   challenger param sets, same sim: 1 SOL per variant, 0.1 SOL per entry, 1% fee + 3% slippage per side.
 - Reads the desk's own in-memory data (the same lists /api/pulse, /api/discover and /api/alerts/feed serve). No HTTP,
   no wallets, no real trades, and it never reads or writes the agent's settings.

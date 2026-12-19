@@ -1,4 +1,4 @@
-/* DualDesk — 🧪 Lab tab: the paper trader lab (quality / momentum / scalper, champion + challenger) running inside the
+/* DualDesk — 🧪 Lab tab: the paper trader lab (quality / bot#11 + orderflow / scalper, champion + challenger) running inside the
    desk. Read-only: GET /api/lab. PAPER only; it never trades and never touches the agent's settings. */
 (function () {
   "use strict";
@@ -41,7 +41,7 @@
     if (s < 5400) return Math.round(s / 60) + "m";
     return (s / 3600).toFixed(1) + "h";
   }
-  var ICON = { quality: "🧪", momentum: "📈", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎" };
+  var ICON = { quality: "🧪", momentum: "📈", bot11of: "🛰️", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎" };
   var REASON = { tp: "take profit", sl: "stop loss", time: "max hold", trail: "trailing stop", "copy-sell": "copy sell", stale: "no price (stale)", rug: "rug", drop: "dropped", retired: "variant retired" };
   function reason(r) { return REASON[r] || String(r || "—").replace(/_/g, " "); }
 
@@ -239,7 +239,7 @@
     var root = document.getElementById("labRoot");
     if (!root) return;
     var h = '<div class="lab-top"><h1>🧪 Lab</h1><span class="lab-pill">paper only</span></div>' +
-      '<p class="muted lab-intro">Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
+      '<p class="muted lab-intro">bot#11 + orderflow, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
       "1 SOL each · 0.1 SOL per entry · 1% fee + 3% slippage. Tap Copy to Agent or enable Auto-sync on one trader for your paper agent.</p>";
     if (!data && err) { root.innerHTML = h + '<p class="muted">Lab unavailable: ' + esc(err) + "</p>"; return; }
     if (!data) { root.innerHTML = h + '<p class="muted">Loading…</p>'; return; }
