@@ -74,7 +74,7 @@ class LabLive:
         self.conn = sqlite3.connect(self.path, timeout=10, check_same_thread=False)
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.store = labsim.Store(self.conn)
-        self.engine = labsim.Engine(self.store, lookup=self.lookup)
+        self.engine = labsim.Engine(self.store, lookup=self.lookup, seed_arena_challenger=True)
         self.arena = labarena.Arena(self.store, lookup=self.lookup)
         self.status["seeded_from_snapshot"] = self.seeded
 
@@ -174,7 +174,7 @@ class LabLive:
         self.engine.tick(now, c)
         if self.arena is not None:
             try:
-                self.arena.tick(now, c)      # 22-bot scalper arena, same candidates, no extra network calls
+                self.arena.tick(now, c)      # 16-bot scalper arena, same candidates, no extra network calls
             except Exception as e:  # noqa: BLE001
                 self.status["arena_error"] = f"{type(e).__name__}: {e}"[:200]
                 log.exception("arena step")
@@ -250,4 +250,16 @@ class LabLive:
                 "open": sorted(opens, key=lambda o: o["entry_ts"]), "recent": closed,
             })
         return {"paper_only": True, "enabled": True, "now": now, "status": self.status, "traders": out,
-                "db": os.path.basename(self.path)}
+                "arena_rug": self._arena_rug_view(psets), "db": os.path.basename(self.path)}
+
+    def _arena_rug_view(self, psets) -> dict | None:
+        """The Quality-trader variant seeded from arena bot #11 + rug checks (see labsim.Engine._seed_arena_challenger)."""
+        seeded = [p for p in psets if p["trader"] == "quality" and '"seed"' in (p.get("changes") or "")]
+        if not seeded:
+            return None
+        p = max(seeded, key=lambda x: x["pid"])
+        champ = next((x for x in psets if x["trader"] == "quality" and x["role"] == "champion"), None)
+        tr = self.store.q("SELECT pnl, hold_s, exit_ts, reason FROM trades WHERE pid=?", p["pid"])
+        return {"pid": p["pid"], "role": p["role"], "status": p["status"], "note": p.get("note"),
+                "champion_pid": champ and champ["pid"], "balance": round(p["balance"], 4),
+                "params": json.loads(p["params"]), "stats": labsim.stats(tr), "created_ts": p["created_ts"]}

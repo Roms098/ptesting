@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
-  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)", arena1: "🏁 Arena #1 (lab)", orderflow: "📊 Orderflow", copy: "🪞 Copy Trade" };
+  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)", arena1: "🏁 Arena #1 (lab)", arena1rug: "🏁🛡 Arena #1 + rug", orderflow: "📊 Orderflow", copy: "🪞 Copy Trade" };
   var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
   var SCAN_SRC = ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "liquidity", "social", "early"];   // chips (alert:* rows are not scan sources)
   var ALERT_SRC = { early: "💎 Early", heaters: "🔥 Heaters", smart: "🧠 Smart" };
@@ -415,6 +415,7 @@
   try { ADVANCED = localStorage.getItem("ag_adv") === "1"; } catch (e) {}
   function setAdvanced(v) { ADVANCED = v; try { localStorage.setItem("ag_adv", v ? "1" : "0"); } catch (e) {} }
   var PRESET_INFO = {
+    arena1rug: "Arena #1 entries and exits plus the rug filters: mint/freeze + RugCheck, ≥ 50 holders, top-10 ≤ 35%, dev ≤ 10%, entry verification and auto-sell on a rug. Fewer trades; not what the arena measured",
     arena1: "Lab arena top bot #11 (79% win, +5.7 SOL): coins 4-90m old, $5-60K MC, liquidity ≥ $6K, 5m vol ≥ $6.5K, ≥ 80 trades in 5m, buy ratio ≥ 74%, 5m change ≥ +4%; exits on price: TP +30%, SL -14%, 15m max hold",
     calm: "Just-migrated tokens, small size, -8% stop, +15% take profit (net)",
     balanced: "Final stretch + migrated, -10% stop, +15% take profit (net, after fees)",

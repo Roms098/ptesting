@@ -133,6 +133,12 @@ PRESETS["arena1"] = {
     "min_age_s": 240, "max_age_min": 90, "mc_min": 5000, "mc_max": 60000, "liq_min": 6000, "min_vol_m5": 6500,
     "min_txns_m5": 80, "min_buy_ratio": 74, "chg_m5_min": 4, "tp1": 30, "tp2": 30, "sl": 14, "max_hold_min": 15,
 }
+PRESETS["arena1rug"] = {
+    # 🏁🛡 Arena #1 + rug filter: the Arena #1 entries/exits with the desk's rug checks turned on (mint/freeze/RugCheck, holders,
+    # top-10, dev, entry verification, auto-sell on a rug). Fewer trades than Arena #1 and not what the arena measured.
+    **PRESETS["arena1"], "rug_filter": True, "verify_entry": True, "rug_autosell": True, "liq_drop_skip": True,
+    "min_holders": 50, "max_top10": 35, "max_dev": 10, "max_snipers": 20, "max_insiders": 20, "max_bundlers": 25,
+}
 PRESETS["orderflow"] = {
     # 📊 Orderflow: the usual scan + safety filters pick liquid, active pools (migrated/trending first, plus momentum,
     # heaters, new, stretch), then the footprint of real swaps (PumpPortal live tape + GeckoTerminal pool trades, 1m
@@ -169,10 +175,10 @@ PRESETS["copy"] = {
 PRESETS["calm"]["flat_exit"] = False
 PRESETS["alert"]["scale_in"] = True
 # no_socials_mode (coin has no X, no website, no Telegram): skip | cautious (half size, tighter stop, free ride at +25%) | off
-for _n, _m in (("calm", "skip"), ("balanced", "skip"), ("aggressive", "cautious"), ("alert", "cautious"), ("scalper", "off"), ("quality", "off"), ("arena1", "off"), ("orderflow", "cautious")):
+for _n, _m in (("calm", "skip"), ("balanced", "skip"), ("aggressive", "cautious"), ("alert", "cautious"), ("scalper", "off"), ("quality", "off"), ("arena1", "off"), ("arena1rug", "off"), ("orderflow", "cautious")):
     PRESETS[_n]["no_socials_mode"] = _m
 PRESET_LABELS = {"calm": "Calm", "balanced": "Balanced", "aggressive": "Aggressive", "alert": "⚡ Alert", "scalper": "🧪 Scalper (lab)",
-                 "quality": "🧪 Quality (lab)", "arena1": "🏁 Arena #1 (lab)", "orderflow": "📊 Orderflow",
+                 "quality": "🧪 Quality (lab)", "arena1": "🏁 Arena #1 (lab)", "arena1rug": "🏁🛡 Arena #1 + rug", "orderflow": "📊 Orderflow",
                  "copy": "🪞 Copy Trade"}
 CAUTIOUS_SIZE_X = float(os.environ.get("NOSOC_SIZE_X", 0.5))
 CAUTIOUS_SL_MAX = float(os.environ.get("NOSOC_SL_MAX", 10))

@@ -1,6 +1,6 @@
-"""Scalper arena: 22 PAPER scalper bots in the Lab, each with its own 1 SOL paper account.
+"""Scalper arena: 16 PAPER scalper bots in the Lab, each with its own 1 SOL paper account.
 
-- Bot #1 uses the Lab scalper defaults (labsim.default_params("scalper")); bots #2..#22 start from those defaults with
+- Bot #1 uses the Lab scalper defaults (labsim.default_params("scalper")); bots #2..#16 start from those defaults with
   different filter / exit settings spread deterministically across labsim.SPECS["scalper"] (golden-ratio
   low-discrepancy sampling, snapped to each param's step).
 - Same sim as the lab: 1 SOL start, 0.1 SOL per entry, max 4 open, 1% fee + 3% slippage per side, same entry filters,
@@ -11,7 +11,7 @@
   Existing lab traders are not changed.
 - Elimination: only at the end of a 100-trade round, after the best bot is chosen. A bot with >= ELIM_MIN_TRADES (10) closed trades in that round is eliminated when its win rate <= 40% (same as the
   lab's BAD_STREAK_WR) or when it has negative PnL and sits in the bottom 5 of the ranking. Its seat is refilled by a
-  mutated copy of one of the top 3 bots, starting fresh at 1 SOL, so the arena always has 22 bots.
+  mutated copy of one of the top 3 bots, starting fresh at 1 SOL, so the arena always has 16 bots.
 - Ranking: realized paper PnL, tie-break win rate, then profit factor.
 
 PAPER only: no wallets, no signing, no agent settings.
@@ -25,7 +25,7 @@ import time
 
 from . import labsim
 
-ARENA_SIZE = 22
+ARENA_SIZE = 16
 ARENA_START_SOL = labsim.START_SOL          # 1.0 SOL per bot, also for replacements
 ARENA_REBUY_COOLDOWN_S = 60
 ELIM_MIN_TRADES = 10
@@ -65,7 +65,7 @@ def _grid(k):
 
 
 def initial_params() -> list[dict]:
-    """22 deterministic param sets: #1 = scalper defaults, the rest spread over the scalper ranges."""
+    """16 deterministic param sets: #1 = scalper defaults, the rest spread over the scalper ranges."""
     base = labsim.default_params("scalper")
     out, seen = [dict(base)], {labsim.pkey(base)}
     phi = (math.sqrt(5) - 1) / 2

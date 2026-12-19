@@ -197,7 +197,7 @@ async def lab_view(cu=Depends(current_user)):
 
 @app.get("/api/lab/arena")
 async def lab_arena_view(cu=Depends(current_user)):
-    """Read-only leaderboard of the 22-bot PAPER scalper arena in the Lab."""
+    """Read-only leaderboard of the 16-bot PAPER scalper arena in the Lab."""
     if not lablive.enabled() or lab_live.engine is None or lab_live.arena is None:
         return {"paper_only": True, "enabled": False, "leaderboard": []}
     v = await asyncio.to_thread(lab_live.arena.view)

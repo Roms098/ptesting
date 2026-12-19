@@ -36,11 +36,11 @@ HIST_KEEP_S = 1200
 # ---------------------------------------------------------------- param specs: name -> (default, lo, hi, step)
 SPECS = {
     "quality": {
-        "mc_min": (10000, 6000, 25000, 2000), "mc_max": (80000, 40000, 150000, 10000),
+        "mc_min": (10000, 4000, 25000, 2000), "mc_max": (80000, 40000, 150000, 10000),
         "liq_min": (8000, 4000, 20000, 2000), "holders_min": (50, 20, 150, 10),
         "buy_ratio_min": (0.60, 0.50, 0.75, 0.025), "top10_max": (35, 20, 50, 5),
-        "age_min_m": (10, 3, 30, 2), "age_max_m": (360, 120, 720, 60),
-        "min_tx_m5": (15, 5, 60, 5), "chg_m5_min": (-5, -15, 10, 2.5),
+        "age_min_m": (10, 3, 30, 2), "age_max_m": (360, 60, 720, 60),
+        "min_tx_m5": (15, 5, 100, 5), "chg_m5_min": (-5, -15, 10, 2.5),
         "sl_pct": (25, 12, 40, 3), "tp1_pct": (50, 25, 100, 5), "tp1_frac": (0.5, 0.25, 0.75, 0.25),
         "tp2_pct": (100, 60, 300, 20), "max_hold_m": (180, 60, 360, 30),
     },
@@ -105,7 +105,7 @@ def _valid(trader, p) -> bool:
 
 
 OPTIONAL = {   # optional entry caps: name -> (lo, hi, step)
-    "chg_m5_max": (40, 300, 20), "buy_ratio_max": (0.80, 0.95, 0.025)}
+    "chg_m5_max": (40, 300, 20), "buy_ratio_max": (0.80, 0.95, 0.025), "vol_m5_min": (500, 15000, 500)}
 BORROWED_EXITS = {   # exit params of a borrowed style (ranges from that style's SPECS): name -> (lo, hi, step)
     "scalper": {"tp_pct": (25, 40, 2.5), "sl_pct": (8, 22, 1.5), "max_hold_m": (4, 20, 1)}}
 
@@ -393,6 +393,8 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
             return False, "top10"
         if br is None or br < p["buy_ratio_min"] or (c["tx_m5"] or 0) < p["min_tx_m5"]:
             return False, "buys"
+        if p.get("vol_m5_min") is not None and (c.get("vol_m5") or 0) < p["vol_m5_min"]:
+            return False, "volume"
         if c["chg_m5"] is not None and c["chg_m5"] < p["chg_m5_min"]:
             return False, "falling"
         return True, ""
@@ -645,7 +647,8 @@ class Variant:
 
 class Engine:
     def __init__(self, store: Store, rng: random.Random | None = None, mutate_every: int = MUTATE_EVERY,
-                 lookup=None, log=None):
+                 lookup=None, log=None, seed_arena_challenger: bool = False):
+        self.seed_arena = seed_arena_challenger
         self.store, self.rng = store, rng or random.Random()
         self.mutate_every = mutate_every
         self.lookup = lookup            # optional fn(mint)->candidate for held coins missing from the feed
@@ -673,6 +676,26 @@ class Engine:
                 v.last_exit[r["mint"]] = r["exit_ts"]
                 if r["pnl"] < 0:
                     v.losers.add(r["mint"])
+        if self.seed_arena:
+            self._seed_arena_challenger()
+
+    def _seed_arena_challenger(self):
+        """Once per database: put arena top-1 bot #11's entries + the Quality rug checks (holders >= 50, top 10 <= 35%, dev <= 15%,
+        rug/dropped never) with scalper exits into the Quality trader as its challenger. The normal rules then judge it against the
+        champion; it is only promoted if it wins, and it is never re-seeded once tried (or rejected)."""
+        if self.challenger("quality"):
+            return
+        p = default_params("quality")
+        p.update(age_min_m=4, age_max_m=90, mc_min=5000, mc_max=60000, liq_min=6000, holders_min=50, top10_max=35,
+                 buy_ratio_min=0.74, min_tx_m5=80, chg_m5_min=4, vol_m5_min=6500,
+                 exit_style="scalper", tp_pct=30, sl_pct=14, max_hold_m=15)
+        if pkey(p) in self._tried("quality"):
+            return
+        now = time.time()
+        v = self._new_variant("quality", p, "challenger", self.champion("quality").pid,
+                              {"seed": ["-", "arena bot #11 + rug checks"]}, now)
+        self.store.event(now, "quality", v.pid, f"CHALLENGER #{v.pid}: arena top-1 bot #11 entries + rug checks (holders>=50, top10<=35%)")
+        self.log(f"[quality] seeded challenger #{v.pid}: arena bot #11 + rug checks")
 
     def _new_variant(self, trader, params, role, parent, changes, now, marker=0):
         pid = self.store.x("INSERT INTO param_sets(trader,params,role,parent_pid,created_ts,status,changes,balance,entries,marker)"

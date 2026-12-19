@@ -1,4 +1,4 @@
-"""Scalper arena (app/labarena.py): 22 paper scalper bots, re-buy after take profit, elimination, 1 SOL starts."""
+"""Scalper arena (app/labarena.py): 16 paper scalper bots, re-buy after take profit, elimination, 1 SOL starts."""
 import os, sqlite3, tempfile, time
 os.environ.setdefault("DESK_SKIP_DOTENV", "1")
 from app import labarena, labsim
@@ -26,10 +26,10 @@ def add_trades(a, bot, pnls, now):
 
 def test_thirty_bots_start_with_one_sol_and_distinct_settings():
     a = labarena.Arena(mk())
-    assert len(a.bots) == 22
+    assert len(a.bots) == 16
     assert all(abs(b.balance - 1.0) < 1e-9 for b in a.bots.values())
     assert a.bots[1].params == labsim.default_params("scalper")
-    assert len({labsim.pkey(b.params) for b in a.bots.values()}) == 22
+    assert len({labsim.pkey(b.params) for b in a.bots.values()}) == 16
     for b in a.bots.values():
         for k, (d, lo, hi, st) in labsim.SPECS["scalper"].items():
             assert lo <= b.params[k] <= hi
@@ -40,7 +40,7 @@ def test_reload_keeps_bots():
     st = mk()
     a = labarena.Arena(st)
     b = labarena.Arena(st)
-    assert len(b.bots) == 22 and b.bots[5].id == a.bots[5].id
+    assert len(b.bots) == 16 and b.bots[5].id == a.bots[5].id
 
 
 def test_rebuy_after_take_profit_but_losers_stay_blocked():
@@ -96,7 +96,7 @@ def test_elimination_and_replacement_start_fresh_at_one_sol():
     assert abs(a.bots[3].balance - 1.0) < 1e-9
     assert a.bots[3].origin.startswith("mutated from #")
     assert a.bots[2].gen == 1 and a.bots[4].gen == 1
-    assert len(a.bots) == 22
+    assert len(a.bots) == 16
     kinds = [r["kind"] for r in a.store.q("SELECT kind FROM arena_log ORDER BY id")]
     assert "eliminate" in kinds and "replace" in kinds
     v = a.view()
@@ -146,7 +146,7 @@ def test_round_ends_at_100_trades_and_picks_best_with_min_trades():
 def test_round_progress_counts_trades_since_round_start():
     a = labarena.Arena(mk())
     now = time.time()
-    for slot in range(1, 23):
+    for slot in range(1, 17):
         add_trades(a, a.bots[slot], [0.01] if slot <= 12 else [], now)
     a._rounds(now)
     v = a.view()
@@ -167,14 +167,47 @@ def test_losers_stay_until_the_round_reaches_100_trades():
     assert a.bots[3].id != old3 and a.bots[3].gen == 2
 
 
-def test_old_30_bot_arena_is_trimmed_to_22_best_on_load():
+def test_old_30_bot_arena_is_trimmed_to_16_best_on_load():
     st = mk()
     a = labarena.Arena(st)
     now = time.time()
-    for slot in range(23, 31):                       # simulate an arena saved with the old 30 bots
+    for slot in range(17, 31):                       # simulate an arena saved with the old 30 bots
         a._new_bot(slot, 1, labarena.initial_params()[0], None, "start", now)
     add_trades(a, a.bots[26], [0.05] * 5, now)       # slot 26 is a top bot: it must survive the trim
     assert len(a.bots) == 30
     b = labarena.Arena(st)                           # reload: the 8 lowest-ranked bots are retired
-    assert len(b.bots) == 22 and 26 in b.bots
+    assert len(b.bots) == 16 and 26 in b.bots
     assert b.ranking()[0][0].slot == 26
+
+
+def test_quality_trader_gets_arena_bot11_challenger_with_rug_checks_once():
+    st = mk()
+    eng = labsim.Engine(st, seed_arena_challenger=True)
+    ch = eng.challenger("quality")
+    assert ch is not None and ch.params["holders_min"] == 50 and ch.params["top10_max"] == 35
+    assert ch.params["vol_m5_min"] == 6500 and ch.params["exit_style"] == "scalper" and ch.params["tp_pct"] == 30
+    assert ch.params["sl_pct"] == 14 and ch.params["age_max_m"] == 90 and ch.params["min_tx_m5"] == 80
+    eng2 = labsim.Engine(st, seed_arena_challenger=True)                          # restart: no second challenger
+    assert len([v for v in eng2.variants("quality") if v.role == "challenger"]) == 1
+    eng2._reject(eng2.challenger("quality"), time.time(), "test")
+    eng3 = labsim.Engine(st, seed_arena_challenger=True)                          # rejected once: never re-seeded
+    assert eng3.challenger("quality") is None or eng3.challenger("quality").pid != ch.pid
+
+
+def test_quality_entry_has_volume_filter_when_set():
+    now = time.time()
+    p = labsim.default_params("quality")
+    p.update(vol_m5_min=6500, min_tx_m5=1, buy_ratio_min=0.5, chg_m5_min=-50, mc_min=1000, liq_min=1, holders_min=1, age_min_m=0.1)
+    c = cand("a", now, vol_m5=1000, tx_m5=100, buy_ratio=0.8, chg_m5=5, liq=20000, mc=30000, age_s=1200)
+    assert labsim.entry_check("quality", p, c) == (False, "volume")
+    c["vol_m5"] = 9000
+    assert labsim.entry_check("quality", p, c)[0] is True
+
+
+def test_arena_rug_variant_view_payload():
+    from app import lablive
+    st = mk()
+    eng = labsim.Engine(st, seed_arena_challenger=True)
+    psets = st.q("SELECT * FROM param_sets")
+    v = lablive.LabLive._arena_rug_view(type("S", (), {"store": st})(), psets)
+    assert v and v["role"] == "challenger" and v["params"]["holders_min"] == 50 and v["stats"]["trades"] == 0

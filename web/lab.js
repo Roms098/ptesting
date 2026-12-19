@@ -107,6 +107,29 @@
     return h + "</section>";
   }
 
+  // 🏁🛡 Arena #1 + rug: bot #11's entries + the Quality rug checks, run as a variant of the Quality trader (just above it)
+  function arenaRugCard() {
+    var a = data && data.arena_rug;
+    if (!a) return "";
+    var st = a.stats || {}, p = a.params || {};
+    var roleTxt = a.role === "challenger" ? "testing as challenger vs champion #" + esc(a.champion_pid)
+      : a.role === "champion" ? "promoted to Quality champion" : a.role === "rejected" ? "rejected" : esc(a.role);
+    var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁🛡 Arena #1 + rug</h2></div>' +
+      '<div class="lab-head-right"><span class="lab-champ">#' + esc(a.pid) + " · <b>" + roleTxt + "</b></span></div></header>";
+    h += '<div class="lab-stats">' +
+      '<div><span>Win rate</span><b>' + (st.win_rate == null ? "—" : st.win_rate.toFixed(0) + "%") + "</b></div>" +
+      '<div><span>Profit factor</span><b class="' + pfCls(st.profit_factor) + '">' + pfStr(st.profit_factor) + "</b></div>" +
+      '<div><span>PnL</span><b class="' + cls(st.pnl_sol) + '">' + sol(st.pnl_sol, true) + "</b></div>" +
+      '<div><span>Trades</span><b>' + (st.trades || 0) + "</b></div>" +
+      '<div><span>Balance</span><b>' + sol(a.balance) + "</b></div></div>";
+    h += '<p class="lab-note muted">Arena top-1 bot #11 entries (age ' + esc(p.age_min_m) + "-" + esc(p.age_max_m) + "m · MC $" + esc(p.mc_min) + "-" + esc(p.mc_max) +
+      " · liq ≥ $" + esc(p.liq_min) + " · vol ≥ $" + esc(p.vol_m5_min) + " · ≥ " + esc(p.min_tx_m5) + " tx · buys ≥ " + Math.round((p.buy_ratio_min || 0) * 100) +
+      "% · chg ≥ +" + esc(p.chg_m5_min) + "%) · TP +" + esc(p.tp_pct) + "% · SL −" + esc(p.sl_pct) + "% · hold " + esc(p.max_hold_m) +
+      "m. Rug checks: no rug/dropped coins, dev ≤ 15%, holders ≥ " + esc(p.holders_min) + ", top-10 ≤ " + esc(p.top10_max) + "% (when known).</p>";
+    if (a.note) h += '<p class="lab-note muted">' + esc(a.note) + "</p>";
+    return h + "</section>";
+  }
+
   function arenaCard() {
     if (!arena || arena.enabled === false) return "";
     var rows = arena.leaderboard || [], best = arena.best;
@@ -114,7 +137,7 @@
       '<span class="lab-pill">paper only</span></div><div class="lab-head-right"><span class="lab-champ">' + (arena.active || 0) +
       " bots · " + (arena.start_sol || 1) + " SOL each · eliminated " + (arena.eliminated_total || 0) + "</span></div></header>";
     var ru = arena.rules || {};
-    h += '<p class="lab-note muted">22 scalper bots with different filters compete on paper. Ranked by realized PnL (tie: win rate, profit factor). ' +
+    h += '<p class="lab-note muted">16 scalper bots with different filters compete on paper. Ranked by realized PnL (tie: win rate, profit factor). ' +
       "After a take-profit sell, a bot may re-buy the same token after " + (ru.rebuy_cooldown_s || 60) + "s if it still passes its filters and is not a rug. " +
       "After each 100 trades, the best bot is chosen, then losers are removed: a bot with " + (ru.elim_min_trades || 10) + "+ trades in the round at ≤" + (ru.elim_max_wr || 40) + "% win rate, or with negative PnL in the bottom " +
       (ru.elim_bottom_n || 5) + "; its seat gets a mutated copy of a top bot, fresh at " + (arena.start_sol || 1) + " SOL.</p>";
@@ -184,6 +207,7 @@
     h += '<p class="muted lab-status">' + (s.last_tick ? "Updated " + ago(s.last_tick) : "Starting…") + " · " + (s.candidates || 0) + " coins scanned" +
       (s.error ? ' · <span class="down">error: ' + esc(s.error) + "</span>" : "") + "</p>";
     h += arenaCard();
+    h += arenaRugCard();
     (data.traders || []).forEach(function (t) { h += traderCard(t); });
     root.innerHTML = h;
   }
