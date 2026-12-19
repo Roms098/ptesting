@@ -104,6 +104,7 @@
     var head = '<div class="ag-head"><div class="ag-stats">' +
       '<div><span>PnL</span><b class="' + cls(s.pnl_sol) + '">' + sol(s.pnl_sol) + "</b></div>" +
       "<div><span>Win rate</span><b>" + (s.win_rate == null ? "—" : s.win_rate + "%") + "</b></div>" +
+      "<div><span>Trades</span><b>" + (s.closed == null ? "—" : s.closed) + "</b></div>" +
       "<div><span>Open</span><b>" + s.open + "/" + s.max_open + "</b></div>" +
       "<div><span>Status</span><b class=\"" + (run ? "up" : "") + "\">" + (run ? "Running" : "Stopped") + "</b></div></div>" +
       '<button type="button" class="ag-go' + (run ? " stop" : "") + '" data-ag="toggle">' + (run ? "Stop" : "Start") + "</button></div>" +

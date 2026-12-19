@@ -1038,13 +1038,15 @@
       if (px) s += " · " + (n >= 0 ? "+" : "") + fmtUsd(n * px);
       return '<b class="' + cls + '">' + s + "</b>";
     }
-    var wr = winRate(d.trades);
+    var wr = d.closed ? Math.round(d.wins / d.closed * 100) : winRate(d.trades);   // all-time from the server, else last 100 rows
     box.innerHTML =
       '<div class="card"><span>Total value</span><b>' + esc(money(d.equity_sol)) + "</b></div>" +
       '<div class="card"><span>Available</span><b>' + esc(money(d.balance_sol)) + "</b></div>" +
       '<div class="card"><span>Unrealized PnL</span>' + signed(d.unrealized_sol) + "</div>" +
       '<div class="card"><span>Realized PnL</span>' + signed(d.realized_sol) + "</div>" +
-      '<div class="card"><span>Win rate</span><b>' + (wr == null ? "—" : wr + "%") + "</b></div>";
+      '<div class="card"><span>Win rate</span><b>' + (wr == null ? "—" : wr + "%") + "</b></div>" +
+      '<div class="card"><span>Closed trades</span><b>' + (d.closed == null ? "—" : d.closed) + "</b>" +
+      (d.closed ? '<span style="display:block;font-size:12px;opacity:.7;margin-top:2px">' + d.wins + "W · " + d.losses + "L</span>" : "") + "</div>";
     var cash = Math.max(0, Number(d.balance_sol) || 0);
     var posv = Math.max(0, Number(d.positions_value_sol) || 0);
     var tot = cash + posv || 1;

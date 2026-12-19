@@ -518,7 +518,7 @@ async def portfolio_data(uid: int) -> dict:
     equity = u["balance_sol"] + total_val
     return {"balance_sol": u["balance_sol"], "positions": pos, "positions_value_sol": total_val,
             "unrealized_sol": total_val - total_cost, "realized_sol": realized, "equity_sol": equity,
-            "sol_usd": feed.sol_usd, "trades": store.trades(uid, 100)}
+            "sol_usd": feed.sol_usd, "trades": store.trades(uid, 100), **store.sell_counts(uid)}
 
 
 @app.get("/api/alerts/hitrate")

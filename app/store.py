@@ -281,6 +281,14 @@ class Store:
             return [dict(r) for r in self.db.execute(
                 "SELECT * FROM trades WHERE user_id=? ORDER BY id DESC LIMIT ?", (uid, limit))]
 
+    def sell_counts(self, uid: int) -> dict:
+        """All-time closed (sell) trades for the portfolio: count, wins, losses."""
+        with self.lock:
+            r = self.db.execute("SELECT COUNT(*) n, SUM(CASE WHEN pnl_sol>0 THEN 1 ELSE 0 END) w FROM trades "
+                                "WHERE user_id=? AND side='sell' AND pnl_sol IS NOT NULL", (uid,)).fetchone()
+        n, w = int(r["n"] or 0), int(r["w"] or 0)
+        return {"closed": n, "wins": w, "losses": n - w}
+
     def held_mints(self) -> list[str]:
         with self.lock:
             return [r[0] for r in self.db.execute("SELECT DISTINCT mint FROM positions")]
