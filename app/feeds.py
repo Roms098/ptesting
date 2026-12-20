@@ -351,7 +351,8 @@ def _iso_ms(s: str | None) -> int | None:
 class Feed:
     def __init__(self):
         self.client = httpx.AsyncClient(timeout=15, headers=UA, follow_redirects=True)
-        self.gt_limit = RateLimiter(int(os.environ.get("GT_CALLS_PER_MIN") or os.environ.get("GT_PER_MIN") or "12"))   # was 20/min
+        # 6/min by default (was 12): the free tier hit 429 at 12/min on the phone's IP. Override with GT_CALLS_PER_MIN.
+        self.gt_limit = RateLimiter(int(os.environ.get("GT_CALLS_PER_MIN") or os.environ.get("GT_PER_MIN") or "6"))   # was 20/min, then 12
         self.tokens: dict[str, dict] = {}       # mint -> token record
         self.lists: dict[str, list[str]] = {"new": [], "stretch": [], "migrated": [], "trending": []}
         self.sol_usd: float = 0.0
