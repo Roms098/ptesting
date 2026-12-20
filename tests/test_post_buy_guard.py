@@ -1,5 +1,5 @@
-"""Copy-buy safety (paper): the entry gate skips unsafe coins, the post-buy guard sells a copied position at the first
-sign of a rug (liquidity drain, vanished liquidity, fast dump), and normal coins are left alone. Local only, no network."""
+"""Post-buy rug guard (paper): the guard sells a copied position at the first
+sign of a rug (liquidity drain, vanished liquidity, fast dump), never blocks a buy, and normal coins are left alone. Local only, no network."""
 import asyncio
 import os
 import sys
@@ -38,25 +38,14 @@ def tick(eng, f, **kw):
 
 def test_settings_default_on_and_are_clamped():
     c = sanitize({})
-    assert c["mirror_gate"] is True and c["post_guard"] is True
-    assert c["mirror_min_liq"] == 8000 and c["pg_liq_drop_pct"] == 25 and c["pg_dump_pct"] == 25
-    c = sanitize({"pg_liq_drop_pct": 1, "pg_dump_pct": 500, "mirror_liq_drop_pct": 0, "post_guard": 0})
-    assert c["pg_liq_drop_pct"] == 5 and c["pg_dump_pct"] == 99 and c["mirror_liq_drop_pct"] == 1 and c["post_guard"] is False
+    assert c["post_guard"] is True and c["pg_liq_drop_pct"] == 25 and c["pg_dump_pct"] == 25
+    assert "mirror_gate" not in c
+    c = sanitize({"pg_liq_drop_pct": 1, "pg_dump_pct": 500, "post_guard": 0})
+    assert c["pg_liq_drop_pct"] == 5 and c["pg_dump_pct"] == 99 and c["post_guard"] is False
 
 
-def test_entry_gate_rules():
-    cfg = sanitize({})
-    g = AgentEngine._mirror_gate
-    assert g(cfg, {"liq_usd": 30000}, None) is None
-    assert "unknown" in g(cfg, {"liq_usd": None}, None)
-    assert "under" in g(cfg, {"liq_usd": 3000}, None)
-    assert "fell" in g(cfg, {"liq_usd": 14000}, 30000)
-    assert g(cfg, {"liq_usd": 25000}, 30000) is None          # a small wobble is fine
-    assert "wrong" in g(cfg, {"liq_usd": 30000, "suspect": True}, None)
-
-
-def test_copy_buy_of_a_thin_or_unknown_pool_is_skipped_and_the_gate_can_be_switched_off():
-    for kw in ({"liq_usd": 2000}, {"liq_usd": None}):
+def test_the_guard_never_blocks_a_copy_buy():
+    for kw in ({"liq_usd": 1500}, {"liq_usd": None}, {"liq_usd": 30000}):
         st, f, eng, arena = setup()
         f.tokens[M] = dict(tok(M), **kw)
         eng.save_cfg(1, {"mirror_arena": True, "max_open": 5, "budget_sol": 5.0})
@@ -64,12 +53,7 @@ def test_copy_buy_of_a_thin_or_unknown_pool_is_skipped_and_the_gate_can_be_switc
         run(eng, cfg)
         event(arena, "buy", mint=M)
         run(eng, cfg)
-        assert st.position(1, M) is None
-        assert any("safety gate" in str(x) for x in eng.logs(1))
-        run(eng, dict(cfg, mirror_gate=False))
-        event(arena, "buy", mint=M)
-        run(eng, dict(cfg, mirror_gate=False))
-        assert st.position(1, M) is not None
+        assert st.position(1, M) is not None, (kw, eng.logs(1))
 
 
 def test_liquidity_drain_after_the_buy_sells_everything_at_once():

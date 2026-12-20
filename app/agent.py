@@ -232,11 +232,9 @@ COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "fr
           # 🪞 Mirror arena bot #11: buy/sell the same coins as the Lab arena's pinned bot (paper; replaces the Agent's own entries)
           "mirror_arena": False, "mirror_slot": 11,   # which pinned arena seat to copy (11, or one of the top-5 pins)
           "mirror_slots": [],                       # copy SEVERAL top-5 seats at once (max 5); empty = just mirror_slot
-          # Copy-buy safety (most copied coins rug): mirror_gate re-checks the coin at OUR buy (fresh liquidity known, at least
-          # mirror_min_liq USD, not down mirror_liq_drop_pct vs the last look). post_guard then watches every copied position
-          # each tick and sells all at once when liquidity falls pg_liq_drop_pct from its high since the buy, when liquidity
-          # vanishes, or when price dumps pg_dump_pct inside PG_DUMP_S. Paper only.
-          "mirror_gate": True, "mirror_min_liq": 8000, "mirror_liq_drop_pct": 30,
+          # Post-buy rug guard for COPIED positions (most copied coins rug): every tick a copied position is sold all at once
+          # when liquidity falls pg_liq_drop_pct from its high since the buy, when liquidity vanishes, or when price dumps
+          # pg_dump_pct inside PG_DUMP_S. It never blocks a buy. Paper only.
           "post_guard": True, "pg_liq_drop_pct": 25, "pg_dump_pct": 25,
           # 🕶 Shadow live: quote the same trade as a real Jupiter swap and log the gap (sends nothing, needs no wallet)
           "shadow_live": False}
@@ -252,7 +250,7 @@ NUM_KEYS = {"mirror_slot": (1, 16), "copy_min_wallets": (1, 20), "copy_max_age_s
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
             "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "scale_in_gain_pct": (5, 1000), "free_ride_pct": (1, 1000), "scale_in_max": (0, 5), "tp_again_step_pct": (10, 1000), "tp_again_sell_pct": (5, 90), "flat_min": (1, 240), "flat_band_pct": (0.5, 20), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400),
             "be_arm_pct": (0, 1000), "entry_confirm_s": (0, 600), "chase_m5_max": (0, 100000), "chase_low_x": (0, 100), "be_floor_pct": (-20, 20), "pause_resume_min": (0, 1440), "max_buy_ratio": (0, 100),
-            "mirror_min_liq": (0, 1e9), "mirror_liq_drop_pct": (1, 99), "pg_liq_drop_pct": (5, 99), "pg_dump_pct": (5, 99)}
+            "pg_liq_drop_pct": (5, 99), "pg_dump_pct": (5, 99)}
 
 
 # Scan sources shown as chips. "momentum" = big buys (whale) + 5m volume breakouts, which overlapped almost completely.
@@ -520,7 +518,7 @@ def sanitize(cfg: dict) -> dict:
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
                    "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
                    "of_gate", "of_exit", "of_absorb",
-                   "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "mirror_gate", "post_guard"):
+                   "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard"):
             out[k] = bool(v)
         elif k == "mirror_slots":
             seats = []
@@ -1666,22 +1664,6 @@ class AgentEngine:
             return f"price fell {100 * (1 - px / hi):.0f}% within {PG_DUMP_S:.0f}s"
         return None
 
-    @staticmethod
-    def _mirror_gate(cfg: dict, tok: dict, prev_liq) -> str | None:
-        """Why a copied buy is skipped (the coin looks unsafe at OUR buy time), else None."""
-        if tok.get("suspect"):
-            return "price looks wrong (unconfirmed)"
-        liq = tok.get("liq_usd")
-        if not liq:
-            return "liquidity unknown, cannot size the exit"
-        floor = float(cfg.get("mirror_min_liq") or 0)
-        if liq < floor:
-            return f"liquidity ${liq:,.0f} under ${floor:,.0f}"
-        drop = float(cfg.get("mirror_liq_drop_pct") or 30)
-        if prev_liq and liq <= prev_liq * (1 - drop / 100):
-            return f"liquidity fell {100 * (1 - liq / prev_liq):.0f}% since the last look"
-        return None
-
     def _rug_post(self, uid: int, mint: str, sym: str, code: str, detail: str) -> None:
         text = f"☠️ Early rug exit: sold all of {sym} at once. Trigger: {detail}."
         chat = getattr(self, "chat", None)
@@ -2302,16 +2284,11 @@ class AgentEngine:
         size = want if room >= want else (round(room, 4) if room >= max(0.02, want * 0.5) else None)
         if size is None:
             raise TradeError("budget or balance too low")
-        prev_liq = (self.feed.tokens.get(mint) or {}).get("liq_usd")
         tok = await self.feed.quote(mint, max_age=10)
         if not tok or not tok.get("price_sol"):
             raise TradeError("no fresh price for this coin")
         tok = dict(tok)
         tok.setdefault("mint", mint)
-        if cfg.get("mirror_gate", True):
-            why = self._mirror_gate(cfg, tok, prev_liq)
-            if why:
-                raise TradeError(f"safety gate: {why}")
         r = self.store.buy(uid, tok, size, float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd, source="agent", reason="mirror")
         entry_usd, now = r["fill_price_usd"], time.time()
         with self.store.lock:
