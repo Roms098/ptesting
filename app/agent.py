@@ -241,7 +241,7 @@ COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "fr
           # rug early-warning signs (dev/top holder selling, sell wave, authority back, rug badge) so profit is locked first.
           "pg_profit_pct": 10, "pg_liq_drop_profit_pct": 10, "pg_dump_profit_pct": 12, "pg_warn": True,
           # Copy-buy gate: before paper-copying a bot buy, skip ONLY the worst coins (rug level, mint/freeze authority,
-          # RugCheck danger). Top-10 concentration and softer risk levels still copy, so trading stays frequent.
+          # RugCheck is not a reason here). Top-10 concentration and softer risk levels still copy, so trading stays frequent.
           "mirror_gate": True,
           # 🕶 Shadow live: quote the same trade as a real Jupiter swap and log the gap (sends nothing, needs no wallet)
           "shadow_live": False}
@@ -2294,7 +2294,8 @@ class AgentEngine:
 
     async def _mirror_gate(self, mint: str, tok: dict) -> str | None:
         """Copy-buy gate (mirror_gate). Returns a reason to skip the copy, or None to copy. Only the worst coins are
-        blocked: rug level, mint/freeze authority on, RugCheck danger. Missing data never blocks."""
+        blocked: rug level, mint/freeze authority on. RugCheck is not a copy-gate reason (it flagged too many coins and
+        stopped all copies). Missing data never blocks."""
         try:
             if rugrisk.assess_tok(tok).get("level") == "rug":
                 return "rug risk is high"
@@ -2303,8 +2304,6 @@ class AgentEngine:
                 return "mint authority on"
             if info.get("freeze_auth") is True:
                 return "freeze authority on"
-            if info.get("rugcheck") == "danger":
-                return "RugCheck danger"
         except Exception:  # noqa: BLE001  a failed check must not block trading
             log.exception("mirror gate")
         return None
