@@ -279,11 +279,18 @@ class Store:
                     "fill_price_sol": fill, "fill_price_usd": fill * sol_usd, "fee_sol": fee, "impact_pct": impact,
                     "pnl_sol": pnl, "reason": reason, "balance_sol": self.user(uid)["balance_sol"]}
 
-    def write_off(self, uid: int, tok: dict, sol_usd: float, source: str = "manual") -> dict:
-        """Close a position after a rug / drained pool: credit the simulated output (or 0), ignore slippage."""
+    DRAINED_LIQ_USD = 250.0      # a pool reserve under this (USD) is drained: nothing can be sold into it
+
+    def write_off(self, uid: int, tok: dict, sol_usd: float, source: str = "manual", drained: bool = False) -> dict:
+        """Close a position after a rug / drained pool, ignoring slippage. A drained pool pays NOTHING: the last quote
+        (price, and a liquidity figure the feed often drops or zeroes after a rug) is stale, so crediting it would book
+        a profit that a live account could never realize. Not drained (e.g. no quote at all): credit the simulated output."""
         tok = dict(tok or {})
         if not tok.get("mint"):
             raise TradeError("Missing mint")
+        liq = tok.get("liq_usd")
+        if drained or tok.get("dead_pool") or (liq is not None and liq < self.DRAINED_LIQ_USD):
+            tok["price_sol"] = tok["price_usd"] = 0         # _sell books force + price 0 as 100% impact, proceeds 0
         return self.sell(uid, tok, 100, slippage=1000, sol_usd=sol_usd, source=source, force=True, reason="RUG")
 
     def positions(self, uid: int) -> list[dict]:

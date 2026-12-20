@@ -786,6 +786,8 @@ FLAT_DEAD_VOL_USD = 150   # 5m volume under this = little trading (flat check)
 RUG_NOQUOTE_S = float(os.environ.get("RUG_NOQUOTE_S", "1800"))  # no price from ANY source this long -> write off (labeled)
 RUG_CONFIRM_GAP_S = 20     # two GeckoTerminal "drained" checks at least this far apart before a rug write-off
 RUG_MIN_LIQ = 250.0        # USD pool reserve under this = drained
+RUG_SELL_IMPACT_PCT = float(os.environ.get("RUG_SELL_IMPACT_PCT", "90"))   # a sell that simulates this much impact = drained-pool hint
+RUG_HINT_S = 600           # after such a blocked sell, ONE GeckoTerminal "drained" reading is enough (no 2 checks 20s apart)
 VERIFY_SKIP_S = 600        # a coin the entry gate skipped is not re-checked for 10 minutes
 RUG_RECHECK_S = 60         # entry gate: rug/authority/RugCheck result may be at most this old at buy time
 WATCH_NOTE_S = 600         # one watchlist add/remove log line per coin per 10 minutes
@@ -838,6 +840,7 @@ class AgentEngine:
         self._fail: dict[tuple, int] = {}
         self._watch: dict[tuple, dict] = {}
         self._rugc: dict[tuple, list] = {}
+        self._rug_hint: dict[tuple, float] = {}     # (uid, mint) -> when a sell on it was blocked by ~100% impact
         self._vg: dict[tuple, dict] = {}            # entry-gate confirmation windows          # GeckoTerminal confirmations of a drained pool
         self._suspect_log: dict[tuple, float] = {}
         self._sellerr_log: dict[tuple, float] = {}
@@ -1588,15 +1591,16 @@ class AgentEngine:
             self.store.db.commit()
         self._fail.pop((uid, mint), None)
 
-    def _rug(self, uid, mint, sym, tok, why: str = "liquidity gone"):
+    def _rug(self, uid, mint, sym, tok, why: str = "liquidity gone", drained: bool = False):
         tok = dict(tok or {})
         tok.setdefault("mint", mint)
         tok.setdefault("symbol", sym)
-        r = self.store.write_off(uid, tok, self.feed.sol_usd, source="agent")
+        r = self.store.write_off(uid, tok, self.feed.sol_usd, source="agent", drained=drained)
         self.store.agent_seen(uid, mint)
         self._clear_pos(uid, mint)
         self._fail.pop((uid, mint), None)
         self._rugc.pop((uid, mint), None)
+        self._rug_hint.pop((uid, mint), None)
         self.log(uid, "rug", f"RUG {sym}: {why}; wrote off {r['pnl_sol']:+.4f} SOL")
         return True
 
@@ -1607,11 +1611,14 @@ class AgentEngine:
         entry = a.get("entry_usd") or 0
         gt_bad = bool(gt and not gt.get("stale") and now - (gt.get("ts") or 0) <= 120 and (
             (gt.get("reserve") is not None and gt["reserve"] < RUG_MIN_LIQ) or (entry and gt.get("price") and gt["price"] < entry * 0.1)))
-        ds_bad = tok is None or bool(tok.get("dead_pool")) or not tok.get("price_usd") or (
+        hint = now - self._rug_hint.get(key, 0) <= RUG_HINT_S        # our own sell simulation already showed ~100% impact
+        ds_bad = hint or tok is None or bool(tok.get("dead_pool")) or not tok.get("price_usd") or (
             entry and tok.get("price_usd") and tok["price_usd"] < entry * 0.1)
         if not (gt_bad and ds_bad):
             self._rugc.pop(key, None)
             return False
+        if hint:
+            return True                                              # second source agrees: one reading is enough
         seen = self._rugc.setdefault(key, [])
         if not seen or gt["ts"] - seen[-1] >= 1:
             seen.append(gt["ts"])
@@ -1637,6 +1644,12 @@ class AgentEngine:
             r = self.store.sell(uid, tok, pct, float(slip or self.cfg(uid)[0].get("exit_slippage") or SLIPPAGE * 2), self.feed.sol_usd,
                                 source="agent", reason=reason or kind)
         except TradeError as e:
+            # A sell that simulates ~all of its value as price impact on a FRESH quote is a drained-pool hint. It does not
+            # write the coin off alone (DexScreener alone must never do that), but the second source (GeckoTerminal) then
+            # needs only ONE reading instead of two 20s apart, so a real rug is booked sooner.
+            fresh_q = not tok.get("price_ts") or time.time() - tok["price_ts"] <= EXIT_STALE_S
+            if (e.impact_pct or 0) >= RUG_SELL_IMPACT_PCT and fresh_q:
+                self._rug_hint[(uid, mint)] = time.time()
             # e.g. simulated impact over the exit slippage: retry next tick; a rug needs the GeckoTerminal confirmation
             key = (uid, mint)
             if now_ok := (time.time() - self._sellerr_log.get(key, 0) > 60):
@@ -1762,7 +1775,7 @@ class AgentEngine:
                              and now - (tok.get("price_ts") or 0) <= EXIT_STALE_S)
                 key = (uid, m)
                 if self._rug_confirmed(key, m, a, tok, now):
-                    self._rug(uid, m, sym, tok, "both DexScreener and GeckoTerminal show the pool drained (2 checks)")
+                    self._rug(uid, m, sym, tok, "both DexScreener and GeckoTerminal show the pool drained (2 checks)", drained=True)
                     continue
                 if not fresh:
                     first = self._fail.setdefault(key, now)

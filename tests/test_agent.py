@@ -102,7 +102,9 @@ def test_agent_rugs_on_drained_liquidity():
             now = time.time()
             feed.gt_px[MINT] = {"price": 0.00001 * 0.05, "reserve": 3.0, "ts": now - 25}
             await eng.tick()
-            assert store.positions(uid), "one GeckoTerminal confirmation is not enough"
+            # our own exit attempts were already blocked by ~100% simulated impact (drained-pool hint), so ONE GeckoTerminal
+            # reading is enough here; without that hint it still needs two checks (see test_rug_writeoff.py)
+            assert not store.positions(uid), eng.logs(uid)
             feed.gt_px[MINT] = {"price": 0.00001 * 0.05, "reserve": 3.0, "ts": now}
             await eng.tick()
             assert not store.positions(uid), eng.logs(uid)
