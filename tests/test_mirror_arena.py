@@ -95,3 +95,49 @@ def test_arena_emits_events_only_for_the_pinned_bot():
     a._sell(a.bots[labarena.PINNED_SLOT], pos, 0.00013, 40000, now + 60, "tp")
     assert [e["kind"] for e in a.events] == ["buy", "sell"] and a.events[-1]["reason"] == "tp"
     assert a.events_since(a.events[0]["seq"])[0]["kind"] == "sell"
+
+
+def test_mirror_slot_setting_is_clamped_and_defaults_to_11():
+    assert sanitize({})["mirror_slot"] == 11
+    assert sanitize({"mirror_slot": 3})["mirror_slot"] == 3
+    assert sanitize({"mirror_slot": 99})["mirror_slot"] == 16 and sanitize({"mirror_slot": 0})["mirror_slot"] == 1
+
+
+def test_arena_emits_events_for_the_top_5_pins_with_their_slot():
+    a = labarena.Arena(labsim.Store(sqlite3.connect(os.path.join(tempfile.mkdtemp(), "lab.db"))))
+    assert len(a.pins) == labarena.EXTRA_PINS
+    c = {"mint": "m1", "symbol": "M1", "price": 0.0001, "mc": 30000}
+    a._buy(a.bots[a.pins[0]], c, time.time())
+    assert [e["slot"] for e in a.events] == [a.pins[0]]
+    assert a.events_since(0) == [] and len(a.events_since(0, a.pins[0])) == 1       # default slot is still bot #11 only
+    view = a.view()
+    assert [p["slot"] for p in view["pins"]] == a.pins and all(r["win_rate"] is None or r["trades"] for r in view["leaderboard"])
+
+
+def test_agent_copies_buys_of_a_chosen_top5_bot_and_ignores_the_others():
+    st, f, eng, arena = setup()
+    pin = arena.pins[1]
+    f.tokens[MINT] = tok(MINT)
+    cfg, _ = eng.cfg(1)
+    cfg = dict(cfg, mirror_arena=True, mirror_slot=pin)
+    asyncio.run(eng._mirror(1, cfg))                          # first look: cursor only
+    event(arena, "buy", slot=labarena.PINNED_SLOT)            # bot #11 trades: not the chosen bot -> ignored
+    asyncio.run(eng._mirror(1, cfg))
+    assert st.position(1, MINT) is None
+    event(arena, "buy", slot=pin)
+    asyncio.run(eng._mirror(1, cfg))
+    assert st.position(1, MINT) is not None and eng._src_of(1, MINT) == "mirror"
+    event(arena, "sell", slot=pin, reason="tp", pnl=0.01)
+    asyncio.run(eng._mirror(1, cfg))
+    assert st.position(1, MINT) is None
+
+
+def test_switching_the_copied_bot_never_replays_its_old_trades():
+    st, f, eng, arena = setup()
+    pin = arena.pins[0]
+    f.tokens[MINT] = tok(MINT)
+    cfg, _ = eng.cfg(1)
+    asyncio.run(eng._mirror(1, dict(cfg, mirror_slot=labarena.PINNED_SLOT)))
+    event(arena, "buy", slot=pin)                             # the other bot bought before we switched to it
+    asyncio.run(eng._mirror(1, dict(cfg, mirror_slot=pin)))   # switch: cursor restarts from now
+    assert st.position(1, MINT) is None

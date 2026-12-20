@@ -207,7 +207,9 @@ async def lab_view(cu=Depends(current_user)):
         return {"paper_only": True, "enabled": False, "autosync_trader": autosync_trader, "traders": []}
     v = await asyncio.to_thread(lab_live.view)
     v["autosync_trader"] = autosync_trader
-    v["mirror_arena"] = bool(engine.cfg(cu["id"])[0].get("mirror_arena"))
+    _mcfg = engine.cfg(cu["id"])[0]
+    v["mirror_arena"] = bool(_mcfg.get("mirror_arena"))
+    v["mirror_slot"] = int(_mcfg.get("mirror_slot") or 11)
     return v
 
 

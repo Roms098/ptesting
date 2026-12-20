@@ -113,10 +113,11 @@
     return '<button type="button" class="lab-sync' + (on ? " on" : "") + '" data-labsync="' + key + '" aria-pressed="' + (on ? "true" : "false") +
       '" title="Keep the Paper Agent on these settings automatically">' + (on ? "Auto-sync: ON" : "Auto-sync") + "</button>";
   }
-  function mirrorBtn() {
-    var on = data && data.mirror_arena;
-    return '<button type="button" class="lab-sync' + (on ? " on" : "") + '" data-labmirror="1" aria-pressed="' + (on ? "true" : "false") +
-      '" title="Paper Agent buys and sells the same coins as this bot">' + (on ? "Mirror: ON" : "Mirror") + "</button>";
+  function mirrorBtn(slot) {
+    slot = slot || 11;
+    var on = data && data.mirror_arena && (data.mirror_slot || 11) === slot;
+    return '<button type="button" class="lab-sync' + (on ? " on" : "") + '" data-labmirror="' + slot + '" aria-pressed="' + (on ? "true" : "false") +
+      '" title="Paper Agent buys and sells the same coins as this bot">' + (on ? "Copy buys: ON" : "Copy buys") + "</button>";
   }
   function miniTrades(key, open, recent) {
     open = open || []; recent = recent || [];
@@ -167,14 +168,14 @@
 
   // 🏁 Arena bot #11: pinned card for the arena's long-running top bot, just above Quality (stats come from /api/lab/arena)
   var PINNED_SLOT = 11;
-  function pinnedBotCard() {
+  function botCard(slot, pin, sync) {
     if (!arena || arena.enabled === false) return "";
-    var r = (arena.leaderboard || []).filter(function (x) { return x.bot === PINNED_SLOT; })[0];
+    var r = (arena.leaderboard || []).filter(function (x) { return x.bot === slot; })[0];
     if (!r) return "";
     var p = r.params || {};
-    var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁 Arena bot #' + PINNED_SLOT + "</h2></div>" +
+    var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁 Arena bot #' + slot + "</h2></div>" +
       '<div class="lab-head-right"><span class="lab-champ">rank <b>' + esc(r.rank) + "</b>" + (r.gen > 1 ? " · gen " + esc(r.gen) + " (replaced)" : "") + "</span>" +
-      '<div class="lab-acts"><button type="button" class="lab-apply" data-arenaapply="1" data-arenaslot="' + PINNED_SLOT + '">Copy to Agent</button>' + syncBtn("arena11") + mirrorBtn() + "</div></div></header>";
+      '<div class="lab-acts"><button type="button" class="lab-apply" data-arenaapply="1" data-arenaslot="' + slot + '">Copy to Agent</button>' + (sync || "") + mirrorBtn(slot) + "</div></div></header>";
     h += '<div class="lab-stats">' +
       '<div><span>Win rate</span><b>' + (r.win_rate == null ? "—" : r.win_rate.toFixed(0) + "%") + "</b></div>" +
       '<div><span>Profit factor</span><b class="' + pfCls(r.profit_factor) + '">' + pfStr(r.profit_factor) + "</b></div>" +
@@ -185,9 +186,16 @@
       "m · MC $" + esc(p.mc_min) + "-" + esc(p.mc_max) + " · liq ≥ $" + esc(p.liq_min) + " · vol ≥ $" + esc(p.vol_m5_min) + " · ≥ " + esc(p.min_tx_m5) +
       " tx · buys ≥ " + Math.round((p.buy_ratio_min || 0) * 100) + "% · chg ≥ +" + esc(p.chg_m5_min) + "% · TP +" + esc(p.tp_pct) + "% · SL −" + esc(p.sl_pct) +
       "% · hold " + esc(p.max_hold_m) + "m. Basic rug check only (rug/dropped coins, dev ≤ 15%).</p>";
-    var pin = arena.pinned || {};
-    h += miniTrades("arena11", pin.open, pin.recent);
+    pin = pin || {};
+    h += miniTrades("arena" + slot, pin.open, pin.recent);
     return h + "</section>";
+  }
+
+  function pinnedBotCard() { return botCard(PINNED_SLOT, arena && arena.pinned, syncBtn("arena11")); }
+  // ranks 2-5: the next 4 best bots the arena keeps in their seats, each with its own trades, win rate and Copy buys
+  function pinCards() {
+    if (!arena || arena.enabled === false) return "";
+    return (arena.pins || []).map(function (pn) { return botCard(pn.slot, pn, ""); }).join("");
   }
 
   function arenaCard() {
@@ -268,6 +276,7 @@
       (s.error ? ' · <span class="down">error: ' + esc(s.error) + "</span>" : "") + "</p>";
     h += arenaCard();
     h += pinnedBotCard();
+    h += pinCards();
     h += arenaRugCard();
     (data.traders || []).forEach(function (t) { h += traderCard(t); });
     root.innerHTML = h;
@@ -337,13 +346,14 @@
     if (mb) {
       var apiM = DD().api;
       if (!apiM || mb.disabled) return;
-      var want = !(data && data.mirror_arena);
+      var mslot = Number(mb.dataset.labmirror) || 11;
+      var want = !(data && data.mirror_arena && (data.mirror_slot || 11) === mslot);
       mb.disabled = true;
-      apiM("/api/agent/settings", { method: "POST", body: JSON.stringify({ mirror_arena: want }) })
+      apiM("/api/agent/settings", { method: "POST", body: JSON.stringify(want ? { mirror_arena: true, mirror_slot: mslot } : { mirror_arena: false }) })
         .then(function (r) {
-          if (data) data.mirror_arena = !!(r.cfg && r.cfg.mirror_arena);
+          if (data) { data.mirror_arena = !!(r.cfg && r.cfg.mirror_arena); data.mirror_slot = (r.cfg && r.cfg.mirror_slot) || mslot; }
           render();
-          if (DD().toast) DD().toast(want ? "Mirror ON: the Agent copies bot #11's trades. Make sure the Agent is started." : "Mirror OFF");
+          if (DD().toast) DD().toast(want ? "Copy buys ON: the Agent copies bot #" + mslot + "'s trades. Make sure the Agent is started." : "Copy buys OFF");
         })
         .catch(function (ex) { mb.disabled = false; if (DD().toast) DD().toast("Mirror failed: " + (ex.message || "error")); });
       return;
