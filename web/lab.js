@@ -1,4 +1,4 @@
-/* DualDesk — 🧪 Lab tab: the paper trader lab (quality / bot#11 + orderflow / scalper, champion + challenger) running inside the
+/* DualDesk — 🧪 Lab tab: the paper trader lab (quality / momentum / scalper, champion + challenger) running inside the
    desk. Read-only: GET /api/lab. PAPER only; it never trades and never touches the agent's settings. */
 (function () {
   "use strict";
@@ -41,7 +41,7 @@
     if (s < 5400) return Math.round(s / 60) + "m";
     return (s / 3600).toFixed(1) + "h";
   }
-  var ICON = { quality: "🧪", momentum: "📈", bot11of: "🛰️", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎" };
+  var ICON = { quality: "🧪", momentum: "📈", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎" };
   var REASON = { tp: "take profit", sl: "stop loss", time: "max hold", trail: "trailing stop", "copy-sell": "copy sell", stale: "no price (stale)", rug: "rug", drop: "dropped", retired: "variant retired" };
   function reason(r) { return REASON[r] || String(r || "—").replace(/_/g, " "); }
 
@@ -112,13 +112,10 @@
     var a = data && data.arena_rug;
     if (!a) return "";
     var st = a.stats || {}, p = a.params || {};
-    var roleTxt = a.role === "pinned" ? "running on its own (always trading)" : a.role === "challenger" ? "testing as challenger vs champion #" + esc(a.champion_pid)
+    var roleTxt = a.role === "challenger" ? "testing as challenger vs champion #" + esc(a.champion_pid)
       : a.role === "champion" ? "promoted to Quality champion" : a.role === "rejected" ? "rejected" : esc(a.role);
     var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁🛡 Arena #1 + rug</h2></div>' +
-      '<div class="lab-head-right"><span class="lab-champ">#' + esc(a.pid) + " · <b>" + roleTxt + "</b></span>" +
-      '<div class="lab-acts"><button type="button" class="lab-apply" data-labapply="arena_rug">Copy to Agent</button>' +
-      '<button type="button" class="lab-sync' + (data && data.copybuy ? " on" : "") + '" data-labcopybuy="1" aria-pressed="' + (data && data.copybuy ? "true" : "false") +
-      '" title="When this bot buys a coin, your Paper Agent buys it too. Your Agent decides when to sell.">' + (data && data.copybuy ? "Copy buys: ON" : "Copy buys") + "</button></div></div></header>";
+      '<div class="lab-head-right"><span class="lab-champ">#' + esc(a.pid) + " · <b>" + roleTxt + "</b></span></div></header>";
     h += '<div class="lab-stats">' +
       '<div><span>Win rate</span><b>' + (st.win_rate == null ? "—" : st.win_rate.toFixed(0) + "%") + "</b></div>" +
       '<div><span>Profit factor</span><b class="' + pfCls(st.profit_factor) + '">' + pfStr(st.profit_factor) + "</b></div>" +
@@ -128,47 +125,32 @@
     h += '<p class="lab-note muted">Arena top-1 bot #11 entries (age ' + esc(p.age_min_m) + "-" + esc(p.age_max_m) + "m · MC $" + esc(p.mc_min) + "-" + esc(p.mc_max) +
       " · liq ≥ $" + esc(p.liq_min) + " · vol ≥ $" + esc(p.vol_m5_min) + " · ≥ " + esc(p.min_tx_m5) + " tx · buys ≥ " + Math.round((p.buy_ratio_min || 0) * 100) +
       "% · chg ≥ +" + esc(p.chg_m5_min) + "%) · TP +" + esc(p.tp_pct) + "% · SL −" + esc(p.sl_pct) + "% · hold " + esc(p.max_hold_m) +
-      "m. Strict rug checks: holders ≥ " + esc(p.holders_min) + " and top-10 ≤ " + esc(p.top10_max) + "% must be known (unknown = skipped), dev ≤ 15%, no rug/dropped coins, desk rug badge must be below " + esc(p.rug_score_max || 50) + "/100, liquidity not down " + esc(p.liq_drop_max || 30) + "%+ in 10 min. Sells at once if the coin turns into a rug.</p>";
-    var d = a.diag;
-    if (d) {
-      var rr = d.rug_reasons || {}, bl = d.blocked || {};
-      h += '<p class="lab-note"><b>Will it trade?</b> Right now: ' + esc(d.feed || 0) + " coins scanned · <b>" + esc(d.pass || 0) + "</b> pass bot #11 + rug checks · " +
-        esc(d.rug_blocked || 0) + " matched bot #11 but were blocked by rug checks" +
-        (Object.keys(bl).length ? " (" + Object.keys(bl).map(function (k) { return esc(k) + " " + esc(bl[k]); }).join(", ") + ")" : "") +
-        ". Since the app started: <b>" + esc(d.rug_blocked_total || 0) + "</b> coins blocked" +
-        (Object.keys(rr).length ? " (" + Object.keys(rr).map(function (k) { return esc(k) + " " + esc(rr[k]); }).join(", ") + ")" : "") +
-        " · open now: " + (a.open || []).length + ".</p>";
-    }
-    var er = a.exit_reasons || {};
-    if (Object.keys(er).length) {
-      h += '<p class="lab-note muted">Exits: ' + Object.keys(er).map(function (k) { return esc(reason(k)) + " " + esc(er[k]); }).join(" · ") + "</p>";
-    }
-    var view = sub.arena_rug || "open", opn = a.open || [], rec = a.recent || [];
-    h += '<div class="lab-sub">' +
-      '<button type="button" data-labsub="arena_rug:open" class="' + (view === "open" ? "on" : "") + '">Open (' + opn.length + ")</button>" +
-      '<button type="button" data-labsub="arena_rug:closed" class="' + (view === "open" ? "" : "on") + '">Recent closed</button></div>';
-    if (view === "open") {
-      if (!opn.length) h += '<p class="muted lab-empty">No open paper trades.</p>';
-      else {
-        h += '<table class="lab-tbl"><thead><tr><th>Coin</th><th>Variant</th><th>Entry MC</th><th>Move</th><th>Held</th></tr></thead><tbody>';
-        opn.forEach(function (o) {
-          h += "<tr><td>" + coin(o.mint, o.symbol) + "</td><td>" + esc(o.role) + " #" + esc(o.pid) + "</td><td>" + usd(o.entry_mc) + "</td>" +
-            '<td class="' + cls(o.move_pct) + '">' + (o.suspect ? "⚠ " : "") + pct(o.move_pct, true) + "</td><td>" + dur(o.age_s) + "</td></tr>";
-        });
-        h += "</tbody></table>";
-      }
-    } else if (!rec.length) {
-      h += '<p class="muted lab-empty">No closed trades yet.</p>';
-    } else {
-      h += '<table class="lab-tbl"><thead><tr><th>Coin</th><th>Variant</th><th>PnL</th><th>Exit</th><th>When</th></tr></thead><tbody>';
-      rec.forEach(function (c) {
-        h += "<tr><td>" + coin(c.mint, c.symbol) + '</td><td>' + esc(c.role) + " #" + esc(c.pid) + '</td><td class="' + cls(c.pnl) + '">' +
-          sol(c.pnl, true) + '<small> ' + pct(c.pnl_pct, true) + "</small></td><td>" + esc(reason(c.reason)) + "</td><td>" + ago(c.exit_ts) + "</td></tr>";
-      });
-      h += "</tbody></table>";
-    }
+      "m. Rug checks: no rug/dropped coins, dev ≤ 15%, holders ≥ " + esc(p.holders_min) + ", top-10 ≤ " + esc(p.top10_max) + "% (when known).</p>";
     if (a.note) h += '<p class="lab-note muted">' + esc(a.note) + "</p>";
     return h + "</section>";
+  }
+
+  // 🏁 Arena bot #11: pinned card for the arena's long-running top bot, just above Quality (stats come from /api/lab/arena)
+  var PINNED_SLOT = 11;
+  function pinnedBotCard() {
+    if (!arena || arena.enabled === false) return "";
+    var r = (arena.leaderboard || []).filter(function (x) { return x.bot === PINNED_SLOT; })[0];
+    if (!r) return "";
+    var p = r.params || {};
+    var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁 Arena bot #' + PINNED_SLOT + "</h2></div>" +
+      '<div class="lab-head-right"><span class="lab-champ">rank <b>' + esc(r.rank) + "</b>" + (r.gen > 1 ? " · gen " + esc(r.gen) + " (replaced)" : "") + "</span>" +
+      '<div class="lab-acts"><button type="button" class="lab-apply" data-arenaapply="1" data-arenaslot="' + PINNED_SLOT + '">Copy to Agent</button></div></div></header>';
+    h += '<div class="lab-stats">' +
+      '<div><span>Win rate</span><b>' + (r.win_rate == null ? "—" : r.win_rate.toFixed(0) + "%") + "</b></div>" +
+      '<div><span>Profit factor</span><b class="' + pfCls(r.profit_factor) + '">' + pfStr(r.profit_factor) + "</b></div>" +
+      '<div><span>PnL</span><b class="' + cls(r.pnl_sol) + '">' + sol(r.pnl_sol, true) + "</b></div>" +
+      '<div><span>Trades</span><b>' + (r.trades || 0) + "</b></div>" +
+      '<div><span>Balance</span><b>' + sol(r.balance) + "</b></div></div>";
+    h += '<p class="lab-note muted">' + esc(r.rebuys || 0) + " of its trades are re-buys after a take profit. Entries: age " + esc(p.age_min_m) + "-" + esc(p.age_max_m) +
+      "m · MC $" + esc(p.mc_min) + "-" + esc(p.mc_max) + " · liq ≥ $" + esc(p.liq_min) + " · vol ≥ $" + esc(p.vol_m5_min) + " · ≥ " + esc(p.min_tx_m5) +
+      " tx · buys ≥ " + Math.round((p.buy_ratio_min || 0) * 100) + "% · chg ≥ +" + esc(p.chg_m5_min) + "% · TP +" + esc(p.tp_pct) + "% · SL −" + esc(p.sl_pct) +
+      "% · hold " + esc(p.max_hold_m) + "m. Basic rug check only (rug/dropped coins, dev ≤ 15%).</p></section>";
+    return h;
   }
 
   function arenaCard() {
@@ -239,7 +221,7 @@
     var root = document.getElementById("labRoot");
     if (!root) return;
     var h = '<div class="lab-top"><h1>🧪 Lab</h1><span class="lab-pill">paper only</span></div>' +
-      '<p class="muted lab-intro">Bot#11 + orderflow, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
+      '<p class="muted lab-intro">Quality, Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
       "1 SOL each · 0.1 SOL per entry · 1% fee + 3% slippage. Tap Copy to Agent or enable Auto-sync on one trader for your paper agent.</p>";
     if (!data && err) { root.innerHTML = h + '<p class="muted">Lab unavailable: ' + esc(err) + "</p>"; return; }
     if (!data) { root.innerHTML = h + '<p class="muted">Loading…</p>'; return; }
@@ -248,8 +230,9 @@
     h += '<p class="muted lab-status">' + (s.last_tick ? "Updated " + ago(s.last_tick) : "Starting…") + " · " + (s.candidates || 0) + " coins scanned" +
       (s.error ? ' · <span class="down">error: ' + esc(s.error) + "</span>" : "") + "</p>";
     h += arenaCard();
+    h += pinnedBotCard();
     h += arenaRugCard();
-    (data.traders || []).forEach(function (t) { if (t.trader !== "quality") h += traderCard(t); });   // Quality card hidden: Arena #1 + rug replaces it
+    (data.traders || []).forEach(function (t) { h += traderCard(t); });
     root.innerHTML = h;
   }
 
@@ -276,16 +259,17 @@
       var api3 = DD().api;
       if (!api3 || bc.disabled) return;
       bc.disabled = true;
+      var slotN = bc.dataset.arenaslot ? Number(bc.dataset.arenaslot) : null, idleTxt = slotN ? "Copy to Agent" : "Copy best to Agent";
       bc.textContent = "Copying…";
-      api3("/api/lab/arena/apply", { method: "POST", body: "{}" })
+      api3("/api/lab/arena/apply", { method: "POST", body: JSON.stringify(slotN ? { slot: slotN } : {}) })
         .then(function (r) {
           bc.textContent = "Copied ✓";
-          if (DD().toast) DD().toast("Copied arena best bot #" + r.bot + " to Paper Agent");
-          setTimeout(function () { bc.disabled = false; bc.textContent = "Copy best to Agent"; }, 2500);
+          if (DD().toast) DD().toast("Copied arena bot #" + r.bot + " to Paper Agent");
+          setTimeout(function () { bc.disabled = false; bc.textContent = idleTxt; }, 2500);
         })
         .catch(function (ex) {
           bc.disabled = false;
-          bc.textContent = "Copy best to Agent";
+          bc.textContent = idleTxt;
           if (DD().toast) DD().toast("Copy failed: " + (ex.message || "error"));
         });
       return;
@@ -309,24 +293,6 @@
           ab.textContent = "Failed";
           if (DD().toast) DD().toast("Copy failed: " + (ex.message || "error"));
           setTimeout(function () { ab.textContent = "Copy to Agent"; }, 2500);
-        });
-      return;
-    }
-    var cb = e.target.closest && e.target.closest("[data-labcopybuy]");
-    if (cb) {
-      var api3 = DD().api;
-      if (!api3 || cb.disabled) return;
-      var want = !(data && data.copybuy);
-      cb.disabled = true;
-      api3("/api/lab/copybuy", { method: "POST", body: JSON.stringify({ on: want }) })
-        .then(function (r) {
-          if (data) data.copybuy = !!r.on;
-          render();
-          if (DD().toast) DD().toast(r.on ? "Copy buys ON: your Paper Agent buys what this bot buys and manages the sell itself (Agent must be running)" : "Copy buys turned OFF");
-        })
-        .catch(function (ex) {
-          cb.disabled = false;
-          if (DD().toast) DD().toast("Copy buys failed: " + (ex.message || "error"));
         });
       return;
     }

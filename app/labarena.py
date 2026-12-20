@@ -439,7 +439,11 @@ class Arena:
                 "rules": {"rebuy_cooldown_s": ARENA_REBUY_COOLDOWN_S, "elim_min_trades": ELIM_MIN_TRADES,
                           "elim_max_wr": ELIM_MAX_WR, "elim_bottom_n": ELIM_BOTTOM_N}}
 
-    def best_params(self) -> tuple[int, dict] | None:
+    def best_params(self, slot: int | None = None) -> tuple[int, dict] | None:
+        """(slot, params) of the top-ranked bot, or of a given slot's current bot."""
+        if slot is not None:
+            b = self.bots.get(slot)
+            return (b.slot, dict(b.params)) if b else None
         ranked = self.ranking()
         if not ranked:
             return None

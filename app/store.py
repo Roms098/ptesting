@@ -79,7 +79,6 @@ class Store:
               id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, text TEXT, ts REAL);
             CREATE TABLE IF NOT EXISTS agent_seen(user_id INTEGER, mint TEXT, PRIMARY KEY(user_id, mint));
             CREATE TABLE IF NOT EXISTS lab_autosync(user_id INTEGER PRIMARY KEY, trader TEXT, last_pid INTEGER);
-            CREATE TABLE IF NOT EXISTS lab_copybuy(user_id INTEGER PRIMARY KEY, enabled INTEGER);
             """)
             cols = {r[1] for r in self.db.execute("PRAGMA table_info(trades)")}
             if "reason" not in cols:
@@ -356,21 +355,6 @@ class Store:
                 "SELECT user_id, trader, last_pid FROM lab_autosync WHERE trader IS NOT NULL"
             ).fetchall()
             return [dict(r) for r in rows]
-
-    def get_lab_copybuy(self, uid: int) -> bool:
-        with self.lock:
-            row = self.db.execute("SELECT enabled FROM lab_copybuy WHERE user_id=?", (uid,)).fetchone()
-            return bool(row and row[0])
-
-    def set_lab_copybuy(self, uid: int, on: bool) -> None:
-        with self.lock:
-            self.db.execute("INSERT INTO lab_copybuy(user_id, enabled) VALUES(?,?) "
-                            "ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled", (uid, 1 if on else 0))
-            self.db.commit()
-
-    def list_lab_copybuy(self) -> list[int]:
-        with self.lock:
-            return [r[0] for r in self.db.execute("SELECT user_id FROM lab_copybuy WHERE enabled=1").fetchall()]
 
     def update_lab_autosync_pid(self, uid: int, last_pid: int) -> None:
         with self.lock:

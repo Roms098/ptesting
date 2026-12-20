@@ -1,6 +1,6 @@
 """🧪 Lab inside the desk: the box lab (/workspace/desk-lab) ported as a background PAPER-only module.
 
-- Runs the lab's quality / bot#11 + orderflow / scalper traders (app/labsim.py, copied from the lab) with their champion and
+- Runs the lab's quality / momentum / scalper traders (app/labsim.py, copied from the lab) with their champion and
   challenger param sets, same sim: 1 SOL per variant, 0.1 SOL per entry, 1% fee + 3% slippage per side.
 - Reads the desk's own in-memory data (the same lists /api/pulse, /api/discover and /api/alerts/feed serve). No HTTP,
   no wallets, no real trades, and it never reads or writes the agent's settings.
@@ -53,8 +53,7 @@ def seed_if_missing(path: str, seed: str = SEED) -> bool:
 
 class LabLive:
     def __init__(self, feed, smart=None, alerts=None, path: str | None = None, heat_since: dict | None = None,
-                 on_step=None, on_pinned_buy=None):
-        self.on_pinned_buy = on_pinned_buy
+                 on_step=None):
         self.feed, self.smart, self.alerts = feed, smart, alerts
         self.heat_since = heat_since
         self.on_step = on_step
@@ -76,18 +75,8 @@ class LabLive:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.store = labsim.Store(self.conn)
         self.engine = labsim.Engine(self.store, lookup=self.lookup, seed_arena_challenger=True)
-        self.engine.buy_hook = self.on_pinned_buy
-        self.engine.rug_assess = self._rug_assess
         self.arena = labarena.Arena(self.store, lookup=self.lookup)
         self.status["seeded_from_snapshot"] = self.seeded
-
-    def _rug_assess(self, mint):
-        """The desk's rug-risk badge for a coin ({"level","score","reasons"}), or None when the coin is not in the feed."""
-        tok = self.feed.tokens.get(mint)
-        if not tok:
-            return None
-        from . import rugrisk
-        return rugrisk.assess_tok(tok)
 
     # ------------------------------------------------------------ candidate feed (same sources as lab/feed.py)
     def _pulse_lists(self) -> dict[str, list[str]]:
@@ -166,28 +155,17 @@ class LabLive:
         for m, t in toks.items():
             t.setdefault("mint", m)
             sells = self._smart_sells_for(m, copy_since.get(m))
-            c = labsim.make_candidate(t, now, alerts.get(m), tags.get(m), smart_sells=sells, fp=self._fp_for(m))
+            c = labsim.make_candidate(t, now, alerts.get(m), tags.get(m), smart_sells=sells)
             if c:
                 out[m] = c
         return out
-
-    def _fp_for(self, mint):
-        """Order-flow read for a token from the desk feed's footprint Book (feed.fp). None if not wired / no data."""
-        book = getattr(self.feed, "fp", None)
-        if book is None:
-            return None
-        try:
-            return book.summary(mint)
-        except Exception:
-            return None
 
     def lookup(self, mint):
         t = self.feed.tokens.get(mint)
         if not t:
             return None
         sells = self._smart_sells_for(mint, self._copy_open_since().get(mint))
-        return labsim.make_candidate(public_token(t), time.time(), self._alerts.get(mint), smart_sells=sells,
-                                       fp=self._fp_for(mint))
+        return labsim.make_candidate(public_token(t), time.time(), self._alerts.get(mint), smart_sells=sells)
 
     # ------------------------------------------------------------ loop
     def step(self, now: float | None = None) -> int:
@@ -243,7 +221,7 @@ class LabLive:
         for t in labsim.ORDER:
             champ = next((p for p in psets if p["trader"] == t and p["role"] == "champion"), None)
             chal = next((p for p in psets if p["trader"] == t and p["role"] == "challenger"), None)
-            tt = q("SELECT pid, pnl, hold_s, exit_ts, reason FROM trades WHERE trader=? AND role!='pinned'", t)
+            tt = q("SELECT pid, pnl, hold_s, exit_ts, reason FROM trades WHERE trader=?", t)
             ct = [x for x in tt if champ and x["pid"] == champ["pid"]]
             reasons: dict[str, int] = {}
             for x in ct:
@@ -261,7 +239,7 @@ class LabLive:
                                   "entry_mc": r["entry_mc"], "move_pct": round(move, 1) if move is not None else None,
                                   "age_s": int(now - r["entry_ts"]), "suspect": bool(tok.get("suspect"))})
             closed = q("SELECT pid, role, mint, symbol, entry_ts, exit_ts, entry_mc, exit_mc, pnl, pnl_pct, hold_s, reason "
-                       "FROM trades WHERE trader=? AND role!='pinned' ORDER BY exit_ts DESC, id DESC LIMIT ?", t, recent)
+                       "FROM trades WHERE trader=? ORDER BY exit_ts DESC, id DESC LIMIT ?", t, recent)
             out.append({
                 "trader": t, "label": LABELS.get(t, t),
                 "champion_pid": champ and champ["pid"], "challenger_pid": chal and chal["pid"],
@@ -275,36 +253,13 @@ class LabLive:
                 "arena_rug": self._arena_rug_view(psets), "db": os.path.basename(self.path)}
 
     def _arena_rug_view(self, psets) -> dict | None:
-        """The pinned Quality-trader variant seeded from arena bot #11 + rug checks (see labsim.Engine._seed_arena_challenger)."""
-        seeded = [p for p in psets if p["trader"] == "quality" and ('"seed"' in (p.get("changes") or "") or p["role"] == "pinned")]
+        """The Quality-trader variant seeded from arena bot #11 + rug checks (see labsim.Engine._seed_arena_challenger)."""
+        seeded = [p for p in psets if p["trader"] == "quality" and '"seed"' in (p.get("changes") or "")]
         if not seeded:
             return None
         p = max(seeded, key=lambda x: x["pid"])
         champ = next((x for x in psets if x["trader"] == "quality" and x["role"] == "champion"), None)
         tr = self.store.q("SELECT pnl, hold_s, exit_ts, reason FROM trades WHERE pid=?", p["pid"])
-        reasons: dict[str, int] = {}
-        for x in tr:
-            reasons[x["reason"]] = reasons.get(x["reason"], 0) + 1
-        recent = self.store.q("SELECT pid, role, mint, symbol, entry_ts, exit_ts, entry_mc, exit_mc, pnl, pnl_pct, hold_s, reason "
-                              "FROM trades WHERE pid=? ORDER BY exit_ts DESC, id DESC LIMIT 12", p["pid"])
-        now = time.time()
-        feed_tokens = getattr(getattr(self, "feed", None), "tokens", None) or {}
-        opens = []
-        for r in self.store.q("SELECT * FROM positions WHERE pid=? ORDER BY entry_ts", p["pid"]):
-            tok = feed_tokens.get(r["mint"]) or {}
-            px = tok.get("price_usd") if not tok.get("suspect") else None
-            move = (px / r["entry_mark"] - 1) * 100 if px and r["entry_mark"] else None
-            opens.append({"pid": p["pid"], "role": p["role"], "mint": r["mint"], "symbol": r["symbol"], "entry_ts": r["entry_ts"],
-                          "entry_mc": r["entry_mc"], "move_pct": round(move, 1) if move is not None else None,
-                          "age_s": int(now - r["entry_ts"]), "suspect": bool(tok.get("suspect"))})
-        eng = getattr(self, "engine", None)
-        d = (getattr(eng, "diag", None) or {}).get(p["pid"]) or {}
-        diag = None
-        if d:
-            diag = dict(d.get("now") or {})
-            diag["rug_blocked_total"] = len(d.get("rug_blocked") or ())
-            diag["rug_reasons"] = dict(d.get("rug_reasons") or {})
         return {"pid": p["pid"], "role": p["role"], "status": p["status"], "note": p.get("note"),
                 "champion_pid": champ and champ["pid"], "balance": round(p["balance"], 4),
-                "params": json.loads(p["params"]), "stats": labsim.stats(tr), "created_ts": p["created_ts"],
-                "exit_reasons": reasons, "recent": recent, "open": opens, "diag": diag}
+                "params": json.loads(p["params"]), "stats": labsim.stats(tr), "created_ts": p["created_ts"]}

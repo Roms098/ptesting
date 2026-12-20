@@ -20,12 +20,6 @@ from . import rugrisk, rugready
 from . import socials as soc
 from . import labpresets
 from . import orderflow as _of
-import os as _os_of
-try:
-    from . import coin as _coin_fp
-except ImportError:      # pragma: no cover
-    class _coin_fp:          # noqa: N801
-        FP_SRC: dict = {}
 from .rugfilter import RugFilter
 from .heaters import rank_heaters
 from .early import early_mints
@@ -38,9 +32,6 @@ log = logging.getLogger("agent")
 
 TICK_S = 3
 OF_SKIP_S = 20            # orderflow said no: look again in 20s (flow changes fast)
-OF_FAST = _os_of.environ.get("OF_FAST", "1").strip().lower() not in ("0", "false", "off", "no")
-OF_SKIP_FAST_S = 8        # FAST: re-look this soon after a 'no' when the data came from the live tape
-OF_MAX_LIVE_PER_TICK = 20 # FAST: live-tape checks make no network call, so they do not use the GT budget
 OF_MAX_PER_TICK = 2       # cap orderflow gate checks per tick so we don't burst-429 GeckoTerminal
 OF_EXIT_EVERY_S = 15      # orderflow exit check per held coin (one cached GT trades call)
 OF_EXIT_GRACE_S = 60      # no orderflow exit in the first minute (the entry's own bar)
@@ -2002,7 +1993,6 @@ class AgentEngine:
         if size is None:
             return
         of_checks = 0
-        of_live = 0
         for c in cands:
             if not c["pass"]:
                 continue
@@ -2060,20 +2050,15 @@ class AgentEngine:
                     self._skip(uid, m, c["symbol"], f"rug filter ({why})", RUG_SKIP_COOLDOWN_S)
                     continue
             if cfg.get("of_gate"):
-                if of_checks >= OF_MAX_PER_TICK or of_live >= OF_MAX_LIVE_PER_TICK:
+                if of_checks >= OF_MAX_PER_TICK:
                     break
-                _coin_fp.FP_SRC.pop(m, None)
+                of_checks += 1
                 ok, why = await self._of_entry(m, cfg)
-                fast_live = OF_FAST and _coin_fp.FP_SRC.get(m) == "live"
-                if fast_live:
-                    of_live += 1      # live PumpPortal tape: no GeckoTerminal call
-                else:
-                    of_checks += 1
                 if not ok:
                     lim = getattr(self.feed, "gt_limit", None)
                     if why == "orderflow: no swap data yet" and lim is not None and time.monotonic() < getattr(lim, "cooldown_until", 0.0):
                         break  # GT rate-limited right now: retry next tick instead of skipping every candidate
-                    self._skip(uid, m, c["symbol"], why, OF_SKIP_FAST_S if fast_live else OF_SKIP_S)
+                    self._skip(uid, m, c["symbol"], why, OF_SKIP_S)
                     continue
                 self.log(uid, "watch", f"{c['symbol']} orderflow OK: {why}")
             if cfg.get("ask_before"):
@@ -2145,8 +2130,7 @@ class AgentEngine:
                     log.exception("alert record")
             return  # one entry per tick
 
-    async def grok_buy(self, uid: int, mint: str, why: str = "Grok Core", reason: str = "grok", src: str = "grok",
-                       verb: str = "Grok bought") -> dict:
+    async def grok_buy(self, uid: int, mint: str, why: str = "Grok Core") -> dict:
         """Paper buy asked for through Grok Core (owner chat command). Same sizing, slippage and exit snapshot as an
         agent entry, so the normal SL/TP/trail manage it. Raises TradeError when it can't buy. PAPER only."""
         cfg, _ = self.cfg(uid)
@@ -2162,7 +2146,7 @@ class AgentEngine:
         tok = dict(tok)
         tok.setdefault("mint", mint)
         r = self.store.buy(uid, tok, float(cfg["size"]), float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd,
-                           source="agent", reason=reason)
+                           source="agent", reason="grok")
         entry_usd = r["fill_price_usd"]
         now = time.time()
         with self.store.lock:
@@ -2173,17 +2157,11 @@ class AgentEngine:
             self.store.db.execute("UPDATE agent_pos SET snap=? WHERE user_id=? AND mint=?",
                                   (json.dumps(self.snap_for(cfg)), uid, mint))
             self.store.db.execute("INSERT OR REPLACE INTO agent_src(user_id, mint, src, opened_at, alert_src, alert_mc, alert_ts) "
-                                  "VALUES(?,?,?,?,NULL,NULL,NULL)", (uid, mint, src, now))
+                                  "VALUES(?,?,?,?,NULL,NULL,NULL)", (uid, mint, "grok", now))
             self.store.db.commit()
         self.store.agent_seen(uid, mint)
-        self.log(uid, "enter", f"{verb} {r.get('symbol') or '?'} with {r['sol']:.4f} SOL ({why})")
+        self.log(uid, "enter", f"Grok bought {r.get('symbol') or '?'} with {r['sol']:.4f} SOL ({why})")
         return r
-
-    async def lab_copy_buy(self, uid: int, mint: str) -> dict:
-        """Paper buy that mirrors a BUY of the Lab's pinned Arena #1 + rug bot. Only the buy is copied: sizing, slippage and the
-        exit snapshot are this user's own Agent settings, so the Agent decides when to sell. PAPER only."""
-        return await self.grok_buy(uid, mint, why="copied from Lab Arena #1 + rug; your Agent manages the exit",
-                                   reason="labcopy", src="labcopy", verb="Copy buy:")
 
     async def _scale_in(self, uid: int, cfg: dict, positions: list, now: float) -> None:
         """Add on strength (paper): a held coin that keeps making new highs, with healthy buys and volume, gets one more

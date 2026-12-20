@@ -110,38 +110,12 @@ def _sync_lab_autosync(lab=None) -> int:
     return synced
 
 
-_LOOP = None      # the server's event loop (set in lifespan) so the lab thread can hand a copy buy to the Agent
-
-
-async def _lab_copy_buy_one(uid: int, mint: str, sym: str):
-    try:
-        if uid not in engine.running_users():
-            engine.log(uid, "preset", f"Copy buy {sym} skipped: your Paper Agent is stopped, so nothing would manage the sell")
-            return
-        await engine.lab_copy_buy(uid, mint)
-    except TradeError as e:
-        engine.log(uid, "preset", f"Copy buy {sym} skipped: {e}")
-    except Exception:  # noqa: BLE001
-        log.exception("lab copy buy")
-
-
-def _lab_pinned_buy(v, c) -> None:
-    """Called from the lab thread when the pinned Arena #1 + rug bot buys a coin: mirror the BUY for users who turned on Copy buys."""
-    if _LOOP is None:
-        return
-    uids = store.list_lab_copybuy()
-    for uid in uids:
-        asyncio.run_coroutine_threadsafe(_lab_copy_buy_one(uid, c["mint"], c.get("symbol") or "?"), _LOOP)
-
-
-lab_live = lablive.LabLive(feed, smart, alerts, heat_since=HEAT_SINCE, on_step=_sync_lab_autosync, on_pinned_buy=_lab_pinned_buy)
+lab_live = lablive.LabLive(feed, smart, alerts, heat_since=HEAT_SINCE, on_step=_sync_lab_autosync)
 
 
 # --------------------------------------------------------------- lifespan
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _LOOP
-    _LOOP = asyncio.get_running_loop()
     if lablive.enabled():
         try:
             lab_live.start()
@@ -218,7 +192,6 @@ async def lab_view(cu=Depends(current_user)):
         return {"paper_only": True, "enabled": False, "autosync_trader": autosync_trader, "traders": []}
     v = await asyncio.to_thread(lab_live.view)
     v["autosync_trader"] = autosync_trader
-    v["copybuy"] = store.get_lab_copybuy(cu["id"])
     return v
 
 
@@ -232,18 +205,22 @@ async def lab_arena_view(cu=Depends(current_user)):
     return v
 
 
+class ArenaApplyReq(BaseModel):
+    slot: int | None = None
+
+
 @app.post("/api/lab/arena/apply")
-async def lab_arena_apply(cu=Depends(current_user)):
-    """Copy the best arena bot's settings onto this user's PAPER Agent (only when the user taps the button)."""
+async def lab_arena_apply(body: ArenaApplyReq | None = None, cu=Depends(current_user)):
+    """Copy the best arena bot's settings (or one named bot slot's) onto this user's PAPER Agent (only when the user taps the button)."""
     if not lablive.enabled() or lab_live.engine is None or lab_live.arena is None:
         raise HTTPException(400, "Lab is not running")
     from . import labpresets
-    best = lab_live.arena.best_params()
+    best = lab_live.arena.best_params(body.slot if body else None)
     if not best:
-        raise HTTPException(400, "Arena has no bots")
+        raise HTTPException(400, "Arena has no bots" if not (body and body.slot) else f"Arena has no bot #{body.slot}")
     slot, params = best
     saved = engine.save_cfg(cu["id"], labpresets.map_lab_trader("scalper", params))
-    engine.log(cu["id"], "preset", f"Copied Lab arena best scalper bot #{slot} to Paper Agent")
+    engine.log(cu["id"], "preset", f"Copied Lab arena scalper bot #{slot} to Paper Agent")
     return {"ok": True, "paper_only": True, "bot": slot, "label": "Arena best scalper", "config": saved}
 
 
@@ -258,18 +235,6 @@ async def lab_apply(body: LabApplyReq, cu=Depends(current_user)):
         raise HTTPException(400, "Lab is not running")
     from . import labpresets, labsim
     trader = (body.trader or "").strip().lower()
-    if trader == "arena_rug":                      # the pinned "Arena #1 + rug" bot (arena bot #11 entries + rug checks)
-        pin = lab_live.engine.variants("quality", "pinned")
-        if not pin:
-            raise HTTPException(400, "Arena #1 + rug bot is not running yet")
-        v = pin[0]
-        try:
-            mapped = labpresets.map_lab_trader("quality", v.params)      # keeps holders / top-10 rug checks
-        except Exception:  # noqa: BLE001
-            mapped = labpresets.map_lab_trader("scalper", v.params)
-        saved = engine.save_cfg(cu["id"], mapped)
-        engine.log(cu["id"], "preset", f"Copied Lab Arena #1 + rug bot #{v.pid} to Paper Agent")
-        return {"ok": True, "paper_only": True, "trader": trader, "label": "Arena #1 + rug", "pid": v.pid, "config": saved}
     if trader not in labsim.SPECS:
         raise HTTPException(400, f"Unknown lab trader: {trader}")
     champ = lab_live.engine.champion(trader)
@@ -278,17 +243,6 @@ async def lab_apply(body: LabApplyReq, cu=Depends(current_user)):
     label = labsim.LABELS.get(trader, trader)
     engine.log(cu["id"], "preset", f"Copied Lab {label} champion #{champ.pid} to Paper Agent")
     return {"ok": True, "paper_only": True, "trader": trader, "label": label, "pid": champ.pid, "config": saved}
-
-
-class LabCopyBuyReq(BaseModel):
-    on: bool = False
-
-
-@app.post("/api/lab/copybuy")
-async def lab_copybuy_set(body: LabCopyBuyReq, cu=Depends(current_user)):
-    """Turn Copy buys on/off: when the pinned Arena #1 + rug bot buys a coin, your PAPER Agent buys it too and manages the sell itself."""
-    store.set_lab_copybuy(cu["id"], bool(body.on))
-    return {"ok": True, "paper_only": True, "on": bool(body.on)}
 
 
 class LabAutosyncReq(BaseModel):
