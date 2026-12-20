@@ -18,7 +18,7 @@ from .store import Store, TradeError
 from . import entrygate as eg
 from . import rugrisk, rugready
 from . import socials as soc
-from . import labpresets
+from . import labpresets, labarena
 from . import orderflow as _of
 from .rugfilter import RugFilter
 from .heaters import rank_heaters
@@ -228,7 +228,9 @@ COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "fr
           **_of.OF_DEFAULTS,
           # 🪞 Copy Trade: copy_mode = buy coins tracked smart wallets bought recently (smart_n >= copy_min_wallets within
           # copy_max_age_s); copy_sell = paper-sell when a tracked wallet sells the coin after our entry.
-          "copy_mode": False, "copy_sell": False, "copy_min_wallets": 1, "copy_max_age_s": 180}
+          "copy_mode": False, "copy_sell": False, "copy_min_wallets": 1, "copy_max_age_s": 180,
+          # 🪞 Mirror arena bot #11: buy/sell the same coins as the Lab arena's pinned bot (paper; replaces the Agent's own entries)
+          "mirror_arena": False}
 INT_KEYS = {"copy_min_wallets", "copy_max_age_s", "of_bars", "of_min_trades", "of_min_buy_imb", "of_exit_sell_imb", "of_exit_flip_bars", "pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
 NUM_KEYS = {"copy_min_wallets": (1, 20), "copy_max_age_s": (15, 86400), "of_bars": (1, 10), "of_min_trades": (1, 1000), "of_min_delta_pct": (0, 100), "of_min_buy_imb": (0, 50), "of_exit_sell_imb": (1, 50), "of_exit_delta_pct": (0, 100), "of_exit_flip_bars": (1, 5), "of_poc_break_pct": (0, 50),
             "alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
@@ -508,7 +510,7 @@ def sanitize(cfg: dict) -> dict:
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
                    "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
                    "of_gate", "of_exit", "of_absorb",
-                   "copy_mode", "copy_sell"):
+                   "copy_mode", "copy_sell", "mirror_arena"):
             out[k] = bool(v)
         elif k == "of_tf":
             out[k] = str(v) if str(v) in ("1", "5") else "1"
@@ -826,6 +828,8 @@ class AgentEngine:
         self._vg: dict[tuple, dict] = {}            # entry-gate confirmation windows          # GeckoTerminal confirmations of a drained pool
         self._suspect_log: dict[tuple, float] = {}
         self._sellerr_log: dict[tuple, float] = {}
+        self.mirror_source = None           # callable -> the Lab arena (set by main); used by mirror_arena mode
+        self._mirror_seq: dict[int, int] = {}
         self._skip_until: dict[tuple, float] = {}
         self._price_miss: dict[tuple, int] = {}
         self._watch_log: dict[tuple, float] = {}
@@ -1913,6 +1917,10 @@ class AgentEngine:
         if self.day_pnl(uid) <= -day_limit:
             self.set_running(uid, False, f"day loss limit {day_limit:.3f} SOL reached")
             return
+        # ---- mirror mode: copy the arena's pinned bot instead of scanning (exits above keep running as the safety net)
+        if cfg.get("mirror_arena"):
+            await self._mirror(uid, cfg)
+            return
         # ---- entries
         cfg = scaled_cfg(cfg, self.feed.sol_usd)   # USD limits follow the SOL price (see usd_scale)
         cands = self.candidates(uid, cfg)
@@ -2129,6 +2137,73 @@ class AgentEngine:
                 except Exception:  # noqa: BLE001
                     log.exception("alert record")
             return  # one entry per tick
+
+    MIRROR_MAX_AGE_S = 90      # ignore a bot buy older than this (we would be chasing)
+
+    async def _mirror(self, uid: int, cfg: dict) -> None:
+        """Paper-copy the arena's pinned bot: sell when it sells, buy when it buys (after the usual safety limits)."""
+        arena = self.mirror_source() if self.mirror_source else None
+        if arena is None:
+            return
+        seq = self._mirror_seq.get(uid)
+        if seq is None:                       # first look: start from now, never replay old trades
+            self._mirror_seq[uid] = arena.event_seq
+            self.log(uid, "start", f"Mirroring arena bot #{labarena.PINNED_SLOT}: copying its next buys and sells")
+            return
+        now = time.time()
+        for ev in arena.events_since(seq):
+            self._mirror_seq[uid] = ev["seq"]
+            mint, sym = ev["mint"], ev["symbol"] or "?"
+            try:
+                if ev["kind"] == "sell":
+                    if self._src_of(uid, mint) == "mirror" and self.store.position(uid, mint):
+                        await self._sell(uid, mint, sym, 100, "mirror", f"Mirrored bot #{labarena.PINNED_SLOT} sell ({ev.get('reason')})", reason="mirror")
+                elif now - ev["ts"] <= self.MIRROR_MAX_AGE_S:
+                    if self.pause_state(uid, cfg):
+                        continue
+                    await self._mirror_buy(uid, cfg, mint, sym)
+                else:
+                    self.log(uid, "skip", f"Mirror: skipped {sym} (bot bought it {int(now - ev['ts'])}s ago, too late)")
+            except TradeError as e:
+                self.log(uid, "skip", f"Mirror: {ev['kind']} {sym} not done: {e}")
+
+    def _src_of(self, uid: int, mint: str) -> str | None:
+        with self.store.lock:
+            r = self.store.db.execute("SELECT src FROM agent_src WHERE user_id=? AND mint=?", (uid, mint)).fetchone()
+        return r["src"] if r else None
+
+    async def _mirror_buy(self, uid: int, cfg: dict, mint: str, sym: str) -> None:
+        if self.store.position(uid, mint):
+            raise TradeError("already holding this coin")
+        open_now = [p for p in self.store.positions(uid) if p["source"] == "agent"]
+        if len(open_now) >= int(cfg.get("max_open") or 1):
+            raise TradeError(f"max open positions ({cfg.get('max_open')}) reached")
+        if mint in self.rugged_mints():
+            raise TradeError("coin is flagged as rugged")
+        deployed = sum(p["cost_sol"] for p in open_now)
+        want = float(cfg["size"])
+        bal = float(self.store.user(uid).get("balance_sol") or 0)
+        room = min(bal - 0.003, cfg["budget_sol"] - deployed)
+        size = want if room >= want else (round(room, 4) if room >= max(0.02, want * 0.5) else None)
+        if size is None:
+            raise TradeError("budget or balance too low")
+        tok = await self.feed.quote(mint, max_age=10)
+        if not tok or not tok.get("price_sol"):
+            raise TradeError("no fresh price for this coin")
+        tok = dict(tok)
+        tok.setdefault("mint", mint)
+        r = self.store.buy(uid, tok, size, float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd, source="agent", reason="mirror")
+        entry_usd, now = r["fill_price_usd"], time.time()
+        with self.store.lock:
+            self.store.db.execute("INSERT OR REPLACE INTO agent_pos(user_id, mint, entry_usd, peak_usd, tp1_done, opened_at, "
+                                  "adds, last_fill_usd, ladder_ref_usd, tp_steps, last_tp_px, stop_floor_usd, flat_ref, flat_since) "
+                                  "VALUES(?,?,?,?,0,?,0,?,?,0,NULL,NULL,NULL,NULL)", (uid, mint, entry_usd, entry_usd, now, entry_usd, entry_usd))
+            self.store.db.execute("UPDATE agent_pos SET snap=? WHERE user_id=? AND mint=?", (json.dumps(self.snap_for(cfg)), uid, mint))
+            self.store.db.execute("INSERT OR REPLACE INTO agent_src(user_id, mint, src, opened_at, alert_src, alert_mc, alert_ts) "
+                                  "VALUES(?,?,?,?,NULL,NULL,NULL)", (uid, mint, "mirror", now))
+            self.store.db.commit()
+        self.store.agent_seen(uid, mint)
+        self.log(uid, "enter", f"Mirrored bot #{labarena.PINNED_SLOT}: bought {sym} with {r['sol']:.4f} SOL")
 
     async def grok_buy(self, uid: int, mint: str, why: str = "Grok Core") -> dict:
         """Paper buy asked for through Grok Core (owner chat command). Same sizing, slippage and exit snapshot as an

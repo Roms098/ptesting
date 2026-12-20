@@ -436,6 +436,7 @@
     }
     return '<div class="ag-card"><h3>🪞 Copy Trade <small>paper · smart wallets</small></h3>' +
       pmToggle(c, "copy_mode", "Copy tracked smart-wallet buys", "Buy a coin when tracked wallets bought it recently (works with 1 wallet)") +
+      pmToggle(c, "mirror_arena", "🪞 Mirror Lab arena bot #11", "Paper-buy a coin when the arena's bot #11 buys it and sell when it sells (stop loss / take profit stay as a backstop). The Agent's own scanning is off while this is on") +
       pmToggle(c, "copy_sell", "Mirror wallet sells", "Paper-sell when a tracked wallet sells the coin after our entry. Stop loss / take profit stay as backstops") +
       '<div class="ag-fields" style="margin-top:8px"><label>Min copy wallets<input type="number" inputmode="numeric" step="1" min="1" data-aaln="copy_min_wallets" value="' + esc(c.copy_min_wallets) + '"><em>tracked wallets that bought</em></label>' +
       '<label>Copy freshness (s)<input type="number" inputmode="numeric" step="1" min="15" data-aaln="copy_max_age_s" value="' + esc(c.copy_max_age_s) + '"><em>skip buys older than this</em></label></div>' +

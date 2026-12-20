@@ -120,6 +120,8 @@ class Arena:
         self.db = store.db
         self.lookup = lookup
         self.rng = rng or random.Random()
+        self.events: list[dict] = []        # trades of the pinned bot, for the Agent's mirror mode (in memory, newest last)
+        self.event_seq = 0
         self.db.executescript(SCHEMA)
         self.db.commit()
         self.bots: dict[int, Bot] = {}
@@ -203,6 +205,16 @@ class Arena:
             if acts:
                 self._sell(b, pos, c["price"] if c else pos["last_price"], c["mc"] if c else pos["last_mc"], now, acts[0][1])
 
+    def _emit(self, b: Bot, kind: str, pos, now: float, **kw) -> None:
+        if b.slot != PINNED_SLOT:
+            return
+        self.event_seq += 1
+        self.events.append({"seq": self.event_seq, "kind": kind, "mint": pos["mint"], "symbol": pos["symbol"], "ts": now, **kw})
+        del self.events[:-200]
+
+    def events_since(self, seq: int) -> list[dict]:
+        return [e for e in self.events if e["seq"] > seq]
+
     def _sell(self, b: Bot, pos, px, mc, now, reason):
         if not px or not math.isfinite(px) or px <= 0:
             return
@@ -222,6 +234,7 @@ class Arena:
         b.last_exit[pos["mint"]] = (now, reason, pnl)
         if pnl < 0:
             b.losers.add(pos["mint"])
+        self._emit(b, "sell", pos, now, reason=reason, pnl=round(pnl, 6))
 
     def _can_enter(self, b: Bot, m: str, now: float) -> bool:
         if m in b.positions or m in b.losers:
@@ -265,6 +278,7 @@ class Arena:
                                   "entry_mc": c["mc"], "tokens": tokens, "tokens0": tokens, "cost": labsim.SIZE_SOL,
                                   "realized": 0.0, "state": st, "last_seen": now, "last_price": mark, "last_mc": c["mc"]}
         self._set_balance(b, b.balance - labsim.SIZE_SOL)
+        self._emit(b, "buy", b.positions[c["mint"]], now, mc=c["mc"], rebuy=rebuy)
 
     # ------------------------------------------------------------ ranking / elimination
     def bot_stats(self, b: Bot) -> dict:

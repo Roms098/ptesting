@@ -113,6 +113,11 @@
     return '<button type="button" class="lab-sync' + (on ? " on" : "") + '" data-labsync="' + key + '" aria-pressed="' + (on ? "true" : "false") +
       '" title="Keep the Paper Agent on these settings automatically">' + (on ? "Auto-sync: ON" : "Auto-sync") + "</button>";
   }
+  function mirrorBtn() {
+    var on = data && data.mirror_arena;
+    return '<button type="button" class="lab-sync' + (on ? " on" : "") + '" data-labmirror="1" aria-pressed="' + (on ? "true" : "false") +
+      '" title="Paper Agent buys and sells the same coins as this bot">' + (on ? "Mirror: ON" : "Mirror") + "</button>";
+  }
   function miniTrades(key, open, recent) {
     open = open || []; recent = recent || [];
     var view = sub[key] || "open";
@@ -169,7 +174,7 @@
     var p = r.params || {};
     var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁 Arena bot #' + PINNED_SLOT + "</h2></div>" +
       '<div class="lab-head-right"><span class="lab-champ">rank <b>' + esc(r.rank) + "</b>" + (r.gen > 1 ? " · gen " + esc(r.gen) + " (replaced)" : "") + "</span>" +
-      '<div class="lab-acts"><button type="button" class="lab-apply" data-arenaapply="1" data-arenaslot="' + PINNED_SLOT + '">Copy to Agent</button>' + syncBtn("arena11") + "</div></div></header>";
+      '<div class="lab-acts"><button type="button" class="lab-apply" data-arenaapply="1" data-arenaslot="' + PINNED_SLOT + '">Copy to Agent</button>' + syncBtn("arena11") + mirrorBtn() + "</div></div></header>";
     h += '<div class="lab-stats">' +
       '<div><span>Win rate</span><b>' + (r.win_rate == null ? "—" : r.win_rate.toFixed(0) + "%") + "</b></div>" +
       '<div><span>Profit factor</span><b class="' + pfCls(r.profit_factor) + '">' + pfStr(r.profit_factor) + "</b></div>" +
@@ -326,6 +331,21 @@
           if (DD().toast) DD().toast("Copy failed: " + (ex.message || "error"));
           setTimeout(function () { ab.textContent = "Copy to Agent"; }, 2500);
         });
+      return;
+    }
+    var mb = e.target.closest && e.target.closest("[data-labmirror]");
+    if (mb) {
+      var apiM = DD().api;
+      if (!apiM || mb.disabled) return;
+      var want = !(data && data.mirror_arena);
+      mb.disabled = true;
+      apiM("/api/agent/settings", { method: "POST", body: JSON.stringify({ mirror_arena: want }) })
+        .then(function (r) {
+          if (data) data.mirror_arena = !!(r.cfg && r.cfg.mirror_arena);
+          render();
+          if (DD().toast) DD().toast(want ? "Mirror ON: the Agent copies bot #11's trades. Make sure the Agent is started." : "Mirror OFF");
+        })
+        .catch(function (ex) { mb.disabled = false; if (DD().toast) DD().toast("Mirror failed: " + (ex.message || "error")); });
       return;
     }
     var sb = e.target.closest && e.target.closest("[data-labsync]");

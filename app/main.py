@@ -125,6 +125,7 @@ def _sync_lab_autosync(lab=None) -> int:
 
 
 lab_live = lablive.LabLive(feed, smart, alerts, heat_since=HEAT_SINCE, on_step=_sync_lab_autosync)
+engine.mirror_source = lambda: lab_live.arena if lablive.enabled() else None
 
 
 # --------------------------------------------------------------- lifespan
@@ -206,6 +207,7 @@ async def lab_view(cu=Depends(current_user)):
         return {"paper_only": True, "enabled": False, "autosync_trader": autosync_trader, "traders": []}
     v = await asyncio.to_thread(lab_live.view)
     v["autosync_trader"] = autosync_trader
+    v["mirror_arena"] = bool(engine.cfg(cu["id"])[0].get("mirror_arena"))
     return v
 
 
