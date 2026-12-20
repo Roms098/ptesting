@@ -113,11 +113,15 @@
     return '<button type="button" class="lab-sync' + (on ? " on" : "") + '" data-labsync="' + key + '" aria-pressed="' + (on ? "true" : "false") +
       '" title="Keep the Paper Agent on these settings automatically">' + (on ? "Auto-sync: ON" : "Auto-sync") + "</button>";
   }
+  function mirrorSeats() {   // the top-5 seats the Agent is copying (several can be on at once)
+    var s = data && data.mirror_slots;
+    return (s && s.length) ? s.map(Number) : [Number(data && data.mirror_slot) || 11];
+  }
   function mirrorBtn(slot) {
     slot = slot || 11;
-    var on = data && data.mirror_arena && (data.mirror_slot || 11) === slot;
+    var on = !!(data && data.mirror_arena && mirrorSeats().indexOf(slot) >= 0);
     return '<button type="button" class="lab-sync' + (on ? " on" : "") + '" data-labmirror="' + slot + '" aria-pressed="' + (on ? "true" : "false") +
-      '" title="Paper Agent buys and sells the same coins as this bot">' + (on ? "Copy buys: ON" : "Copy buys") + "</button>";
+      '" title="Paper Agent buys and sells the same coins as this bot. Turn it on for several top bots to copy them all at once">' + (on ? "Copy buys: ON" : "Copy buys") + "</button>";
   }
   function miniTrades(key, open, recent) {
     open = open || []; recent = recent || [];
@@ -373,13 +377,15 @@
       var apiM = DD().api;
       if (!apiM || mb.disabled) return;
       var mslot = Number(mb.dataset.labmirror) || 11;
-      var want = !(data && data.mirror_arena && (data.mirror_slot || 11) === mslot);
+      var cur = (data && data.mirror_arena) ? mirrorSeats() : [];
+      var want = cur.indexOf(mslot) < 0;
+      var next = want ? cur.concat([mslot]) : cur.filter(function (x) { return x !== mslot; });
       mb.disabled = true;
-      apiM("/api/agent/settings", { method: "POST", body: JSON.stringify(want ? { mirror_arena: true, mirror_slot: mslot } : { mirror_arena: false }) })
+      apiM("/api/agent/settings", { method: "POST", body: JSON.stringify(next.length ? { mirror_arena: true, mirror_slot: next[0], mirror_slots: next } : { mirror_arena: false, mirror_slots: [] }) })
         .then(function (r) {
-          if (data) { data.mirror_arena = !!(r.cfg && r.cfg.mirror_arena); data.mirror_slot = (r.cfg && r.cfg.mirror_slot) || mslot; }
+          if (data) { data.mirror_arena = !!(r.cfg && r.cfg.mirror_arena); data.mirror_slot = (r.cfg && r.cfg.mirror_slot) || mslot; data.mirror_slots = (r.cfg && r.cfg.mirror_slots) || next; }
           render();
-          if (DD().toast) DD().toast(want ? "Copy buys ON: the Agent copies bot #" + mslot + "'s trades. Make sure the Agent is started." : "Copy buys OFF");
+          if (DD().toast) DD().toast(want ? "Copy buys ON for bot #" + mslot + (next.length > 1 ? " (copying " + next.length + " bots; raise Max open on the Agent so they can all hold)" : "") + ". Make sure the Agent is started." : (next.length ? "Copy buys OFF for bot #" + mslot : "Copy buys OFF"));
         })
         .catch(function (ex) { mb.disabled = false; if (DD().toast) DD().toast("Mirror failed: " + (ex.message || "error")); });
       return;

@@ -210,6 +210,7 @@ async def lab_view(cu=Depends(current_user)):
     _mcfg = engine.cfg(cu["id"])[0]
     v["mirror_arena"] = bool(_mcfg.get("mirror_arena"))
     v["mirror_slot"] = int(_mcfg.get("mirror_slot") or 11)
+    v["mirror_slots"] = list(engine._mirror_slots(_mcfg))    # every top-5 seat the Agent is copying right now
     return v
 
 

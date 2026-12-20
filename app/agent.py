@@ -231,6 +231,7 @@ COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "fr
           "copy_mode": False, "copy_sell": False, "copy_min_wallets": 1, "copy_max_age_s": 180,
           # 🪞 Mirror arena bot #11: buy/sell the same coins as the Lab arena's pinned bot (paper; replaces the Agent's own entries)
           "mirror_arena": False, "mirror_slot": 11,   # which pinned arena seat to copy (11, or one of the top-5 pins)
+          "mirror_slots": [],                       # copy SEVERAL top-5 seats at once (max 5); empty = just mirror_slot
           # 🕶 Shadow live: quote the same trade as a real Jupiter swap and log the gap (sends nothing, needs no wallet)
           "shadow_live": False}
 INT_KEYS = {"mirror_slot", "copy_min_wallets", "copy_max_age_s", "of_bars", "of_min_trades", "of_min_buy_imb", "of_exit_sell_imb", "of_exit_flip_bars", "pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
@@ -514,6 +515,16 @@ def sanitize(cfg: dict) -> dict:
                    "of_gate", "of_exit", "of_absorb",
                    "copy_mode", "copy_sell", "mirror_arena", "shadow_live"):
             out[k] = bool(v)
+        elif k == "mirror_slots":
+            seats = []
+            for x in (v if isinstance(v, (list, tuple)) else []):
+                try:
+                    s = int(x)
+                except (TypeError, ValueError):
+                    continue
+                if 1 <= s <= labarena.ARENA_SIZE and s not in seats:
+                    seats.append(s)
+            out[k] = seats[:labarena.EXTRA_PINS + 1]     # the top 5 (bot #11 + the 4 extra pins)
         elif k == "of_tf":
             out[k] = str(v) if str(v) in ("1", "5") else "1"
         elif k == "no_socials_mode":
@@ -832,7 +843,8 @@ class AgentEngine:
         self._sellerr_log: dict[tuple, float] = {}
         self.mirror_source = None           # callable -> the Lab arena (set by main); used by mirror_arena mode
         self._mirror_seq: dict[int, int] = {}
-        self._mirror_cur: dict[int, int] = {}      # uid -> arena seat being copied (a change restarts from now)
+        self._mirror_cur: dict[int, tuple] = {}    # uid -> arena seats being copied (a change restarts from now)
+        self._mirror_from: dict[tuple, int] = {}   # (uid, mint) -> arena seat we copied that coin from (its sell closes ours)
         self._skip_until: dict[tuple, float] = {}
         self._price_miss: dict[tuple, int] = {}
         self._watch_log: dict[tuple, float] = {}
@@ -2148,23 +2160,29 @@ class AgentEngine:
         arena = self.mirror_source() if self.mirror_source else None
         if arena is None:
             return
-        slot = self._mirror_slot(cfg)
-        if self._mirror_cur.get(uid) != slot:  # switched to another bot: start from now, never replay its old trades
-            self._mirror_cur[uid] = slot
+        slots = self._mirror_slots(cfg)
+        if self._mirror_cur.get(uid) != tuple(slots):  # switched / added a bot: start from now, never replay old trades
+            self._mirror_cur[uid] = tuple(slots)
             self._mirror_seq.pop(uid, None)
         seq = self._mirror_seq.get(uid)
+        names = ", ".join(f"#{s}" for s in slots)
         if seq is None:                       # first look: start from now, never replay old trades
             self._mirror_seq[uid] = arena.event_seq
-            self.log(uid, "start", f"Mirroring arena bot #{slot}: copying its next buys and sells")
+            self.log(uid, "start", f"Mirroring arena bot{'s' if len(slots) > 1 else ''} {names}: copying their next buys and sells")
             return
         now = time.time()
-        for ev in arena.events_since(seq, slot):
+        for ev in arena.events_since(seq, None):
             self._mirror_seq[uid] = ev["seq"]
+            slot = ev.get("slot", labarena.PINNED_SLOT)
+            if slot not in slots:
+                continue
             mint, sym = ev["mint"], ev["symbol"] or "?"
             try:
                 if ev["kind"] == "sell":
-                    if self._src_of(uid, mint) == "mirror" and self.store.position(uid, mint):
+                    src_slot = self._mirror_from.get((uid, mint))     # unknown after a restart: any copied bot's sell closes it
+                    if self._src_of(uid, mint) == "mirror" and self.store.position(uid, mint) and src_slot in (None, slot):
                         await self._sell(uid, mint, sym, 100, "mirror", f"Mirrored bot #{slot} sell ({ev.get('reason')})", reason="mirror")
+                        self._mirror_from.pop((uid, mint), None)
                 elif now - ev["ts"] <= self.MIRROR_MAX_AGE_S:
                     if self.pause_state(uid, cfg):
                         continue
@@ -2173,6 +2191,12 @@ class AgentEngine:
                     self.log(uid, "skip", f"Mirror: skipped {sym} (bot bought it {int(now - ev['ts'])}s ago, too late)")
             except TradeError as e:
                 self.log(uid, "skip", f"Mirror: {ev['kind']} {sym} not done: {e}")
+
+    @classmethod
+    def _mirror_slots(cls, cfg: dict) -> list[int]:
+        """Arena seats to copy: the chosen top-5 list, or the single mirror_slot when the list is empty."""
+        seats = [s for s in (cfg.get("mirror_slots") or []) if isinstance(s, int) and 1 <= s <= labarena.ARENA_SIZE]
+        return sorted(dict.fromkeys(seats)) or [cls._mirror_slot(cfg)]
 
     @staticmethod
     def _mirror_slot(cfg: dict) -> int:
@@ -2217,6 +2241,7 @@ class AgentEngine:
                                   "VALUES(?,?,?,?,NULL,NULL,NULL)", (uid, mint, "mirror", now))
             self.store.db.commit()
         self.store.agent_seen(uid, mint)
+        self._mirror_from[(uid, mint)] = slot
         self.log(uid, "enter", f"Mirrored bot #{slot}: bought {sym} with {r['sol']:.4f} SOL")
 
     async def grok_buy(self, uid: int, mint: str, why: str = "Grok Core") -> dict:
