@@ -185,14 +185,22 @@
 
   // 🏁 Arena bot #11: pinned card for the arena's long-running top bot, just above Quality (stats come from /api/lab/arena)
   var PINNED_SLOT = 11;
-  function pinnedBotCard() {
+  function copySlotBtn(slot) {
+    var on = ((data && data.copybuy_slots) || []).indexOf(slot) >= 0;
+    return '<button type="button" class="lab-sync' + (on ? " on" : "") + '" data-labcopyslot="' + slot + '" aria-pressed="' + (on ? "true" : "false") +
+      '" title="When this bot buys a coin, your Paper Agent buys it too. Your Agent decides when to sell. You can turn this on for several bots.">' +
+      (on ? "Copy buys: ON" : "Copy buys") + "</button>";
+  }
+  function pinnedBotCard(slot, pin) {
+    slot = slot || PINNED_SLOT;
     if (!arena || arena.enabled === false) return "";
-    var r = (arena.leaderboard || []).filter(function (x) { return x.bot === PINNED_SLOT; })[0];
+    var r = (arena.leaderboard || []).filter(function (x) { return x.bot === slot; })[0];
     if (!r) return "";
     var p = r.params || {};
-    var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁 Arena bot #' + PINNED_SLOT + "</h2></div>" +
+    var extra = slot === PINNED_SLOT ? syncBtn("arena11") + mirrorBtn() : "";
+    var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁 Arena bot #' + slot + "</h2></div>" +
       '<div class="lab-head-right"><span class="lab-champ">rank <b>' + esc(r.rank) + "</b>" + (r.gen > 1 ? " · gen " + esc(r.gen) + " (replaced)" : "") + "</span>" +
-      '<div class="lab-acts"><button type="button" class="lab-apply" data-arenaapply="1" data-arenaslot="' + PINNED_SLOT + '">Copy to Agent</button>' + syncBtn("arena11") + mirrorBtn() + "</div></div></header>";
+      '<div class="lab-acts"><button type="button" class="lab-apply" data-arenaapply="1" data-arenaslot="' + slot + '">Copy to Agent</button>' + copySlotBtn(slot) + extra + "</div></div></header>";
     h += '<div class="lab-stats">' +
       '<div><span>Win rate</span><b>' + (r.win_rate == null ? "—" : r.win_rate.toFixed(0) + "%") + "</b></div>" +
       '<div><span>Profit factor</span><b class="' + pfCls(r.profit_factor) + '">' + pfStr(r.profit_factor) + "</b></div>" +
@@ -203,8 +211,8 @@
       "m · MC $" + esc(p.mc_min) + "-" + esc(p.mc_max) + " · liq ≥ $" + esc(p.liq_min) + " · vol ≥ $" + esc(p.vol_m5_min) + " · ≥ " + esc(p.min_tx_m5) +
       " tx · buys ≥ " + Math.round((p.buy_ratio_min || 0) * 100) + "% · chg ≥ +" + esc(p.chg_m5_min) + "% · TP +" + esc(p.tp_pct) + "% · SL −" + esc(p.sl_pct) +
       "% · hold " + esc(p.max_hold_m) + "m. Basic rug check only (rug/dropped coins, dev ≤ 15%).</p>";
-    var pin = arena.pinned || {};
-    h += miniTrades("arena11", pin.open, pin.recent);
+    pin = pin || arena.pinned || {};
+    h += miniTrades(slot === PINNED_SLOT ? "arena11" : "arenaslot" + slot, pin.open, pin.recent);
     return h + "</section>";
   }
 
@@ -286,6 +294,7 @@
       (s.error ? ' · <span class="down">error: ' + esc(s.error) + "</span>" : "") + "</p>";
     h += arenaCard();
     h += pinnedBotCard();
+    ((arena && arena.pins) || []).forEach(function (pin) { h += pinnedBotCard(pin.slot, pin); });
     ((data && data.arena_rugs) || (data && data.arena_rug ? [data.arena_rug] : [])).forEach(function (a) { h += arenaRugCard(a); });
     (data.traders || []).forEach(function (t) { if (t.trader !== "quality") h += traderCard(t); });   // Quality card hidden: Arena #1 + rug replaces it
     root.innerHTML = h;
@@ -365,6 +374,24 @@
           if (DD().toast) DD().toast(want ? "Mirror ON: the Agent copies bot #11's trades. Make sure the Agent is started." : "Mirror OFF");
         })
         .catch(function (ex) { mb.disabled = false; if (DD().toast) DD().toast("Mirror failed: " + (ex.message || "error")); });
+      return;
+    }
+    var cs = e.target.closest && e.target.closest("[data-labcopyslot]");
+    if (cs) {
+      var api4 = DD().api, csSlot = parseInt(cs.dataset.labcopyslot, 10);
+      if (!api4 || cs.disabled || !csSlot) return;
+      var csOn = ((data && data.copybuy_slots) || []).indexOf(csSlot) >= 0;
+      cs.disabled = true;
+      api4("/api/lab/copybuy", { method: "POST", body: JSON.stringify({ on: !csOn, slot: csSlot }) })
+        .then(function (r) {
+          if (data) data.copybuy_slots = r.slots || [];
+          render();
+          if (DD().toast) DD().toast(r.on ? "Copy buys ON for bot #" + csSlot + ": your Paper Agent buys what it buys and manages the sell itself (Agent must be running). Other bots can stay on too." : "Copy buys turned OFF for bot #" + csSlot);
+        })
+        .catch(function (ex) {
+          cs.disabled = false;
+          if (DD().toast) DD().toast("Copy buys failed: " + (ex.message || "error"));
+        });
       return;
     }
     var cb = e.target.closest && e.target.closest("[data-labcopybuy]");

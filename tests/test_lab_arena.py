@@ -329,40 +329,54 @@ def test_pinned_bot_detail_and_autosync_sources():
     assert lablive.LabLive.sync_source(lab, "nope") is None
 
 
-def test_pinned_arena_ranks_2_to_4_are_seeded_once_from_the_ranked_bots():
+def test_arena_pins_are_the_next_three_best_seats_and_are_kept():
     st = mk()
     arena = labarena.Arena(st)
+    assert arena.pins == [] or len(arena.pins) == 3          # fresh arena has no trades; ranking is by slot then
     now = time.time()
-    add_trades(arena, arena.bots[3], [0.05, 0.04, 0.03], now)       # make the arena ranking distinct: slot 3 > slot 7 > slot 5
+    add_trades(arena, arena.bots[3], [0.05, 0.04, 0.03], now)
     add_trades(arena, arena.bots[7], [0.03, 0.02], now)
     add_trades(arena, arena.bots[5], [0.01], now)
-    eng = labsim.Engine(st, seed_arena_challenger=True)
-    eng.seed_arena_ranked(arena)
-    pins = eng.variants("quality", "pinned")
-    assert len(pins) == 4                                              # rank 1 (bot #11) + ranks 2, 3, 4
-    infos = sorted((eng.pinned_info(v.pid)["rank"], eng.pinned_info(v.pid)["slot"]) for v in pins)
-    ranked = [b.slot for b, _ in arena.ranking()[:4]]
-    assert [r for r, _ in infos] == [1, 2, 3, 4] and [s for r, s in infos if r > 1] == ranked[1:4]
-    for v in pins:
-        assert v.params["strict_rug"] is True and v.params["holders_min"] == 50 and v.role == "pinned"
-    eng.seed_arena_ranked(arena)                                       # again / after a restart: no duplicates
-    assert len(labsim.Engine(st, seed_arena_challenger=True).variants("quality", "pinned")) == 4
+    st.x("DELETE FROM arena_pins")
+    a2 = labarena.Arena(st)
+    best = [b.slot for b, _ in a2.ranking() if b.slot != labarena.PINNED_SLOT][:3]
+    assert a2.pins == best == [3, 7, 5] and 11 not in a2.pins
+    add_trades(a2, a2.bots[9], [1.0, 1.0, 1.0, 1.0], now)     # a new leader appears later: the pinned seats do NOT move
+    assert labarena.Arena(st).pins == [3, 7, 5]
+    v = a2.view()
+    assert [d["slot"] for d in v["pins"]] == [3, 7, 5] and v["pinned"]["slot"] == 11
 
 
-def test_lab_view_lists_every_pinned_bot_and_copybuys_can_be_on_for_several():
+def test_pinned_seat_buys_fire_the_copy_hook_and_mirror_events_stay_on_bot_11():
+    st = mk()
+    arena = labarena.Arena(st)
+    arena.pins = [3, 7, 5]
+    got = []
+    arena.buy_hook = lambda slot, ev: got.append((slot, ev["mint"]))
+    now = time.time()
+    pos = {"mint": "abc", "symbol": "ABC"}
+    arena._emit(arena.bots[3], "buy", pos, now)
+    arena._emit(arena.bots[3], "sell", pos, now, reason="tp")
+    arena._emit(arena.bots[11], "buy", pos, now)
+    arena._emit(arena.bots[1], "buy", pos, now)                # not pinned: ignored
+    assert got == [(3, "abc"), (11, "abc")]
+    assert [e["slot"] for e in arena.events_since(0)] == [11]   # Agent Mirror mode still only sees bot #11
+    assert [e["kind"] for e in arena.events_since(0, slot=3)] == ["buy", "sell"]
+    assert len(arena.events_since(0, slot=None)) == 3
+
+
+def test_lab_view_lists_the_pinned_rug_bot_and_copybuys_can_be_on_for_several():
     from app import lablive
     from app.store import Store as DeskStore
     st = mk()
-    arena = labarena.Arena(st)
     eng = labsim.Engine(st, seed_arena_challenger=True)
-    eng.seed_arena_ranked(arena)
     stub = type("S", (), {"store": st, "engine": eng, "_arena_rug_view": lablive.LabLive._arena_rug_view})()
     views = lablive.LabLive._arena_rug_views(stub, st.q("SELECT * FROM param_sets"))
-    assert [v["rank"] for v in views] == [1, 2, 3, 4] and all(v["role"] == "pinned" for v in views)
-    assert views[0]["slot"] == 11 and views[1]["slot"] != 11
+    assert [v["rank"] for v in views] == [1] and views[0]["role"] == "pinned" and views[0]["slot"] == 11
     d = DeskStore(":memory:")
-    a, b = views[0]["pid"], views[2]["pid"]
-    d.set_lab_copybuy(1, a, True); d.set_lab_copybuy(1, b, True); d.set_lab_copybuy(2, b, True)
-    assert d.lab_copybuy_pids(1) == sorted([a, b]) and d.lab_copybuy_users(b) == [1, 2] and d.lab_copybuy_users(a) == [1]
-    d.set_lab_copybuy(1, a, False)
-    assert d.lab_copybuy_pids(1) == [b]
+    d.set_lab_copybuy(1, 322, True); d.set_lab_copybuy(2, 322, True)
+    d.set_lab_arena_copybuy(1, 3, True); d.set_lab_arena_copybuy(1, 7, True); d.set_lab_arena_copybuy(2, 7, True)
+    assert d.lab_copybuy_pids(1) == [322] and d.lab_copybuy_users(322) == [1, 2]
+    assert d.lab_arena_copybuy_slots(1) == [3, 7] and d.lab_arena_copybuy_users(7) == [1, 2] and d.lab_arena_copybuy_users(3) == [1]
+    d.set_lab_arena_copybuy(1, 3, False)
+    assert d.lab_arena_copybuy_slots(1) == [7]

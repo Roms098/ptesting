@@ -53,8 +53,9 @@ def seed_if_missing(path: str, seed: str = SEED) -> bool:
 
 class LabLive:
     def __init__(self, feed, smart=None, alerts=None, path: str | None = None, heat_since: dict | None = None,
-                 on_step=None, on_pinned_buy=None):
+                 on_step=None, on_pinned_buy=None, on_arena_buy=None):
         self.on_pinned_buy = on_pinned_buy
+        self.on_arena_buy = on_arena_buy
         self.feed, self.smart, self.alerts = feed, smart, alerts
         self.heat_since = heat_since
         self.on_step = on_step
@@ -79,7 +80,7 @@ class LabLive:
         self.engine.buy_hook = self.on_pinned_buy
         self.engine.rug_assess = self._rug_assess
         self.arena = labarena.Arena(self.store, lookup=self.lookup)
-        self.engine.seed_arena_ranked(self.arena)         # pinned Arena #2-#4 + rug variants (once each)
+        self.arena.buy_hook = self.on_arena_buy           # Lab "Copy buys" for the pinned arena seats
         self.status["seeded_from_snapshot"] = self.seeded
 
     def _rug_assess(self, mint):

@@ -80,6 +80,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS agent_seen(user_id INTEGER, mint TEXT, PRIMARY KEY(user_id, mint));
             CREATE TABLE IF NOT EXISTS lab_autosync(user_id INTEGER PRIMARY KEY, trader TEXT, last_pid INTEGER);
             CREATE TABLE IF NOT EXISTS lab_copybuy2(user_id INTEGER, pid INTEGER, PRIMARY KEY(user_id, pid));
+            CREATE TABLE IF NOT EXISTS lab_arena_copybuy(user_id INTEGER, slot INTEGER, PRIMARY KEY(user_id, slot));
             """)
             cols = {r[1] for r in self.db.execute("PRAGMA table_info(trades)")}
             if "reason" not in cols:
@@ -373,6 +374,23 @@ class Store:
     def lab_copybuy_users(self, pid: int) -> list[int]:
         with self.lock:
             return [r[0] for r in self.db.execute("SELECT user_id FROM lab_copybuy2 WHERE pid=?", (pid,)).fetchall()]
+
+    def lab_arena_copybuy_slots(self, uid: int) -> list[int]:
+        """Arena seats (bot #) whose BUYS this user's Paper Agent copies. Several can be on at once."""
+        with self.lock:
+            return [r[0] for r in self.db.execute("SELECT slot FROM lab_arena_copybuy WHERE user_id=? ORDER BY slot", (uid,)).fetchall()]
+
+    def set_lab_arena_copybuy(self, uid: int, slot: int, on: bool) -> None:
+        with self.lock:
+            if on:
+                self.db.execute("INSERT OR IGNORE INTO lab_arena_copybuy(user_id, slot) VALUES(?,?)", (uid, slot))
+            else:
+                self.db.execute("DELETE FROM lab_arena_copybuy WHERE user_id=? AND slot=?", (uid, slot))
+            self.db.commit()
+
+    def lab_arena_copybuy_users(self, slot: int) -> list[int]:
+        with self.lock:
+            return [r[0] for r in self.db.execute("SELECT user_id FROM lab_arena_copybuy WHERE slot=?", (slot,)).fetchall()]
 
     def update_lab_autosync_pid(self, uid: int, last_pid: int) -> None:
         with self.lock:

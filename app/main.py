@@ -80,7 +80,7 @@ realmod.FEED = feed
 
 # 🧪 Lab inside the desk: background PAPER-only lab traders on their own DB (data/lab.db). Never trades, never
 # touches agent settings. LAB_IN_DESK=0 turns it off.
-from . import lablive  # noqa: E402
+from . import lablive, labarena  # noqa: E402
 
 
 SYNC_EXTRA = {"arena11": "Lab arena bot", "arenarug": "Lab Arena #1 + rug variant"}   # auto-sync sources beyond the 6 traders
@@ -149,7 +149,17 @@ def _lab_pinned_buy(v, c) -> None:
         asyncio.run_coroutine_threadsafe(_lab_copy_buy_one(uid, c["mint"], c.get("symbol") or "?", label), _LOOP)
 
 
-lab_live = lablive.LabLive(feed, smart, alerts, heat_since=HEAT_SINCE, on_step=_sync_lab_autosync, on_pinned_buy=_lab_pinned_buy)
+def _lab_arena_buy(slot: int, ev: dict) -> None:
+    """Called from the lab thread when a pinned ARENA bot (#11 or ranks 2-4) buys a coin: mirror the BUY for users who turned on
+    Copy buys for that bot. Plain arena bot: no extra rug filter, only the Agent's own safety limits apply."""
+    if _LOOP is None:
+        return
+    for uid in store.lab_arena_copybuy_users(slot):
+        asyncio.run_coroutine_threadsafe(_lab_copy_buy_one(uid, ev["mint"], ev.get("symbol") or "?", f"Arena bot #{slot}"), _LOOP)
+
+
+lab_live = lablive.LabLive(feed, smart, alerts, heat_since=HEAT_SINCE, on_step=_sync_lab_autosync, on_pinned_buy=_lab_pinned_buy,
+                           on_arena_buy=_lab_arena_buy)
 engine.mirror_source = lambda: lab_live.arena if lablive.enabled() else None
 
 
@@ -236,6 +246,7 @@ async def lab_view(cu=Depends(current_user)):
     v["autosync_trader"] = autosync_trader
     v["mirror_arena"] = bool(engine.cfg(cu["id"])[0].get("mirror_arena"))
     v["copybuy_pids"] = store.lab_copybuy_pids(cu["id"])
+    v["copybuy_slots"] = store.lab_arena_copybuy_slots(cu["id"])
     return v
 
 
@@ -308,6 +319,7 @@ async def lab_apply(body: LabApplyReq, cu=Depends(current_user)):
 class LabCopyBuyReq(BaseModel):
     on: bool = False
     pid: int | None = None          # which pinned Arena + rug bot; default = rank 1
+    slot: int | None = None         # or which pinned plain ARENA bot (#11 or ranks 2-4) instead
 
 
 @app.post("/api/lab/copybuy")
@@ -316,6 +328,12 @@ async def lab_copybuy_set(body: LabCopyBuyReq, cu=Depends(current_user)):
     itself. Several bots can be on at the same time."""
     if not lablive.enabled() or lab_live.engine is None:
         raise HTTPException(400, "Lab is not running")
+    if body.slot is not None:
+        ok_slots = [labarena.PINNED_SLOT] + list(lab_live.arena.pins if lab_live.arena else [])
+        if body.slot not in ok_slots:
+            raise HTTPException(400, "That arena bot is not pinned in the Lab")
+        store.set_lab_arena_copybuy(cu["id"], body.slot, bool(body.on))
+        return {"ok": True, "paper_only": True, "on": bool(body.on), "slot": body.slot, "slots": store.lab_arena_copybuy_slots(cu["id"])}
     pins = lab_live.engine.variants("quality", "pinned")
     if body.pid is None:
         pins = sorted(pins, key=lambda x: (lab_live.engine.pinned_info(x.pid)["rank"], x.pid))

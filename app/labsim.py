@@ -749,27 +749,6 @@ class Engine:
         self.store.event(now, "quality", v.pid, f"PINNED #{v.pid}: arena top-1 bot #11 entries + rug checks (holders>=50, top10<=35%, dev<=15%)")
         self.log(f"[quality] seeded pinned #{v.pid}: arena bot #11 + rug checks")
 
-    def seed_arena_ranked(self, arena, top: int = 4) -> None:
-        """Once per rank: pinned Arena #2..#top + rug variants, built from the settings of the arena bots ranked 2..top RIGHT NOW
-        (rank 1 is bot #11, seeded above). They are frozen copies: the arena later replaces or mutates its seats, these keep their
-        settings so you can judge them. Never judged/evolved, each trades on its own 1 SOL paper balance."""
-        try:
-            ranked = arena.ranking()
-        except Exception:  # noqa: BLE001
-            return
-        have = {self.pinned_info(v.pid)["rank"] for v in self.variants("quality", "pinned")}
-        now = time.time()
-        for rank, (b, _s) in enumerate(ranked[:top], start=1):
-            if rank == 1 or rank in have:
-                continue
-            p, _ = self._arena_rug_params(b.params)
-            ch = {"seed": ["-", f"arena bot #{b.slot} (rank {rank}) + rug checks (pinned)"], "arena_slot": ["-", b.slot], "rank": ["-", rank]}
-            v = self._new_variant("quality", p, "pinned", None, ch, now)
-            self.store.x("UPDATE param_sets SET note=? WHERE pid=?",
-                         f"pinned: arena rank {rank} = bot #{b.slot} (gen {b.gen}) at seed time + rug checks, runs on its own, not judged", v.pid)
-            self.store.event(now, "quality", v.pid, f"PINNED #{v.pid}: arena rank {rank} bot #{b.slot} entries + rug checks")
-            self.log(f"[quality] seeded pinned #{v.pid}: arena rank {rank} (bot #{b.slot}) + rug checks")
-
     def _rug_gate(self, v: Variant, c) -> tuple[bool, str]:
         """The desk's own rug-risk badge (rugrisk.assess_tok: RugCheck flags, holders, liquidity, alert history) as an entry gate.
         Checked last, only for coins that passed every other filter. If the badge can't be read the coin is NOT bought."""
