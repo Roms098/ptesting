@@ -323,7 +323,7 @@
   }
   function renderLog() {
     if (!data.log.length) return '<div class="ag-card"><div class="ag-empty">No decisions yet. Press Start.</div></div>';
-    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down", pause: "down", resume: "up", balance: "down", rug_early: "down", free_ride: "up", fade: "", stale: "", preset: "", of_exit: "down", copy_sell: "" };
+    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down", pause: "down", resume: "up", balance: "down", rug_early: "down", rug_guard: "down", free_ride: "up", fade: "", stale: "", preset: "", of_exit: "down", copy_sell: "" };
     return '<div class="ag-card ag-log">' + data.log.map(function (l) {
       var parts = String(l.msg || "").split("\n"), body = esc(parts[0]);
       if (parts.length > 1)   // compact SCAN line: tap to expand per-source counts, top rejects, near misses
