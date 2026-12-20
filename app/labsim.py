@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+import os
 import random
 import sqlite3
 import time
@@ -501,6 +502,98 @@ def entry_score(trader: str, c: dict) -> float:
 
 
 # ---------------------------------------------------------------- exits
+# ---------------------------------------------------------------- rug guard (after a buy)
+# Every open position is watched tick by tick. A rug usually shows a few signs BEFORE the price hits zero: liquidity
+# draining, a fast dump, sells flooding in, holders leaving. Any one of them sells the whole position at once.
+# Off switch: LAB_RUG_GUARD=0 (all), or the param rug_guard=False on one param set. PAPER only.
+RUG_GUARD = os.environ.get("LAB_RUG_GUARD", "1").strip().lower() not in ("0", "false", "off", "no")
+RG = {"liq_drop_pct": 25.0,      # liquidity fell this much vs the first look after the buy
+      "dump_pct": 25.0,          # market cap fell this much from its high of the last dump_s seconds
+      "dump_s": 30.0,
+      "br_max": 0.35,            # buy ratio this low (sells flooding)...
+      "br_dip_pct": 8.0,         # ...AND price already this far under its high since the buy
+      "holders_drop_pct": 20.0,  # holder count fell this much vs the first look (and by at least 10 holders)
+      "samples": 24}
+RUG_LOSS_PCT = -60.0             # a closed trade this bad counts as a rug loss: the coin is banned for every bot
+RUG_BAN_S = 24 * 3600
+
+
+def rg_seed(c: dict, now: float) -> list:
+    """First rug-guard sample, taken at the buy itself, so a drain on the very next look is already visible."""
+    br = c.get("buy_ratio")
+    return [[round(now, 1), c.get("mc"), c.get("liq"), round(br, 3) if br is not None else None, c.get("holders")]]
+
+
+def rug_guard(p: dict, pos: dict, c: dict, now: float) -> str | None:
+    """Reason to sell the whole position now because it looks like a rug in progress, else None."""
+    if not p.get("rug_guard", RUG_GUARD):
+        return None
+    st = pos["state"]
+    s = st.setdefault("rg", [])         # [ts, mc, liq, buy_ratio, holders] samples, kept in the position state
+    mc, liq, br, hold = c.get("mc"), c.get("liq"), c.get("buy_ratio"), c.get("holders")
+    s.append([round(now, 1), mc, liq, round(br, 3) if br is not None else None, hold])
+    del s[:-RG["samples"]]
+    base = s[0]
+    pct = lambda k, d: p.get(k, RG[d])  # noqa: E731
+    if liq is not None and base[2] and base[2] > 0 and liq <= base[2] * (1 - pct("rg_liq_drop_pct", "liq_drop_pct") / 100):
+        return "rug-liq"
+    if mc:
+        win = [x[1] for x in s if x[1] and now - x[0] <= pct("rg_dump_s", "dump_s")]
+        if win and mc <= max(win) * (1 - pct("rg_dump_pct", "dump_pct") / 100):
+            return "rug-dump"
+        hi = max([x[1] for x in s if x[1]] or [mc])
+        if br is not None and br <= RG["br_max"] and mc <= hi * (1 - RG["br_dip_pct"] / 100):
+            return "rug-sells"
+    if hold is not None and base[4] and hold <= base[4] * (1 - RG["holders_drop_pct"] / 100) and base[4] - hold >= 10:
+        return "rug-holders"
+    return None
+
+
+class RugBook:
+    """Coins that rugged (a rug-guard exit or a loss of RUG_LOSS_PCT or worse) are banned for every bot for 24 h, and
+    the last events are kept for the Lab's Rug guard card. Many bots hit the same coin at once, so same-coin events are grouped."""
+
+    def __init__(self):
+        self.ban: dict[str, float] = {}
+        self.events: deque = deque(maxlen=40)
+        self.guard_exits = 0
+        self.rug_losses = 0
+
+    def banned(self, mint: str, now: float) -> bool:
+        ts = self.ban.get(mint)
+        return ts is not None and now - ts < RUG_BAN_S
+
+    def load(self, rows) -> None:
+        """rows: dicts with mint + exit_ts of recent trades that lost RUG_LOSS_PCT or more (restart keeps the bans)."""
+        for r in rows:
+            self.ban[r["mint"]] = max(self.ban.get(r["mint"], 0.0), r["exit_ts"])
+
+    def close(self, pos: dict, reason: str, pnl_pct: float, now: float, who: str) -> None:
+        guard = reason.startswith("rug-")
+        if not (guard or reason == "rug/dropped" or pnl_pct <= RUG_LOSS_PCT):
+            return
+        mint = pos["mint"]
+        self.ban[mint] = now
+        if guard:
+            self.guard_exits += 1
+        if pnl_pct <= RUG_LOSS_PCT:
+            self.rug_losses += 1
+        s = (pos.get("state") or {}).get("rg") or []
+        trace = [{"t": round(x[0] - now), "mc": x[1], "liq": x[2], "br": x[3], "h": x[4]} for x in s[-6:]]
+        for ev in self.events:
+            if ev["mint"] == mint and now - ev["ts"] < 300:
+                ev["bots"] += 1
+                ev["worst_pct"] = min(ev["worst_pct"], round(pnl_pct, 1))
+                return
+        self.events.appendleft({"ts": now, "mint": mint, "symbol": pos.get("symbol"), "who": who, "reason": reason,
+                                "pnl_pct": round(pnl_pct, 1), "worst_pct": round(pnl_pct, 1), "held_s": int(now - pos["entry_ts"]),
+                                "rebuy": bool((pos.get("state") or {}).get("rebuy")), "bots": 1, "trace": trace})
+
+    def view(self, now: float) -> dict:
+        return {"enabled": RUG_GUARD, "rules": dict(RG), "loss_pct": RUG_LOSS_PCT, "banned": sum(1 for t in self.ban.values() if now - t < RUG_BAN_S),
+                "guard_exits": self.guard_exits, "rug_losses": self.rug_losses, "events": list(self.events)[:10]}
+
+
 def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) -> list[tuple[float, str]]:
     """List of (fraction of ORIGINAL position to sell now, reason). 1.0-ish remaining handled by engine (clamped)."""
     if c is None:
@@ -510,6 +603,9 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
     st = pos["state"]
     if c["rug"] or c["dropped"]:
         return [(1.0, "rug/dropped")]
+    g = rug_guard(p, pos, c, now)
+    if g:
+        return [(1.0, g)]
     trader = p.get("exit_style", trader)      # a param set may borrow another style's exits (e.g. scalper exits)
     if trader == "quality":
         sl = -p["sl_pct"] if not st.get("tp1") else 0.0     # breakeven stop after first TP
@@ -656,6 +752,8 @@ class Engine:
         self.hist: dict[str, deque] = {}
         self.v: dict[int, Variant] = {}
         self.sanitized = sanitize_lab(store)
+        self.rugs = RugBook()
+        self.rugs.load(store.q("SELECT mint, exit_ts FROM trades WHERE pnl_pct <= ? AND exit_ts > ?", RUG_LOSS_PCT, time.time() - RUG_BAN_S))
         self._load()
 
     # -- persistence
@@ -807,6 +905,7 @@ class Engine:
                      pos["entry_ts"], now, pos["entry_mc"], mc, pos["cost"], pos["realized"], pnl, pnl / pos["cost"] * 100,
                      now - pos["entry_ts"], reason, json.dumps(pos["state"].get("meta", {})))
         self.store.x("DELETE FROM positions WHERE id=?", pos["id"])
+        self.rugs.close(pos, reason, pnl / pos["cost"] * 100, now, f"{v.trader} #{v.pid}")
         v.positions.pop(pos["mint"], None)
         v.n_closed += 1
         v.last_exit[pos["mint"]] = now
@@ -820,7 +919,7 @@ class Engine:
             return
         ok = []
         for m, c in cands.items():
-            if m in v.positions or m in v.losers or now - v.last_exit.get(m, 0) < REENTRY_COOLDOWN_S:
+            if m in v.positions or m in v.losers or now - v.last_exit.get(m, 0) < REENTRY_COOLDOWN_S or self.rugs.banned(m, now):
                 continue
             if not quote_plausible(c):
                 continue
@@ -843,7 +942,7 @@ class Engine:
                 "known_holders": c["holders"] is not None, "buy_ratio": c["buy_ratio"] and round(c["buy_ratio"], 3),
                 "vol_m5": c["vol_m5"], "chg_m5": c["chg_m5"], "alerts": c["alert_kinds"],
                 "age_m": c["age_s"] and round(c["age_s"] / 60, 1), "tags": c["tags"]}
-        st = {"peak": mark, "meta": meta, "tokens0": tokens, "role": v.role}
+        st = {"peak": mark, "meta": meta, "tokens0": tokens, "role": v.role, "rg": rg_seed(c, now)}
         if v.trader == "copy":
             buys = c.get("smart_buys") or []
             if buys:

@@ -198,6 +198,31 @@
     return (arena.pins || []).map(function (pn) { return botCard(pn.slot, pn, ""); }).join("");
   }
 
+  // 🛡 Rug guard: what the Lab does AFTER a buy when a coin starts to rug (exits at the first sign, then bans the coin for every bot)
+  function rugGuardCard() {
+    var g = data && data.rug_guard;
+    if (!g) return "";
+    var r = g.rules || {};
+    var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🛡 Rug guard (after buy)</h2></div>' +
+      '<div class="lab-head-right"><span class="lab-champ">' + (g.enabled ? "<b>ON</b>" : "OFF") + "</span></div></header>";
+    h += '<div class="lab-stats"><div><span>Guard exits</span><b>' + (g.guard_exits || 0) + "</b></div>" +
+      '<div><span>Rug losses</span><b class="' + ((g.rug_losses || 0) ? "down" : "") + '">' + (g.rug_losses || 0) + "</b></div>" +
+      '<div><span>Banned coins</span><b>' + (g.banned || 0) + "</b></div></div>";
+    h += '<p class="lab-note muted">Sells everything at once when, after a buy: liquidity falls ' + esc(r.liq_drop_pct) + "% · market cap drops " + esc(r.dump_pct) +
+      "% within " + esc(r.dump_s) + "s · sells flood in (buys ≤ " + Math.round((r.br_max || 0) * 100) + "% while price is down) · holders fall " + esc(r.holders_drop_pct) +
+      "%. A coin that rugs (or loses " + esc(Math.abs(g.loss_pct || 60)) + "%+) is banned for every bot for 24h. Paper only.</p>";
+    var ev = g.events || [];
+    if (!ev.length) return h + '<p class="muted lab-empty">No rug exits yet.</p></section>';
+    h += '<table class="lab-tbl"><thead><tr><th>Coin</th><th>Exit</th><th>Loss</th><th>Held</th><th>When</th></tr></thead><tbody>';
+    ev.forEach(function (e) {
+      var last = (e.trace || []).slice(-1)[0] || {}, first = (e.trace || [])[0] || {};
+      var why = (first.liq && last.liq != null ? "liq " + usd(first.liq) + "→" + usd(last.liq) + " · " : "") + (first.mc && last.mc ? "mc " + usd(first.mc) + "→" + usd(last.mc) : "no samples");
+      h += "<tr><td>" + coin(e.mint, e.symbol) + (e.rebuy ? " <small>re-buy</small>" : "") + (e.bots > 1 ? " <small>" + e.bots + " bots</small>" : "") + "</td><td>" + esc(e.reason) +
+        '<small class="arena-diff">' + esc(why) + '</small></td><td class="' + cls(e.worst_pct) + '">' + pct(e.worst_pct, true) + "</td><td>" + dur(e.held_s) + "</td><td>" + ago(e.ts) + "</td></tr>";
+    });
+    return h + "</tbody></table></section>";
+  }
+
   function arenaCard() {
     if (!arena || arena.enabled === false) return "";
     var rows = arena.leaderboard || [], best = arena.best;
@@ -277,6 +302,7 @@
     h += arenaCard();
     h += pinnedBotCard();
     h += pinCards();
+    h += rugGuardCard();
     h += arenaRugCard();
     (data.traders || []).forEach(function (t) { h += traderCard(t); });
     root.innerHTML = h;

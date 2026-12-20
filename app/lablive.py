@@ -76,6 +76,9 @@ class LabLive:
         self.store = labsim.Store(self.conn)
         self.engine = labsim.Engine(self.store, lookup=self.lookup, seed_arena_challenger=True)
         self.arena = labarena.Arena(self.store, lookup=self.lookup)
+        shared = self.engine.rugs                 # one rug book: a coin that rugged one bot is banned for all of them
+        shared.load([{"mint": m, "exit_ts": t} for m, t in self.arena.rugs.ban.items()])
+        self.arena.rugs = shared
         self.status["seeded_from_snapshot"] = self.seeded
 
     # ------------------------------------------------------------ candidate feed (same sources as lab/feed.py)
@@ -250,7 +253,7 @@ class LabLive:
                 "open": sorted(opens, key=lambda o: o["entry_ts"]), "recent": closed,
             })
         return {"paper_only": True, "enabled": True, "now": now, "status": self.status, "traders": out,
-                "arena_rug": self._arena_rug_view(psets), "db": os.path.basename(self.path)}
+                "arena_rug": self._arena_rug_view(psets), "rug_guard": self.engine.rugs.view(now), "db": os.path.basename(self.path)}
 
     def sync_source(self, trader: str):
         """Auto-sync sources beyond the 6 lab traders -> (key, lab_trader_kind, params) or None.

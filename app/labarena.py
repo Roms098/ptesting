@@ -124,12 +124,14 @@ class Arena:
         self.rng = rng or random.Random()
         self.events: list[dict] = []        # trades of the pinned bot, for the Agent's mirror mode (in memory, newest last)
         self.event_seq = 0
+        self.rugs = labsim.RugBook()          # shared with the Lab engine by lablive; own book when run alone
         self.buy_hook = None                # optional fn(slot, event) called on a BUY of any pinned seat (Lab "Copy buys")
         self.db.executescript(SCHEMA)
         self.db.commit()
         self.bots: dict[int, Bot] = {}
         self._load()
         self.pins: list[int] = self._load_pins()
+        self.rugs.load(self._q("SELECT mint, exit_ts FROM arena_trades WHERE pnl_pct <= ? AND exit_ts > ?", labsim.RUG_LOSS_PCT, time.time() - labsim.RUG_BAN_S))
         if not self._q("SELECT round FROM arena_rounds LIMIT 1"):
             self.store.x("INSERT INTO arena_rounds(round,start_id,started_ts) VALUES(1,?,?)", self._max_trade_id(), time.time())
 
@@ -257,6 +259,7 @@ class Arena:
                      pos["entry_mc"], mc, pos["cost"], proceeds, pnl, pnl / pos["cost"] * 100, now - pos["entry_ts"], reason,
                      1 if pos["state"].get("rebuy") else 0)
         self.store.x("DELETE FROM arena_positions WHERE id=?", pos["id"])
+        self.rugs.close(pos, reason, pnl / pos["cost"] * 100, now, f"arena #{b.slot}")
         b.positions.pop(pos["mint"], None)
         self._set_balance(b, b.balance + proceeds)
         b.last_exit[pos["mint"]] = (now, reason, pnl)
@@ -265,7 +268,7 @@ class Arena:
         self._emit(b, "sell", pos, now, reason=reason, pnl=round(pnl, 6))
 
     def _can_enter(self, b: Bot, m: str, now: float) -> bool:
-        if m in b.positions or m in b.losers:
+        if m in b.positions or m in b.losers or self.rugs.banned(m, now):
             return False
         last = b.last_exit.get(m)
         if last is None:
@@ -298,7 +301,7 @@ class Arena:
         tokens = labsim.SIZE_SOL * (1 - labsim.FEE) / (mark * (1 + labsim.SLIP))
         last = b.last_exit.get(c["mint"])
         rebuy = bool(last and last[1] == "tp" and last[2] > 0)
-        st = {"peak": mark, "tokens0": tokens, "rebuy": rebuy}
+        st = {"peak": mark, "tokens0": tokens, "rebuy": rebuy, "rg": labsim.rg_seed(c, now)}
         pid = self.store.x("INSERT INTO arena_positions(bot,mint,symbol,entry_ts,entry_mark,entry_mc,tokens,cost,realized,state,last_seen,last_price,last_mc)"
                            " VALUES(?,?,?,?,?,?,?,?,0,?,?,?,?)", b.id, c["mint"], c["symbol"], now, mark, c["mc"], tokens,
                            labsim.SIZE_SOL, json.dumps(st), now, mark, c["mc"])
