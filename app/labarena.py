@@ -28,6 +28,7 @@ from . import labsim
 ARENA_SIZE = 16
 ARENA_START_SOL = labsim.START_SOL          # 1.0 SOL per bot, also for replacements
 ARENA_REBUY_COOLDOWN_S = 60
+PINNED_SLOT = 11                            # the long-running top bot the Lab shows in its own card above Quality
 ELIM_MIN_TRADES = 10
 ELIM_MAX_WR = labsim.BAD_STREAK_WR          # 40%
 ELIM_BOTTOM_N = 5
@@ -435,9 +436,26 @@ class Arena:
         return {"paper_only": True, "size": ARENA_SIZE, "active": len(self.bots), "start_sol": ARENA_START_SOL,
                 "eliminated_total": elim, "rebuys": rebuys, "leaderboard": rows,
                 "best": rows[0] if rows else None, "defaults": base, "log": log,
+                "pinned": self.bot_detail(PINNED_SLOT),
                 **self.rounds_view(),
                 "rules": {"rebuy_cooldown_s": ARENA_REBUY_COOLDOWN_S, "elim_min_trades": ELIM_MIN_TRADES,
                           "elim_max_wr": ELIM_MAX_WR, "elim_bottom_n": ELIM_BOTTOM_N}}
+
+    def bot_detail(self, slot: int, recent: int = 8) -> dict | None:
+        """Open positions + last closed trades of the bot currently in a slot (for the pinned Lab card)."""
+        b = self.bots.get(slot)
+        if not b:
+            return None
+        now = time.time()
+        opens = []
+        for pos in sorted(b.positions.values(), key=lambda r: r["entry_ts"]):
+            mv = (pos["last_price"] / pos["entry_mark"] - 1) * 100 if pos.get("last_price") and pos.get("entry_mark") else None
+            opens.append({"mint": pos["mint"], "symbol": pos["symbol"], "entry_mc": pos["entry_mc"], "last_mc": pos.get("last_mc"),
+                          "move_pct": round(mv, 1) if mv is not None else None, "age_s": int(now - pos["entry_ts"]),
+                          "rebuy": bool((pos.get("state") or {}).get("rebuy"))})
+        closed = self._q("SELECT mint,symbol,exit_ts,pnl,pnl_pct,hold_s,reason,rebuy FROM arena_trades WHERE bot=? "
+                         "ORDER BY exit_ts DESC, id DESC LIMIT ?", b.id, recent)
+        return {"slot": slot, "open": opens, "recent": closed}
 
     def best_params(self, slot: int | None = None) -> tuple[int, dict] | None:
         """(slot, params) of the top-ranked bot, or of a given slot's current bot."""

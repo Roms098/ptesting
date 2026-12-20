@@ -107,6 +107,35 @@
     return h + "</section>";
   }
 
+  // shared by the two cards above Quality: Auto-sync button + Open / Recent closed tabs
+  function syncBtn(key) {
+    var on = data && data.autosync_trader === key;
+    return '<button type="button" class="lab-sync' + (on ? " on" : "") + '" data-labsync="' + key + '" aria-pressed="' + (on ? "true" : "false") +
+      '" title="Keep the Paper Agent on these settings automatically">' + (on ? "Auto-sync: ON" : "Auto-sync") + "</button>";
+  }
+  function miniTrades(key, open, recent) {
+    open = open || []; recent = recent || [];
+    var view = sub[key] || "open";
+    var h = '<div class="lab-sub"><button type="button" data-labsub="' + key + ':open" class="' + (view === "open" ? "on" : "") + '">Open (' + open.length + ")</button>" +
+      '<button type="button" data-labsub="' + key + ':closed" class="' + (view === "closed" ? "on" : "") + '">Recent closed</button></div>';
+    if (view === "open") {
+      if (!open.length) return h + '<p class="muted lab-empty">No open paper trades right now.</p>';
+      h += '<table class="lab-tbl"><thead><tr><th>Coin</th><th>Entry MC</th><th>Move</th><th>Held</th></tr></thead><tbody>';
+      open.forEach(function (o) {
+        h += "<tr><td>" + coin(o.mint, o.symbol) + (o.rebuy ? " <small>re-buy</small>" : "") + "</td><td>" + usd(o.entry_mc) + "</td>" +
+          '<td class="' + cls(o.move_pct) + '">' + pct(o.move_pct, true) + "</td><td>" + dur(o.age_s) + "</td></tr>";
+      });
+      return h + "</tbody></table>";
+    }
+    if (!recent.length) return h + '<p class="muted lab-empty">No closed trades yet.</p>';
+    h += '<table class="lab-tbl"><thead><tr><th>Coin</th><th>PnL</th><th>Exit</th><th>When</th></tr></thead><tbody>';
+    recent.forEach(function (c) {
+      h += "<tr><td>" + coin(c.mint, c.symbol) + '</td><td class="' + cls(c.pnl) + '">' + sol(c.pnl, true) + "<small> " + pct(c.pnl_pct, true) + "</small></td><td>" +
+        esc(reason(c.reason)) + "</td><td>" + ago(c.exit_ts) + "</td></tr>";
+    });
+    return h + "</tbody></table>";
+  }
+
   // 🏁🛡 Arena #1 + rug: bot #11's entries + the Quality rug checks, run as a variant of the Quality trader (just above it)
   function arenaRugCard() {
     var a = data && data.arena_rug;
@@ -115,7 +144,7 @@
     var roleTxt = a.role === "challenger" ? "testing as challenger vs champion #" + esc(a.champion_pid)
       : a.role === "champion" ? "promoted to Quality champion" : a.role === "rejected" ? "rejected" : esc(a.role);
     var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁🛡 Arena #1 + rug</h2></div>' +
-      '<div class="lab-head-right"><span class="lab-champ">#' + esc(a.pid) + " · <b>" + roleTxt + "</b></span></div></header>";
+      '<div class="lab-head-right"><span class="lab-champ">#' + esc(a.pid) + " · <b>" + roleTxt + '</b></span><div class="lab-acts">' + syncBtn("arenarug") + "</div></div></header>";
     h += '<div class="lab-stats">' +
       '<div><span>Win rate</span><b>' + (st.win_rate == null ? "—" : st.win_rate.toFixed(0) + "%") + "</b></div>" +
       '<div><span>Profit factor</span><b class="' + pfCls(st.profit_factor) + '">' + pfStr(st.profit_factor) + "</b></div>" +
@@ -127,6 +156,7 @@
       "% · chg ≥ +" + esc(p.chg_m5_min) + "%) · TP +" + esc(p.tp_pct) + "% · SL −" + esc(p.sl_pct) + "% · hold " + esc(p.max_hold_m) +
       "m. Rug checks: no rug/dropped coins, dev ≤ 15%, holders ≥ " + esc(p.holders_min) + ", top-10 ≤ " + esc(p.top10_max) + "% (when known).</p>";
     if (a.note) h += '<p class="lab-note muted">' + esc(a.note) + "</p>";
+    h += miniTrades("arenarug", a.open, a.recent);
     return h + "</section>";
   }
 
@@ -139,7 +169,7 @@
     var p = r.params || {};
     var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁 Arena bot #' + PINNED_SLOT + "</h2></div>" +
       '<div class="lab-head-right"><span class="lab-champ">rank <b>' + esc(r.rank) + "</b>" + (r.gen > 1 ? " · gen " + esc(r.gen) + " (replaced)" : "") + "</span>" +
-      '<div class="lab-acts"><button type="button" class="lab-apply" data-arenaapply="1" data-arenaslot="' + PINNED_SLOT + '">Copy to Agent</button></div></div></header>';
+      '<div class="lab-acts"><button type="button" class="lab-apply" data-arenaapply="1" data-arenaslot="' + PINNED_SLOT + '">Copy to Agent</button>' + syncBtn("arena11") + "</div></div></header>";
     h += '<div class="lab-stats">' +
       '<div><span>Win rate</span><b>' + (r.win_rate == null ? "—" : r.win_rate.toFixed(0) + "%") + "</b></div>" +
       '<div><span>Profit factor</span><b class="' + pfCls(r.profit_factor) + '">' + pfStr(r.profit_factor) + "</b></div>" +
@@ -149,8 +179,10 @@
     h += '<p class="lab-note muted">' + esc(r.rebuys || 0) + " of its trades are re-buys after a take profit. Entries: age " + esc(p.age_min_m) + "-" + esc(p.age_max_m) +
       "m · MC $" + esc(p.mc_min) + "-" + esc(p.mc_max) + " · liq ≥ $" + esc(p.liq_min) + " · vol ≥ $" + esc(p.vol_m5_min) + " · ≥ " + esc(p.min_tx_m5) +
       " tx · buys ≥ " + Math.round((p.buy_ratio_min || 0) * 100) + "% · chg ≥ +" + esc(p.chg_m5_min) + "% · TP +" + esc(p.tp_pct) + "% · SL −" + esc(p.sl_pct) +
-      "% · hold " + esc(p.max_hold_m) + "m. Basic rug check only (rug/dropped coins, dev ≤ 15%).</p></section>";
-    return h;
+      "% · hold " + esc(p.max_hold_m) + "m. Basic rug check only (rug/dropped coins, dev ≤ 15%).</p>";
+    var pin = arena.pinned || {};
+    h += miniTrades("arena11", pin.open, pin.recent);
+    return h + "</section>";
   }
 
   function arenaCard() {

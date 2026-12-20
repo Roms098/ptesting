@@ -252,6 +252,19 @@ class LabLive:
         return {"paper_only": True, "enabled": True, "now": now, "status": self.status, "traders": out,
                 "arena_rug": self._arena_rug_view(psets), "db": os.path.basename(self.path)}
 
+    def sync_source(self, trader: str):
+        """Auto-sync sources beyond the 6 lab traders -> (key, lab_trader_kind, params) or None.
+        'arena11' = the bot currently in the pinned arena slot (scalper settings); 'arenarug' = the Quality variant seeded from
+        arena bot #11 + rug checks while it is a live champion/challenger."""
+        if trader == "arena11":
+            b = self.arena.bots.get(labarena.PINNED_SLOT) if self.arena else None
+            return (b.id, "scalper", dict(b.params)) if b else None
+        if trader == "arenarug" and self.store:
+            rows = self.store.q("SELECT pid, params FROM param_sets WHERE trader='quality' AND changes LIKE '%\"seed\"%' "
+                                "AND role IN ('champion','challenger') AND status IN ('active','retiring') ORDER BY pid DESC LIMIT 1")
+            return (rows[0]["pid"], "quality", json.loads(rows[0]["params"])) if rows else None
+        return None
+
     def _arena_rug_view(self, psets) -> dict | None:
         """The Quality-trader variant seeded from arena bot #11 + rug checks (see labsim.Engine._seed_arena_challenger)."""
         seeded = [p for p in psets if p["trader"] == "quality" and '"seed"' in (p.get("changes") or "")]
@@ -260,6 +273,17 @@ class LabLive:
         p = max(seeded, key=lambda x: x["pid"])
         champ = next((x for x in psets if x["trader"] == "quality" and x["role"] == "champion"), None)
         tr = self.store.q("SELECT pnl, hold_s, exit_ts, reason FROM trades WHERE pid=?", p["pid"])
+        now = time.time()
+        opens = []
+        for r in self.store.q("SELECT * FROM positions WHERE pid=?", p["pid"]):
+            tok = self.feed.tokens.get(r["mint"]) or {}
+            px = tok.get("price_usd") if not tok.get("suspect") else None
+            mv = (px / r["entry_mark"] - 1) * 100 if px and r["entry_mark"] else None
+            opens.append({"mint": r["mint"], "symbol": r["symbol"], "entry_mc": r["entry_mc"],
+                          "move_pct": round(mv, 1) if mv is not None else None, "age_s": int(now - r["entry_ts"])})
+        recent = self.store.q("SELECT mint, symbol, exit_ts, pnl, pnl_pct, hold_s, reason FROM trades WHERE pid=? "
+                              "ORDER BY exit_ts DESC, id DESC LIMIT 8", p["pid"])
         return {"pid": p["pid"], "role": p["role"], "status": p["status"], "note": p.get("note"),
+                "open": sorted(opens, key=lambda o: -o["age_s"]), "recent": recent,
                 "champion_pid": champ and champ["pid"], "balance": round(p["balance"], 4),
                 "params": json.loads(p["params"]), "stats": labsim.stats(tr), "created_ts": p["created_ts"]}

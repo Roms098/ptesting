@@ -83,6 +83,9 @@ realmod.FEED = feed
 from . import lablive  # noqa: E402
 
 
+SYNC_EXTRA = {"arena11": "Lab arena bot", "arenarug": "Lab Arena #1 + rug variant"}   # auto-sync sources beyond the 6 traders
+
+
 def _sync_lab_autosync(lab=None) -> int:
     """Apply newly promoted Lab champions to PAPER Agent for users who opted into auto-sync."""
     lab = lab or lab_live
@@ -92,6 +95,17 @@ def _sync_lab_autosync(lab=None) -> int:
     synced = 0
     for row in store.list_lab_autosync():
         trader = row.get("trader")
+        if trader in SYNC_EXTRA:
+            src = lab.sync_source(trader)
+            if src is None or src[0] == row.get("last_pid"):
+                continue
+            key, kind, params = src
+            uid = row["user_id"]
+            engine.save_cfg(uid, labpresets.map_lab_trader(kind, params))
+            store.update_lab_autosync_pid(uid, key)
+            engine.log(uid, "preset", f"Auto-synced {SYNC_EXTRA[trader]} #{key} to Paper Agent")
+            synced += 1
+            continue
         if trader not in labsim.SPECS:
             continue
         try:
@@ -268,6 +282,9 @@ async def lab_autosync_set(body: LabAutosyncReq, cu=Depends(current_user)):
         store.set_lab_autosync(cu["id"], None, None)
         return {"ok": True, "paper_only": True, "trader": None, "label": None, "last_pid": None}
     from . import labsim
+    if trader in SYNC_EXTRA:      # applies on the next lab tick (last_pid None), then follows changes
+        res = store.set_lab_autosync(cu["id"], trader, None)
+        return {"ok": True, "paper_only": True, "trader": trader, "label": SYNC_EXTRA[trader], "last_pid": None}
     if trader not in labsim.SPECS:
         raise HTTPException(400, f"Unknown lab trader: {trader}")
     last_pid = None

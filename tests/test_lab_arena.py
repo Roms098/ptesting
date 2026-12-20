@@ -226,3 +226,23 @@ def test_best_params_for_a_named_slot_and_bot11_survives_the_16_bot_trim():
     slot, params = a.best_params(11)
     assert slot == 11 and params == a.bots[11].params
     assert a.best_params(99) is None and a.best_params()[0] in a.bots
+
+
+def test_pinned_bot_detail_and_autosync_sources():
+    from app import lablive
+    st = mk()
+    a = labarena.Arena(st)
+    d = a.bot_detail(11)
+    assert d and d["slot"] == 11 and d["open"] == [] and d["recent"] == []
+    assert a.view()["pinned"]["slot"] == 11
+    lab = type("L", (), {})()
+    lab.arena, lab.store = a, st
+    eng = labsim.Engine(st, seed_arena_challenger=True)
+    k, kind, params = lablive.LabLive.sync_source(lab, "arena11")
+    assert kind == "scalper" and k == a.bots[11].id and params == a.bots[11].params
+    k2, kind2, p2 = lablive.LabLive.sync_source(lab, "arenarug")
+    assert kind2 == "quality" and p2["holders_min"] == 50 and p2["exit_style"] == "scalper"
+    from app.labpresets import map_lab_trader
+    cfg = map_lab_trader(kind2, p2)
+    assert cfg["min_txns_m5"] == 80 and cfg["sl"] == 14 and cfg["tp1"] == 30 and cfg["max_hold_min"] == 15
+    assert lablive.LabLive.sync_source(lab, "nope") is None
