@@ -230,7 +230,9 @@ COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "fr
           # copy_max_age_s); copy_sell = paper-sell when a tracked wallet sells the coin after our entry.
           "copy_mode": False, "copy_sell": False, "copy_min_wallets": 1, "copy_max_age_s": 180,
           # 🪞 Mirror arena bot #11: buy/sell the same coins as the Lab arena's pinned bot (paper; replaces the Agent's own entries)
-          "mirror_arena": False}
+          "mirror_arena": False,
+          # 🕶 Shadow live: quote the same trade as a real Jupiter swap and log the gap (sends nothing, needs no wallet)
+          "shadow_live": False}
 INT_KEYS = {"copy_min_wallets", "copy_max_age_s", "of_bars", "of_min_trades", "of_min_buy_imb", "of_exit_sell_imb", "of_exit_flip_bars", "pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
 NUM_KEYS = {"copy_min_wallets": (1, 20), "copy_max_age_s": (15, 86400), "of_bars": (1, 10), "of_min_trades": (1, 1000), "of_min_delta_pct": (0, 100), "of_min_buy_imb": (0, 50), "of_exit_sell_imb": (1, 50), "of_exit_delta_pct": (0, 100), "of_exit_flip_bars": (1, 5), "of_poc_break_pct": (0, 50),
             "alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
@@ -510,7 +512,7 @@ def sanitize(cfg: dict) -> dict:
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
                    "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
                    "of_gate", "of_exit", "of_absorb",
-                   "copy_mode", "copy_sell", "mirror_arena"):
+                   "copy_mode", "copy_sell", "mirror_arena", "shadow_live"):
             out[k] = bool(v)
         elif k == "of_tf":
             out[k] = str(v) if str(v) in ("1", "5") else "1"
@@ -2205,8 +2207,7 @@ class AgentEngine:
         self.store.agent_seen(uid, mint)
         self.log(uid, "enter", f"Mirrored bot #{labarena.PINNED_SLOT}: bought {sym} with {r['sol']:.4f} SOL")
 
-    async def grok_buy(self, uid: int, mint: str, why: str = "Grok Core", reason: str = "grok", src: str = "grok",
-                       verb: str = "Grok bought") -> dict:
+    async def grok_buy(self, uid: int, mint: str, why: str = "Grok Core") -> dict:
         """Paper buy asked for through Grok Core (owner chat command). Same sizing, slippage and exit snapshot as an
         agent entry, so the normal SL/TP/trail manage it. Raises TradeError when it can't buy. PAPER only."""
         cfg, _ = self.cfg(uid)
@@ -2222,7 +2223,7 @@ class AgentEngine:
         tok = dict(tok)
         tok.setdefault("mint", mint)
         r = self.store.buy(uid, tok, float(cfg["size"]), float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd,
-                           source="agent", reason=reason)
+                           source="agent", reason="grok")
         entry_usd = r["fill_price_usd"]
         now = time.time()
         with self.store.lock:
@@ -2233,17 +2234,11 @@ class AgentEngine:
             self.store.db.execute("UPDATE agent_pos SET snap=? WHERE user_id=? AND mint=?",
                                   (json.dumps(self.snap_for(cfg)), uid, mint))
             self.store.db.execute("INSERT OR REPLACE INTO agent_src(user_id, mint, src, opened_at, alert_src, alert_mc, alert_ts) "
-                                  "VALUES(?,?,?,?,NULL,NULL,NULL)", (uid, mint, src, now))
+                                  "VALUES(?,?,?,?,NULL,NULL,NULL)", (uid, mint, "grok", now))
             self.store.db.commit()
         self.store.agent_seen(uid, mint)
-        self.log(uid, "enter", f"{verb} {r.get('symbol') or '?'} with {r['sol']:.4f} SOL ({why})")
+        self.log(uid, "enter", f"Grok bought {r.get('symbol') or '?'} with {r['sol']:.4f} SOL ({why})")
         return r
-
-    async def lab_copy_buy(self, uid: int, mint: str, label: str = "Arena #1 + rug") -> dict:
-        """Paper buy that mirrors a BUY of the Lab's pinned Arena #1 + rug bot. Only the buy is copied: sizing, slippage and the
-        exit snapshot are this user's own Agent settings, so the Agent decides when to sell. PAPER only."""
-        return await self.grok_buy(uid, mint, why=f"copied from Lab {label}; your Agent manages the exit",
-                                   reason="labcopy", src="labcopy", verb="Copy buy:")
 
     async def _scale_in(self, uid: int, cfg: dict, positions: list, now: float) -> None:
         """Add on strength (paper): a held coin that keeps making new highs, with healthy buys and volume, gets one more

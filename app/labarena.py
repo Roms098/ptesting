@@ -29,7 +29,6 @@ ARENA_SIZE = 16
 ARENA_START_SOL = labsim.START_SOL          # 1.0 SOL per bot, also for replacements
 ARENA_REBUY_COOLDOWN_S = 60
 PINNED_SLOT = 11                            # the long-running top bot the Lab shows in its own card above Quality
-EXTRA_PINS = 3                              # plus the next 3 best bots (arena ranks 2-4) get their own Lab cards; their SEATS are kept
 ELIM_MIN_TRADES = 10
 ELIM_MAX_WR = labsim.BAD_STREAK_WR          # 40%
 ELIM_BOTTOM_N = 5
@@ -52,7 +51,6 @@ CREATE TABLE IF NOT EXISTS arena_log(id INTEGER PRIMARY KEY AUTOINCREMENT, ts RE
 CREATE INDEX IF NOT EXISTS ix_arena_trades_bot ON arena_trades(bot);
 CREATE TABLE IF NOT EXISTS arena_rounds(round INTEGER PRIMARY KEY, start_id INTEGER, end_id INTEGER, started_ts REAL,
   ended_ts REAL, trades INTEGER, winner TEXT);
-CREATE TABLE IF NOT EXISTS arena_pins(rank INTEGER PRIMARY KEY, slot INTEGER);
 """
 
 SHORT = {"age_min_m": "age≥", "age_max_m": "age≤", "mc_min": "mc≥", "mc_max": "mc≤", "liq_min": "liq≥",
@@ -124,30 +122,12 @@ class Arena:
         self.rng = rng or random.Random()
         self.events: list[dict] = []        # trades of the pinned bot, for the Agent's mirror mode (in memory, newest last)
         self.event_seq = 0
-        self.buy_hook = None                # optional fn(slot, event) called on a BUY of any pinned seat (Lab "Copy buys")
         self.db.executescript(SCHEMA)
         self.db.commit()
         self.bots: dict[int, Bot] = {}
         self._load()
-        self.pins: list[int] = self._load_pins()
         if not self._q("SELECT round FROM arena_rounds LIMIT 1"):
             self.store.x("INSERT INTO arena_rounds(round,start_id,started_ts) VALUES(1,?,?)", self._max_trade_id(), time.time())
-
-    def _load_pins(self) -> list[int]:
-        """Seats of the 3 best bots after the pinned one (arena ranks 2-4 at the moment this was first set up). The seats are kept,
-        so the Lab cards keep following the same seats even when the arena later ranks or replaces bots."""
-        rows = self._q("SELECT slot FROM arena_pins ORDER BY rank")
-        pins = [r["slot"] for r in rows if r["slot"] in self.bots]
-        if len(pins) < EXTRA_PINS and len(self.bots) > EXTRA_PINS:
-            for b, _s in self.ranking():
-                if len(pins) >= EXTRA_PINS:
-                    break
-                if b.slot != PINNED_SLOT and b.slot not in pins:
-                    pins.append(b.slot)
-            self.store.x("DELETE FROM arena_pins")
-            for i, s in enumerate(pins, start=2):
-                self.store.x("INSERT INTO arena_pins(rank, slot) VALUES(?,?)", i, s)
-        return pins
 
     # ------------------------------------------------------------ persistence
     def _q(self, sql, *a):
@@ -226,21 +206,14 @@ class Arena:
                 self._sell(b, pos, c["price"] if c else pos["last_price"], c["mc"] if c else pos["last_mc"], now, acts[0][1])
 
     def _emit(self, b: Bot, kind: str, pos, now: float, **kw) -> None:
-        if b.slot != PINNED_SLOT and b.slot not in self.pins:
+        if b.slot != PINNED_SLOT:
             return
         self.event_seq += 1
-        ev = {"seq": self.event_seq, "kind": kind, "mint": pos["mint"], "symbol": pos["symbol"], "ts": now, "slot": b.slot, **kw}
-        self.events.append(ev)
-        del self.events[:-400]
-        if kind == "buy" and self.buy_hook is not None:
-            try:
-                self.buy_hook(b.slot, ev)
-            except Exception:  # noqa: BLE001  (a copy-buy problem must never break the arena)
-                pass
+        self.events.append({"seq": self.event_seq, "kind": kind, "mint": pos["mint"], "symbol": pos["symbol"], "ts": now, **kw})
+        del self.events[:-200]
 
-    def events_since(self, seq: int, slot: int | None = PINNED_SLOT) -> list[dict]:
-        """Trades of the pinned bot (default, used by the Agent's Mirror mode) or of another pinned seat (slot=N, None = all)."""
-        return [e for e in self.events if e["seq"] > seq and (slot is None or e.get("slot", PINNED_SLOT) == slot)]
+    def events_since(self, seq: int) -> list[dict]:
+        return [e for e in self.events if e["seq"] > seq]
 
     def _sell(self, b: Bot, pos, px, mc, now, reason):
         if not px or not math.isfinite(px) or px <= 0:
@@ -478,7 +451,6 @@ class Arena:
                 "eliminated_total": elim, "rebuys": rebuys, "leaderboard": rows,
                 "best": rows[0] if rows else None, "defaults": base, "log": log,
                 "pinned": self.bot_detail(PINNED_SLOT),
-                "pins": [d for d in (self.bot_detail(s) for s in self.pins) if d],
                 **self.rounds_view(),
                 "rules": {"rebuy_cooldown_s": ARENA_REBUY_COOLDOWN_S, "elim_min_trades": ELIM_MIN_TRADES,
                           "elim_max_wr": ELIM_MAX_WR, "elim_bottom_n": ELIM_BOTTOM_N}}

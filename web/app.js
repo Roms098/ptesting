@@ -1014,20 +1014,6 @@
     var names = { sl: "Stop loss", trail: "Trailing stop", timeout: "Max hold", tpusd: "Take profit $" };
     return names[r] || r;
   }
-  // Scroll fix (phone): the Portfolio lists can't be scrolled to the end because the last rows sit under the bottom nav,
-  // and a list with its own max-height/overflow traps touch scrolling. Let the lists grow with the page and keep
-  // clear space under the last row so everything can be scrolled into view.
-  (function () {
-    if (document.getElementById("scrollFixCss")) return;
-    var st = document.createElement("style");
-    st.id = "scrollFixCss";
-    st.textContent =
-      "#pfHistory,#pfPositions,#pfStats,#pfEquity{max-height:none!important;overflow:visible!important}" +
-      "#pfHistory::after,#pfPositions::after,#labRoot::after{content:'';display:block;height:calc(150px + env(safe-area-inset-bottom,0px))}" +
-      "#pfHistory[hidden],#pfPositions[hidden]{display:none!important}";
-    document.head.appendChild(st);
-  })();
-
   function renderPortfolio(d) {
     state.portfolio = d || state.portfolio;
     var box = $("pfStats");

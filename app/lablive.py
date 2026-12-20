@@ -53,9 +53,7 @@ def seed_if_missing(path: str, seed: str = SEED) -> bool:
 
 class LabLive:
     def __init__(self, feed, smart=None, alerts=None, path: str | None = None, heat_since: dict | None = None,
-                 on_step=None, on_pinned_buy=None, on_arena_buy=None):
-        self.on_pinned_buy = on_pinned_buy
-        self.on_arena_buy = on_arena_buy
+                 on_step=None):
         self.feed, self.smart, self.alerts = feed, smart, alerts
         self.heat_since = heat_since
         self.on_step = on_step
@@ -77,19 +75,8 @@ class LabLive:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.store = labsim.Store(self.conn)
         self.engine = labsim.Engine(self.store, lookup=self.lookup, seed_arena_challenger=True)
-        self.engine.buy_hook = self.on_pinned_buy
-        self.engine.rug_assess = self._rug_assess
         self.arena = labarena.Arena(self.store, lookup=self.lookup)
-        self.arena.buy_hook = self.on_arena_buy           # Lab "Copy buys" for the pinned arena seats
         self.status["seeded_from_snapshot"] = self.seeded
-
-    def _rug_assess(self, mint):
-        """The desk's rug-risk badge for a coin ({"level","score","reasons"}), or None when the coin is not in the feed."""
-        tok = self.feed.tokens.get(mint)
-        if not tok:
-            return None
-        from . import rugrisk
-        return rugrisk.assess_tok(tok)
 
     # ------------------------------------------------------------ candidate feed (same sources as lab/feed.py)
     def _pulse_lists(self) -> dict[str, list[str]]:
@@ -234,7 +221,7 @@ class LabLive:
         for t in labsim.ORDER:
             champ = next((p for p in psets if p["trader"] == t and p["role"] == "champion"), None)
             chal = next((p for p in psets if p["trader"] == t and p["role"] == "challenger"), None)
-            tt = q("SELECT pid, pnl, hold_s, exit_ts, reason FROM trades WHERE trader=? AND role!='pinned'", t)
+            tt = q("SELECT pid, pnl, hold_s, exit_ts, reason FROM trades WHERE trader=?", t)
             ct = [x for x in tt if champ and x["pid"] == champ["pid"]]
             reasons: dict[str, int] = {}
             for x in ct:
@@ -252,7 +239,7 @@ class LabLive:
                                   "entry_mc": r["entry_mc"], "move_pct": round(move, 1) if move is not None else None,
                                   "age_s": int(now - r["entry_ts"]), "suspect": bool(tok.get("suspect"))})
             closed = q("SELECT pid, role, mint, symbol, entry_ts, exit_ts, entry_mc, exit_mc, pnl, pnl_pct, hold_s, reason "
-                       "FROM trades WHERE trader=? AND role!='pinned' ORDER BY exit_ts DESC, id DESC LIMIT ?", t, recent)
+                       "FROM trades WHERE trader=? ORDER BY exit_ts DESC, id DESC LIMIT ?", t, recent)
             out.append({
                 "trader": t, "label": LABELS.get(t, t),
                 "champion_pid": champ and champ["pid"], "challenger_pid": chal and chal["pid"],
@@ -263,7 +250,7 @@ class LabLive:
                 "open": sorted(opens, key=lambda o: o["entry_ts"]), "recent": closed,
             })
         return {"paper_only": True, "enabled": True, "now": now, "status": self.status, "traders": out,
-                "arena_rug": self._arena_rug_view(psets), "arena_rugs": self._arena_rug_views(psets), "db": os.path.basename(self.path)}
+                "arena_rug": self._arena_rug_view(psets), "db": os.path.basename(self.path)}
 
     def sync_source(self, trader: str):
         """Auto-sync sources beyond the 6 lab traders -> (key, lab_trader_kind, params) or None.
@@ -274,56 +261,29 @@ class LabLive:
             return (b.id, "scalper", dict(b.params)) if b else None
         if trader == "arenarug" and self.store:
             rows = self.store.q("SELECT pid, params FROM param_sets WHERE trader='quality' AND changes LIKE '%\"seed\"%' "
-                                "AND role IN ('champion','challenger','pinned') AND status IN ('active','retiring') ORDER BY pid ASC LIMIT 1")
+                                "AND role IN ('champion','challenger') AND status IN ('active','retiring') ORDER BY pid DESC LIMIT 1")
             return (rows[0]["pid"], "quality", json.loads(rows[0]["params"])) if rows else None
         return None
 
-    def _arena_rug_views(self, psets) -> list[dict]:
-        """Every pinned Arena + rug variant (rank 1 = bot #11, then ranks 2-4), best rank first."""
-        pins = [p for p in psets if p["trader"] == "quality" and p["role"] == "pinned"]
-        eng = getattr(self, "engine", None)
-        key = lambda p: (eng.pinned_info(p["pid"])["rank"] if eng else 1, p["pid"])  # noqa: E731
-        out = [self._arena_rug_view(psets, p) for p in sorted(pins, key=key)]
-        if not out:                                  # older database: the seeded variant is still a challenger/champion
-            one = self._arena_rug_view(psets)
-            out = [one] if one else []
-        return out
-
-    def _arena_rug_view(self, psets, p=None) -> dict | None:
-        """One pinned Quality-trader variant seeded from an arena bot + rug checks (see labsim.Engine._seed_arena_challenger)."""
-        if p is None:
-            seeded = [x for x in psets if x["trader"] == "quality" and ('"seed"' in (x.get("changes") or "") or x["role"] == "pinned")]
-            if not seeded:
-                return None
-            p = max(seeded, key=lambda x: x["pid"])
+    def _arena_rug_view(self, psets) -> dict | None:
+        """The Quality-trader variant seeded from arena bot #11 + rug checks (see labsim.Engine._seed_arena_challenger)."""
+        seeded = [p for p in psets if p["trader"] == "quality" and '"seed"' in (p.get("changes") or "")]
+        if not seeded:
+            return None
+        p = max(seeded, key=lambda x: x["pid"])
         champ = next((x for x in psets if x["trader"] == "quality" and x["role"] == "champion"), None)
         tr = self.store.q("SELECT pnl, hold_s, exit_ts, reason FROM trades WHERE pid=?", p["pid"])
-        reasons: dict[str, int] = {}
-        for x in tr:
-            reasons[x["reason"]] = reasons.get(x["reason"], 0) + 1
-        recent = self.store.q("SELECT pid, role, mint, symbol, entry_ts, exit_ts, entry_mc, exit_mc, pnl, pnl_pct, hold_s, reason "
-                              "FROM trades WHERE pid=? ORDER BY exit_ts DESC, id DESC LIMIT 12", p["pid"])
         now = time.time()
-        feed_tokens = getattr(getattr(self, "feed", None), "tokens", None) or {}
         opens = []
-        for r in self.store.q("SELECT * FROM positions WHERE pid=? ORDER BY entry_ts", p["pid"]):
-            tok = feed_tokens.get(r["mint"]) or {}
+        for r in self.store.q("SELECT * FROM positions WHERE pid=?", p["pid"]):
+            tok = self.feed.tokens.get(r["mint"]) or {}
             px = tok.get("price_usd") if not tok.get("suspect") else None
-            move = (px / r["entry_mark"] - 1) * 100 if px and r["entry_mark"] else None
-            opens.append({"pid": p["pid"], "role": p["role"], "mint": r["mint"], "symbol": r["symbol"], "entry_ts": r["entry_ts"],
-                          "entry_mc": r["entry_mc"], "move_pct": round(move, 1) if move is not None else None,
-                          "age_s": int(now - r["entry_ts"]), "suspect": bool(tok.get("suspect"))})
-        eng = getattr(self, "engine", None)
-        d = (getattr(eng, "diag", None) or {}).get(p["pid"]) or {}
-        diag = None
-        if d:
-            diag = dict(d.get("now") or {})
-            diag["rug_blocked_total"] = len(d.get("rug_blocked") or ())
-            diag["rug_reasons"] = dict(d.get("rug_reasons") or {})
-        eng2 = getattr(self, "engine", None)
-        info = eng2.pinned_info(p["pid"]) if eng2 else {"rank": 1, "slot": 11}
+            mv = (px / r["entry_mark"] - 1) * 100 if px and r["entry_mark"] else None
+            opens.append({"mint": r["mint"], "symbol": r["symbol"], "entry_mc": r["entry_mc"],
+                          "move_pct": round(mv, 1) if mv is not None else None, "age_s": int(now - r["entry_ts"])})
+        recent = self.store.q("SELECT mint, symbol, exit_ts, pnl, pnl_pct, hold_s, reason FROM trades WHERE pid=? "
+                              "ORDER BY exit_ts DESC, id DESC LIMIT 8", p["pid"])
         return {"pid": p["pid"], "role": p["role"], "status": p["status"], "note": p.get("note"),
-                "rank": info["rank"], "slot": info["slot"],
+                "open": sorted(opens, key=lambda o: -o["age_s"]), "recent": recent,
                 "champion_pid": champ and champ["pid"], "balance": round(p["balance"], 4),
-                "params": json.loads(p["params"]), "stats": labsim.stats(tr), "created_ts": p["created_ts"],
-                "exit_reasons": reasons, "recent": recent, "open": opens, "diag": diag}
+                "params": json.loads(p["params"]), "stats": labsim.stats(tr), "created_ts": p["created_ts"]}

@@ -443,6 +443,31 @@
       (note ? '<p class="ag-muted" style="margin:8px 0 0;color:#f5a623">⚠️ ' + esc(note) + "</p>" : "") +
       '<small class="ag-muted">Saves as you change it. Wallet checks run about every 18s, so copies follow with a short delay.</small></div>';
   }
+  // 🕶 Shadow live: what the same trades would really have given (Jupiter quotes). Sends nothing, needs no wallet
+  var shadowD = null, shadowAt = 0;
+  function loadShadow() {
+    if (Date.now() - shadowAt < 20000) return;
+    shadowAt = Date.now();
+    api("/api/shadow").then(function (d) { shadowD = d; if (tab === "strategy") render(false); }).catch(function () {});
+  }
+  function shadowCard(c) {
+    loadShadow();
+    var d = shadowD, body = "";
+    if (d && d.trades) {
+      var g = function (v) { return v == null ? "–" : (v > 0 ? "+" : "") + v + "%"; };
+      body = '<div class="ag-sum" style="grid-template-columns:1fr 1fr;margin-top:8px">' +
+        "<div><span>Quoted</span><b>" + d.quoted + " / " + d.trades + "</b></div>" +
+        "<div><span>Round-trip cost vs paper</span><b>" + (d.round_trip_drag_pct == null ? "–" : d.round_trip_drag_pct + "%") + "</b></div>" +
+        "<div><span>Buy fills vs paper</span><b>" + g(d.buy_gap_pct) + "</b></div>" +
+        "<div><span>Sell fills vs paper</span><b>" + g(d.sell_gap_pct) + "</b></div></div>" +
+        '<small class="ag-muted">Negative = the real swap would give less than paper. Fee per trade about ' + d.fee_per_trade_sol + " SOL. Needs about 50 quoted trades to mean anything.</small>";
+    } else if (d && d.enabled) {
+      body = '<p class="ag-muted" style="margin:8px 0 0">Waiting for the Agent to trade. Start it and the first quotes show here.</p>';
+    }
+    return '<div class="ag-card"><h3>🕶 Shadow live <small>real-swap quotes · sends nothing</small></h3>' +
+      pmToggle(c, "shadow_live", "Quote every paper trade as a real swap", "Asks Jupiter what the same buy or sell would really give and logs the gap. No wallet, no key, no money. First step before any real auto-trading") +
+      body + "</div>";
+  }
   function alertCard(c) {
     var chips = Object.keys(ALERT_SRC).map(function (k) {
       return '<button type="button" data-aalsrc="' + k + '" class="' + ((c.alert_sources || []).indexOf(k) >= 0 ? "on" : "") + '">' + ALERT_SRC[k] + "</button>";
@@ -501,7 +526,7 @@
       '<p class="ag-muted" style="margin:10px 0 0">' + esc(PRESET_INFO[c.preset] || "") + "</p>" +
       '<h3 style="margin-top:12px">Scan source</h3><div class="ag-chipsel">' + SCAN_SRC.map(function (k) {
         return '<button type="button" data-agsrc="' + k + '" class="' + ((c.sources || []).indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
-      }).join("") + '</div><small class="ag-muted">Tap to add or remove. Choosing a preset again resets these.</small></div>' + alertCard(c) + copyCard(c) +
+      }).join("") + '</div><small class="ag-muted">Tap to add or remove. Choosing a preset again resets these.</small></div>' + alertCard(c) + copyCard(c) + shadowCard(c) +
       positionCard(c) +
       '<div class="ag-card"><div class="ag-sum" style="grid-template-columns:1fr">' + rows + "</div></div>" +
       '<div class="ag-actions"><button type="button" data-ag="adv">Edit settings (stop loss, take profit, slippage...)</button></div>';

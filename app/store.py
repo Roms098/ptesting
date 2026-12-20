@@ -61,6 +61,7 @@ class Store:
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.lock = threading.RLock()
+        self.trade_hooks: list = []          # callables(uid, source, result) fired after every paper trade; must never raise
         with self.lock:
             self.db.executescript("""
             PRAGMA journal_mode=WAL;
@@ -79,8 +80,6 @@ class Store:
               id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, text TEXT, ts REAL);
             CREATE TABLE IF NOT EXISTS agent_seen(user_id INTEGER, mint TEXT, PRIMARY KEY(user_id, mint));
             CREATE TABLE IF NOT EXISTS lab_autosync(user_id INTEGER PRIMARY KEY, trader TEXT, last_pid INTEGER);
-            CREATE TABLE IF NOT EXISTS lab_copybuy2(user_id INTEGER, pid INTEGER, PRIMARY KEY(user_id, pid));
-            CREATE TABLE IF NOT EXISTS lab_arena_copybuy(user_id INTEGER, slot INTEGER, PRIMARY KEY(user_id, slot));
             """)
             cols = {r[1] for r in self.db.execute("PRAGMA table_info(trades)")}
             if "reason" not in cols:
@@ -179,8 +178,21 @@ class Store:
         proceeds = max(0.0, gross - gross * FEE_PCT / 100 - PRIORITY_FEE_SOL)
         return (proceeds / cost_sol - 1) * 100
 
+    def _fire(self, uid: int, source: str, res: dict) -> None:
+        for h in self.trade_hooks:
+            try:
+                h(uid, source, res)
+            except Exception:  # noqa: BLE001
+                pass
+
     def buy(self, uid: int, tok: dict, sol: float, slippage: float, sol_usd: float, source: str = "manual",
             reason: str | None = None) -> dict:
+        res = self._buy(uid, tok, sol, slippage, sol_usd, source, reason)
+        self._fire(uid, source, res)
+        return res
+
+    def _buy(self, uid: int, tok: dict, sol: float, slippage: float, sol_usd: float, source: str = "manual",
+             reason: str | None = None) -> dict:
         if sol <= 0:
             raise TradeError("Amount must be > 0")
         price_sol = tok.get("price_sol") or 0
@@ -218,6 +230,12 @@ class Store:
 
     def sell(self, uid: int, tok: dict, pct: float, slippage: float, sol_usd: float, source: str = "manual",
              force: bool = False, reason: str | None = None) -> dict:
+        res = self._sell(uid, tok, pct, slippage, sol_usd, source, force, reason)
+        self._fire(uid, source, res)
+        return res
+
+    def _sell(self, uid: int, tok: dict, pct: float, slippage: float, sol_usd: float, source: str = "manual",
+              force: bool = False, reason: str | None = None) -> dict:
         pct = max(0.0, min(100.0, pct))
         if pct <= 0:
             raise TradeError("Percent must be > 0")
@@ -357,40 +375,6 @@ class Store:
                 "SELECT user_id, trader, last_pid FROM lab_autosync WHERE trader IS NOT NULL"
             ).fetchall()
             return [dict(r) for r in rows]
-
-    def lab_copybuy_pids(self, uid: int) -> list[int]:
-        """Lab pinned bots (param-set pids) whose BUYS this user's Paper Agent copies. Several can be on at once."""
-        with self.lock:
-            return [r[0] for r in self.db.execute("SELECT pid FROM lab_copybuy2 WHERE user_id=? ORDER BY pid", (uid,)).fetchall()]
-
-    def set_lab_copybuy(self, uid: int, pid: int, on: bool) -> None:
-        with self.lock:
-            if on:
-                self.db.execute("INSERT OR IGNORE INTO lab_copybuy2(user_id, pid) VALUES(?,?)", (uid, pid))
-            else:
-                self.db.execute("DELETE FROM lab_copybuy2 WHERE user_id=? AND pid=?", (uid, pid))
-            self.db.commit()
-
-    def lab_copybuy_users(self, pid: int) -> list[int]:
-        with self.lock:
-            return [r[0] for r in self.db.execute("SELECT user_id FROM lab_copybuy2 WHERE pid=?", (pid,)).fetchall()]
-
-    def lab_arena_copybuy_slots(self, uid: int) -> list[int]:
-        """Arena seats (bot #) whose BUYS this user's Paper Agent copies. Several can be on at once."""
-        with self.lock:
-            return [r[0] for r in self.db.execute("SELECT slot FROM lab_arena_copybuy WHERE user_id=? ORDER BY slot", (uid,)).fetchall()]
-
-    def set_lab_arena_copybuy(self, uid: int, slot: int, on: bool) -> None:
-        with self.lock:
-            if on:
-                self.db.execute("INSERT OR IGNORE INTO lab_arena_copybuy(user_id, slot) VALUES(?,?)", (uid, slot))
-            else:
-                self.db.execute("DELETE FROM lab_arena_copybuy WHERE user_id=? AND slot=?", (uid, slot))
-            self.db.commit()
-
-    def lab_arena_copybuy_users(self, slot: int) -> list[int]:
-        with self.lock:
-            return [r[0] for r in self.db.execute("SELECT user_id FROM lab_arena_copybuy WHERE slot=?", (slot,)).fetchall()]
 
     def update_lab_autosync_pid(self, uid: int, last_pid: int) -> None:
         with self.lock:
