@@ -198,7 +198,7 @@
   function pinnedBotCard() { return botCard(PINNED_SLOT, arena && arena.pinned, syncBtn("arena11")); }
   // Hidden from the Lab tab on purpose (display only; the simulator still runs them)
   var HIDE_TRADERS = ["quality", "copy"];
-  var HIDE_RANKS = [14, 15];
+  var HIDE_RANKS = [10, 11, 12, 13, 14, 15, 16];   // scalper arena ranks 10-16 (table and pinned cards)
   function rankOf(slot) {
     var r = arena && (arena.leaderboard || []).filter(function (x) { return x.bot === slot; })[0];
     return r ? r.rank : null;
@@ -281,7 +281,8 @@
       }
     }
     if (!rows.length) return h + '<p class="muted lab-empty">Arena starting…</p></section>';
-    var list = showAll ? rows : rows.slice(0, 10);
+    var shown = rows.filter(function (r) { return HIDE_RANKS.indexOf(r.rank) < 0; });
+    var list = showAll ? shown : shown.slice(0, 10);
     h += '<div class="arena-scroll"><table class="lab-tbl arena-tbl"><thead><tr><th>#</th><th>Bot</th><th>Trades</th><th>Win</th><th>PnL</th><th>Balance</th></tr></thead><tbody>';
     list.forEach(function (r) {
       h += '<tr' + (r.rank === 1 ? ' class="arena-top"' : "") + "><td>" + r.rank + "</td><td><b>#" + esc(r.bot) + "</b>" +
