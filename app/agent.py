@@ -236,6 +236,10 @@ COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "fr
           # when liquidity falls pg_liq_drop_pct from its high since the buy, when liquidity vanishes, or when price dumps
           # pg_dump_pct inside PG_DUMP_S. It never blocks a buy. Paper only.
           "post_guard": True, "pg_liq_drop_pct": 25, "pg_dump_pct": 25,
+          # Ride winners, sell on an EARLY warning: once a copied position is up pg_profit_pct NET the guard gets tighter
+          # (liquidity down pg_liq_drop_profit_pct, price down pg_dump_profit_pct) and, with pg_warn, also acts on the
+          # rug early-warning signs (dev/top holder selling, sell wave, authority back, rug badge) so profit is locked first.
+          "pg_profit_pct": 10, "pg_liq_drop_profit_pct": 10, "pg_dump_profit_pct": 12, "pg_warn": True,
           # 🕶 Shadow live: quote the same trade as a real Jupiter swap and log the gap (sends nothing, needs no wallet)
           "shadow_live": False}
 INT_KEYS = {"mirror_slot", "copy_min_wallets", "copy_max_age_s", "of_bars", "of_min_trades", "of_min_buy_imb", "of_exit_sell_imb", "of_exit_flip_bars", "pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
@@ -250,7 +254,8 @@ NUM_KEYS = {"mirror_slot": (1, 16), "copy_min_wallets": (1, 20), "copy_max_age_s
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
             "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "scale_in_gain_pct": (5, 1000), "free_ride_pct": (1, 1000), "scale_in_max": (0, 5), "tp_again_step_pct": (10, 1000), "tp_again_sell_pct": (5, 90), "flat_min": (1, 240), "flat_band_pct": (0.5, 20), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400),
             "be_arm_pct": (0, 1000), "entry_confirm_s": (0, 600), "chase_m5_max": (0, 100000), "chase_low_x": (0, 100), "be_floor_pct": (-20, 20), "pause_resume_min": (0, 1440), "max_buy_ratio": (0, 100),
-            "pg_liq_drop_pct": (5, 99), "pg_dump_pct": (5, 99)}
+            "pg_liq_drop_pct": (5, 99), "pg_dump_pct": (5, 99),
+            "pg_profit_pct": (0, 1000), "pg_liq_drop_profit_pct": (3, 99), "pg_dump_profit_pct": (3, 99)}
 
 
 # Scan sources shown as chips. "momentum" = big buys (whale) + 5m volume breakouts, which overlapped almost completely.
@@ -518,7 +523,7 @@ def sanitize(cfg: dict) -> dict:
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
                    "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
                    "of_gate", "of_exit", "of_absorb",
-                   "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard"):
+                   "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard", "pg_warn"):
             out[k] = bool(v)
         elif k == "mirror_slots":
             seats = []
@@ -1637,9 +1642,11 @@ class AgentEngine:
         t = tok or {}
         self._pg[key] = {"liq_hi": t.get("liq_usd") or None, "px": [(now, t.get("price_usd"))], "unk": 0}
 
-    def _post_guard(self, key, tok: dict, cfg: dict, now: float) -> str | None:
-        """Plain-English reason to sell a copied position NOW because it looks like a rug in progress, else None.
-        Unknown data is never a reason by itself except liquidity that was known and then stays missing."""
+    def _post_guard(self, key, tok: dict, cfg: dict, now: float, net: float | None = None, a: dict | None = None) -> str | None:
+        """Plain-English reason to sell a copied position NOW because it looks like a rug in progress (or is about to be),
+        else None. Once the position is in profit (net >= pg_profit_pct) the limits tighten and the early-warning signs
+        count too, so a winner is ridden but its profit is locked before the rug. Unknown data is never a reason by itself
+        except liquidity that was known and then stays missing."""
         st = self._pg.get(key)
         if st is None:
             self._pg_seed(key, tok, now)
@@ -1653,15 +1660,26 @@ class AgentEngine:
         if px and not tok.get("suspect"):
             st["px"].append((now, px))
         st["px"] = [(t, v) for t, v in st["px"] if now - t <= PG_DUMP_S and v]
-        drop = float(cfg.get("pg_liq_drop_pct") or 25)
+        if net is not None and net >= float(cfg.get("pg_profit_pct") or 10):
+            st["won"] = True                       # once a winner, stay tight even if the net dips under the line
+        won = bool(st.get("won"))
+        pre = f"in profit ({net:+.0f}% net), " if won and net is not None else ("was in profit, " if won else "")
+        drop = float(cfg.get("pg_liq_drop_profit_pct") or 10) if won else float(cfg.get("pg_liq_drop_pct") or 25)
         if liq and st["liq_hi"] and liq <= st["liq_hi"] * (1 - drop / 100):
-            return f"liquidity fell {100 * (1 - liq / st['liq_hi']):.0f}% since the buy (${st['liq_hi']:,.0f} to ${liq:,.0f})"
+            return pre + f"liquidity fell {100 * (1 - liq / st['liq_hi']):.0f}% since the buy (${st['liq_hi']:,.0f} to ${liq:,.0f})"
         if st["unk"] >= PG_UNKNOWN_TICKS:
-            return "liquidity disappeared from every feed"
-        dump = float(cfg.get("pg_dump_pct") or 25)
+            return pre + "liquidity disappeared from every feed"
+        dump = float(cfg.get("pg_dump_profit_pct") or 12) if won else float(cfg.get("pg_dump_pct") or 25)
         hi = max((v for _, v in st["px"]), default=None)
         if px and hi and not tok.get("suspect") and px <= hi * (1 - dump / 100):
-            return f"price fell {100 * (1 - px / hi):.0f}% within {PG_DUMP_S:.0f}s"
+            return pre + f"price fell {100 * (1 - px / hi):.0f}% within {PG_DUMP_S:.0f}s"
+        if won and cfg.get("pg_warn", True) and a is not None:
+            try:
+                hit = rugrisk.early_exit(tok, a, now, rugrisk.assess_tok(tok, now))
+            except Exception:  # noqa: BLE001  (never let a warning check break the exit loop)
+                hit = None
+            if hit:
+                return pre + f"early rug warning: {hit[1]}"
         return None
 
     def _rug_post(self, uid: int, mint: str, sym: str, code: str, detail: str) -> None:
@@ -1825,7 +1843,8 @@ class AgentEngine:
                 self._fail.pop(key, None)
                 ecfg = self._exit_cfg(uid, m, a, cfg)     # exit rules this position was opened with
                 if cfg.get("post_guard", True) and self._src_of(uid, m) == "mirror":
-                    why = self._post_guard(key, tok, cfg, now)
+                    g_net = Store.estimate_net_pct(p["tokens"], p["cost_sol"], tok.get("price_sol"), tok.get("liq_usd"), sol_usd)
+                    why = self._post_guard(key, tok, cfg, now, g_net, a)
                     if why and await self._sell(uid, m, sym, 100, "rug_guard", f"RUG GUARD ({why})", reason="rug_guard", tok=tok, slip=95.0):
                         self._pg.pop(key, None)
                         self._rug_post(uid, m, sym, "post_guard", why)

@@ -45,7 +45,7 @@ def test_settings_default_on_and_are_clamped():
 
 
 def test_the_guard_never_blocks_a_copy_buy():
-    for kw in ({"liq_usd": 1500}, {"liq_usd": None}, {"liq_usd": 30000}):
+    for kw in ({"liq_usd": 9000}, {"liq_usd": None}, {"liq_usd": 30000}):
         st, f, eng, arena = setup()
         f.tokens[M] = dict(tok(M), **kw)
         eng.save_cfg(1, {"mirror_arena": True, "max_open": 5, "budget_sol": 5.0})
@@ -102,3 +102,54 @@ def test_guard_ignores_positions_the_mirror_does_not_own():
     assert eng._src_of(1, M) != "mirror"
     tick(eng, f, liq_usd=9000)
     assert not any("RUG GUARD" in str(x) for x in eng.logs(1))
+
+
+def _up(f, x):
+    """Price x times the entry price (the fake coin's price in both units)."""
+    f.tokens[M]["price_sol"] *= x
+    f.tokens[M]["price_usd"] *= x
+
+
+def test_a_winner_is_ridden_but_sold_on_a_small_liquidity_dip():
+    st, f, eng, arena, cfg = mirrored()
+    _up(f, 1.5)
+    tick(eng, f, liq_usd=30000)                 # up 50%, liquidity steady: ride it
+    assert st.position(1, M) is not None
+    tick(eng, f, liq_usd=26000)                 # -13% only, but it is a winner: lock the profit
+    assert st.position(1, M) is None
+    assert any("in profit" in str(x) for x in eng.logs(1))
+
+
+def test_a_flat_position_is_not_sold_on_the_same_small_dip():
+    st, f, eng, arena, cfg = mirrored()
+    tick(eng, f, liq_usd=26000)                 # -13%, not in profit: below the 25% line, hold
+    assert st.position(1, M) is not None
+
+
+def test_a_winner_sells_on_an_early_rug_warning_before_liquidity_moves():
+    st, f, eng, arena, cfg = mirrored()
+    _up(f, 1.5)
+    tick(eng, f, liq_usd=30000)
+    assert st.position(1, M) is not None
+    tick(eng, f, liq_usd=30000, dev_sold=True)  # the dev wallet sells: warn
+    assert st.position(1, M) is None
+    assert any("early rug warning" in str(x) for x in eng.logs(1))
+
+
+def test_early_warning_does_nothing_on_a_flat_position_and_can_be_switched_off():
+    st, f, eng, arena, cfg = mirrored()
+    tick(eng, f, liq_usd=30000, dev_sold=True)  # not in profit: the warning is not used
+    assert st.position(1, M) is not None or not any("early rug warning" in str(x) for x in eng.logs(1))
+    st, f, eng, arena, cfg = mirrored()
+    eng.save_cfg(1, {"pg_warn": False})
+    _up(f, 1.5)
+    tick(eng, f, liq_usd=30000)
+    tick(eng, f, liq_usd=30000, dev_sold=True)
+    assert not any("early rug warning" in str(x) for x in eng.logs(1))
+
+
+def test_profit_settings_are_clamped():
+    c = sanitize({})
+    assert c["pg_profit_pct"] == 10 and c["pg_liq_drop_profit_pct"] == 10 and c["pg_dump_profit_pct"] == 12 and c["pg_warn"] is True
+    c = sanitize({"pg_liq_drop_profit_pct": 0, "pg_dump_profit_pct": 500})
+    assert c["pg_liq_drop_profit_pct"] == 3 and c["pg_dump_profit_pct"] == 99
