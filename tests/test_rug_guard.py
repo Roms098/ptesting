@@ -106,3 +106,19 @@ def test_lab_engine_does_not_buy_a_banned_coin():
     e2.tick(now, {"aaa": cand("aaa")})
     assert not any("aaa" in v.positions for v in e2.v.values())
     assert "rug_guard" not in e2.rugs.view(now) and e2.rugs.view(now)["banned"] == 1
+
+
+def test_arena_logs_what_the_coin_looked_like_before_a_rug_size_loss():
+    a = labarena.Arena(mk()); b = a.bots[1]; b.params["rug_guard"] = False; now = time.time()
+    a.tick(now, {"aaa": cand("aaa")})
+    p = b.positions["aaa"]
+    p["state"]["rg"] = [[now, 30000, 15000, .7, 100], [now + 6, 12000, 4000, .3, 90]]
+    a._sell(b, p, 0.00001, 300, now + 8, "sl")                                   # -90%: rug-size
+    r = a.store.q("SELECT * FROM arena_rugs")
+    assert len(r) == 1 and r[0]["symbol"] == "AAA" and r[0]["pnl_pct"] < -60
+    import json
+    tr = json.loads(r[0]["trace"])
+    assert tr[-1]["liq"] == 4000 and tr[0]["mc"] == 30000
+    a.tick(now + 100, {"bbb": cand("bbb")})
+    b2 = a.bots[2]; q = {"mint": "bbb", "symbol": "BBB", "entry_ts": now, "entry_mark": 1, "state": {}, "id": 1, "tokens": 1, "cost": 0.1, "realized": 0, "entry_mc": 1}
+    assert a.store.q("SELECT COUNT(*) AS n FROM arena_rugs")[0]["n"] == 1         # a normal loss is not logged

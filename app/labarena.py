@@ -53,6 +53,8 @@ CREATE INDEX IF NOT EXISTS ix_arena_trades_bot ON arena_trades(bot);
 CREATE TABLE IF NOT EXISTS arena_rounds(round INTEGER PRIMARY KEY, start_id INTEGER, end_id INTEGER, started_ts REAL,
   ended_ts REAL, trades INTEGER, winner TEXT);
 CREATE TABLE IF NOT EXISTS arena_pins(rank INTEGER PRIMARY KEY, slot INTEGER);
+CREATE TABLE IF NOT EXISTS arena_rugs(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, bot INTEGER, mint TEXT, symbol TEXT, reason TEXT,
+  pnl_pct REAL, hold_s REAL, entry_mc REAL, exit_mc REAL, rebuy INTEGER, trace TEXT);   -- what the coin looked like just before each rug-size loss
 """
 
 SHORT = {"age_min_m": "age≥", "age_max_m": "age≤", "mc_min": "mc≥", "mc_max": "mc≤", "liq_min": "liq≥",
@@ -260,6 +262,12 @@ class Arena:
                      1 if pos["state"].get("rebuy") else 0)
         self.store.x("DELETE FROM arena_positions WHERE id=?", pos["id"])
         self.rugs.close(pos, reason, pnl / pos["cost"] * 100, now, f"arena #{b.slot}")
+        if pnl / pos["cost"] * 100 <= labsim.RUG_LOSS_PCT or reason.startswith("rug"):
+            tr = [{"t": round(x[0] - now), "mc": x[1], "liq": x[2], "br": x[3], "h": x[4]} for x in (pos["state"].get("rg") or [])[-8:]]
+            self.store.x("INSERT INTO arena_rugs(ts,bot,mint,symbol,reason,pnl_pct,hold_s,entry_mc,exit_mc,rebuy,trace) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                         now, b.id, pos["mint"], pos["symbol"], reason, pnl / pos["cost"] * 100, now - pos["entry_ts"], pos["entry_mc"], mc,
+                         1 if pos["state"].get("rebuy") else 0, json.dumps(tr))
+            self.store.x("DELETE FROM arena_rugs WHERE ts < ?", now - 14 * 86400)
         b.positions.pop(pos["mint"], None)
         self._set_balance(b, b.balance + proceeds)
         b.last_exit[pos["mint"]] = (now, reason, pnl)
