@@ -196,10 +196,19 @@
   }
 
   function pinnedBotCard() { return botCard(PINNED_SLOT, arena && arena.pinned, syncBtn("arena11")); }
+  // Hidden from the Lab tab on purpose (display only; the simulator still runs them)
+  var HIDE_TRADERS = ["quality", "copy"];
+  var HIDE_RANKS = [14, 15];
+  function rankOf(slot) {
+    var r = arena && (arena.leaderboard || []).filter(function (x) { return x.bot === slot; })[0];
+    return r ? r.rank : null;
+  }
+
   // ranks 2-5: the next 4 best bots the arena keeps in their seats, each with its own trades, win rate and Copy buys
   function pinCards() {
     if (!arena || arena.enabled === false) return "";
-    return (arena.pins || []).map(function (pn) { return botCard(pn.slot, pn, ""); }).join("");
+    return (arena.pins || []).filter(function (pn) { return HIDE_RANKS.indexOf(rankOf(pn.slot)) < 0; })
+      .map(function (pn) { return botCard(pn.slot, pn, ""); }).join("");
   }
 
   // 🛡 Rug guard: what the Lab does AFTER a buy when a coin starts to rug (exits at the first sign, then bans the coin for every bot)
@@ -308,7 +317,7 @@
     h += pinCards();
     h += rugGuardCard();
     h += arenaRugCard();
-    (data.traders || []).forEach(function (t) { h += traderCard(t); });
+    (data.traders || []).forEach(function (t) { if (HIDE_TRADERS.indexOf(t.trader) < 0) h += traderCard(t); });
     root.innerHTML = h;
   }
 
