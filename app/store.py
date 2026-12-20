@@ -79,6 +79,7 @@ class Store:
               id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, text TEXT, ts REAL);
             CREATE TABLE IF NOT EXISTS agent_seen(user_id INTEGER, mint TEXT, PRIMARY KEY(user_id, mint));
             CREATE TABLE IF NOT EXISTS lab_autosync(user_id INTEGER PRIMARY KEY, trader TEXT, last_pid INTEGER);
+            CREATE TABLE IF NOT EXISTS lab_copybuy2(user_id INTEGER, pid INTEGER, PRIMARY KEY(user_id, pid));
             """)
             cols = {r[1] for r in self.db.execute("PRAGMA table_info(trades)")}
             if "reason" not in cols:
@@ -355,6 +356,23 @@ class Store:
                 "SELECT user_id, trader, last_pid FROM lab_autosync WHERE trader IS NOT NULL"
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def lab_copybuy_pids(self, uid: int) -> list[int]:
+        """Lab pinned bots (param-set pids) whose BUYS this user's Paper Agent copies. Several can be on at once."""
+        with self.lock:
+            return [r[0] for r in self.db.execute("SELECT pid FROM lab_copybuy2 WHERE user_id=? ORDER BY pid", (uid,)).fetchall()]
+
+    def set_lab_copybuy(self, uid: int, pid: int, on: bool) -> None:
+        with self.lock:
+            if on:
+                self.db.execute("INSERT OR IGNORE INTO lab_copybuy2(user_id, pid) VALUES(?,?)", (uid, pid))
+            else:
+                self.db.execute("DELETE FROM lab_copybuy2 WHERE user_id=? AND pid=?", (uid, pid))
+            self.db.commit()
+
+    def lab_copybuy_users(self, pid: int) -> list[int]:
+        with self.lock:
+            return [r[0] for r in self.db.execute("SELECT user_id FROM lab_copybuy2 WHERE pid=?", (pid,)).fetchall()]
 
     def update_lab_autosync_pid(self, uid: int, last_pid: int) -> None:
         with self.lock:

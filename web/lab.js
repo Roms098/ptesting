@@ -142,26 +142,44 @@
   }
 
   // 🏁🛡 Arena #1 + rug: bot #11's entries + the Quality rug checks, run as a variant of the Quality trader (just above it)
-  function arenaRugCard() {
-    var a = data && data.arena_rug;
+  function arenaRugCard(a) {
     if (!a) return "";
-    var st = a.stats || {}, p = a.params || {};
-    var roleTxt = a.role === "challenger" ? "testing as challenger vs champion #" + esc(a.champion_pid)
+    var st = a.stats || {}, p = a.params || {}, rank = a.rank || 1, slot = a.slot || 11, pid = a.pid;
+    var cbOn = ((data && data.copybuy_pids) || []).indexOf(pid) >= 0;
+    var roleTxt = a.role === "pinned" ? "running on its own (always trading)" : a.role === "challenger" ? "testing as challenger vs champion #" + esc(a.champion_pid)
       : a.role === "champion" ? "promoted to Quality champion" : a.role === "rejected" ? "rejected" : esc(a.role);
-    var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁🛡 Arena #1 + rug</h2></div>' +
-      '<div class="lab-head-right"><span class="lab-champ">#' + esc(a.pid) + " · <b>" + roleTxt + '</b></span><div class="lab-acts">' + syncBtn("arenarug") + "</div></div></header>";
+    var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁🛡 Arena #' + esc(rank) + ' + rug</h2><small class="muted"> bot #' + esc(slot) + "</small></div>" +
+      '<div class="lab-head-right"><span class="lab-champ">#' + esc(a.pid) + " · <b>" + roleTxt + "</b></span>" +
+      '<div class="lab-acts"><button type="button" class="lab-apply" data-labapply="arena_rug:' + esc(pid) + '">Copy to Agent</button>' +
+      '<button type="button" class="lab-sync' + (cbOn ? " on" : "") + '" data-labcopybuy="' + esc(pid) + '" aria-pressed="' + (cbOn ? "true" : "false") +
+      '" title="When this bot buys a coin, your Paper Agent buys it too. Your Agent decides when to sell. You can turn this on for several bots.">' + (cbOn ? "Copy buys: ON" : "Copy buys") + "</button>" +
+      (rank === 1 ? syncBtn("arenarug") : "") + "</div></div></header>";
     h += '<div class="lab-stats">' +
       '<div><span>Win rate</span><b>' + (st.win_rate == null ? "—" : st.win_rate.toFixed(0) + "%") + "</b></div>" +
       '<div><span>Profit factor</span><b class="' + pfCls(st.profit_factor) + '">' + pfStr(st.profit_factor) + "</b></div>" +
       '<div><span>PnL</span><b class="' + cls(st.pnl_sol) + '">' + sol(st.pnl_sol, true) + "</b></div>" +
       '<div><span>Trades</span><b>' + (st.trades || 0) + "</b></div>" +
       '<div><span>Balance</span><b>' + sol(a.balance) + "</b></div></div>";
-    h += '<p class="lab-note muted">Arena top-1 bot #11 entries (age ' + esc(p.age_min_m) + "-" + esc(p.age_max_m) + "m · MC $" + esc(p.mc_min) + "-" + esc(p.mc_max) +
+    h += '<p class="lab-note muted">Arena rank ' + esc(rank) + " bot #" + esc(slot) + ' entries (age ' + esc(p.age_min_m) + "-" + esc(p.age_max_m) + "m · MC $" + esc(p.mc_min) + "-" + esc(p.mc_max) +
       " · liq ≥ $" + esc(p.liq_min) + " · vol ≥ $" + esc(p.vol_m5_min) + " · ≥ " + esc(p.min_tx_m5) + " tx · buys ≥ " + Math.round((p.buy_ratio_min || 0) * 100) +
       "% · chg ≥ +" + esc(p.chg_m5_min) + "%) · TP +" + esc(p.tp_pct) + "% · SL −" + esc(p.sl_pct) + "% · hold " + esc(p.max_hold_m) +
-      "m. Rug checks: no rug/dropped coins, dev ≤ 15%, holders ≥ " + esc(p.holders_min) + ", top-10 ≤ " + esc(p.top10_max) + "% (when known).</p>";
+      "m. Strict rug checks: holders ≥ " + esc(p.holders_min) + " and top-10 ≤ " + esc(p.top10_max) + "% must be known (unknown = skipped), dev ≤ 15%, no rug/dropped coins, desk rug badge must be below " + esc(p.rug_score_max || 50) + "/100, liquidity not down " + esc(p.liq_drop_max || 30) + "%+ in 10 min. Sells at once if the coin turns into a rug.</p>";
+    var d = a.diag;
+    if (d) {
+      var rr = d.rug_reasons || {}, bl = d.blocked || {};
+      h += '<p class="lab-note"><b>Will it trade?</b> Right now: ' + esc(d.feed || 0) + " coins scanned · <b>" + esc(d.pass || 0) + "</b> pass bot #" + esc(slot) + " + rug checks · " +
+        esc(d.rug_blocked || 0) + " matched bot #" + esc(slot) + " but were blocked by rug checks" +
+        (Object.keys(bl).length ? " (" + Object.keys(bl).map(function (k) { return esc(k) + " " + esc(bl[k]); }).join(", ") + ")" : "") +
+        ". Since the app started: <b>" + esc(d.rug_blocked_total || 0) + "</b> coins blocked" +
+        (Object.keys(rr).length ? " (" + Object.keys(rr).map(function (k) { return esc(k) + " " + esc(rr[k]); }).join(", ") + ")" : "") +
+        " · open now: " + (a.open || []).length + ".</p>";
+    }
+    var er = a.exit_reasons || {};
+    if (Object.keys(er).length) {
+      h += '<p class="lab-note muted">Exits: ' + Object.keys(er).map(function (k) { return esc(reason(k)) + " " + esc(er[k]); }).join(" · ") + "</p>";
+    }
     if (a.note) h += '<p class="lab-note muted">' + esc(a.note) + "</p>";
-    h += miniTrades("arenarug", a.open, a.recent);
+    h += miniTrades("arenarug" + pid, a.open, a.recent);
     return h + "</section>";
   }
 
@@ -258,7 +276,7 @@
     var root = document.getElementById("labRoot");
     if (!root) return;
     var h = '<div class="lab-top"><h1>🧪 Lab</h1><span class="lab-pill">paper only</span></div>' +
-      '<p class="muted lab-intro">Quality, Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
+      '<p class="muted lab-intro">Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
       "1 SOL each · 0.1 SOL per entry · 1% fee + 3% slippage. Tap Copy to Agent or enable Auto-sync on one trader for your paper agent.</p>";
     if (!data && err) { root.innerHTML = h + '<p class="muted">Lab unavailable: ' + esc(err) + "</p>"; return; }
     if (!data) { root.innerHTML = h + '<p class="muted">Loading…</p>'; return; }
@@ -268,8 +286,8 @@
       (s.error ? ' · <span class="down">error: ' + esc(s.error) + "</span>" : "") + "</p>";
     h += arenaCard();
     h += pinnedBotCard();
-    h += arenaRugCard();
-    (data.traders || []).forEach(function (t) { h += traderCard(t); });
+    ((data && data.arena_rugs) || (data && data.arena_rug ? [data.arena_rug] : [])).forEach(function (a) { h += arenaRugCard(a); });
+    (data.traders || []).forEach(function (t) { if (t.trader !== "quality") h += traderCard(t); });   // Quality card hidden: Arena #1 + rug replaces it
     root.innerHTML = h;
   }
 
@@ -313,12 +331,13 @@
     }
     var ab = e.target.closest && e.target.closest("[data-labapply]");
     if (ab) {
-      var tr = ab.dataset.labapply;
+      var tr = ab.dataset.labapply, applyPid = null;
+      if (tr.indexOf(":") > 0) { applyPid = parseInt(tr.split(":")[1], 10); tr = tr.split(":")[0]; }
       var api = DD().api;
       if (!api || !tr || ab.disabled) return;
       ab.disabled = true;
       ab.textContent = "Copying…";
-      api("/api/lab/apply", { method: "POST", body: JSON.stringify({ trader: tr }) })
+      api("/api/lab/apply", { method: "POST", body: JSON.stringify(applyPid ? { trader: tr, pid: applyPid } : { trader: tr }) })
         .then(function (r) {
           ab.textContent = "Copied ✓";
           ab.classList.add("ok");
@@ -346,6 +365,24 @@
           if (DD().toast) DD().toast(want ? "Mirror ON: the Agent copies bot #11's trades. Make sure the Agent is started." : "Mirror OFF");
         })
         .catch(function (ex) { mb.disabled = false; if (DD().toast) DD().toast("Mirror failed: " + (ex.message || "error")); });
+      return;
+    }
+    var cb = e.target.closest && e.target.closest("[data-labcopybuy]");
+    if (cb) {
+      var api3 = DD().api, cbPid = parseInt(cb.dataset.labcopybuy, 10);
+      if (!api3 || cb.disabled || !cbPid) return;
+      var cur = ((data && data.copybuy_pids) || []).indexOf(cbPid) >= 0, want = !cur;
+      cb.disabled = true;
+      api3("/api/lab/copybuy", { method: "POST", body: JSON.stringify({ on: want, pid: cbPid }) })
+        .then(function (r) {
+          if (data) data.copybuy_pids = r.pids || [];
+          render();
+          if (DD().toast) DD().toast(r.on ? "Copy buys ON: your Paper Agent buys what this bot buys and manages the sell itself (Agent must be running). Other bots can stay on too." : "Copy buys turned OFF for this bot");
+        })
+        .catch(function (ex) {
+          cb.disabled = false;
+          if (DD().toast) DD().toast("Copy buys failed: " + (ex.message || "error"));
+        });
       return;
     }
     var sb = e.target.closest && e.target.closest("[data-labsync]");
