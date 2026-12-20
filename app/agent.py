@@ -240,6 +240,9 @@ COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "fr
           # (liquidity down pg_liq_drop_profit_pct, price down pg_dump_profit_pct) and, with pg_warn, also acts on the
           # rug early-warning signs (dev/top holder selling, sell wave, authority back, rug badge) so profit is locked first.
           "pg_profit_pct": 10, "pg_liq_drop_profit_pct": 10, "pg_dump_profit_pct": 12, "pg_warn": True,
+          # Copy-buy gate: before paper-copying a bot buy, skip ONLY the worst coins (rug level, mint/freeze authority,
+          # RugCheck danger). Top-10 concentration and softer risk levels still copy, so trading stays frequent.
+          "mirror_gate": True,
           # 🕶 Shadow live: quote the same trade as a real Jupiter swap and log the gap (sends nothing, needs no wallet)
           "shadow_live": False}
 INT_KEYS = {"mirror_slot", "copy_min_wallets", "copy_max_age_s", "of_bars", "of_min_trades", "of_min_buy_imb", "of_exit_sell_imb", "of_exit_flip_bars", "pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
@@ -523,7 +526,7 @@ def sanitize(cfg: dict) -> dict:
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
                    "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
                    "of_gate", "of_exit", "of_absorb",
-                   "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard", "pg_warn"):
+                   "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard", "pg_warn", "mirror_gate"):
             out[k] = bool(v)
         elif k == "mirror_slots":
             seats = []
@@ -1660,9 +1663,10 @@ class AgentEngine:
         if px and not tok.get("suspect"):
             st["px"].append((now, px))
         st["px"] = [(t, v) for t, v in st["px"] if now - t <= PG_DUMP_S and v]
-        if net is not None and net >= float(cfg.get("pg_profit_pct") or 10):
-            st["won"] = True                       # once a winner, stay tight even if the net dips under the line
-        won = bool(st.get("won"))
+        # Tier is recomputed every tick: a winner that reverses under the profit line gets the normal limits again,
+        # so a small dip on a losing position no longer triggers the tight profit-tier exit.
+        won = net is not None and net >= float(cfg.get("pg_profit_pct") or 10)
+        st["won"] = won
         pre = f"in profit ({net:+.0f}% net), " if won and net is not None else ("was in profit, " if won else "")
         drop = float(cfg.get("pg_liq_drop_profit_pct") or 10) if won else float(cfg.get("pg_liq_drop_pct") or 25)
         if liq and st["liq_hi"] and liq <= st["liq_hi"] * (1 - drop / 100):
@@ -2288,6 +2292,23 @@ class AgentEngine:
             r = self.store.db.execute("SELECT src FROM agent_src WHERE user_id=? AND mint=?", (uid, mint)).fetchone()
         return r["src"] if r else None
 
+    async def _mirror_gate(self, mint: str, tok: dict) -> str | None:
+        """Copy-buy gate (mirror_gate). Returns a reason to skip the copy, or None to copy. Only the worst coins are
+        blocked: rug level, mint/freeze authority on, RugCheck danger. Missing data never blocks."""
+        try:
+            if rugrisk.assess_tok(tok).get("level") == "rug":
+                return "rug risk is high"
+            info = await self.rugs.inspect(mint, tok, max_age=RUG_RECHECK_S)
+            if info.get("mint_auth") is True:
+                return "mint authority on"
+            if info.get("freeze_auth") is True:
+                return "freeze authority on"
+            if info.get("rugcheck") == "danger":
+                return "RugCheck danger"
+        except Exception:  # noqa: BLE001  a failed check must not block trading
+            log.exception("mirror gate")
+        return None
+
     async def _mirror_buy(self, uid: int, cfg: dict, mint: str, sym: str, slot: int = labarena.PINNED_SLOT) -> None:
         if self.store.position(uid, mint):
             raise TradeError("already holding this coin")
@@ -2308,6 +2329,10 @@ class AgentEngine:
             raise TradeError("no fresh price for this coin")
         tok = dict(tok)
         tok.setdefault("mint", mint)
+        if cfg.get("mirror_gate", True):
+            why = await self._mirror_gate(mint, tok)
+            if why:
+                raise TradeError(f"copy gate: {why}")
         r = self.store.buy(uid, tok, size, float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd, source="agent", reason="mirror")
         entry_usd, now = r["fill_price_usd"], time.time()
         with self.store.lock:
