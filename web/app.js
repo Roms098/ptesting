@@ -618,10 +618,16 @@
       return !t.complete && Number(t.bonding) < 35;
     });
   }
+  // Pulse hides coins the rug filter calls RUG (risky ones stay, with their badge). Saved per browser; tap to show.
+  var hideRugs = true;
+  try { hideRugs = localStorage.getItem("ddp_hide_rugs") !== "0"; } catch (e) { /* storage off: default on */ }
+  function rugHidden(t) {
+    return !!(hideRugs && t && t.rug && t.rug.level === "rug");
+  }
   function rowsFor(list, haveLive, lists) {
     var raw = (lists && lists[list]) || [];
     if (haveLive) {
-      var rows = raw.filter(function (t) { return passFilter(t, list); });
+      var rows = raw.filter(function (t) { return passFilter(t, list) && !rugHidden(t); });
       if (list === "heaters" && heatSort === "new") {
         rows = rows.slice().sort(function (a, b) {
           var sa = (a.heat && a.heat.since) || 0, sb = (b.heat && b.heat.since) || 0;
@@ -632,6 +638,12 @@
     }
     return { raw: raw, rows: previewRows(list) };
   }
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest || !e.target.closest("[data-rugtoggle]")) return;
+    hideRugs = !hideRugs;
+    try { localStorage.setItem("ddp_hide_rugs", hideRugs ? "1" : "0"); } catch (er) { /* fine */ }
+    renderPulse();
+  });
   function applyPulseLayout() {
     var replace = PULSE_SMART_LAYOUT === "replace-new";
     var tabs = document.querySelector(".subtabs");
@@ -701,7 +713,9 @@
     var meta = shown.rows.length + (shown.rows.length === 1 ? " token" : " tokens");
     if (haveLive && shown.raw.length !== shown.rows.length) meta = shown.rows.length + " of " + shown.raw.length + " tokens";
     meta += " · " + (haveLive ? sourceLabel() : (state.offline ? "offline" : "loading"));
-    if ($("listMeta")) $("listMeta").textContent = meta;
+    var rugN = haveLive ? shown.raw.filter(function (t) { return t && t.rug && t.rug.level === "rug"; }).length : 0;
+    if ($("listMeta")) $("listMeta").innerHTML = esc(meta) + (rugN ? ' · <button type="button" class="rugtog" data-rugtoggle>' +
+      (hideRugs ? rugN + " rug" + (rugN === 1 ? "" : "s") + " hidden · show" : "hide " + rugN + " rug" + (rugN === 1 ? "" : "s")) + "</button>" : "");
     markFilters();
     renderBanner();
     renderCandidates();

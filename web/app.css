@@ -1431,3 +1431,5 @@ body.real-mode #pfStats { display: none; }
 .ag-ofsw .agb { min-width: 56px; min-height: 36px; border: 0; cursor: pointer; }
 .ag-ofc { font-size: 12px; color: var(--muted); padding: 0 0 10px 52px; margin-top: -4px; }
 .ag-ofc.sell b { color: var(--red); } .ag-ofc.hold b { color: var(--green); } .ag-ofc.nodata b { color: var(--faint); }
+/* Pulse: "3 rugs hidden · show" */
+.rugtog { border: 0; background: none; color: var(--teal); font: inherit; padding: 6px 2px; min-height: 32px; cursor: pointer; }
