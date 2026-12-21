@@ -119,7 +119,7 @@ def map_lab_trader(trader: str, p: dict) -> dict:
         # 📊 the Agent's Orderflow preset (rug filter, entry checks and its other safety filters stay on) with the lab
         # champion's coin filters and exits; the Agent then buys on the same BUY NOW call (of_gate) and sells on SELL NOW.
         tp = num("tp_pct") if num("tp_pct") is not None else 25.0
-        return {"preset": "orderflow", "of_gate": True, "of_exit": bool(p.get("of_exit", 1)),
+        out = {"preset": "orderflow", "of_gate": True, "of_exit": bool(p.get("of_exit", 1)),
                 "copy_mode": False, "copy_sell": False, "smart_only": False, "alert_mode": False, "mirror_arena": False,
                 "mc_min": num("mc_min") if num("mc_min") is not None else 8000.0,
                 "mc_max": num("mc_max") if num("mc_max") is not None else 500000.0,
@@ -132,6 +132,10 @@ def map_lab_trader(trader: str, p: dict) -> dict:
                 "tp1": tp, "tp2": tp, "tp1_sell": 100, "trail": 0,
                 "sl": num("sl_pct") if num("sl_pct") is not None else 12.0,
                 "max_hold_min": int(round(num("max_hold_m") or 15))}
+        if trader == "of1h":      # filters on the last hour: the Agent has a 1h move filter but no 1h volume one
+            out.update(min_vol_m5=0.0, min_txns_m5=0, chg_m5_min=-100.0,
+                       chg_h1_min=num("chg_h1_min") if num("chg_h1_min") is not None else -100.0)
+        return out
     out = {**PURE_LAB, "copy_mode": False, "copy_sell": False, "smart_only": False,
            "of_gate": False, "of_exit": False}
     if trader == "copy":

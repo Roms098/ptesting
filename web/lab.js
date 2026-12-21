@@ -81,7 +81,7 @@
     var rs = t.exit_reasons || {}, rk = Object.keys(rs).sort(function (a, b) { return rs[b] - rs[a]; });
     if (["of1m", "of15m", "of1h"].indexOf(t.trader) >= 0) {
       var ofn = (data.status || {}).of_calls, ofc = (data.status || {}).of_checked;
-      var BAND = { of1m: "Coins under 30 min old, 1m footprint bars.", of15m: "Coins 30 min to 6 h old, 15m footprint bars.", of1h: "Coins older than 6 h, 1h footprint bars." };
+      var BAND = { of1m: "Coins under 30 min old, 1m footprint bars.", of15m: "Coins 30 min to 6 h old, 15m footprint bars.", of1h: "Coins older than 6 h, 1h footprint bars. Filters on the last hour (1h volume, 1h trades, 1h move) instead of Bot #11's 5m ones (only its TP / SL), and can trade the same coin again 10 min after selling (not after 2 losses on it)." };
       h += '<p class="lab-note muted">' + BAND[t.trader] + ' Bot #11 rules + BUY NOW: a coin must first pass arena Bot #11\'s scalper rules (5m volume, trades, buy share, 5m move), then it buys when the Trade screen shows ▲ BUY NOW on the real swap footprint or a smart wallet just bought (👛 copy buy). Sells on ▼ SELL NOW, stop loss, take profit or max hold. Strongest 5m move first.' +
         (ofn != null ? " Footprints checked (last 3 min): <b>" + (ofc || 0) + "</b> · showing BUY NOW: <b>" + ofn + "</b>." : "") + "</p>";
       var cp = t.champion_params || {}, cOn = cp.copy_buy == null || !!Number(cp.copy_buy);
