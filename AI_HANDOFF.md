@@ -56,14 +56,18 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
-### 2026-12-22 · Agent vision fix + polish, floating site guide
-- **Fix:** `/vision.js` had no route in `app/main.py` (404), so Agent vision never showed. Every script in `index.html`
-  needs its own route; `tests/test_static_scripts.py` now checks that.
+### 2026-12-22 · Agent vision polish, floating site guide
 - Radar: PumpPortal/DexScreener source nodes, wireframe core, DEX badges with count and new-per-minute, auto-focus card
   on the top 3 coins (tap pins one), full-screen button, reduced-motion support.
 - New `web/guide.js`: floating helper answering "how do I…" from a local topic list (no API calls), Hide remembered per
   device; unknown questions are handed to Chat. Update its `TOPICS` when a feature changes.
-- Full suite: 576 passed, 24 failures, the same count as the base commit in this container.
+
+### 2026-12-22 · Fix: Agent vision radar was missing on the real desk
+- `web/vision.js` had no route in app/main.py, so it returned 404 and the radar never mounted. Route added.
+- The radar also gets its data right after mounting (it used to wait for the next 4 s refresh).
+- RULE: a new file in web/ needs its own `@app.get("/<file>")` in app/main.py. tests/test_static_routes.py now checks
+  every script/stylesheet in index.html. Fixture screenshots bypass the server, so also check against real uvicorn.
+- Full suite: 585 passed, same 20 known failures.
 
 ### 2026-12-22 · Paper wallet sheet — phone
 - Tapping the balance pill opens a bottom sheet (`openWallet` / `walletHtml` in web/app.js): total equity, open PnL,
