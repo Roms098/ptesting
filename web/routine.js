@@ -6,8 +6,9 @@
   function DD() { return window.DD || {}; }
   function esc(s) { return DD().esc(s); }
   function box() { return document.getElementById("pfRoutine"); }
-  function cls(v) { return v > 0 ? "up" : v < 0 ? "down" : ""; }
-  function sol(v) { v = Number(v) || 0; if (Math.abs(v) < 0.0005) v = 0; return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(3) + " SOL"; }
+  function r3(v) { v = Number(v) || 0; return Math.abs(v) < 0.0005 ? 0 : v; }     // what shows as 0.000 counts as 0, colour included
+  function cls(v) { v = r3(v); return v > 0 ? "up" : v < 0 ? "down" : ""; }
+  function sol(v) { v = r3(v); return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(3) + " SOL"; }
   function rate(x) { return x.win_rate == null ? "—" : x.win_rate + "%"; }
   function hr(h) { h = h % 24; return (h % 12 || 12) + (h < 12 ? " AM" : " PM"); }
   function sells(n) { return n + (n === 1 ? " sell" : " sells"); }
