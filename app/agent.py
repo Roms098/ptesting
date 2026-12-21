@@ -264,7 +264,7 @@ COMMON = {"max_pump_m5": 100, "liq_floor": 10000, "slow_rug_drop": 0,   # slow r
           "tp_ladder": [], "ladder_lock": True,
           # 🛡 Rug guard on EVERY position (not only copies): the liquidity-drop and vanished-liquidity rules of post_guard
           # (price dumps stay with the stop loss, trail and rug_autosell).
-          "guard_all": True,
+          "guard_all": False,         # owner asked 2026-12-22: off by default (switched off once on old desks, see _migrate)
           # Entry filter: liquidity must be at least this % of market cap (thin pools rug and slip). 0 = off.
           "min_liq_mc_pct": 0,
           # 🚀 Hold strong coins: a held coin up hold_min_net % with a clean rug badge and 4+ demand signs (trending,
@@ -906,6 +906,9 @@ def watch_update(w: dict | None, px: float | None, has_stats: bool, cfg: dict, n
 class AgentEngine:
     def __init__(self, store: Store, feed):
         self.store, self.feed = store, feed
+        with store.lock:            # one-time settings changes already applied per user (see _migrate)
+            store.db.execute("CREATE TABLE IF NOT EXISTS agent_migr (user_id INTEGER, name TEXT, PRIMARY KEY (user_id, name))")
+            store.db.commit()
         self.notifier = None          # async (uid, text) -> None, set when the bot runs
         self._cands: dict[int, list] = {}
         self._src_counts: dict[int, dict] = {}
@@ -982,7 +985,7 @@ class AgentEngine:
             r = self.store.db.execute("SELECT cfg, running FROM agent_cfg WHERE user_id=?", (uid,)).fetchone()
         if not r:
             return default_cfg(), False
-        stored = json.loads(r["cfg"])
+        stored = self._migrate(uid, json.loads(r["cfg"]))
         cfg = sanitize(stored)
         if cfg.get("preset") in labpresets.LAB_PRESETS:
             fresh = default_cfg(cfg["preset"])
@@ -999,6 +1002,24 @@ class AgentEngine:
                                             f"#{fresh.get('lab_pid')} ({fresh.get('lab_synced_at')}). Open positions keep their original exit rules")
                 cfg = fresh
         return cfg, bool(r["running"])
+
+    MIGRATIONS = ("guard_all_off",)
+
+    def _migrate(self, uid: int, stored: dict) -> dict:
+        """One-time changes to a saved config, each applied once per user; the owner's later choices are kept."""
+        with self.store.lock:
+            done = {r["name"] for r in self.store.db.execute("SELECT name FROM agent_migr WHERE user_id=?", (uid,))}
+            todo = [m for m in self.MIGRATIONS if m not in done]
+            if not todo:
+                return stored
+            if "guard_all_off" in todo and stored.get("guard_all"):
+                stored = {**stored, "guard_all": False}       # owner asked: Rug guard on every trade off
+                self.store.db.execute("UPDATE agent_cfg SET cfg=? WHERE user_id=?", (json.dumps(stored), uid))
+            self.store.db.executemany("INSERT OR IGNORE INTO agent_migr (user_id, name) VALUES (?, ?)", [(uid, m) for m in todo])
+            self.store.db.commit()
+        if "guard_all_off" in todo:
+            self.log(uid, "preset", "🛡 Rug guard on every trade switched off (you asked). Turn it on again in Strategy if you want it")
+        return stored
 
     def save_cfg(self, uid: int, patch: dict) -> dict:
         cur, running = self.cfg(uid)
@@ -1020,6 +1041,8 @@ class AgentEngine:
         with self.store.lock:
             self.store.db.execute("INSERT INTO agent_cfg(user_id, cfg, running) VALUES(?,?,?) "
                                   "ON CONFLICT(user_id) DO UPDATE SET cfg=excluded.cfg", (uid, json.dumps(cfg), int(running)))
+            self.store.db.executemany("INSERT OR IGNORE INTO agent_migr (user_id, name) VALUES (?, ?)",
+                                      [(uid, m) for m in self.MIGRATIONS])     # a saved choice is the owner's: no later switch-off
             self.store.db.commit()
         if new_preset in PRESETS and new_preset != old_preset:
             self._preset_switched(uid, old_preset, cfg)
@@ -2091,7 +2114,7 @@ class AgentEngine:
                 self._fail.pop(key, None)
                 ecfg = self._exit_cfg(uid, m, a, cfg)     # exit rules this position was opened with
                 is_copy = self._src_of(uid, m) == "mirror"
-                if (cfg.get("post_guard", True) if is_copy else cfg.get("guard_all", True)):
+                if (cfg.get("post_guard", True) if is_copy else cfg.get("guard_all", False)):
                     st_pg = self._pg.get(key)
                     if st_pg and st_pg.get("at", 0) < (a.get("opened_at") or 0) - 5:
                         self._pg.pop(key, None)       # samples from an earlier round on this coin: start fresh

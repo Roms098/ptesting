@@ -130,8 +130,30 @@ def test_rug_guard_off_holds_own_positions():
     assert st.position(1, M) is not None
 
 
-def test_guard_all_default_on():
-    assert sanitize({})["guard_all"] is True
+def test_guard_all_default_off():
+    # owner asked (2026-12-22): "Rug guard on every trade" off by default
+    assert sanitize({})["guard_all"] is False
+
+
+def test_guard_all_switched_off_once_then_owner_choice_sticks():
+    import json
+    import os
+    import tempfile
+    from app.agent import AgentEngine
+    from app.store import Store
+    from tests.fakefeed import FakeFeed
+    with tempfile.TemporaryDirectory() as d:
+        st = Store(os.path.join(d, "t.db"))
+        st.user(1)
+        eng = AgentEngine(st, FakeFeed())
+        eng.save_cfg(1, {"guard_all": True})
+        with st.lock:                                   # an old desk: saved before this update, no switch-off done yet
+            st.db.execute("DELETE FROM agent_migr")
+            st.db.commit()
+        assert eng.cfg(1)[0]["guard_all"] is False      # switched off once
+        eng.save_cfg(1, {"guard_all": True})            # owner turns it back on
+        assert eng.cfg(1)[0]["guard_all"] is True       # and it stays on
+        st.db.close()
 
 
 # ---------------------------------------------------------------- thin liquidity filter
