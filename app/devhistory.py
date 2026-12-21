@@ -20,9 +20,10 @@ _seen: set[str] = set()                         # mints already recorded
 _store = None
 
 # ---- dev past coins from pump.fun (its website API: not official, may change; failures leave the dev unchecked)
-PF_URLS = [u.strip() for u in os.environ.get("DEV_COINS_URLS", (
-    "https://frontend-api-v3.pump.fun/coins/user-created-coins/{wallet}?offset=0&limit=50&includeNsfw=true,"
-    "https://frontend-api-v3.pump.fun/coins?creator={wallet}&offset=0&limit=50&includeNsfw=true")).split(",") if u.strip()]
+_PF_BASES = ("https://frontend-api-v3.pump.fun", "https://frontend-api-v2.pump.fun", "https://frontend-api.pump.fun")
+PF_URLS = [u.strip() for u in os.environ.get("DEV_COINS_URLS", ",".join(
+    [b + "/coins/user-created-coins/{wallet}?offset=0&limit=50&includeNsfw=true" for b in _PF_BASES]
+    + [_PF_BASES[0] + "/coins?creator={wallet}&offset=0&limit=50&includeNsfw=true"])).split(",") if u.strip()]
 PF_TTL_S = 6 * 3600          # a dev's record is re-read at most every 6 h
 PF_FAIL_TTL_S = 600          # a failed lookup is retried after 10 min
 PF_PER_MIN = int(os.environ.get("DEV_LOOKUPS_PER_MIN", "6"))
@@ -185,22 +186,26 @@ async def lookup_some(tokens: list[dict], now: float | None = None) -> int:
     return done
 
 
-LATEST_URL = "https://frontend-api-v3.pump.fun/coins/latest"
+LATEST_URLS = [b + p for b in _PF_BASES for p in ("/coins/latest", "/coins?offset=0&limit=1&sort=created_timestamp&order=DESC&includeNsfw=true")]
 
 
 async def _selftest(wallet: str | None) -> None:
     """Phone check with plain output: each URL's HTTP status, then the dev summary."""
     async with httpx.AsyncClient(timeout=10.0, headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"}) as c:
         if not wallet or len(wallet) < 32:
-            try:
-                r = await c.get(LATEST_URL)
-                print(f"latest coin: HTTP {r.status_code}")
-                d = r.json() if r.status_code == 200 else {}
-                d = d[0] if isinstance(d, list) and d else d
-                wallet = (d or {}).get("creator")
-                print(f"  newest coin {(d or {}).get('symbol')} by dev {wallet}")
-            except Exception as e:  # noqa: BLE001
-                print(f"latest coin: failed ({type(e).__name__}: {e})")
+            wallet = None
+            for u in LATEST_URLS:
+                try:
+                    r = await c.get(u)
+                    d = r.json() if r.status_code == 200 else None
+                    d = (parse_coins(d) or [None])[0] if isinstance(d, (list, dict)) and parse_coins(d) is not None else d
+                    who = (d or {}).get("creator") if isinstance(d, dict) else None
+                    print(f"latest {u.split('pump.fun')[0][8:]}..{u.split('pump.fun')[1].split('?')[0]}: HTTP {r.status_code}" + (f" -> {d.get('symbol')} by {who}" if who else ""))
+                    if who:
+                        wallet = who
+                        break
+                except Exception as e:  # noqa: BLE001
+                    print(f"latest {u}: failed ({type(e).__name__})")
         if not wallet:
             print("RESULT: pump.fun did not answer. Devs stay 'unchecked'. Send this screen to Claude.")
             return
@@ -208,7 +213,7 @@ async def _selftest(wallet: str | None) -> None:
             try:
                 r = await c.get(url.format(wallet=wallet))
                 coins = parse_coins(r.json()) if r.status_code == 200 else None
-                print(f"{url.split('?')[0].replace(wallet, '<dev>')}: HTTP {r.status_code}" + (f", {len(coins)} coins" if coins is not None else ""))
+                print(f"dev coins {url.split('pump.fun')[0][8:]}..{url.split('pump.fun')[1].split('?')[0].replace(wallet, '<dev>')}: HTTP {r.status_code}" + (f", {len(coins)} coins" if coins is not None else ""))
                 if coins is not None:
                     print("RESULT: works ->", summarize(coins, None))
                     return
