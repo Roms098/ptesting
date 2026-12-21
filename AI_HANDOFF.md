@@ -56,6 +56,17 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-22 · Chat tab v2 — phone (last tab of the redesign)
+- Your messages sit on the right; back-to-back messages from one bot (within 5 min) are grouped; Ori's vote shows a BUY/SKIP badge
+  read from its own text (`TALLY` in web/chat.js must match the tally lines in app/deskroom.py; a test checks this).
+- Quick questions above the box: "Buy or skip…" and "Orderflow…" fill the box so you add the coin; balance, positions and agent
+  status send at once. No Grok chips.
+- Fixes: refreshes no longer pull you to the bottom while reading older messages ("New messages" button instead); waiting dots
+  while a bot answers; if sending fails, the question stays in the box; identical refreshes skip the redraw.
+- No server change. Tests: tests/test_chat_v2_ui.py. Full suite: 592 passed, same 20 known failures. Clicked through on real uvicorn.
+- For a throwaway test server set `DB_PATH=/tmp/x/paper.db` (DESK_DATA_DIR is not read by the app).
+- Screenshot: screenshots/chat-before-after.png
+
 ### 2026-12-22 · Lab tab v2 — phone
 - New "Ranking" card first: every bot shown on the tab, best paper PnL first (no-trade bots last). Tap a row to jump to its card.
 - Cards: PnL in the header, one 4-cell strip (win rate, profit factor, trades, balance), 40px buttons, underline tabs.
