@@ -12,6 +12,8 @@ from __future__ import annotations
 import random
 import time
 
+from . import rugrisk
+
 from .agent import ZERO_HINT
 
 NAME = {"flux": "Flux", "mira": "Mira", "bolt": "Bolt", "vega": "Vega", "iris": "Iris",
@@ -92,6 +94,16 @@ def risk_flags(t: dict) -> tuple[list[str], list[str], bool]:
     if dev is not None and dev > 8:
         flags.append(f"dev holds {dev:.0f}%")
         hard = True
+    if t.get("dev_sold"):
+        flags.append("dev sold")
+        hard = True
+    for k, label in (("snipers", "snipers"), ("insiders", "insiders"), ("bundlers", "bundlers")):
+        v = t.get(k)
+        if isinstance(v, (int, float)) and v >= 10:
+            flags.append(f"{label} hold {v:.0f}%")
+    h = t.get("holders")
+    if isinstance(h, (int, float)) and h < 20:
+        flags.append(f"only {h:.0f} holders")
     if t.get("mint_auth") is True:
         flags.append("mint authority still on")
         hard = True
@@ -115,9 +127,22 @@ _FLOW_FIRST = ("${sym}: {bits}.", "Heads up on ${sym}, {bits}.", "${sym} is movi
 _VERDICT_HARD = ("Careful. ${sym} has {flags}. Pass.", "Red flags on ${sym}: {flags}. Pass.", "${sym}: {flags}. Pass from me.")
 _VERDICT_SOFT = ("${sym} has {flags}. Watchable, size small.", "Only issue on ${sym}: {flags}. Small size if anything.")
 _VERDICT_OK = ("No red flags on ${sym} in the data we have{unk}.", "${sym} checks out, no red flags in our data{unk}.")
-_ANSWER = {"hard": ("Fair, skipping it.", "Agreed, pass.", "Ok, dropping it."),
-           "soft": ("Small size then.", "Light size only, got it.", "Tiny bag at most."),
-           "ok": ("On the watchlist then.", "Keeping an eye on it.", "Watching it.")}
+BOLT_FRESH_MIN = 120     # Bolt votes buy only while the coin is this young
+DEV_KEYS = ("dev_pct", "dev_sell")
+
+
+def _dev_vote(rr: dict) -> tuple[str, bool]:
+    """Echo's dev check, from the rug filter's own dev signals only: (line, buy?)."""
+    sig = [x for x in rr.get("signals") or [] if x.get("k") in DEV_KEYS]
+    for st in ("bad", "warn"):
+        hit = [x for x in sig if x.get("status") == st]
+        if hit:
+            why = hit[0].get("reason") or f"{hit[0].get('label')}: {hit[0].get('value')}"
+            return f"Rug filter on the dev: {why[0].lower() + why[1:]}. Not safe, skip.", False
+    hold = next((x for x in sig if x.get("k") == "dev_pct"), None)
+    if not hold or hold.get("status") == "unknown":
+        return "Rug filter has no dev holding yet (unchecked). I can't vouch for the dev, skip.", False
+    return f"Rug filter on the dev: holds {hold.get('value')}, no dev sell seen. Dev looks safe, buy.", True
 
 
 def _volume_bit(v5, v1) -> str | None:
@@ -129,17 +154,42 @@ def _volume_bit(v5, v1) -> str | None:
     return f"5m volume {usd(v5)}"       # 1h figure from another feed, or missing: no ratio
 
 
+def debate_kinds(t: dict, now: float | None = None) -> list[str]:
+    """Signal kinds a coin has data for (used when the owner asks "should we buy $X?")."""
+    now = time.time() if now is None else now
+    k = []
+    age = _age_min(t, now)
+    if age is not None:
+        k.append("new")
+    if t.get("whale_sol"):
+        k.append("whale")
+    if t.get("vol_m5"):
+        k.append("volume")
+    if len(t.get("liq_hist") or []) >= 2:
+        k.append("liquidity")
+    if t.get("smart_n") or t.get("smart"):
+        k.append("smart")
+    if t.get("twitter") or t.get("website") or t.get("telegram"):
+        k.append("social")
+    return k
+
+
 def signal_thread(t: dict, kinds: list[str], now: float | None = None) -> list[tuple[str, str]]:
-    """A short conversation about one real signal: the roles that own it speak and answer each other, Mira gives
-    the verdict on the coin, then the first speaker answers her. Only data the desk has; no one speaks twice in a row."""
+    """Desk debate on one coin, from real data only. Each speaker gives facts and votes buy or skip:
+    Bolt (age), Flux (money flow), Vega (smart wallets), Echo (the dev), Mira (safety; a hard red flag is a veto).
+    Ori counts the votes: safe to buy or not. Chat only: the Agent still trades on its own filters."""
     now = time.time() if now is None else now
     rng = random.Random(f"{t.get('mint')}:{'+'.join(sorted(kinds))}")
     sym = t.get("symbol") or "?"
     mc = usd(t.get("mc_usd"))
     out: list[tuple[str, str]] = []
+    votes: list[bool] = []
     age = _age_min(t, now)
     if "new" in kinds and age is not None:
-        out.append(("bolt", rng.choice(_OPEN_NEW).format(sym=sym, age=f"{age:.0f}", at=f" at {mc}" if mc else "")))
+        fresh = age <= BOLT_FRESH_MIN
+        open_ = rng.choice(_OPEN_NEW).format(sym=sym, age=f"{age:.0f}", at=f" at {mc}" if mc else "")
+        out.append(("bolt", open_ + (" Early enough, buy." if fresh else " The early move is gone, skip.")))
+        votes.append(fresh)
     bits = []
     if "whale" in kinds and t.get("whale_sol"):
         n = t.get("whale_n") or 1
@@ -148,30 +198,46 @@ def signal_thread(t: dict, kinds: list[str], now: float | None = None) -> list[t
         vb = _volume_bit(t.get("vol_m5"), t.get("vol_h1"))
         if vb:
             bits.append(vb)
-    h = t.get("liq_hist") or []
-    if "liquidity" in kinds and len(h) >= 2 and h[0][1] > 0:
-        bits.append(f"liquidity +{(h[-1][1] / h[0][1] - 1) * 100:.0f}% to {usd(h[-1][1])}")
+    hist = t.get("liq_hist") or []
+    if "liquidity" in kinds and len(hist) >= 2 and hist[0][1] > 0:
+        bits.append(f"liquidity +{(hist[-1][1] / hist[0][1] - 1) * 100:.0f}% to {usd(hist[-1][1])}")
     if bits:
-        out.append(("flux", rng.choice(_FLOW_REPLY if out else _FLOW_FIRST).format(sym=sym, bits=", ".join(bits))))
+        line = rng.choice(_FLOW_REPLY if out else _FLOW_FIRST).format(sym=sym, bits=", ".join(bits))
+        out.append(("flux", line + " Money is coming in, buy."))
+        votes.append(True)
     if "smart" in kinds:
         n = t.get("smart_n") or t.get("smart")
         txt = f"{n} tracked smart wallet(s) bought ${sym}." if isinstance(n, int) else f"Smart wallets bought ${sym}."
-        out.append(("vega", ("And " + txt[0].lower() + txt[1:]) if out else txt))
-    if "social" in kinds and len(out) < 2:
-        socs = [x for x, k in (("X", "twitter"), ("site", "website"), ("Telegram", "telegram")) if t.get(k)]
-        out.append(("echo", f"${sym} has " + ", ".join(socs) + "."))
-    out = out[:2]
-    flags, unchecked, hard = risk_flags(t)
-    shown = [f for f in flags if f != "no socials" or "social" not in kinds][:2]
-    if shown:
-        mood = "hard" if hard else "soft"
-        verdict = rng.choice(_VERDICT_HARD if hard else _VERDICT_SOFT).format(sym=sym, flags=" and ".join(shown))
+        out.append(("vega", txt + " I follow them, buy."))
+        votes.append(True)
+    rr = rugrisk.assess(t, now)
+    dev_line, dev_ok = _dev_vote(rr)
+    out.append(("echo", dev_line))
+    votes.append(dev_ok)
+    level, score = rr.get("level"), rr.get("score")
+    why = [r for r in rr.get("reasons") or [] if "dev/creator" not in r.lower() and not r.startswith(("Not checked", "No red flags", "Socials look"))][:2]
+    unk = rr.get("not_checked") or []
+    if level == "rug":
+        verdict = (f"Rug filter says RUG on ${sym} (score {score}): " + ("; ".join(why) if why else "see Echo's dev check")
+                   + ". Not safe. Pass.")
+    elif level == "risky":
+        verdict = f"Rug filter says risky on ${sym} (score {score}): " + ("; ".join(why) or "several small flags") + ". Skip."
     else:
-        mood = "ok"
-        verdict = rng.choice(_VERDICT_OK).format(sym=sym, unk=f" ({unchecked[0]})" if unchecked else "")
+        verdict = (f"Rug filter: no red flags on ${sym} (score {score})" + (f", unchecked: {', '.join(unk[:2])}" if unk else "")
+                   + ". Buy.")
     out.append(("mira", verdict))
-    if len(out) > 1:                     # the one who raised it answers the verdict
-        out.append((out[0][0], rng.choice(_ANSWER[mood])))
+    hard = level == "rug"
+    votes.append(level == "ok")
+    b, s_ = sum(votes), len(votes) - sum(votes)
+    if hard:
+        tally = f"Mira's veto on ${sym}: rug filter says not safe to buy. SKIP."
+    elif level != "ok":
+        tally = f"Vote {b}-{s_}, but the rug filter says risky: ${sym} is not safe enough. SKIP."
+    elif b > s_:
+        tally = f"Vote {b}-{s_}: ${sym} looks safe to buy on the rug filter data. BUY (paper, small size)."
+    else:
+        tally = f"Vote {b}-{s_}: not convinced on ${sym}. SKIP."
+    out.append(("ori", tally))
     return out
 
 

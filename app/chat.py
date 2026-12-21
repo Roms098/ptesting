@@ -47,6 +47,9 @@ PERSONAS = {
 
 # Questions that go to the Gemini filter advisor even without pressing the Gemini button.
 FILTER_RE = re.compile(r"\b(filters?|recommend\w*|suggest\w*|market ?cap|mc range|volume range|liquidity range|settings?)\b", re.I)
+# "should we buy $X" / "is $X safe" / "debate $X": the desk debates that coin on the rug filter data (chat only, no trade).
+DEBATE_RES = (re.compile(r"\b(?:should (?:we|i) buy|debate|buy or (?:not|skip)|safe to buy)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I),
+              re.compile(r"\bis\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+safe", re.I))
 # What Gemini may suggest, with hard limits. Anything else it returns is dropped.
 PULSE_KEYS = {"min_vol": (0, 1e9), "min_mc": (0, 1e12), "max_mc": (0, 1e12), "min_fees": (0, 1000)}
 AGENT_KEYS = {"mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12), "min_holders": (0, 1e9),
@@ -371,6 +374,20 @@ class DeskChat:
             self.post_review(uid, now=now)
 
     # ---------------------------------------------------------------- Q&A
+    def _debate(self, uid: int, text: str) -> list[dict] | None:
+        """Desk debate on the coin the owner named, or None when the text is not a debate question."""
+        m = next((r.search(text) for r in DEBATE_RES if r.search(text)), None)
+        if not m:
+            return None
+        t = self._find(m.group("sym"))
+        if t is None:
+            if not m.group("cash"):
+                return None          # "should we buy more?": not a coin, answer normally
+            return [self.post(uid, "vega", f"I can't find ${m.group('sym').upper()} on the desk feed right now.")]
+        now = time.time()
+        lines = deskroom.signal_thread(t, deskroom.debate_kinds(t, now), now)
+        return [self.post(uid, who, x, t.get("mint"), t.get("symbol")) for who, x in lines]
+
     def _find(self, q: str) -> dict | None:
         q = q.lower().lstrip("$")
         for t in self.feed.tokens.values():
@@ -655,6 +672,10 @@ class DeskChat:
                 g = [("grok", "Grok command failed; the paper desk is unaffected. Try again.")]
             if g is not None:
                 return [self.post(uid, who, msg) for who, msg in g]
+        if not gemini:
+            deb = self._debate(uid, text)
+            if deb is not None:
+                return deb
         if gemini or FILTER_RE.search(text):
             return await self.advise(uid, text)
         self._topic = None
