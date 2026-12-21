@@ -383,6 +383,17 @@ class SmartTracker:
             out.append({"wallet": r["wallet"], "label": labels.get(r["wallet"]) or short_addr(r["wallet"]), "ts": float(r["ts"])})
         return out
 
+    def buys_by(self, wallets: list[str], since_ts: float) -> list[str]:
+        """Mints the given wallets bought at or after since_ts, newest buy first. No side effects on the feed."""
+        if not wallets:
+            return []
+        marks = ",".join("?" * len(wallets))
+        with self.store.lock:
+            rows = self.store.db.execute(
+                f"SELECT mint, MAX(ts) t FROM smart_buys WHERE ts >= ? AND wallet IN ({marks}) GROUP BY mint ORDER BY t DESC",
+                (float(since_ts), *wallets)).fetchall()
+        return [r["mint"] for r in rows]
+
     def latest_sell_for(self, mint: str, since_ts: float, wallets: list[str] | None = None) -> dict | None:
         """Newest tracked-wallet sell of mint after since_ts, or None."""
         sells = self.recent_sells(mint, since_ts, wallets)

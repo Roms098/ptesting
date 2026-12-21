@@ -22,6 +22,7 @@ from . import labpresets, labarena
 from . import orderflow as _of
 from . import winrate as wr
 from .rugfilter import RugFilter
+from .smart import check_address
 from .heaters import rank_heaters
 from .early import early_mints
 from .alerts import SRC_LABEL as ALERT_LABEL, fmt_usd
@@ -186,11 +187,12 @@ CAUTIOUS_SL_MAX = float(os.environ.get("NOSOC_SL_MAX", 10))
 CAUTIOUS_SL_FRAC = float(os.environ.get("NOSOC_SL_FRAC", 2 / 3))
 CAUTIOUS_FREE_PCT = float(os.environ.get("NOSOC_FREE_PCT", 25))
 # Exit rules a position keeps from the moment it was opened (stored on agent_pos.snap): a preset switch never changes them.
+COPY_WALLETS_MAX = 10      # most wallets the owner can pick for Copy Trade
 SNAP_KEYS = ("preset", "tp1", "tp1_sell", "tp2", "sl", "trail", "max_hold_min", "take_profit_usd", "tp_again", "tp_again_step_pct",
              "tp_again_sell_pct", "flat_exit", "flat_min", "flat_band_pct", "be_arm_pct", "be_floor_pct", "exit_gross", "rug_autosell",
              "rug_ready", "free_ride_pct", "scale_in", "scale_in_gain_pct", "scale_in_max", "exit_slippage",
              "of_exit", "of_exhaust", "of_tf", "of_bars", "of_min_trades", "of_exit_sell_imb", "of_exit_delta_pct", "of_exit_flip_bars", "of_poc_break_pct",
-             "copy_sell", "tp_ladder", "ladder_lock", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct")
+             "copy_sell", "copy_wallets", "tp_ladder", "ladder_lock", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct")
 ALERT_SRCS = ("early", "heaters", "smart")
 ALERT_SCAN_S = 5           # how often the agent asks the alert tracker to look for new signals while Trade on alerts is on
 # Alert candidates skip the preset's entry-quality filters (age, holders, volume, buy ratio, score...): the alert already
@@ -232,6 +234,8 @@ COMMON = {"max_pump_m5": 100, "liq_floor": 10000, "slow_rug_drop": 0,   # slow r
           # 🪞 Copy Trade: copy_mode = buy coins tracked smart wallets bought recently (smart_n >= copy_min_wallets within
           # copy_max_age_s); copy_sell = paper-sell when a tracked wallet sells the coin after our entry.
           "copy_mode": False, "copy_sell": False, "copy_min_wallets": 1, "copy_max_age_s": 180,
+          # copy_wallets: copy ONLY these tracked wallets (GMGN-style "copy this wallet"); empty = every tracked wallet
+          "copy_wallets": [],
           # 🪞 Mirror arena bot #11: buy/sell the same coins as the Lab arena's pinned bot (paper; replaces the Agent's own entries)
           "mirror_arena": False, "mirror_slot": 11,   # which pinned arena seat to copy (11, or one of the top-5 pins)
           "mirror_slots": [],                       # copy SEVERAL top-5 seats at once (max 5); empty = just mirror_slot
@@ -558,6 +562,12 @@ def sanitize(cfg: dict) -> dict:
             out[k] = bool(v)
         elif k == "tp_ladder":
             out[k] = wr.parse_ladder(v)
+        elif k == "copy_wallets":
+            picked = []
+            for a in (v if isinstance(v, (list, tuple)) else []):
+                if isinstance(a, str) and not check_address(a) and a not in picked:
+                    picked.append(a)
+            out[k] = picked[:COPY_WALLETS_MAX]
         elif k == "mirror_lab":
             out[k] = [t for t in LAB_MIRROR_KEYS if t in (v if isinstance(v, (list, tuple)) else [])]
         elif k == "mirror_slots":
@@ -1455,6 +1465,8 @@ class AgentEngine:
                     lim = float(cfg.get("copy_max_age_s") or 180)
                     tnow = time.time()
                     mints = [x["mint"] for x in tr.recent_buys(hours=max(24, lim / 3600), now=tnow) if tnow - x["last_ts"] <= lim]
+                    if cfg.get("copy_wallets"):      # picked wallets only (recent_buys above still refreshes smart_n)
+                        mints = tr.buys_by(cfg["copy_wallets"], tnow - lim)
                 else:
                     mints = tr.window_mints() if tr else [m for m, t in self.feed.tokens.items()
                                                           if t.get("smart_last_ts") or t.get("smart")]
@@ -2162,7 +2174,7 @@ class AgentEngine:
                 if ecfg.get("copy_sell"):
                     tr = getattr(self, "smart_tracker", None)
                     opened = a.get("opened_at")
-                    hit = tr.latest_sell_for(m, float(opened)) if tr and opened else None
+                    hit = tr.latest_sell_for(m, float(opened), ecfg.get("copy_wallets") or None) if tr and opened else None
                     if hit:
                         who = hit.get("label") or hit["wallet"][:4] + "…" + hit["wallet"][-4:]
                         self._pos_update(uid, m, upd)

@@ -24,6 +24,29 @@
   }
   function badge(r) { return r <= 3 ? '<span class="ld-rk m' + r + '">' + r + "</span>" : '<span class="ld-rk">' + r + "</span>"; }
 
+  // GMGN-style copy: picked wallets live in the Agent's copy_wallets (paper). null = not loaded yet.
+  var copyList = null;
+  function loadCopy() {
+    return DD().api("/api/agent").then(function (v) { copyList = ((v && v.cfg) || {}).copy_wallets || []; }).catch(function () { copyList = copyList || []; });
+  }
+  function copyBtn(a) {
+    if (copyList === null) return "";
+    var on = copyList.indexOf(a) >= 0;
+    return '<button type="button" class="ld-add ld-copyw' + (on ? " on" : "") + '" data-ldcopyw="' + esc(a) + '">' + (on ? "✓ Copying this wallet · tap to stop" : "🪞 Copy this wallet (paper)") + "</button>";
+  }
+  function toggleCopy(a, row) {
+    var on = copyList.indexOf(a) >= 0;
+    var next = on ? copyList.filter(function (x) { return x !== a; }) : copyList.concat([a]);
+    var track = on || (row && row.tracked) ? Promise.resolve() : DD().api("/api/leaders/add", { method: "POST", body: JSON.stringify({ address: a }) })
+      .then(function () { if (row) row.tracked = true; });
+    return track.then(function () {
+      return DD().api("/api/agent/settings", { method: "POST", body: JSON.stringify({ copy_wallets: next }) });
+    }).then(function (r) {
+      copyList = ((r && r.cfg) || {}).copy_wallets || next;
+      if (DD().toast) DD().toast(on ? "Stopped copying." : copyList.indexOf(a) >= 0 ? "Copying. Agent buys when Copy Trade is on." : "Copy list is full (10).", copyList.indexOf(a) >= 0 || on ? undefined : "bad");
+      render();
+    }).catch(function (er) { if (DD().toast) DD().toast(er.message, "bad"); });
+  }
   function rowHtml(r) {
     var o = openA[r.address];
     var h = '<div class="ld-row' + (o ? " open" : "") + '" data-ldrow="' + esc(r.address) + '" role="button" tabindex="0">' +
@@ -32,13 +55,14 @@
       '<div class="ld-pnl"><b class="' + cls(r.pnl_usd) + '">' + usd(r.pnl_usd, true) + "</b><small class=\"" + cls(r.ret_pct) + "\">" + (r.ret_pct == null ? "" : (r.ret_pct > 0 ? "+" : "") + Math.round(r.ret_pct) + "% return") + "</small></div></div>";
     if (o) {
       var d = det[r.address];
-      h += '<div class="ld-det"><div class="ld-addr"><code>' + esc(r.address) + '</code><button type="button" data-ldcopy="' + esc(r.address) + '">Copy</button></div>' +
+      h += '<div class="ld-det"><div class="ld-addr"><code>' + esc(r.address) + '</code><button type="button" data-ldcopy="' + esc(r.address) + '">Copy address</button></div>' +
         '<div class="ld-kv"><span>Win rate<b>' + (r.win_rate == null ? "—" : r.win_rate + "%") + "</b></span><span>Trades<b>" + (r.trades == null ? "—" : r.trades) + "</b></span>" +
         "<span>Avg hold<b>" + dur(r.avg_hold_s) + "</b></span><span>Top win<b class=\"up\">" + (r.top_win ? esc(r.top_win.symbol) + " " + usd(r.top_win.pnl_usd, true) : "—") + "</b></span></div>" +
         '<div class="ld-rec">' + (d ? (d.recent && d.recent.length ? d.recent.slice(0, 8).map(function (t) {
           return '<div class="ld-tr ' + t.side + '"><i>' + (t.side === "buy" ? "BUY" : "SELL") + "</i> " + esc(t.symbol) + " <span>" + usd(t.usd) + " · " + ago(t.ts) + "</span></div>";
         }).join("") : '<p class="ld-note">No recent trades stored.</p>') : '<p class="ld-note">Loading trades…</p>') + "</div>" +
-        (r.tracked ? '<p class="ld-note">🧠 Already in your Smart wallets.</p>' : '<button type="button" class="ld-add" data-ldadd="' + esc(r.address) + '">+ Add to Smart wallets</button>') + "</div>";
+        (r.tracked ? '<p class="ld-note">🧠 Already in your Smart wallets.</p>' : '<button type="button" class="ld-add" data-ldadd="' + esc(r.address) + '">+ Add to Smart wallets</button>') +
+        copyBtn(r.address) + "</div>";
     }
     return h;
   }
@@ -104,13 +128,14 @@
   }
   document.addEventListener("click", function (e) {
     if (!el || !el.contains(e.target)) return;
-    var t = e.target.closest("[data-ldper],[data-ldsub],[data-ldrow],[data-ldcopy],[data-ldadd],[data-ldmore]");
+    var t = e.target.closest("[data-ldper],[data-ldsub],[data-ldrow],[data-ldcopy],[data-ldcopyw],[data-ldadd],[data-ldmore]");
     if (!t) return;
     var d = t.dataset;
     if (d.ldper) { period = d.ldper; openA = {}; if (sub === "top") { render(); load(true); } else render(); return; }
     if (d.ldsub) { sub = d.ldsub; render(); if (sub === "me") loadMe(); return; }
     if (d.ldmore) { more(); return; }
     if (d.ldcopy) { (navigator.clipboard ? navigator.clipboard.writeText(d.ldcopy) : Promise.reject()).then(function () { DD().toast && DD().toast("Address copied."); }, function () { DD().toast && DD().toast(d.ldcopy); }); return; }
+    if (d.ldcopyw) { toggleCopy(d.ldcopyw, rows.filter(function (r) { return r.address === d.ldcopyw; })[0]); return; }
     if (d.ldadd) {
       DD().api("/api/leaders/add", { method: "POST", body: JSON.stringify({ address: d.ldadd }) }).then(function () {
         DD().toast && DD().toast("Added to Smart wallets."); rows.forEach(function (r) { if (r.address === d.ldadd) r.tracked = true; }); render();
@@ -119,6 +144,7 @@
     }
     if (d.ldrow) {
       var a = d.ldrow; openA[a] = !openA[a]; render();
+      if (openA[a] && copyList === null) loadCopy().then(render);
       if (openA[a] && !det[a]) DD().api("/api/leaders/wallet/" + encodeURIComponent(a)).then(function (x) { det[a] = x; render(); }).catch(function () {});
     }
   });

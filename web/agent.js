@@ -80,6 +80,12 @@
     if (d.open !== grokLogOpen) { grokLogOpen = d.open; if (d.open) loadGrokLog(); }
   }, true);
   document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-aacw]");
+    if (!b || !draft) return;
+    var left = (draft.copy_wallets || []).filter(function (a) { return a !== b.dataset.aacw; });
+    saveAlert({ copy_wallets: left }).then(function () { toast("Stopped copying that wallet."); });
+  });
+  document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("[data-groklog]");
     if (b) { e.preventDefault(); loadGrokLog(); }
   });
@@ -517,6 +523,7 @@
       pmToggle(c, "copy_sell", "Mirror wallet sells", "Paper-sell when a tracked wallet sells the coin after our entry. Stop loss / take profit stay as backstops") +
       '<div class="ag-fields" style="margin-top:8px"><label>Min copy wallets<input type="number" inputmode="numeric" step="1" min="1" data-aaln="copy_min_wallets" value="' + esc(c.copy_min_wallets) + '"><em>tracked wallets that bought</em></label>' +
       '<label>Copy freshness (s)<input type="number" inputmode="numeric" step="1" min="15" data-aaln="copy_max_age_s" value="' + esc(c.copy_max_age_s) + '"><em>skip buys older than this</em></label></div>' +
+      copyWalletsHtml(c) +
       (note ? '<p class="ag-muted" style="margin:8px 0 0;color:#f5a623">⚠️ ' + esc(note) + "</p>" : "") +
       '<small class="ag-muted">Saves as you change it. Wallet checks run about every 18s, so copies follow with a short delay.</small></div>';
   }
@@ -561,6 +568,14 @@
       Object.keys(patch).forEach(function (k) { draft[k] = r.cfg[k]; });
       draft.sources = r.cfg.sources; return load(true);
     }).catch(function (er) { toast(er.message, "error"); return load(true); });
+  }
+  // GMGN-style "copy this wallet": the picked wallets (empty = every tracked wallet). Pick them in Agent → Top.
+  function copyWalletsHtml(c) {
+    var ws = c.copy_wallets || [];
+    var sh = function (a) { return a.slice(0, 4) + "…" + a.slice(-4); };
+    return '<div class="ag-cw"><b>Copy only these wallets</b>' + (ws.length
+      ? ws.map(function (a) { return '<span class="ag-cwc"><code>' + esc(sh(a)) + '</code><button type="button" data-aacw="' + esc(a) + '" aria-label="Stop copying ' + esc(sh(a)) + '">✕</button></span>'; }).join("")
+      : '<small class="ag-muted">None picked: every tracked smart wallet is copied. Pick wallets in Top traders → Copy wallet.</small>') + "</div>";
   }
   function pmToggle(c, k, label, hint) {
     var on = !!c[k];
