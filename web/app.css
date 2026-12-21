@@ -1413,3 +1413,7 @@ body.real-mode #pfStats { display: none; }
 .dr .l3 .st { color: var(--text); }
 /* off-screen Discover rows skip layout/paint, like Pulse */
 .dc-list > .trow.dr { content-visibility: auto; contain-intrinsic-size: auto 92px; }
+/* token page: GMGN-style holder tags + safety row */
+.tg.sniper { background: rgba(251,146,60,.18); color: #fb923c; } .tg.top { background: rgba(90,176,255,.18); color: #5ab0ff; }
+.cd-4.cd-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dr .rk { flex: none; font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--faint); min-width: 2.2ch; }

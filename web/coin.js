@@ -259,6 +259,13 @@
     var rug = r.status ? '<b class="' + (r.status === "Clean" ? "up" : "down") + '">' + (r.status === "Clean" ? "✓ " : "⚠ ") + r.status + "</b>" +
       (r.reasons && r.reasons.length ? "<small>" + esc(r.reasons.join(", ")) + "</small>" : "") : "<b>—</b>";
     var h = '<div class="cd-card"><span>Rug check</span>' + rug + "</div>";
+    var sf = ov.safety;
+    if (sf) {
+      var yn = function (on, okWord, badWord) { return on == null ? '<b>—</b>' : '<b class="' + (on ? "down" : "up") + '">' + (on ? badWord : okWord) + "</b>"; };
+      var lp = sf.lp_locked_pct == null ? "<b>—</b>" : '<b class="' + (sf.lp_locked_pct >= 95 ? "up" : sf.lp_locked_pct >= 50 ? "" : "down") + '">' + pct(sf.lp_locked_pct, 0) + "</b>";
+      h += '<div class="cd-card wide"><span>Safety</span><div class="cd-4 cd-3">' + "<div><span>LP locked/burned</span>" + lp + "</div>" +
+        "<div><span>Mint authority</span>" + yn(sf.mint_auth, "Off", "On") + "</div><div><span>Freeze authority</span>" + yn(sf.freeze_auth, "Off", "On") + "</div></div></div>";
+    }
     var rr = ov.rug_risk;
     if (rr) h += '<div class="cd-card wide cd-rugrisk"><span>Rug risk</span><b class="' + (rr.level === "ok" ? "up" : "down") + '">' +
       (rr.level === "rug" ? "☠ RUG" : rr.level === "risky" ? "⚠ Risky" : "✓ OK") + " · " + esc(rr.score) + '/100' + (rr.partial ? "*" : "") + "</b><small>" +
@@ -465,7 +472,7 @@
   function stop() { timers.forEach(clearInterval); timers = []; }
   function tfBar() {
     var el = $("cdTf"); if (!el) return;
-    el.innerHTML = [["1", "1m"], ["5", "5m"], ["15", "15m"], ["60", "1h"]].map(function (o) {
+    el.innerHTML = [["1", "1m"], ["5", "5m"], ["15", "15m"], ["60", "1h"], ["240", "4h"], ["1440", "1d"]].map(function (o) {
       var auto = !tfPicked && ov && ov.auto_tf === o[0];
       return '<button type="button" data-cdtf="' + o[0] + '" class="' + (tf === o[0] ? "on" : "") + '"' +
         (auto ? ' title="Picked by coin age (1m under 30 min, 15m under 6h, 1h older). Tap another to change."' : "") + ">" + o[1] + (auto ? " ·auto" : "") + "</button>";

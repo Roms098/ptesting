@@ -505,7 +505,7 @@ class DeskChat:
     @staticmethod
     def _role_prompt(persona: str) -> str:
         p = PERSONAS.get(persona) or PERSONAS["vega"]
-        return (f"You are {p['name']} ({p['role']}) on DualDesk Paper, a PAPER trading desk with role-based agents: Bolt sniper, "
+        return (f"You are {p['name']} ({p['role']}) on PYDEX Paper, a PAPER trading desk with role-based agents: Bolt sniper, "
                 "Flux volume/whales, Mira risk, Vega analyst, Echo socials research, Atlas feed/networks, Ori strategy, Iris charts. "
                 f"Answer as {p['name']} in at most 2 short sentences (under 200 characters). Use only the desk state given. "
                 "Never invent prices, market caps or results; if a figure is missing, say you don't have it. "
@@ -621,7 +621,7 @@ class DeskChat:
         if not gemini_has_key():
             return [self.post(uid, "gemini", "Gemini isn't set up. Add GEMINI_API_KEY to your .env file and restart the server.")]
         system = (
-            "You are Gemini, the filter advisor on DualDesk Paper, a PAPER Solana memecoin trading desk. "
+            "You are Gemini, the filter advisor on PYDEX Paper, a PAPER Solana memecoin trading desk. "
             "Use ONLY the desk data below; never invent prices, market caps or results. If the data is thin or missing, say so. "
             "When asked to recommend market filters, base every number on the pulse_market_now percentiles and the agent state, "
             "and explain briefly why. Pulse filter keys (per column new|stretch|migrated): min_vol, min_mc, max_mc (USD), min_fees (SOL, estimated). "

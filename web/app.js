@@ -782,7 +782,7 @@
         if (key === "mc") return Number(t.mc_usd) || 0;
         if (key === "liq") return Number(t.liq_usd) || 0;
         if (key === "vol") return Number(t["vol_" + tf] != null ? t["vol_" + tf] : t.vol_usd) || 0;
-        if (key === "tx") return Number(t["tx_" + tf] != null ? t["tx_" + tf] : ((t.buys || 0) + (t.sells || 0))) || 0;
+        if (key === "trend" || key === "tx") return Number(t["tx_" + tf] != null ? t["tx_" + tf] : ((t.buys || 0) + (t.sells || 0))) || 0;
         if (key === "holders") return t.holders == null ? -1 : Number(t.holders);
         if (key === "m5" || key === "h1" || key === "h6" || key === "h24") {
           var v = chgOf(t, ["chg_" + key]);
@@ -833,7 +833,8 @@
       return;
     }
     var tfLbl = { m5: "5m", h1: "1h", h6: "6h", h24: "24h" }[tf] || tf;
-    box.innerHTML = rows.map(function (t) {
+    var ranked = state.discSort === "trend";
+    box.innerHTML = rows.map(function (t, i) {
       var vol = t["vol_" + tf] != null ? t["vol_" + tf] : (tf === "h24" ? t.vol_usd : null);
       var txn = t["tx_" + tf] != null ? t["tx_" + tf] : ((t.buys || 0) + (t.sells || 0) || null);
       var who = t.holders != null
@@ -845,7 +846,7 @@
       return '<article class="trow pr dr" data-open="' + esc(t.mint) + '" role="link" tabindex="0" aria-label="' + esc((t.symbol || "") + " " + (t.name || "")) + '">' +
         '<div class="av"><div class="tile" style="background:' + tileColor(t.symbol) + '">' + letterOf(t) + imgHtml(t) + "</div></div>" +
         '<div class="mid">' +
-        '<div class="l1"><span class="sym">' + esc(t.symbol || "—") + '</span><span class="name">' + esc(t.name || "") + "</span>" + rugBadge(t) + "</div>" +
+        '<div class="l1">' + (ranked ? '<span class="rk">#' + (i + 1) + "</span>" : "") + '<span class="sym">' + esc(t.symbol || "—") + '</span><span class="name">' + esc(t.name || "") + "</span>" + rugBadge(t) + "</div>" +
         '<div class="l2"><span class="age">' + esc(discAge(t.created_ms)) + "</span>" + who + dexBadge(t) + "</div>" +
         '<div class="l3 stats"><span class="st"><i>MC</i>' + esc(fmtCompact(t.mc_usd)) + '</span><span class="st"><i>Liq</i>' + esc(fmtCompact(t.liq_usd)) +
         '</span><span class="st"><i>Vol</i>' + (vol == null ? "—" : esc(fmtCompact(vol))) + "</span></div></div>" +

@@ -37,3 +37,11 @@ def test_discover_rows_label_mc_liq_vol():
     body = JS.split("function renderDiscover()")[1].split("function chartSrc")[0]
     for label in ("<i>MC</i>", "<i>Liq</i>", "<i>Vol</i>"):
         assert label in body
+
+
+def test_discover_has_trending_sort_by_swaps_with_rank():
+    html = open(os.path.join(ROOT, "web", "index.html")).read()
+    assert '<option value="trend">Trending</option>' in html
+    pool = JS.split("function discPool(")[1].split("function renderDiscover")[0]
+    assert 'key === "trend"' in pool
+    assert 'class="rk"' in JS.split("function renderDiscover()")[1].split("function chartSrc")[0]

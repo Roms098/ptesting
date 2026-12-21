@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0e14">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="DualDesk Paper — practice Solana memecoin trades with play money. No wallet and no on-chain transactions.">
-  <title>DualDesk Paper</title>
+  <meta name="description" content="PYDEX Paper — practice Solana memecoin trades with play money. No wallet and no on-chain transactions.">
+  <title>PYDEX Paper</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2311151d'/%3E%3Crect x='5' y='7' width='14' height='18' rx='3' fill='%232ee6c1'/%3E%3Crect x='13' y='11' width='14' height='14' rx='3' fill='%237af0d8'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="app.css">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
@@ -21,7 +21,7 @@
           <rect x="13" y="11" width="14" height="14" rx="3" fill="#7af0d8"/>
         </svg>
         <div class="brand-words">
-          <strong>DualDesk</strong>
+          <strong>PYDEX</strong>
           <span class="paper">PAPER</span>
           <span class="speed" id="speed" title="Desk response time · page frames per second">— ms · — fps</span>
         </div>
@@ -196,6 +196,7 @@
           <div class="dc-row dc-sortrow">
             <span class="dc-sortlbl">Sort</span>
             <select id="dcSort" aria-label="Sort by">
+              <option value="trend">Trending</option>
               <option value="age">Age</option>
               <option value="mc">Market cap</option>
               <option value="liq" selected>Liquidity</option>

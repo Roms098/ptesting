@@ -76,6 +76,7 @@ chat.grok = grok
 from .leaders import Leaders  # noqa: E402
 leaders = Leaders(store, feed, smart, alerts, coin)
 smart.leaders = leaders
+coin.leaders = leaders      # holder "Top" tags on the token page
 realmod.FEED = feed
 
 # 🧪 Lab inside the desk: background PAPER-only lab traders on their own DB (data/lab.db). Never trades, never
@@ -192,7 +193,7 @@ async def lifespan(app: FastAPI):
     await feed.stop()
 
 
-app = FastAPI(title="DualDesk Paper", lifespan=lifespan)
+app = FastAPI(title="PYDEX Paper", lifespan=lifespan)
 @app.get("/api/heat/log")
 async def heat_log(cu=Depends(current_user)):
     """Read-only: when each coin first heated under the legacy 🔥 score vs the ⚡ fast-heat blend (measurement)."""

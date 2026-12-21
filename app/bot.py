@@ -114,7 +114,7 @@ class TgBot:
         args = rest.split()
         if cmd == "/start":
             u = self.store.user(uid)
-            t = (f"<b>DualDesk Paper</b> 📄\nPaper desk for Solana memecoins. <b>No real money, no wallet, "
+            t = (f"<b>PYDEX Paper</b> 📄\nPaper desk for Solana memecoins. <b>No real money, no wallet, "
                  f"no on-chain transactions.</b>\n\nPaper balance: <b>{u['balance_sol']:.3f} SOL</b> "
                  f"(~${u['balance_sol'] * self.feed.sol_usd:,.2f})\n\nTap <b>Open Desk</b> for the full app. "
                  "Commands: /balance /positions /buy /sell /reset, or paste a mint address.")
