@@ -867,6 +867,8 @@ class Engine:
         self.v: dict[int, Variant] = {}
         self.sanitized = sanitize_lab(store)
         self.rugs = RugBook()
+        self.events: list[dict] = []    # 📊 Orderflow champions' buys / sells, for the Agent's "Copy buys" (mirror_lab)
+        self.event_seq = 0
         self.rugs.load(store.q("SELECT mint, exit_ts FROM trades WHERE pnl_pct <= ? AND exit_ts > ?", RUG_LOSS_PCT, time.time() - RUG_BAN_S))
         self._load()
 
@@ -909,6 +911,18 @@ class Engine:
                               {"seed": ["-", "arena bot #11 + rug checks"]}, now)
         self.store.event(now, "quality", v.pid, f"CHALLENGER #{v.pid}: arena top-1 bot #11 entries + rug checks (holders>=50, top10<=35%)")
         self.log(f"[quality] seeded challenger #{v.pid}: arena bot #11 + rug checks")
+
+    def _copy_event(self, v: Variant, kind: str, mint: str, symbol: str, now: float, reason=None, role=None):
+        """Champion trades of the 📊 Orderflow bots, kept in memory (last 400) for the Agent's Copy buys."""
+        if v.trader not in OF_BANDS or (role or v.role) != "champion":
+            return
+        self.event_seq += 1
+        self.events.append({"seq": self.event_seq, "kind": kind, "trader": v.trader, "mint": mint, "symbol": symbol,
+                            "ts": now, "reason": reason})
+        del self.events[:-400]
+
+    def events_since(self, seq: int) -> list[dict]:
+        return [e for e in list(self.events) if e["seq"] > seq]
 
     def _set_params(self, v: Variant, params: dict):
         v.params = dict(params)
@@ -1071,6 +1085,7 @@ class Engine:
                      now - pos["entry_ts"], reason, json.dumps(pos["state"].get("meta", {})))
         self.store.x("DELETE FROM positions WHERE id=?", pos["id"])
         self.rugs.close(pos, reason, pnl / pos["cost"] * 100, now, f"{v.trader} #{v.pid}")
+        self._copy_event(v, "sell", pos["mint"], pos["symbol"], now, reason, pos.get("role"))
         v.positions.pop(pos["mint"], None)
         v.n_closed += 1
         v.last_exit[pos["mint"]] = now
@@ -1138,6 +1153,7 @@ class Engine:
                                  tokens, SIZE_SOL, 0.0, json.dumps(pos["state"]), now, mark, c["mc"])
         v.positions[c["mint"]] = pos
         self._set(v, balance=v.balance - SIZE_SOL)
+        self._copy_event(v, "buy", c["mint"], c["symbol"], now, meta.get("trigger"))
         self.store.event(now, v.trader, v.pid, f"OPEN {c['symbol']} mc ${c['mc']:,.0f}")
         self.log(f"[{v.trader}#{v.pid}] OPEN {c['symbol']} mc ${c['mc']:,.0f}")
 

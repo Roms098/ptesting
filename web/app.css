@@ -1272,3 +1272,9 @@ body.real-mode #pfStats { display: none; }
 /* Lab: 📊 Orderflow cards show whether 👛 copy buy is on */
 .lab-note.lab-copybuy { color: var(--muted, #8b93a7); }
 .lab-note.lab-copybuy.on b { color: var(--accent, #2ee6c0); }
+
+/* Lab: tap "ℹ️ Show info" to see the long explanations; hidden by default (short status lines stay) */
+#labRoot.lab-quiet .lab-intro, #labRoot.lab-quiet .lab-note:not(.lab-copybuy) { display: none; }
+.lab-top .lab-notes-btn { margin-left: auto; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line, #2a3140);
+  background: transparent; color: inherit; font: inherit; font-size: 13px; min-height: 36px; cursor: pointer; }
+.lab-top .lab-notes-btn[aria-pressed="true"] { border-color: var(--accent, #2ee6c0); color: var(--accent, #2ee6c0); }

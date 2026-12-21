@@ -127,6 +127,7 @@ def _sync_lab_autosync(lab=None) -> int:
 lab_live = lablive.LabLive(feed, smart, alerts, heat_since=HEAT_SINCE, on_step=_sync_lab_autosync)
 lab_live.of_src = coin                        # 📊 Orderflow lab trader: same footprint source as the Agent
 engine.mirror_source = lambda: lab_live.arena if lablive.enabled() else None
+engine.lab_source = lambda: lab_live.engine if lablive.enabled() else None     # 📊 Orderflow bots' Copy buys
 
 
 # --------------------------------------------------------------- lifespan
@@ -212,6 +213,7 @@ async def lab_view(cu=Depends(current_user)):
     v["mirror_arena"] = bool(_mcfg.get("mirror_arena"))
     v["mirror_slot"] = int(_mcfg.get("mirror_slot") or 11)
     v["mirror_slots"] = list(engine._mirror_slots(_mcfg))    # every top-5 seat the Agent is copying right now
+    v["mirror_lab"] = list(_mcfg.get("mirror_lab") or [])    # 📊 Orderflow lab bots the Agent is copying
     return v
 
 

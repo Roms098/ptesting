@@ -69,7 +69,8 @@
       '<div class="lab-head-right"><span class="lab-champ">champion <b>#' + esc(t.champion_pid == null ? "—" : t.champion_pid) + "</b>" +
       (t.challenger_pid ? ' · challenger #' + esc(t.challenger_pid) : " · no challenger") + "</span>" +
       '<div class="lab-acts"><button type="button" class="lab-apply" data-labapply="' + esc(t.trader) + '">Copy to Agent</button>' +
-      '<button type="button" class="lab-sync' + (isSync ? " on" : "") + '" data-labsync="' + esc(t.trader) + '" aria-pressed="' + (isSync ? "true" : "false") + '" title="Auto-apply newly promoted champions to Paper Agent">' + (isSync ? "Auto-sync: ON" : "Auto-sync") + "</button></div></div></header>";
+      '<button type="button" class="lab-sync' + (isSync ? " on" : "") + '" data-labsync="' + esc(t.trader) + '" aria-pressed="' + (isSync ? "true" : "false") + '" title="Auto-apply newly promoted champions to Paper Agent">' + (isSync ? "Auto-sync: ON" : "Auto-sync") + "</button>" +
+      (OF_IDS.indexOf(t.trader) >= 0 ? labMirrorBtn(t.trader) : "") + "</div></div></header>";
     h += '<div class="lab-stats">' +
       '<div><span>Win rate</span><b>' + (st.win_rate == null ? "—" : st.win_rate.toFixed(0) + "%") + "</b></div>" +
       '<div><span>Profit factor</span><b class="' + pfCls(st.profit_factor) + '">' + pfStr(st.profit_factor) + "</b></div>" +
@@ -123,6 +124,14 @@
     var on = data && data.autosync_trader === key;
     return '<button type="button" class="lab-sync' + (on ? " on" : "") + '" data-labsync="' + key + '" aria-pressed="' + (on ? "true" : "false") +
       '" title="Keep the Paper Agent on these settings automatically">' + (on ? "Auto-sync: ON" : "Auto-sync") + "</button>";
+  }
+  // 📊 Copy buys for the Orderflow bots: the Paper Agent buys and sells the same coins as that bot's champion
+  var OF_IDS = ["of1m", "of15m", "of1h"];
+  function labMirrors() { return (data && data.mirror_lab) || []; }
+  function labMirrorBtn(tr) {
+    var on = labMirrors().indexOf(tr) >= 0;
+    return '<button type="button" class="lab-sync' + (on ? " on" : "") + '" data-labmirrorof="' + esc(tr) + '" aria-pressed="' + (on ? "true" : "false") +
+      '" title="Paper Agent buys and sells the same coins as this bot (its champion). Works together with Copy buys on arena bots">' + (on ? "Copy buys: ON" : "Copy buys") + "</button>";
   }
   function mirrorSeats() {   // the top-5 seats the Agent is copying (several can be on at once)
     var s = data && data.mirror_slots;
@@ -312,10 +321,15 @@
     return h + "</section>";
   }
 
+  // long explanations (intro and each card's notes) are hidden until the user taps "Show info"; remembered on this phone
+  function notesOn() { try { return localStorage.getItem("ddp_lab_notes") === "1"; } catch (e) { return false; } }
   function render() {
     var root = document.getElementById("labRoot");
     if (!root) return;
-    var h = '<div class="lab-top"><h1>🧪 Lab</h1><span class="lab-pill">paper only</span></div>' +
+    root.classList.toggle("lab-quiet", !notesOn());
+    var h = '<div class="lab-top"><h1>🧪 Lab</h1><span class="lab-pill">paper only</span>' +
+      '<button type="button" class="lab-notes-btn" data-labnotes="1" aria-pressed="' + (notesOn() ? "true" : "false") + '">' +
+      (notesOn() ? "ℹ️ Hide info" : "ℹ️ Show info") + "</button></div>" +
       '<p class="muted lab-intro">📊 Orderflow 1m / 15m / 1h (Bot #11 rules + BUY NOW or copy buy, by coin age), Quality, Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
       "1 SOL each · 0.1 SOL per entry · 1% fee + 3% slippage. Tap Copy to Agent or enable Auto-sync on one trader for your paper agent.</p>";
     if (!data && err) { root.innerHTML = h + '<p class="muted">Lab unavailable: ' + esc(err) + "</p>"; return; }
@@ -395,6 +409,28 @@
           if (DD().toast) DD().toast("Copy failed: " + (ex.message || "error"));
           setTimeout(function () { ab.textContent = "Copy to Agent"; }, 2500);
         });
+      return;
+    }
+    if (e.target.closest && e.target.closest("[data-labnotes]")) {
+      try { localStorage.setItem("ddp_lab_notes", notesOn() ? "0" : "1"); } catch (ex) {}
+      render();
+      return;
+    }
+    var lb = e.target.closest && e.target.closest("[data-labmirrorof]");
+    if (lb) {
+      var apiL = DD().api, tr = lb.dataset.labmirrorof;
+      if (!apiL || lb.disabled) return;
+      var curL = labMirrors().slice(), wantL = curL.indexOf(tr) < 0;
+      var nextL = wantL ? curL.concat([tr]) : curL.filter(function (x) { return x !== tr; });
+      lb.disabled = true;
+      apiL("/api/agent/settings", { method: "POST", body: JSON.stringify({ mirror_lab: nextL }) })
+        .then(function (r) {
+          if (data) data.mirror_lab = (r.cfg && r.cfg.mirror_lab) || nextL;
+          render();
+          var nm = { of1m: "Orderflow 1m", of15m: "Orderflow 15m", of1h: "Orderflow 1h" }[tr] || tr;
+          if (DD().toast) DD().toast(wantL ? "Copy buys ON for " + nm + ". The Agent now copies its buys and sells instead of scanning. Make sure the Agent is started." : "Copy buys OFF for " + nm);
+        })
+        .catch(function (ex) { lb.disabled = false; if (DD().toast) DD().toast("Copy buys failed: " + (ex.message || "error")); });
       return;
     }
     var mb = e.target.closest && e.target.closest("[data-labmirror]");
