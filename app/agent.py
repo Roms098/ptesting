@@ -243,6 +243,8 @@ COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "fr
           # Copy-buy gate: before paper-copying a bot buy, skip ONLY the worst coins (rug level, mint/freeze authority,
           # RugCheck is not a reason here). Top-10 concentration and softer risk levels still copy, so trading stays frequent.
           "mirror_gate": True,
+          # Copy buys the rug badge rates "risky" are still copied, at this fraction of the size (1 = off).
+          "mirror_risky_x": 0.5,
           # 🕶 Shadow live: quote the same trade as a real Jupiter swap and log the gap (sends nothing, needs no wallet)
           "shadow_live": False}
 INT_KEYS = {"mirror_slot", "copy_min_wallets", "copy_max_age_s", "of_bars", "of_min_trades", "of_min_buy_imb", "of_exit_sell_imb", "of_exit_flip_bars", "pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
@@ -257,7 +259,7 @@ NUM_KEYS = {"mirror_slot": (1, 16), "copy_min_wallets": (1, 20), "copy_max_age_s
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
             "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "scale_in_gain_pct": (5, 1000), "free_ride_pct": (1, 1000), "scale_in_max": (0, 5), "tp_again_step_pct": (10, 1000), "tp_again_sell_pct": (5, 90), "flat_min": (1, 240), "flat_band_pct": (0.5, 20), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400),
             "be_arm_pct": (0, 1000), "entry_confirm_s": (0, 600), "chase_m5_max": (0, 100000), "chase_low_x": (0, 100), "be_floor_pct": (-20, 20), "pause_resume_min": (0, 1440), "max_buy_ratio": (0, 100),
-            "pg_liq_drop_pct": (5, 99), "pg_dump_pct": (5, 99),
+            "mirror_risky_x": (0.1, 1), "pg_liq_drop_pct": (5, 99), "pg_dump_pct": (5, 99),
             "pg_profit_pct": (0, 1000), "pg_liq_drop_profit_pct": (3, 99), "pg_dump_profit_pct": (3, 99)}
 
 
@@ -2332,6 +2334,13 @@ class AgentEngine:
             why = await self._mirror_gate(mint, tok)
             if why:
                 raise TradeError(f"copy gate: {why}")
+        risky_x, note = float(cfg.get("mirror_risky_x") or 1), ""
+        if risky_x < 1:
+            try:
+                if rugrisk.assess_tok(tok).get("level") == "risky":
+                    size, note = round(size * risky_x, 4), " (risky coin: smaller size)"
+            except Exception:  # noqa: BLE001  a failed check must not block trading
+                log.exception("mirror risky size")
         r = self.store.buy(uid, tok, size, float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd, source="agent", reason="mirror")
         entry_usd, now = r["fill_price_usd"], time.time()
         with self.store.lock:
@@ -2345,7 +2354,7 @@ class AgentEngine:
         self.store.agent_seen(uid, mint)
         self._mirror_from[(uid, mint)] = slot
         self._pg_seed((uid, mint), tok, time.time())
-        self.log(uid, "enter", f"Mirrored bot #{slot}: bought {sym} with {r['sol']:.4f} SOL")
+        self.log(uid, "enter", f"Mirrored bot #{slot}: bought {sym} with {r['sol']:.4f} SOL{note}")
 
     async def grok_buy(self, uid: int, mint: str, why: str = "Grok Core") -> dict:
         """Paper buy asked for through Grok Core (owner chat command). Same sizing, slippage and exit snapshot as an
