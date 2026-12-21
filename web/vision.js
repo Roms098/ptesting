@@ -23,12 +23,11 @@
     moonshot: '<path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z" fill="currentColor"/>',
     other: '<circle cx="6" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18" cy="12" r="1.4" fill="currentColor"/>'
   };
-  var AUTO_MS = 5000;                // auto-focus moves to the next top coin this often until the user taps one
   var RATE_MS = 60000;
   var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var C = { teal: "#2ee6c1", green: "#22c55e", red: "#f05656", yellow: "#e3b341", muted: "#8b97a8", line: "#1c2230", text: "#e8edf5" };
 
-  var el = null, cv = null, ctx = null, tip = null, data = null, nodes = {}, imgs = {}, sel = null, pinned = false, autoAt = 0, autoI = 0, firstSeen = {}, seeded = false;
+  var el = null, cv = null, ctx = null, tip = null, data = null, nodes = {}, imgs = {}, sel = null, firstSeen = {}, seeded = false, copies = {};
   var raf = 0, last = 0, t0 = performance.now(), visible = true, W = 0, H = 0, dpr = 1;
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -54,7 +53,7 @@
     ctx = cv.getContext("2d");
     tip = el.querySelector(".vz-tip");
     cv.addEventListener("click", onTap);
-    tip.addEventListener("click", function () { sel = null; pinned = false; tip.hidden = true; });
+    tip.addEventListener("click", function () { sel = null; tip.hidden = true; });
     var fs = el.querySelector(".vz-fs");
     fs.addEventListener("click", function () { full(!el.classList.contains("vz-full")); });
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && el.classList.contains("vz-full")) full(false); });
@@ -84,6 +83,44 @@
     b.setAttribute("aria-label", on ? "Exit full screen" : "Full screen");
     document.body.classList.toggle("vz-lock", on);
     W = 0; size(); loop();
+  }
+
+  // Pictures are loaded with CORS so they can be compared; hosts that refuse it still draw, just without a print.
+  function loadImg(url) {
+    var im = imgs[url] = new Image();
+    im.crossOrigin = "anonymous";
+    im.onload = function () { im.fp = print(im); };
+    im.onerror = function () { im.onerror = null; im.removeAttribute("crossorigin"); im.src = url; };
+    im.src = url;
+  }
+  function print(im) {                 // 16x16 thumbnail, so size and compression don't matter
+    try {
+      var c = document.createElement("canvas"); c.width = c.height = 16;
+      var x = c.getContext("2d"); x.fillRect(0, 0, 16, 16); x.drawImage(im, 0, 0, 16, 16);
+      return x.getImageData(0, 0, 16, 16).data;
+    } catch (e) { return null; }
+  }
+  function ident(c) {
+    var f = function (s) { return String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""); }, a = f(c.symbol), b = f(c.name);
+    return a && b && !/^(unknown|unnamed|none|null|na|token|newtoken)$/.test(b) ? a + "|" + b : null;
+  }
+  function same(a, b) {
+    if ((a.image && a.image === b.image) || (ident(a) && ident(a) === ident(b))) return true;
+    var p = (imgs[a.image] || {}).fp, q = (imgs[b.image] || {}).fp, d = 0;
+    if (!p || !q) return false;
+    for (var i = 0; i < p.length; i++) d += Math.abs(p[i] - q[i]);
+    return d / p.length < 6;
+  }
+  // Copycat launches (same avatar, or same symbol and name) show as one coin: the oldest. Passing coins and the open one always show.
+  function collapse(cands) {
+    var keep = [], shown = {}, must = function (c) { return c.pass || c.mint === sel; };
+    copies = {};
+    cands.slice().sort(function (a, b) { return must(b) - must(a) || (a.created_ms || 9e15) - (b.created_ms || 9e15); }).forEach(function (c) {
+      var o = !must(c) && keep.find(function (k) { return same(k, c); });
+      if (o) copies[o.mint] = (copies[o.mint] || 0) + 1;
+      else { keep.push(c); shown[c.mint] = 1; }
+    });
+    return cands.filter(function (c) { return shown[c.mint]; });
   }
 
   function counts(cands, min) {
@@ -128,19 +165,19 @@
       return '<div class="vz-line ' + esc(l.kind) + '"><time>' + ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2) + "</time>" + esc(l.msg || l.text || "") + "</div>";
     }).join("") || '<div class="vz-line">' + (d.running ? "Scanning…" : "Agent stopped. Press Start to scan.") + "</div>";
     var seen = {}, idx = Object.keys(nodes).length;
-    cands.slice(0, MAX_NODES).forEach(function (c) {
+    cands.forEach(function (c) { if (c.image && !imgs[c.image]) loadImg(c.image); });
+    collapse(cands).slice(0, MAX_NODES).forEach(function (c) {
       seen[c.mint] = 1;
       var n = nodes[c.mint];
       if (!n) {
         var h = hash(c.mint);
         n = nodes[c.mint] = { a: (idx++ * 2.39996 + (h % 100) / 50) % 6.283, r: 1.1, sp: 0.04 + (h % 7) / 140, born: performance.now() };
-        if (c.image && !imgs[c.image]) { var im = new Image(); im.src = c.image; imgs[c.image] = im; }
       }
       n.c = c; n.band = band(c, min); n.gone = false;
     });
     Object.keys(nodes).forEach(function (m) { if (!seen[m]) nodes[m].gone = true; });
     if (sel && nodes[sel]) showTip(nodes[sel]);
-    else if (sel) { sel = null; pinned = false; tip.hidden = true; }
+    else if (sel) { sel = null; tip.hidden = true; }
     size();
     loop();
   }
@@ -191,7 +228,6 @@
       if (n.band === "pass") { ctx.fillStyle = C.text; ctx.font = "600 10px system-ui"; ctx.textAlign = "center"; ctx.fillText(c.symbol || "?", x, y + rad + 12); }
       ctx.globalAlpha = 1;
     });
-    autoFocus(now);
     ctx.textAlign = "center"; ctx.font = "600 11px ui-monospace, monospace";
     var ty = H - 22;                                                          // below the outer ring, clear of the coins
     ctx.fillStyle = C.muted;
@@ -250,17 +286,6 @@
     ctx.stroke(); ctx.lineWidth = 1;
   }
 
-  // Until the user taps a coin, show the card for the top few coins in turn.
-  function autoFocus(now) {
-    if (pinned || now < autoAt) return;
-    var top = Object.keys(nodes).filter(function (m) { return !nodes[m].gone && nodes[m].x != null; })
-      .sort(function (a, b) { return (nodes[b].band === "pass") - (nodes[a].band === "pass") || nodes[b].c.score - nodes[a].c.score; }).slice(0, 3);
-    if (!top.length) { sel = null; tip.hidden = true; return; }
-    autoAt = now + AUTO_MS;
-    sel = top[autoI++ % top.length];
-    showTip(nodes[sel]);
-  }
-
   function loop() {
     if (raf || !el) return;
     raf = requestAnimationFrame(function step(now) {
@@ -278,8 +303,8 @@
       var dd = (n.x - x) * (n.x - x) + (n.y - y) * (n.y - y);
       if (dd < bd) { bd = dd; hit = m; }
     });
-    sel = hit; pinned = !!hit;
-    if (hit) showTip(nodes[hit]); else { tip.hidden = true; autoAt = 0; }
+    sel = hit;
+    if (hit) showTip(nodes[hit]); else tip.hidden = true;
   }
 
   function showTip(n) {
@@ -287,6 +312,7 @@
       bad = (c.checks || []).filter(function (k) { return k.ok === false; }).slice(0, 4);
     tip.innerHTML = "<b>$" + esc(c.symbol || "?") + "</b> · score " + esc(c.score) +
       '<div class="vz-tm">MC ' + usd(c.mc_usd) + " · liq " + usd(c.liq_usd) + "</div>" +
+      (copies[c.mint] ? '<div class="vz-copies">+' + copies[c.mint] + (copies[c.mint] > 1 ? " copies" : " copy") + " hidden</div>" : "") +
       bad.map(function (k) { return '<div class="bad">✗ ' + esc(k.label) + "</div>"; }).join("") +
       ok.map(function (k) { return '<div class="ok">✓ ' + esc(k.label) + "</div>"; }).join("") +
       '<div class="vz-verdict ' + n.band + '">' + (n.band === "pass" ? "Entry candidate" : (n.band === "near" ? "Near · " : "") + "Fails " +
@@ -300,6 +326,7 @@
   window.DDVision = {
     node: function () { return el || build(); },
     update: update,
-    _nodes: function () { return nodes; }
+    _nodes: function () { return nodes; },
+    _collapse: collapse
   };
 })();
