@@ -373,6 +373,7 @@ class Feed:
         self.on_trade = None                    # optional callback(mint, swap_dict) for real-time PumpPortal swaps
         self._tasks: list[asyncio.Task] = []
         self.watch_mints: set[str] = set()      # held positions, updated by the app
+        self.viewing: dict[str, float] = {}     # mint -> last time a coin page polled its live trades (gets a trade stream)
         self._last_ds_trend = 0.0
         self._last_gt_sweep = 0.0
         self._gt_rot = 0                        # position in GT_ROTATION
@@ -1100,6 +1101,12 @@ class Feed:
         for m in list(self.tokens):
             if m not in keep and self.tokens[m].get("seen", 0) < cutoff and not self.tokens[m].get("pinned"):
                 del self.tokens[m]
+        # per-mint side tables grew forever (one entry per coin ever seen): drop coins that left memory and aren't held
+        alive = set(self.tokens) | set(self.watch_mints)
+        for d in (self.holders_checked, self._gt_win_ts, self.info_ts, self._gt_quote_ts, self.quote_cache,
+                  self.gt_px, self.supply, self.xflag, self.xchecked):
+            for m in [m for m in d if m not in alive]:
+                del d[m]
 
     # ---------------------------------------------------- holders enrich
     def _holder_targets(self) -> list[str]:
@@ -1352,6 +1359,10 @@ class Feed:
             wanted = (self.lists.get("new", [])[:20] + self.lists.get("stretch", [])[:20]
                       + self.lists.get("migrated", [])[:16] + self.lists.get("trending", [])[:12]
                       + list(self.watch_mints))
+            now = time.time()
+            for m in [m for m, t in self.viewing.items() if now - t > 60]:
+                del self.viewing[m]
+            wanted = list(self.viewing) + wanted            # the coin page you have open streams first
             try:
                 await self.portal.set_trade_mints(wanted)
             except Exception as e:  # noqa: BLE001

@@ -337,8 +337,10 @@
     if (init) headers["X-Telegram-Init-Data"] = init;
     else headers["X-Dev-User"] = localStorage.getItem("ddp_dev_user") || "1000";
     if (opts.body) headers["Content-Type"] = "application/json";
+    var t0 = performance.now(), isGet = !opts.method || opts.method === "GET";
     return fetch(path, { method: opts.method || "GET", headers: headers, body: opts.body, cache: "no-store" })
       .then(function (res) {
+        if (isGet && speed) { var ms = performance.now() - t0; speed.ms = speed.ms == null ? ms : speed.ms * 0.7 + ms * 0.3; }   // smoothed
         return res.json().catch(function () { return {}; }).then(function (data) {
           if (!res.ok) throw new Error(errText(data, res.status));
           state.offline = false;
@@ -554,6 +556,7 @@
   }
   function paintList(el, rows, empty) {
     if (!el) return;
+    if (el.offsetParent === null) return;   // hidden column/view: skip the rebuild (showView/tab click repaint it when shown)
     var y = el.scrollTop;
     if (!rows || !rows.length) {
       el.innerHTML = '<p class="empty">' + esc(empty || "Nothing here yet.") + "</p>";
@@ -572,9 +575,9 @@
     { mint: "PREVIEW6", symbol: "NIB", name: "Nib Paper", mc_usd: 1900, liq_usd: 400, vol_usd: 40, buys: 1, sells: 4, bonding: 3, created_ms: Date.now() - 8000, holders: 4, top10: 70, dev_pct: 8, source: "preview", chg_m5: -3, chg_h24: -6.2 }
   ];
   var NODE_LISTS = ["smart", "whale", "volume", "liquidity", "social", "heaters"];
-  // Pulse lists can now hold 120-250 coins from every Solana DEX; paint at most this many rows per column so the
-  // Pixel 7 stays smooth (the count badge still shows the full list size).
-  var PULSE_RENDER_MAX = 100;
+  // Pulse lists hold 120-250 coins from every Solana DEX (feeds.LIST_CAPS). Only visible columns are painted now
+  // (one on a phone), so show the whole list; the cap is the largest server list.
+  var PULSE_RENDER_MAX = 250;
   var heatSort = "hot";
   var ALL_LISTS = ["new", "stretch", "migrated"].concat(NODE_LISTS);
   var NODE_EMPTY = {
@@ -650,6 +653,14 @@
     var haveLive = state.apiOk && (ALL_LISTS.some(function (k) {
       return (lists[k] || []).length;
     }) || (state.pulse && state.pulse.source === "live"));
+    document.querySelectorAll("[data-list]").forEach(function (btn) {
+      var on = btn.dataset.list === state.list;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll("[data-col]").forEach(function (col) {
+      col.classList.toggle("on", col.dataset.col === state.list);
+    });
     ALL_LISTS.forEach(function (k) {
       var pack = rowsFor(k, haveLive, lists);
       var n = haveLive ? (counts[k] != null ? counts[k] : pack.raw.length) : pack.rows.length;
@@ -663,14 +674,6 @@
       else if (haveLive && NODE_LISTS.indexOf(k) >= 0 && k !== "smart") empty = NODE_EMPTY[k];
       else if (haveLive && k !== "smart") empty = "No tokens in this list yet.";
       paintList($("list-" + k), pack.rows.slice(0, PULSE_RENDER_MAX), empty);
-    });
-    document.querySelectorAll("[data-list]").forEach(function (btn) {
-      var on = btn.dataset.list === state.list;
-      btn.classList.toggle("on", on);
-      btn.setAttribute("aria-selected", on ? "true" : "false");
-    });
-    document.querySelectorAll("[data-col]").forEach(function (col) {
-      col.classList.toggle("on", col.dataset.col === state.list);
     });
     var shown = rowsFor(state.list, haveLive, lists);
     var meta = shown.rows.length + (shown.rows.length === 1 ? " token" : " tokens");
@@ -1040,8 +1043,6 @@
     }
     var wr = d.closed ? Math.round(d.wins / d.closed * 100) : winRate(d.trades);   // all-time from the server, else last 100 rows
     box.innerHTML =
-      '<div class="card"><span>Total value</span><b>' + esc(money(d.equity_sol)) + "</b></div>" +
-      '<div class="card"><span>Available</span><b>' + esc(money(d.balance_sol)) + "</b></div>" +
       '<div class="card"><span>Unrealized PnL</span>' + signed(d.unrealized_sol) + "</div>" +
       '<div class="card"><span>Realized PnL</span>' + signed(d.realized_sol) + "</div>" +
       '<div class="card"><span>Win rate</span><b>' + (wr == null ? "—" : wr + "%") + "</b></div>" +
@@ -1050,9 +1051,15 @@
     var cash = Math.max(0, Number(d.balance_sol) || 0);
     var posv = Math.max(0, Number(d.positions_value_sol) || 0);
     var tot = cash + posv || 1;
-    $("pfEquity").innerHTML = "<h2>Equity</h2><div class=\"equity-bar\"><i style=\"width:" +
-      (cash / tot * 100).toFixed(1) + "%\"></i><b style=\"width:" + (posv / tot * 100).toFixed(1) +
-      "%\"></b></div><p class=\"hint\">Teal is available cash. Blue is open positions. " + esc(money(d.equity_sol)) + "</p>";
+    // DualDEX-style summary: total equity big, then what's in positions and what's free to trade
+    var usdOf = function (sol) { return px ? fmtUsd((Number(sol) || 0) * px) : ""; };
+    $("pfEquity").innerHTML =
+      '<div class="pf-hero"><div class="pf-total"><span>Total equity</span><b>' + esc(fmtSol(d.equity_sol || 0)) + ' <small>SOL</small></b>' +
+      (px ? "<em>" + esc(usdOf(d.equity_sol)) + "</em>" : "") + "</div>" +
+      '<div class="pf-split"><div><span>In positions</span><b>' + esc(fmtSol(posv)) + " SOL</b><em>" + (d.positions || []).length + " open</em></div>" +
+      '<div><span>Available</span><b>' + esc(fmtSol(cash)) + " SOL</b><em>" + esc(usdOf(cash)) + "</em></div></div></div>" +
+      '<div class="equity-bar" aria-hidden="true"><i style="width:' + (cash / tot * 100).toFixed(1) + '%"></i><b style="width:' +
+      (posv / tot * 100).toFixed(1) + '%"></b></div>';
     var pos = d.positions || [];
     if (!pos.length) {
       $("pfPositions").innerHTML = '<p class="empty">No open positions</p><button type="button" class="btn solid" data-jump="pulse">Go to Pulse</button>';
@@ -1282,6 +1289,7 @@
     });
     renderNav();
     renderBadge();
+    if (name === "pulse") { try { renderPulse(); } catch (e) { /* not booted yet */ } }   // hidden columns were skipped
     var sc = $("scroller");
     if (sc) sc.scrollTop = 0;
     syncBackButton();
@@ -2011,6 +2019,20 @@
     window.addEventListener("resize", applyInsets);
   }
 
+  // Speed readout (top bar): smoothed desk response time from api() and page fps, sampled 1 s every 5 s
+  var speed = { ms: null, fps: null };
+  function sampleFps() {
+    if (document.hidden) return;
+    var n = 0, t0 = performance.now();
+    (function f(t) { n++; if (t - t0 < 1000) requestAnimationFrame(f); else { speed.fps = Math.round(n * 1000 / (t - t0)); paintSpeed(); } })(t0);
+  }
+  function paintSpeed() {
+    var el = $("speed"); if (!el) return;
+    var ms = speed.ms == null ? null : Math.round(speed.ms);
+    el.textContent = (ms == null ? "—" : ms) + " ms · " + (speed.fps == null ? "—" : speed.fps) + " fps";
+    el.className = "speed " + (ms == null ? "" : ms < 300 ? "ok" : ms < 1000 ? "slow" : "bad");
+  }
+
   function tick() {
     document.querySelectorAll("[data-created]").forEach(function (el) {
       if (el.dataset.created) el.textContent = fmtAge(el.dataset.created);
@@ -2036,6 +2058,7 @@
     loadPulse();
     loadNotes();
     setInterval(tick, 1000);
+    setInterval(sampleFps, 5000); setTimeout(sampleFps, 1500);
     setInterval(function () {
       if (document.hidden) return;   // phone screen off / app in background: stop polling (saves battery and API calls)
       loadPulse();

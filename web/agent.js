@@ -508,6 +508,22 @@
   // 🏁 Arena Top 1: copies the settings of the Lab scalper arena's current #1 bot (live, paper) onto the Agent
   var ARENA_CHIP = '<button type="button" data-agarena="1">🏁 Arena Top 1 (live)</button>';
 
+  // Simple setup (DualDEX-style): one Calm-Balanced-Aggressive slider (the 3 presets) and the size spelled out
+  var PROFILES = ["calm", "balanced", "aggressive"];
+  function simpleCard(c) {
+    var i = PROFILES.indexOf(c.preset);
+    var bud = Number(c.budget_sol) || 0, bal = Number(data && data.balance_sol) || 0, base = bud || bal;
+    var sz = Number(c.size) || 0, mo = Math.max(1, Number(c.max_open) || 1);
+    var line = base ? num(base, 2) + " SOL " + (bud ? "budget" : "balance") + " × " + (sz / base * 100).toFixed(1) + "% = " + num(sz, 3) + " SOL per trade"
+                    : num(sz, 3) + " SOL per trade";
+    return '<div class="ag-card ag-simple"><h3>Strategy profile' + (i < 0 ? ' <small class="ag-custom">Custom: ' + esc(PRESET_NAMES[c.preset] || c.preset) + "</small>" : "") + "</h3>" +
+      '<input type="range" min="0" max="2" step="1" value="' + (i < 0 ? 1 : i) + '" data-agprofile="1" aria-label="Strategy profile: Calm, Balanced or Aggressive"' + (i < 0 ? ' class="off"' : "") + ">" +
+      '<div class="ag-ticks"><span>Calm</span><span>Balanced</span><span>Aggressive</span></div>' +
+      '<p class="ag-line">' + esc(line) + "</p>" +
+      '<p class="ag-muted">Up to ' + num(sz * mo, 3) + " SOL in " + mo + " open trades · take profit +" + esc(String(c.tp1)) + "% · stop loss -" + esc(String(c.sl)) +
+      "%" + (c.day_loss_pct ? " · daily loss limit " + esc(String(c.day_loss_pct)) + "%" : "") + "</p></div>";
+  }
+
   function presetOnly(c) {
     var P = (data && data.presets) || {};
     var chips = Object.keys(PRESET_NAMES).map(function (k) {
@@ -581,8 +597,8 @@
     var rl = '<details class="ag-card"><summary>Risk limits</summary><div class="ag-fields">' +
       field("budget_sol", "Strategy budget (SOL)", "max deployed") + field("day_loss_pct", "Daily loss limit (%)", "of budget, then Stop") + field("pause_losses", "Pause after N losses", "in a row (net); Resume button", "1") + field("pause_resume_min", "Auto-resume after (min)", "0 = only Resume", "1") +
       field("be_arm_pct", "Breakeven stop after net %", "stop moves to breakeven, 0 = only after a TP") + "</div></details>";
-    if (!ADVANCED) return presetOnly(c);
-    return prompt + presets + summary(c) + entries + copyCard(c) + positionCard(c) + mf + sf + mg + rl +
+    if (!ADVANCED) return simpleCard(c) + presetOnly(c);
+    return simpleCard(c) + prompt + presets + summary(c) + entries + copyCard(c) + positionCard(c) + mf + sf + mg + rl +
       '<p class="ag-muted" style="margin:6px 2px">Everything here applies when you press Save. Preset-only view and the Trade on alerts card save instantly.</p><div class="ag-actions"><button type="button" data-ag="adv">Presets only</button><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
   }
 
@@ -646,18 +662,7 @@
     }
     if (b.dataset.agtab) { tab = b.dataset.agtab; render(); return; }
     if (b.dataset.cand) { open[b.dataset.cand] = !open[b.dataset.cand]; render(); return; }
-    if (b.dataset.agpreset) {
-      if (!ADVANCED) {
-        api("/api/agent/settings", { method: "POST", body: JSON.stringify({ preset: b.dataset.agpreset }) }).then(function (r) {
-          draft = r.cfg; toast(PRESET_NAMES[r.cfg.preset] + " preset applied."); return load(true);
-        }).catch(function (er) { toast(er.message, "error"); });
-        return;
-      }
-      var p = data.presets[b.dataset.agpreset];
-      // a preset replaces EVERY setting (server sends its complete values): nothing from the old preset or manual edits survives
-      draft = JSON.parse(JSON.stringify(p)); draft.preset = b.dataset.agpreset;
-      render(); return;
-    }
+    if (b.dataset.agpreset) { applyPreset(b.dataset.agpreset); return; }
     if (b.dataset.agsrc) {
       var k = b.dataset.agsrc, i = draft.sources.indexOf(k);
       if (i >= 0) { if (draft.sources.length > 1 || draft.alert_mode) draft.sources.splice(i, 1); else { toast("Keep at least one source.", "error"); return; } }
@@ -705,7 +710,20 @@
     } else if (a === "save") saveDraft();
     else if (a === "reset") api("/api/agent/reset", { method: "POST" }).then(function (r) { draft = r.cfg; toast("Reset to preset defaults."); load(true); });
   });
+  function applyPreset(k) {
+    if (!ADVANCED) {
+      api("/api/agent/settings", { method: "POST", body: JSON.stringify({ preset: k }) }).then(function (r) {
+        draft = r.cfg; toast(PRESET_NAMES[r.cfg.preset] + " preset applied."); return load(true);
+      }).catch(function (er) { toast(er.message, "error"); });
+      return;
+    }
+    var p = data.presets[k];
+    // a preset replaces EVERY setting (server sends its complete values): nothing from the old preset or manual edits survives
+    draft = JSON.parse(JSON.stringify(p)); draft.preset = k;
+    render();
+  }
   document.addEventListener("change", function (e) {
+    if (root && root.contains(e.target) && e.target.dataset && e.target.dataset.agprofile) { applyPreset(PROFILES[+e.target.value] || "balanced"); return; }
     if (root && root.contains(e.target) && e.target.dataset && e.target.dataset.grokt) {
       var gp = {}; gp[e.target.dataset.grokt] = e.target.checked;
       api("/api/grok", { method: "POST", body: JSON.stringify(gp) }).then(function (g) { grok = g; loadGrok(); })

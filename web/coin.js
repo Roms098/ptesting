@@ -315,7 +315,9 @@
         Math.round(p.window_s / 60) + "m · " + p.n + " trades</small></div>";
     } else bar = '<div class="cd-presst"><small>No recent trades</small></div>';
     var rows = (tr.trades || []).slice(0, 15).map(function (t) {
-      return '<div class="cd-tr ' + t.side + '"><b>' + usd(t.usd) + "</b><span>" + (t.mc ? "at " + usd(t.mc) + " MC" : "") + "</span><span>" + esc(t.w) + "</span><em>" + t.age + "s</em></div>";
+      var age = t.ts ? Math.max(0, Math.round(Date.now() / 1000 - clockOff - t.ts)) : t.age;
+      var nw = t._new && Date.now() - t._new < 1500 ? " new" : "";
+      return '<div class="cd-tr ' + t.side + nw + '"><b>' + usd(t.usd) + "</b><span>" + (t.mc ? "at " + usd(t.mc) + " MC" : "") + "</span><span>" + esc(t.w || "") + "</span><em>" + age + "s</em></div>";
     }).join("");
     el.innerHTML = bar + (rows ? '<div class="cd-trl">' + rows + "</div>" : "");
   }
@@ -423,7 +425,36 @@
     if (loadStart && now - Math.max(loadStart, lastOk) > 15000 && (!loaded || chErr)) return setSrc("gt", "stale");
   }
   function loadOv() { load("ov", "/api/coin/" + mint, function (d) { ov = d; fillHeader(d); renderMetrics(); renderClusters(); renderHolders(); if (ch && !ch.alert) { ch.alert = d.alert; } alertChip(); }); }
-  function loadTr() { load("tr", "/api/coin/" + mint + "/trades", function (d) { tr = d; renderActivity(); }); }
+  // Live trades feed: GT snapshot every 10s (pressure bar + older swaps) merged with live tape swaps every 2s.
+  var liveTs = 0, clockOff = 0;
+  function trKey(t) { return t.tx || (t.ts + ":" + t.side + ":" + t.usd); }
+  function mergeTr(rows, fresh) {
+    var seen = {}, out = [];
+    (rows || []).concat((tr && tr.trades) || []).forEach(function (t) {
+      var k = trKey(t); if (seen[k]) return; seen[k] = 1;
+      if (fresh) t._new = t._new || Date.now();
+      out.push(t);
+    });
+    return out.sort(function (a, b) { return b.ts - a.ts; }).slice(0, 40);
+  }
+  function loadTr() {
+    load("tr", "/api/coin/" + mint + "/trades", function (d) {
+      if (d.ts) clockOff = Date.now() / 1000 - d.ts;
+      var live = mergeTr(d.trades, false);
+      tr = d; tr.trades = live; renderActivity();
+    });
+  }
+  function loadLive() {
+    load("live", "/api/coin/" + mint + "/live?since=" + liveTs, function (d) {
+      if (!d.trades || !d.trades.length) { if (tr) renderActivity(); return; }   // still tick the ages
+      if (d.ts) clockOff = Date.now() / 1000 - d.ts;
+      var fresh = liveTs > 0;          // first call fills the list; later ones are new swaps and flash
+      d.trades.forEach(function (t) { if (t.ts > liveTs) liveTs = t.ts; });
+      var rows = mergeTr(d.trades.map(function (t) { if (fresh) t._new = Date.now(); return t; }), false);
+      tr = tr || { trades: [], pressure: null };
+      tr.trades = rows; renderActivity();
+    });
+  }
   function inTrade() { return (location.hash || "").indexOf("#trade/") === 0; }
   function stop() { timers.forEach(clearInterval); timers = []; }
   function tfBar() {
@@ -435,10 +466,11 @@
   function show(m) {
     if (!m || String(m).indexOf("SAMPLE") === 0 || String(m).indexOf("PREVIEW") === 0) { $("tradeBody") && $("tradeBody").classList.remove("has-cd"); return; }
     if (m === mint) return;
-    stop(); mint = m; ov = ch = tr = null; busy = {}; view.right = null; view.count = 80; gestures = [];
+    stop(); mint = m; ov = ch = tr = null; busy = {}; liveTs = 0; view.right = null; view.count = 80; gestures = [];
     viewSrc = pref(); autoWhy = ""; autoOff = false; loadStart = Date.now(); lastOk = 0; chErr = false; loaded = false;
     tfBar(); applySrc(); drawChart(); renderVol(); renderMetrics(); renderClusters(); renderActivity(); renderHolders();
-    loadChart(); loadOv(); loadTr();
+    loadChart(); loadOv(); loadTr(); loadLive();
+    timers.push(setInterval(function () { if (inTrade() && !document.hidden) loadLive(); }, 2000));   // live trades feed (no outside API call)
     timers.push(setInterval(function () { if (!inTrade()) { stop(); mint = ""; return; } if (!document.hidden) loadTr(); }, 10000));
     timers.push(setInterval(function () { if (inTrade() && !document.hidden) loadChart(); }, 5000));   // server caches ~30s; between polls live MC moves the last candle
     timers.push(setInterval(function () { if (inTrade() && !document.hidden && viewSrc === "desk") drawChart(); }, 2000));

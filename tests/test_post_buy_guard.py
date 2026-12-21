@@ -39,7 +39,7 @@ def tick(eng, f, **kw):
 def test_settings_default_on_and_are_clamped():
     c = sanitize({})
     assert c["post_guard"] is True and c["pg_liq_drop_pct"] == 25 and c["pg_dump_pct"] == 25
-    assert "mirror_gate" not in c
+    assert c["mirror_gate"] is True              # copy-buy gate (2026-12-21) is a setting, default on
     c = sanitize({"pg_liq_drop_pct": 1, "pg_dump_pct": 500, "post_guard": 0})
     assert c["pg_liq_drop_pct"] == 5 and c["pg_dump_pct"] == 99 and c["post_guard"] is False
 

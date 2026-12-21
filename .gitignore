@@ -30,3 +30,7 @@ reference/security-check.png
 
 # 🧪 Lab tab seed: snapshot export of the box lab history (public mints/symbols only)
 !app/lab_seed.db
+
+# Patch backups and update zips dropped into the repo folder — never commit these
+*.bak_*
+*.zip

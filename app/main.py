@@ -599,6 +599,15 @@ async def coin_trades(mint: str, cu=Depends(current_user)):
     return await coin.trades(_coin_mint(mint))
 
 
+@app.get("/api/coin/{mint}/live")
+async def coin_live(mint: str, since: float = 0, cu=Depends(current_user)):
+    """Live trades feed: swaps newer than `since` from the in-memory tape (no outside API call). Polling it marks
+    the coin as viewed so PumpPortal streams its swaps."""
+    m = _coin_mint(mint)
+    feed.viewing[m] = time.time()
+    return coin.live(m, since)
+
+
 @app.get("/api/coin/{mint}/orderflow")
 async def coin_orderflow(mint: str, tf: str = "1", bars: int = 30, cu=Depends(current_user)):
     """Footprint + orderflow overlays from real swaps, plus this user's open paper position lines (entry/SL/TP)."""
