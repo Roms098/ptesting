@@ -7,7 +7,10 @@ never recorded as a rug itself (no chain reactions)."""
 from __future__ import annotations
 
 import logging
+import os
 import time
+
+import httpx
 
 log = logging.getLogger("devhistory")
 
@@ -15,6 +18,20 @@ HISTORY_REASON = "rugged"          # text in the hard reason this module adds (u
 _book: dict[str, list[tuple[str, str]]] = {}   # creator -> [(mint, symbol)]
 _seen: set[str] = set()                         # mints already recorded
 _store = None
+
+# ---- dev past coins from pump.fun (its website API: not official, may change; failures leave the dev unchecked)
+PF_URLS = [u.strip() for u in os.environ.get("DEV_COINS_URLS", (
+    "https://frontend-api-v3.pump.fun/coins/user-created-coins/{wallet}?offset=0&limit=50&includeNsfw=true,"
+    "https://frontend-api-v3.pump.fun/coins?creator={wallet}&offset=0&limit=50&includeNsfw=true")).split(",") if u.strip()]
+PF_TTL_S = 6 * 3600          # a dev's record is re-read at most every 6 h
+PF_FAIL_TTL_S = 600          # a failed lookup is retried after 10 min
+PF_PER_MIN = int(os.environ.get("DEV_LOOKUPS_PER_MIN", "6"))
+DEAD_MC_SOL = float(os.environ.get("DEV_DEAD_MC_SOL", "35"))   # pump.fun starts near ~28 SOL MC: still about there = died
+DEAD_MIN_AGE_H = 1.0         # younger coins are not judged dead yet
+SERIAL_MIN, SERIAL_DEAD = 5, 0.9    # 5+ past coins, none graduated, 90%+ dead = serial launcher (hard)
+WEAK_MIN, WEAK_DEAD = 3, 0.7        # 3+ past coins, none graduated, 70%+ dead = weak dev (warning)
+_pf: dict[str, tuple[float, dict | None]] = {}   # creator -> (checked_at, summary or None when the lookup failed)
+_pf_calls: list[float] = []
 
 
 def attach(store) -> None:
@@ -36,6 +53,8 @@ def reset() -> None:
     global _store
     _book.clear()
     _seen.clear()
+    _pf.clear()
+    _pf_calls.clear()
     _store = None
 
 
@@ -49,7 +68,7 @@ def _add(creator: str, mint: str, symbol: str) -> None:
 def note_rug(t: dict, hard: list[str]) -> None:
     """Record a coin that rugged, by its dev wallet. Ignores coins flagged only by dev history."""
     creator, mint = t.get("creator"), t.get("mint")
-    real = [h for h in hard or [] if not h.startswith("dev " + HISTORY_REASON)]
+    real = [h for h in hard or [] if not h.startswith(("dev " + HISTORY_REASON, "dev serial"))]
     if not creator or not mint or not real or mint in _seen:
         return
     sym = t.get("symbol") or "?"
@@ -69,3 +88,107 @@ def prior_rugs(creator: str | None, mint: str | None) -> list[tuple[str, str]]:
     if not creator:
         return []
     return [x for x in _book.get(creator, []) if x[0] != mint]
+
+
+def parse_coins(payload) -> list[dict] | None:
+    """pump.fun returns a list, or {"coins": [...]} / {"data": [...]}; anything else = no answer."""
+    if isinstance(payload, list):
+        return payload
+    if isinstance(payload, dict):
+        for k in ("coins", "data"):
+            if isinstance(payload.get(k), list):
+                return payload[k]
+    return None
+
+
+def summarize(coins: list[dict], mint: str | None, now: float | None = None) -> dict:
+    """Count a dev's OTHER coins: made, graduated (complete), dead (still near the start MC after an hour)."""
+    now = time.time() if now is None else now
+    past = [c for c in coins or [] if isinstance(c, dict) and c.get("mint") and c.get("mint") != mint]
+    grads = sum(1 for c in past if c.get("complete"))
+    dead = 0
+    for c in past:
+        ts = c.get("created_timestamp")
+        age_h = (now * 1000 - float(ts)) / 3.6e6 if ts else None
+        mc = c.get("market_cap")
+        if not c.get("complete") and age_h is not None and age_h >= DEAD_MIN_AGE_H and mc is not None and float(mc) < DEAD_MC_SOL:
+            dead += 1
+    n = len(past)
+    if n == 0:
+        verdict = "new"
+    elif grads:
+        verdict = "good"
+    elif n >= SERIAL_MIN and dead >= SERIAL_DEAD * n:
+        verdict = "serial"
+    elif n >= WEAK_MIN and dead >= WEAK_DEAD * n:
+        verdict = "weak"
+    else:
+        verdict = "mixed"
+    return {"n": n, "grads": grads, "dead": dead, "verdict": verdict,
+            "line": f"dev made {n} other coin{'s' if n != 1 else ''}: {grads} graduated, {dead} dead"}
+
+
+def pf_summary(creator: str | None) -> dict | None:
+    hit = _pf.get(creator or "")
+    return hit[1] if hit else None
+
+
+def pf_needs(creator: str | None, now: float | None = None) -> bool:
+    if not creator:
+        return False
+    now = time.time() if now is None else now
+    hit = _pf.get(creator)
+    return not hit or now - hit[0] >= (PF_TTL_S if hit[1] is not None else PF_FAIL_TTL_S)
+
+
+async def lookup(creator: str, mint: str | None, client: httpx.AsyncClient | None = None, now: float | None = None) -> dict | None:
+    """Read the dev's coins from pump.fun and cache the summary. None (and 'unchecked') when no URL answers."""
+    now = time.time() if now is None else now
+    own = client is None
+    if own:
+        client = httpx.AsyncClient(timeout=8.0, headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"})
+    summary = None
+    try:
+        for url in PF_URLS:
+            try:
+                r = await client.get(url.format(wallet=creator))
+                if r.status_code != 200:
+                    continue
+                coins = parse_coins(r.json())
+                if coins is not None:
+                    summary = summarize(coins, mint, now)
+                    break
+            except Exception as e:  # noqa: BLE001
+                log.info("dev coins %s: %s", url.split("?")[0], type(e).__name__)
+    finally:
+        if own:
+            await client.aclose()
+    _pf[creator] = (now, summary)
+    return summary
+
+
+async def lookup_some(tokens: list[dict], now: float | None = None) -> int:
+    """Budgeted: look up the devs of these coins (most important first), at most PF_PER_MIN a minute."""
+    now = time.time() if now is None else now
+    _pf_calls[:] = [x for x in _pf_calls if now - x < 60]
+    done = 0
+    for t in tokens:
+        if len(_pf_calls) >= PF_PER_MIN:
+            break
+        c = t.get("creator")
+        if not pf_needs(c, now):
+            continue
+        _pf_calls.append(now)
+        await lookup(c, t.get("mint"), now=now)
+        t.pop("_rr", None)          # re-assess with the new dev record
+        done += 1
+    return done
+
+
+if __name__ == "__main__":        # phone check: python -m app.devhistory <dev wallet>
+    import asyncio
+    import sys
+    if len(sys.argv) < 2:
+        sys.exit("usage: python -m app.devhistory <dev wallet address>")
+    res = asyncio.run(lookup(sys.argv[1], None))
+    print(res if res else "NO ANSWER from pump.fun (blocked, changed or wallet unknown): devs stay 'unchecked'")
