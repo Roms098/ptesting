@@ -895,14 +895,11 @@
       link.hidden = true;
       return;
     }
-    wrap.hidden = false;
+    wrap.hidden = true;                // old embedded chart: never loaded (lag); the desk chart above replaces it
     missing.hidden = true;
     link.hidden = false;
     link.href = src.replace("?embed=1&info=0&swaps=0&grayscale=0&light_chart=0", "").replace("?embed=1&theme=dark&info=0", "");
-    if (frame.dataset.src !== src) {
-      frame.dataset.src = src;
-      frame.src = src;
-    }
+    if (frame && frame.getAttribute("src")) { frame.removeAttribute("src"); frame.dataset.src = ""; }
   }
   function setChgEl(id, n) {
     var el = $(id);

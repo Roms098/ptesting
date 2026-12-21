@@ -20,7 +20,9 @@
   var view = { count: 80, right: null, touch: false };
   // Desk vs GeckoTerminal chart switch
   var PREF_KEY = "ddp_chart_src";
-  function pref() { try { return localStorage.getItem(PREF_KEY) === "gt" ? "gt" : "desk"; } catch (e) { return "desk"; } }
+  // Desk chart always first: the GeckoTerminal embed is a heavy page that lagged the phone; it loads only when tapped.
+  function pref() { return "desk"; }
+  var slowDesk = false;
   var viewSrc = pref(), autoWhy = "", loadStart = 0, lastOk = 0, chErr = false, loaded = false, autoOff = false;
   var gestures = [];
   function allCandles() { return (ch && ch.candles) || []; }
@@ -50,7 +52,7 @@
     var box = $("cdChart"); if (!box) return;
     var body = $("tradeBody");
     var cs = series();
-    if (body) body.classList.toggle("has-cd", viewSrc === "gt" || cs.length > 0);
+    if (body) body.classList.add("has-cd");   // the old embedded chart lower on the page never shows
     if (!cs.length) { box.innerHTML = '<div class="cd-empty">' + (ch ? "No candle data yet" : "Loading chart…") + "</div>"; geo = null; return; }
     var W = box.clientWidth || 320, H = 280, PR = 58, PT = 10, PB = 18, VH = 46, dpr = window.devicePixelRatio || 1;
     var cv = box.querySelector("canvas");
@@ -401,6 +403,7 @@
     } else {
       if (desk) desk.hidden = false;
       if (emb) emb.hidden = true;
+      if (fr && fr.getAttribute("src")) { fr.removeAttribute("src"); fr.dataset.src = ""; }   // stop the embed using the phone
     }
     renderNote();
     alertChip();
@@ -412,7 +415,7 @@
       el = document.createElement("p"); el.id = "cdNote"; el.className = "cd-note";
       box.insertBefore(el, $("cdChart"));
     }
-    if (viewSrc === "gt" && autoWhy) { el.hidden = false; el.textContent = "Live chart unavailable, showing GeckoTerminal"; }
+    if (viewSrc === "desk" && slowDesk) { el.hidden = false; el.textContent = "Desk chart is slow to load right now. Tap GeckoTerminal above to open that chart."; }
     else el.hidden = true;
   }
   function setSrc(src, why, remember) {
@@ -427,10 +430,10 @@
     if (!embedSrc()) return;   // nothing to fall back to
     var n = allCandles().length, now = Date.now();
     // once loaded: request failed with nothing to show, or fewer than 3 candles
-    if (chErr && !n) return setSrc("gt", "error");
-    if (loaded && n < 3) return setSrc("gt", "few");
-    // candles failing for >15s (never loaded, or last good load >15s ago and the latest request failed)
-    if (loadStart && now - Math.max(loadStart, lastOk) > 15000 && (!loaded || chErr)) return setSrc("gt", "stale");
+    // slow or empty desk chart: say so and offer GeckoTerminal (one tap) instead of loading the heavy embed by itself
+    var slow = (chErr && !n) || (loaded && n < 3) || (loadStart && now - Math.max(loadStart, lastOk) > 15000 && (!loaded || chErr));
+    if (slow && !slowDesk) { slowDesk = true; renderNote(); }
+    else if (!slow && slowDesk) { slowDesk = false; renderNote(); }
   }
   function loadOv() { load("ov", "/api/coin/" + mint, function (d) {
     ov = d;
@@ -482,7 +485,7 @@
     if (!m || String(m).indexOf("SAMPLE") === 0 || String(m).indexOf("PREVIEW") === 0) { $("tradeBody") && $("tradeBody").classList.remove("has-cd"); return; }
     if (m === mint) return;
     stop(); mint = m; ov = ch = tr = null; tfPicked = false; busy = {}; liveTs = 0; view.right = null; view.count = 80; gestures = [];
-    viewSrc = pref(); autoWhy = ""; autoOff = false; loadStart = Date.now(); lastOk = 0; chErr = false; loaded = false;
+    viewSrc = pref(); autoWhy = ""; slowDesk = false; autoOff = false; loadStart = Date.now(); lastOk = 0; chErr = false; loaded = false;
     tfBar(); applySrc(); drawChart(); renderVol(); renderMetrics(); renderClusters(); renderActivity(); renderHolders();
     loadChart(); loadOv(); loadTr(); loadLive();
     timers.push(setInterval(function () { if (inTrade() && !document.hidden) loadLive(); }, 2000));   // live trades feed (no outside API call)
