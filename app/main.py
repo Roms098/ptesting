@@ -1100,6 +1100,16 @@ async def agent_js():
     return _web_file("agent.js", "text/javascript")
 
 
+@app.get("/vision.js")
+async def vision_js():
+    return _web_file("vision.js", "text/javascript")
+
+
+@app.get("/guide.js")
+async def guide_js():
+    return _web_file("guide.js", "text/javascript")
+
+
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
 

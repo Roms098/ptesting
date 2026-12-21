@@ -56,6 +56,15 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-22 · Agent vision fix + polish, floating site guide
+- **Fix:** `/vision.js` had no route in `app/main.py` (404), so Agent vision never showed. Every script in `index.html`
+  needs its own route; `tests/test_static_scripts.py` now checks that.
+- Radar: PumpPortal/DexScreener source nodes, wireframe core, DEX badges with count and new-per-minute, auto-focus card
+  on the top 3 coins (tap pins one), full-screen button, reduced-motion support.
+- New `web/guide.js`: floating helper answering "how do I…" from a local topic list (no API calls), Hide remembered per
+  device; unknown questions are handed to Chat. Update its `TOPICS` when a feature changes.
+- Full suite: 576 passed, 24 failures, the same count as the base commit in this container.
+
 ### 2026-12-22 · Agent tab v2 (DualDex-style look) — phone
 - New `web/vision.js` ("Agent vision"): canvas radar of the Agent's candidates. Passing coins orbit the core, near-misses
   (score within 15 of min) the middle ring, rejected coins the outer ring. Tap a coin for score/MC/liq/✓✗ checks. Chips:

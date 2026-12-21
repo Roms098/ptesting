@@ -8,9 +8,15 @@
   var NEAR_GAP = 15;                 // score within this of the minimum = "near"
   var DEXES = [["pumpswap", "PumpSwap"], ["pumpfun", "Pump.fun"], ["raydium", "Raydium"], ["meteora", "Meteora"],
     ["letsbonk", "LetsBonk"], ["orca", "Orca"], ["moonshot", "Moonshot"], ["other", "Other"]];
+  var FEEDS = [["PumpPortal", "PP", 0.08], ["DexScreener", "DS", 0.92]];   // the desk's live feeds: [name, initials, x position]
+  var DEX_COL = { pumpswap: "#2ee6c1", pumpfun: "#22c55e", raydium: "#7c6cf2", meteora: "#f0663c", letsbonk: "#f5a524", orca: "#f3d34a", moonshot: "#a3e635", other: "#5c6778" };
+  var DEX_INI = { pumpswap: "PS", pumpfun: "PF", raydium: "RY", meteora: "MT", letsbonk: "LB", orca: "OR", moonshot: "MS", other: "··" };
+  var AUTO_MS = 5000;                // auto-focus moves to the next top coin this often until the user taps one
+  var RATE_MS = 60000;
+  var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var C = { teal: "#2ee6c1", green: "#22c55e", red: "#f05656", yellow: "#e3b341", muted: "#8b97a8", line: "#1c2230", text: "#e8edf5" };
 
-  var el = null, cv = null, ctx = null, tip = null, data = null, nodes = {}, imgs = {}, sel = null;
+  var el = null, cv = null, ctx = null, tip = null, data = null, nodes = {}, imgs = {}, sel = null, pinned = false, autoAt = 0, autoI = 0, firstSeen = {}, seeded = false;
   var raf = 0, last = 0, t0 = performance.now(), visible = true, W = 0, H = 0, dpr = 1;
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -30,12 +36,16 @@
     el.className = "ag-card vz";
     el.innerHTML = '<div class="vz-top"><h3>Agent vision <small class="vz-live">live</small></h3><div class="vz-chips"></div></div>' +
       '<div class="vz-rej"></div><div class="vz-stage"><canvas aria-label="Map of coins the Agent is scanning"></canvas>' +
-      '<div class="vz-tip" hidden></div></div><div class="vz-dex"></div><div class="vz-act"></div>';
+      '<div class="vz-tip" hidden></div>' +
+      '<button type="button" class="vz-fs" aria-label="Full screen" aria-pressed="false"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div><div class="vz-dex"></div><div class="vz-act"></div>';
     cv = el.querySelector("canvas");
     ctx = cv.getContext("2d");
     tip = el.querySelector(".vz-tip");
     cv.addEventListener("click", onTap);
-    tip.addEventListener("click", function () { sel = null; tip.hidden = true; });
+    tip.addEventListener("click", function () { sel = null; pinned = false; tip.hidden = true; });
+    var fs = el.querySelector(".vz-fs");
+    fs.addEventListener("click", function () { full(!el.classList.contains("vz-full")); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && el.classList.contains("vz-full")) full(false); });
     if ("IntersectionObserver" in window) {
       new IntersectionObserver(function (es) { visible = es[0].isIntersecting; if (visible) loop(); }).observe(el);
     }
@@ -46,12 +56,22 @@
 
   function size() {
     if (!cv) return;
-    var w = cv.clientWidth || 360, h = Math.round(Math.min(340, Math.max(240, w * 0.78)));
+    var w = cv.clientWidth || 360, h = el.classList.contains("vz-full") ? Math.max(260, el.querySelector(".vz-stage").clientHeight)
+      : Math.round(Math.min(340, Math.max(240, w * 0.78)));
     dpr = Math.min(2, window.devicePixelRatio || 1);
     if (w === W && h === H) return;
     W = w; H = h;
     cv.style.height = h + "px";
     cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  }
+
+  function full(on) {
+    el.classList.toggle("vz-full", on);
+    var b = el.querySelector(".vz-fs");
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.setAttribute("aria-label", on ? "Exit full screen" : "Full screen");
+    document.body.classList.toggle("vz-lock", on);
+    W = 0; size(); loop();
   }
 
   function counts(cands, min) {
@@ -77,10 +97,18 @@
     el.querySelector(".vz-rej").innerHTML = top.length ? '<span class="vz-lab">Top rejections</span>' + top.map(function (l) {
       return '<span class="vz-x">✗ ' + esc(l) + " " + rej[l] + "</span>";
     }).join("") : "";
-    var dc = {};
-    cands.forEach(function (c) { var kk = dexKey(c.dex); dc[kk] = (dc[kk] || 0) + 1; });
+    var dc = {}, rate = {}, now = Date.now();
+    cands.forEach(function (c) {
+      var kk = dexKey(c.dex); dc[kk] = (dc[kk] || 0) + 1;
+      if (!(c.mint in firstSeen)) firstSeen[c.mint] = seeded ? now : 0;   // the first batch is not "new this minute"
+      if (firstSeen[c.mint] && now - firstSeen[c.mint] <= RATE_MS) rate[kk] = (rate[kk] || 0) + 1;
+    });
+    seeded = true;
+    Object.keys(firstSeen).forEach(function (m) { if (firstSeen[m] && now - firstSeen[m] > RATE_MS * 30) delete firstSeen[m]; });
     el.querySelector(".vz-dex").innerHTML = DEXES.filter(function (x) { return dc[x[0]] || x[0] === "pumpfun" || x[0] === "pumpswap"; }).map(function (x) {
-      return '<span class="vz-src' + (dc[x[0]] ? " on" : "") + '"><i class="vz-dot ' + x[0] + '"></i>' + x[1] + "<b>" + (dc[x[0]] || 0) + "</b></span>";
+      var k2 = x[0];
+      return '<span class="vz-src' + (dc[k2] ? " on" : "") + '" style="--dc:' + DEX_COL[k2] + '"><i class="vz-badge" aria-hidden="true">' + DEX_INI[k2] + "</i>" +
+        '<span class="vz-sn">' + x[1] + "</span><b>" + (dc[k2] || 0) + "</b>" + (rate[k2] ? '<small class="vz-rate">+' + rate[k2] + "/min</small>" : "") + "</span>";
     }).join("");
     var logs = (d.log || []).filter(function (l) { return /enter|tp|sl|trail|stop|rug|skip|sell/.test(l.kind || ""); }).slice(0, 2);
     el.querySelector(".vz-act").innerHTML = logs.map(function (l) {
@@ -100,6 +128,7 @@
     });
     Object.keys(nodes).forEach(function (m) { if (!seen[m]) nodes[m].gone = true; });
     if (sel && nodes[sel]) showTip(nodes[sel]);
+    else if (sel) { sel = null; pinned = false; tip.hidden = true; }
     size();
     loop();
   }
@@ -113,15 +142,20 @@
     var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
     g.addColorStop(0, "rgba(46,230,193,0.13)"); g.addColorStop(1, "rgba(46,230,193,0)");
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 6.283); ctx.fill();
-    [0.3, 0.6, 0.92].forEach(function (f, i) {
+    [0.3, 0.6, 0.92].forEach(function (f, i) {                                 // same 0.82 squash as the coin orbits
       ctx.strokeStyle = i === 0 ? "rgba(46,230,193,0.45)" : "rgba(139,151,168,0.18)";
       ctx.setLineDash(i === 2 ? [3, 6] : []);
-      ctx.beginPath(); ctx.arc(cx, cy, R * f, 0, 6.283); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(cx, cy, R * f, R * f * 0.82, 0, 0, 6.283); ctx.stroke();
     });
     ctx.setLineDash([]);
-    ctx.strokeStyle = "rgba(46,230,193,0.5)"; ctx.lineWidth = 2;               // radar sweep
-    var sw = t * 0.9;
-    ctx.beginPath(); ctx.arc(cx, cy, R * 0.92, sw, sw + 0.5); ctx.stroke(); ctx.lineWidth = 1;
+    var on = !!(data && data.running);
+    feeds(cx, cy, t, on);
+    core(cx, cy, R * 0.16, reduced ? 0.6 : t, on);
+    if (!reduced) {
+      ctx.strokeStyle = "rgba(46,230,193,0.5)"; ctx.lineWidth = 2;             // radar sweep
+      var sw = t * 0.9;
+      ctx.beginPath(); ctx.ellipse(cx, cy, R * 0.92, R * 0.92 * 0.82, 0, sw, sw + 0.5); ctx.stroke(); ctx.lineWidth = 1;
+    }
     var min = (data && data.cfg && data.cfg.min_score) || 0, k = { pass: 0, near: 0, rej: 0 }, best = null;
     Object.keys(nodes).forEach(function (m) {
       var n = nodes[m], c = n.c;
@@ -129,7 +163,7 @@
       else { k[n.band]++; if (best == null || c.score > best) best = c.score; }
       var target = n.gone ? n.r : ringR(n.band) / R;
       n.r += (target - n.r) * 0.08;
-      n.a += n.sp * (n.band === "pass" ? 1.6 : 1) / 30;
+      if (!reduced) n.a += n.sp * (n.band === "pass" ? 1.6 : 1) / 30;
       var x = cx + Math.cos(n.a) * n.r * R, y = cy + Math.sin(n.a) * n.r * R * 0.82;
       n.x = x; n.y = y;
       var rad = n.band === "pass" ? 13 : n.band === "near" ? 10 : 7, col = n.band === "pass" ? C.teal : n.band === "near" ? C.yellow : C.red;
@@ -141,18 +175,77 @@
       } else { ctx.fillStyle = "#1a2130"; ctx.beginPath(); ctx.arc(x, y, rad, 0, 6.283); ctx.fill(); }
       ctx.strokeStyle = col; ctx.lineWidth = sel === m ? 2.5 : 1.5;
       ctx.beginPath(); ctx.arc(x, y, rad + 1.5, 0, 6.283); ctx.stroke(); ctx.lineWidth = 1;
+      if (sel === m) brackets(x, y, rad + 6);
       if (n.band === "pass") { ctx.fillStyle = C.text; ctx.font = "600 10px system-ui"; ctx.textAlign = "center"; ctx.fillText(c.symbol || "?", x, y + rad + 12); }
       ctx.globalAlpha = 1;
     });
+    autoFocus(now);
     ctx.textAlign = "center"; ctx.font = "600 11px ui-monospace, monospace";
+    var ty = cy + R * 0.3 * 0.82 + 16;
+    ctx.fillStyle = "rgba(11,14,20,0.86)"; ctx.fillRect(cx - 68, ty - 12, 136, 31);
     ctx.fillStyle = C.muted;
-    ctx.fillText("SCORE " + (best == null ? "—" : best) + " / MIN " + min, cx, cy - 4);
+    ctx.fillText("SCORE " + (best == null ? "—" : best) + " / MIN " + min, cx, ty);
     var s = (data && data.stats) || {};
-    ctx.fillText("BUDGET " + (+(s.deployed_sol || 0)).toFixed(2) + "/" + (+(s.budget_sol || 0)).toFixed(0) + " SOL", cx, cy + 12);
+    ctx.fillText("BUDGET " + (+(s.deployed_sol || 0)).toFixed(2) + "/" + (+(s.budget_sol || 0)).toFixed(0) + " SOL", cx, ty + 14);
     ctx.font = "700 10px ui-monospace, monospace"; ctx.textAlign = "left";
-    ctx.fillStyle = C.teal; ctx.fillText("PASS " + k.pass, 8, 14);
-    ctx.fillStyle = C.yellow; ctx.fillText("NEAR " + k.near, 8, 28);
-    ctx.fillStyle = C.red; ctx.textAlign = "right"; ctx.fillText("REJECTED " + k.rej, W - 8, 14);
+    ctx.fillStyle = C.teal; ctx.fillText("PASS " + k.pass, 8, H - 22);
+    ctx.fillStyle = C.yellow; ctx.fillText("NEAR " + k.near, 8, H - 8);
+    ctx.fillStyle = C.red; ctx.textAlign = "right"; ctx.fillText("REJECTED " + k.rej, W - 8, H - 8);
+  }
+
+  // Feed nodes in the top corners, with a dashed link and a travelling dot into the core while the Agent runs.
+  function feeds(cx, cy, t, on) {
+    FEEDS.forEach(function (f, i) {
+      var x = W * f[2], y = 26;
+      ctx.strokeStyle = on ? "rgba(46,230,193,0.28)" : "rgba(139,151,168,0.14)"; ctx.setLineDash([2, 5]);
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(cx, cy); ctx.stroke(); ctx.setLineDash([]);
+      if (on && !reduced) {
+        var p = (t * 0.35 + i * 0.5) % 1;
+        ctx.fillStyle = C.teal; ctx.beginPath(); ctx.arc(x + (cx - x) * p, y + (cy - y) * p, 2, 0, 6.283); ctx.fill();
+      }
+      ctx.fillStyle = "#0e1a1c"; ctx.strokeStyle = on ? C.teal : C.line; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, 11, 0, 6.283); ctx.fill(); ctx.stroke(); ctx.lineWidth = 1;
+      ctx.fillStyle = on ? C.text : C.muted; ctx.font = "700 8px system-ui"; ctx.textAlign = "center"; ctx.fillText(f[1], x, y + 3);
+      ctx.font = "600 9.5px system-ui"; ctx.textAlign = i ? "right" : "left";
+      ctx.fillText(f[0], i ? x + 11 : x - 11, y + 24);
+    });
+  }
+
+  // Wireframe cube at the centre: turns while scanning, still when stopped.
+  function core(cx, cy, s, t, on) {
+    var a = on ? t * 0.5 : 0.6, b = 0.5, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), P = [];
+    for (var i = 0; i < 8; i++) {
+      var x = i & 1 ? 1 : -1, y = i & 2 ? 1 : -1, z = i & 4 ? 1 : -1;
+      var x1 = x * ca - z * sa, z1 = x * sa + z * ca, y1 = y * cb - z1 * sb;
+      P.push([cx + x1 * s * 0.62, cy + y1 * s * 0.62]);
+    }
+    ctx.strokeStyle = on ? "rgba(46,230,193,0.75)" : "rgba(139,151,168,0.4)";
+    ctx.beginPath();
+    [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]].forEach(function (e) {
+      ctx.moveTo(P[e[0]][0], P[e[0]][1]); ctx.lineTo(P[e[1]][0], P[e[1]][1]);
+    });
+    ctx.stroke();
+  }
+
+  function brackets(x, y, r) {
+    var l = 5;
+    ctx.strokeStyle = C.yellow; ctx.lineWidth = 1.5; ctx.beginPath();
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (d) {
+      var px = x + d[0] * r, py = y + d[1] * r;
+      ctx.moveTo(px, py - d[1] * l); ctx.lineTo(px, py); ctx.lineTo(px - d[0] * l, py);
+    });
+    ctx.stroke(); ctx.lineWidth = 1;
+  }
+
+  // Until the user taps a coin, show the card for the top few coins in turn.
+  function autoFocus(now) {
+    if (pinned || now < autoAt) return;
+    var top = Object.keys(nodes).filter(function (m) { return !nodes[m].gone && nodes[m].x != null; })
+      .sort(function (a, b) { return (nodes[b].band === "pass") - (nodes[a].band === "pass") || nodes[b].c.score - nodes[a].c.score; }).slice(0, 3);
+    if (!top.length) { sel = null; tip.hidden = true; return; }
+    autoAt = now + AUTO_MS;
+    sel = top[autoI++ % top.length];
+    showTip(nodes[sel]);
   }
 
   function loop() {
@@ -172,8 +265,8 @@
       var dd = (n.x - x) * (n.x - x) + (n.y - y) * (n.y - y);
       if (dd < bd) { bd = dd; hit = m; }
     });
-    sel = hit;
-    if (hit) showTip(nodes[hit]); else tip.hidden = true;
+    sel = hit; pinned = !!hit;
+    if (hit) showTip(nodes[hit]); else { tip.hidden = true; autoAt = 0; }
   }
 
   function showTip(n) {
@@ -183,9 +276,10 @@
       '<div class="vz-tm">MC ' + usd(c.mc_usd) + " · liq " + usd(c.liq_usd) + "</div>" +
       bad.map(function (k) { return '<div class="bad">✗ ' + esc(k.label) + "</div>"; }).join("") +
       ok.map(function (k) { return '<div class="ok">✓ ' + esc(k.label) + "</div>"; }).join("") +
-      '<div class="vz-verdict ' + n.band + '">' + (n.band === "pass" ? "Entry candidate" : n.band === "near" ? "Near: " + esc((c.fails || []).slice(0, 2).join(", ")) : "Rejected") + "</div>";
+      '<div class="vz-verdict ' + n.band + '">' + (n.band === "pass" ? "Entry candidate" : (n.band === "near" ? "Near · " : "") + "Fails " +
+        esc(((c.fails && c.fails.length ? c.fails : (c.checks || []).filter(function (k) { return k.ok === false; }).map(function (k) { return k.label; })).slice(0, 2).join(", ") || "score").toLowerCase())) + "</div>";
     tip.hidden = false;
-    var px = Math.min(Math.max(n.x + 16, 8), W - 180), py = Math.min(Math.max(n.y - 20, 8), H - 150);
+    var px = n.x + 16 <= W - 180 ? n.x + 16 : Math.max(8, n.x - 188), py = Math.min(Math.max(n.y - 20, 8), H - 150);
     tip.style.left = px + "px"; tip.style.top = py + "px";
   }
 
