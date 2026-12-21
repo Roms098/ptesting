@@ -379,7 +379,11 @@
   }
   function renderQuickLabels() {
     var t = "⚡ " + fmtAmt(quickAmount());
-    document.querySelectorAll(".qbuy").forEach(function (b) { b.textContent = t; });
+    var amt = fmtAmt(quickAmount());
+    document.querySelectorAll(".qbuy").forEach(function (b) {
+      var q = b.querySelector(".qamt");
+      if (q) q.textContent = amt; else b.textContent = t;
+    });
   }
   function sourceLabel() {
     var src = (state.pulse && state.pulse.source) || (state.discover && state.discover.source) || "";
@@ -502,11 +506,11 @@
     if (s < 86400) return Math.floor(s / 3600) + "h ago";
     return Math.floor(s / 86400) + "d ago";
   }
-  var SIG_ICON = { whale: ["🐋", "Whale buy (~ = estimated from 5m buy size and flow)"], volume: ["📈", "Volume vs hourly pace"], liquidity: ["💧", "Liquidity growth"] };
+  var SIG_ICON = { whale: ["Whale", "Whale buy (~ = estimated from 5m buy size and flow)"], volume: ["Vol", "Volume vs hourly pace"], liquidity: ["Liq", "Liquidity growth"] };
   function sigBadges(t) {
     var s = t.sig || {}, out = "";
     ["whale", "volume", "liquidity"].forEach(function (k) {
-      if (s[k]) out += '<span class="sig-b ' + k + '" title="' + SIG_ICON[k][1] + '">' + SIG_ICON[k][0] + " " + esc(s[k]) + "</span>";
+      if (s[k]) out += '<span class="sig-b ' + k + '" title="' + SIG_ICON[k][1] + '">' + SIG_ICON[k][0] + " <b>" + esc(s[k]) + "</b></span>";
     });
     return out;
   }
@@ -526,43 +530,45 @@
     return '<div class="smart-line">🧠 ' + esc(t.smart_n) + (names ? " · " + esc(names) : "") +
       (t.smart_last_ts ? " · " + agoSec(t.smart_last_ts) : "") + "</div>";
   }
-  // Snipers / insiders / bundlers as % of supply (GMGN-style pills); shown only when RugCheck gave us the number.
+  // Pulse row stat strip: label + value, coloured only when the number is a warning (GMGN-style Snp/Ins/Bnd).
+  function statCell(label, title, v, digits, warn, bad) {
+    if (v == null || v === "" || isNaN(Number(v))) return '<span class="st na" title="' + title + ': no data yet"><i>' + label + "</i>—</span>";
+    v = Number(v);
+    var cls = v >= bad ? " hot-red" : (v >= warn ? " hot-yel" : "");
+    return '<span class="st' + cls + '" title="' + title + " " + v.toFixed(1) + '%"><i>' + label + "</i>" + v.toFixed(v < 1 && v > 0 ? 1 : digits) + "%</span>";
+  }
+  // Snipers / insiders / bundlers as % of supply; shown only when RugCheck gave us the number.
   function holdPills(t) {
     return [["snipers", "Snp", "Snipers hold"], ["insiders", "Ins", "Insiders hold"], ["bundlers", "Bnd", "Bundlers hold"]].map(function (k) {
       var v = t[k[0]];
       if (v == null || v === "" || isNaN(Number(v))) return "";
-      v = Number(v);
-      var cls = v >= 10 ? " hot-red" : (v >= 5 ? " hot-yel" : "");
-      return '<span class="tag hp' + cls + '" title="' + k[2] + " " + v.toFixed(1) + '% of supply">' + k[1] + " " + v.toFixed(v < 1 ? 1 : 0) + "%</span>";
+      return statCell(k[1], k[2], v, 0, 5, 10);
     }).join("");
   }
+  var BOLT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13 2 4 14h7l-1 8 10-14h-7z"/></svg>';
   function rowHtml(t) {
     cacheToken(t);
-    var tx = (Number(t.buys) || 0) + (Number(t.sells) || 0);
-    var buyPct = tx ? Math.round((Number(t.buys) || 0) / tx * 100) : 0;
-    var hold = t.holders == null ? "—" : String(t.holders);
-    var top = t.top10 == null ? "—" : (Number(t.top10).toFixed(0) + "%");
-    var dev = t.dev_pct == null ? "—" : (Number(t.dev_pct).toFixed(1) + "%");
-    var devCls = "";
-    if (t.dev_pct != null && Number(t.dev_pct) >= 5) devCls = "hot-red";
-    else if (t.dev_pct != null && Number(t.dev_pct) >= 3) devCls = "hot-yel";
+    var buys = Number(t.buys) || 0, tx = buys + (Number(t.sells) || 0);
+    var buyPct = tx ? Math.round(buys / tx * 100) : 50;
+    var hold = t.holders == null ? "—" : fmtCompact(t.holders).replace("$", "");
     var bondCls = t.complete || Number(t.bonding) >= 80 ? "bond hi" : "bond";
-    return '<div class="trow" data-open="' + esc(t.mint) + '" role="link" tabindex="0">' +
+    var bondW = t.complete ? 100 : Math.max(0, Math.min(100, Number(t.bonding) || 0));
+    var sigs = sigBadges(t) + (t.smart ? '<span class="smart-b" title="Tracked wallets that bought">Smart <b>' + esc(t.smart) + "</b></span>" : "");
+    return '<div class="trow pr" data-open="' + esc(t.mint) + '" role="link" tabindex="0" aria-label="' + esc((t.symbol || "") + " " + (t.name || "")) + '">' +
       '<div class="av"><div class="tile" style="background:' + tileColor(t.symbol) + '">' + letterOf(t) + imgHtml(t) +
-      '</div><span class="' + bondCls + '">' + esc(bondLabel(t)) + "</span></div>" +
-      '<div class="mid"><div class="symline"><span class="sym">' + esc(t.symbol || "—") + "</span>" +
-      dexBadge(t) + rugBadge(t) + sigBadges(t) + (t.smart ? '<span class="smart-b" title="Tracked wallets that bought">🧠 ' + esc(t.smart) + "</span>" : "") +
-      '<span class="name">' + esc(t.name || "") + "</span></div>" +
-      '<div class="metaline"><span class="age" data-created="' + esc(t.created_ms || "") + '">' + esc(fmtAge(t.created_ms)) + "</span>" +
-      socials(t) + '<span class="holders">' + ICONS.user + esc(hold) + "</span></div>" +
-      smartLine(t) + heatLine(t) +
-      '<div class="pills"><span class="tag ' + topClass(t.top10) + '">' + ICONS.crown + esc(top) + "</span>" +
-      '<span class="tag ' + devCls + '">' + esc(dev) + "</span>" + holdPills(t) + "</div></div>" +
+      '<span class="bondbar" aria-hidden="true"><i style="width:' + bondW + '%"></i></span></div>' +
+      '<span class="' + bondCls + '" title="Bonding curve progress">' + esc(bondLabel(t)) + "</span></div>" +
+      '<div class="mid">' +
+      '<div class="l1"><span class="sym">' + esc(t.symbol || "—") + '</span><span class="name">' + esc(t.name || "") + "</span>" + rugBadge(t) + "</div>" +
+      '<div class="l2"><span class="age" data-created="' + esc(t.created_ms || "") + '">' + esc(fmtAge(t.created_ms)) + "</span>" +
+      '<span class="holders" title="Holders">' + ICONS.user + esc(hold) + "</span>" + socials(t) + dexBadge(t) + "</div>" +
+      '<div class="l3 stats">' + statCell("T10", "Top 10 holders own", t.top10, 0, 30, 50) + statCell("Dev", "Dev holds", t.dev_pct, 1, 3, 5) + holdPills(t) + "</div>" +
+      (sigs ? '<div class="l4">' + sigs + "</div>" : "") +
+      smartLine(t) + heatLine(t) + "</div>" +
       '<div class="right"><div class="mc"><em>MC</em><b>' + esc(fmtCompact(t.mc_usd)) + "</b></div>" +
-      '<div class="substat">V <b>' + esc(fmtCompact(t.vol_usd)) + "</b></div>" +
-      '<div class="substat">TX <b>' + tx + "</b></div>" +
-      '<span class="ratio" title="Buys versus sells"><i style="width:' + buyPct + '%"></i></span>' +
-      '<button type="button" class="qbuy" data-buy="' + esc(t.mint) + '">⚡ ' + esc(fmtAmt(quickAmount())) + "</button></div></div>";
+      '<div class="substat"><em>V</em><b>' + esc(fmtCompact(t.vol_usd)) + "</b></div>" +
+      '<div class="txline" title="' + buys + " buys / " + (tx - buys) + ' sells"><span class="ratio"><i style="width:' + buyPct + '%"></i></span><b>' + tx + "</b></div>" +
+      '<button type="button" class="qbuy" data-buy="' + esc(t.mint) + '" aria-label="Quick buy ' + esc(t.symbol || "") + '">' + BOLT + '<span class="qamt">' + esc(fmtAmt(quickAmount())) + "</span></button></div></div>";
   }
   function paintList(el, rows, empty) {
     if (!el) return;
