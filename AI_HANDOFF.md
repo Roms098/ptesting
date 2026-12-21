@@ -65,6 +65,22 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
   device; unknown questions are handed to Chat. Update its `TOPICS` when a feature changes.
 - Full suite: 576 passed, 24 failures, the same count as the base commit in this container.
 
+### 2026-12-22 · Paper wallet sheet — phone
+- Tapping the balance pill opens a bottom sheet (`openWallet` / `walletHtml` in web/app.js): total equity, open PnL,
+  Swap (Trade tab), Buy (Pulse), Get SOL (existing refill), Portfolio, and the SOL + open-position list.
+- The old USD/SOL switch on the pill moved into the sheet ("Show in SOL/USD"). No Send/Receive, no address or key input.
+- No backend change. Tests: tests/test_wallet_sheet.py. Screenshot: screenshots/wallet.png
+
+### 2026-12-22 · Portfolio v2 (DualDex-style look) — phone
+- Stat strip is one 4-cell panel: Unrealized, Realized (SOL + USD), Win rate (W/L), Closed trades.
+- Achievements bar (`pfAchHtml`): 15 milestones computed from your own record (trade counts, win streaks, realized SOL,
+  win rate, a 2x trade, green days). Current win streak on the left, "View all" expands the list.
+- Equity card (`pfChartHtml`): cumulative realized PnL over the last closed trades in /api/portfolio (SVG, no library).
+- Tabs row adds "Export CSV" (client-side download of the trades list).
+- Position rows: icon, name, cost/now, PnL %; buttons renamed "50%" / "Sell all" (same data-sell endpoints), Write off kept.
+- No backend change. Tests: tests/test_portfolio_v2_ui.py. Full suite: 581 passed, same 20 known failures.
+- Screenshot: screenshots/portfolio-before-after.png
+
 ### 2026-12-22 · Agent tab v2 (DualDex-style look) — phone
 - New `web/vision.js` ("Agent vision"): canvas radar of the Agent's candidates. Passing coins orbit the core, near-misses
   (score within 15 of min) the middle ring, rejected coins the outer ring. Tap a coin for score/MC/liq/✓✗ checks. Chips:
