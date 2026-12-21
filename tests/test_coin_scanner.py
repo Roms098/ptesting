@@ -57,3 +57,14 @@ def test_switching_preset_keeps_the_budget():
         assert eng.save_cfg(1, {"preset": "aggressive"})["budget_sol"] == 1.0
         assert eng.save_cfg(1, {"preset": "calm"})["budget_sol"] == 1.0
         assert eng.save_cfg(1, {"preset": "balanced", "budget_sol": 2.0})["budget_sol"] == 2.0   # explicit value wins
+
+
+def test_rugcheck_summary_reads_score_lp_authorities_and_risks():
+    from app.main import _rc_summary
+    rc = {"score_normalised": 34, "mintAuthority": None, "freezeAuthority": "F1", "rugged": False,
+          "markets": [{"lp": {"lpLockedPct": 99.6}}, {"lp": {"lpLockedPct": 10}}],
+          "risks": [{"name": "Top 10 holders high ownership", "level": "danger", "description": "..."}, {"name": "Low liquidity", "level": "warn"}]}
+    s = _rc_summary(rc)
+    assert s["score"] == 34 and s["lp_locked_pct"] == 99.6 and s["mint_auth"] is False and s["freeze_auth"] is True
+    assert [r["level"] for r in s["risks"]] == ["danger", "warn"]
+    assert _rc_summary(None) is None and _rc_summary({}) is None

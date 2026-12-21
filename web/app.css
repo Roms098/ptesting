@@ -1283,3 +1283,6 @@ body.real-mode #pfStats { display: none; }
 .lab-card.top3 .top3-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line, #2a3140); }
 .lab-card.top3 .top3-main { flex: 1 1 220px; min-width: 0; }
 .lab-card.top3 .top3-main .arena-diff { display: block; }
+.rc-box { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; line-height: 1.5; }
+.rc-box .bad { color: #f07178; } .rc-box .ok { color: var(--teal); }
+.rc-box a { color: var(--teal); }

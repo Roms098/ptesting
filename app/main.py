@@ -647,8 +647,26 @@ async def agent_scan(mint: str, cu=Depends(current_user)):
     ev = evaluate(t, scaled_cfg(cfg, feed.sol_usd))
     rug = _rugrisk.assess_tok(t)
     return {"token": public_token(t), "preset": cfg.get("preset"), "min_score": cfg.get("min_score"), **ev,
-            "rug": {k: rug.get(k) for k in ("level", "score", "reasons")}, "watching": m in engine.scanned(cu["id"]),
+            "rug": {k: rug.get(k) for k in ("level", "score", "reasons")}, "rugcheck": _rc_summary(await coin.report(m)),
+            "watching": m in engine.scanned(cu["id"]),
             "running": bool(engine.cfg(cu["id"])[1])}
+
+
+def _rc_summary(rc: dict | None) -> dict | None:
+    """RugCheck.xyz full report -> the parts its site leads with: score (higher = riskier), LP locked %, mint/freeze
+    authority, and the risk list. None when RugCheck has nothing (very new coin, API down)."""
+    if not isinstance(rc, dict) or not rc:
+        return None
+    lp = None
+    for mk in rc.get("markets") or []:
+        v = ((mk or {}).get("lp") or {}).get("lpLockedPct")
+        if isinstance(v, (int, float)):
+            lp = max(lp or 0, float(v))
+    risks = [{"name": r.get("name"), "level": r.get("level"), "desc": r.get("description")}
+             for r in (rc.get("risks") or []) if isinstance(r, dict) and r.get("name")][:8]
+    return {"score": rc.get("score_normalised", rc.get("score")), "lp_locked_pct": lp,
+            "mint_auth": bool(rc.get("mintAuthority")), "freeze_auth": bool(rc.get("freezeAuthority")),
+            "rugged": bool(rc.get("rugged")), "risks": risks}
 
 
 class ScanWatch(BaseModel):

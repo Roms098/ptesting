@@ -151,11 +151,25 @@
       '<div class="ag-chips">' + checkChips(d.checks) + "</div>" +
       (d.fail_why && d.fail_why.length ? '<p class="ag-muted" style="margin:6px 0 0">Why not: ' + esc(d.fail_why.join(" · ")) + "</p>" : '<p class="ag-muted" style="margin:6px 0 0">The Agent would buy this coin with your current settings.</p>') +
       (rug.reasons && rug.reasons.length ? '<p class="ag-muted" style="margin:4px 0 0">Rug signs: ' + esc(rug.reasons.slice(0, 4).join(" · ")) + "</p>" : "") +
+      rcHtml(d.rugcheck, t.mint) +
       '<div class="ag-actions"><button type="button" data-scanopen="' + esc(t.mint) + '">Open coin</button>' +
       '<button type="button" class="' + (d.watching ? "" : "save") + '" data-scanwatch="' + esc(t.mint) + '" data-on="' + (d.watching ? "0" : "1") + '">' +
       (d.watching ? "Stop watching" : "👀 Watch &amp; buy when it passes") + "</button></div>" +
       '<p class="ag-muted" style="margin:4px 0 0">' + (d.watching ? "Watching for 2 h as a 🔎 Scanned source: same filters, watch timer and rug checks as any coin." +
         (d.running ? "" : " Press Start so the Agent can buy it.") : "Watching adds it to the Agent's sources for 2 h. It only buys if every check passes.") + "</p></div>";
+  }
+  function rcHtml(rc, mint) {   // RugCheck.xyz summary, like pasting the CA on rugcheck.xyz
+    var link = ' <a href="https://rugcheck.xyz/tokens/' + esc(mint || "") + '" target="_blank" rel="noopener">full report ↗</a>';
+    if (!rc) return '<p class="ag-muted" style="margin:6px 0 0">RugCheck: no report yet (very new coin or RugCheck unavailable).' + link + "</p>";
+    var yn = function (bad) { return bad ? '<b class="bad">yes ✗</b>' : '<b class="ok">no ✓</b>'; };
+    var sc = rc.score == null ? "—" : Math.round(rc.score);
+    var risks = (rc.risks || []).map(function (r) {
+      return '<span class="' + (r.level === "danger" ? "bad" : r.level === "warn" ? "" : "ok") + '" title="' + esc(r.desc || "") + '">' + esc(r.name) + "</span>";
+    }).join("");
+    return '<div class="rc-box"><div><b>RugCheck</b> score ' + esc(String(sc)) + (rc.rugged ? ' · <b class="bad">RUGGED</b>' : "") +
+      " · LP locked " + (rc.lp_locked_pct == null ? "—" : Math.round(rc.lp_locked_pct) + "%") +
+      " · mint authority " + yn(rc.mint_auth) + " · freeze authority " + yn(rc.freeze_auth) + link + "</div>" +
+      (risks ? '<div class="ag-chips">' + risks + "</div>" : '<small class="ag-muted">No risks listed.</small>') + "</div>";
   }
   function scanCoin(mint) {
     mint = (mint || "").trim();
