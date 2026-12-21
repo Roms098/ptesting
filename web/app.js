@@ -351,15 +351,68 @@
   }
 
   function openSheet(html) {
+    $("sheet").classList.remove("wl-sheet");
     $("sheetBody").innerHTML = html;
     $("sheet").hidden = false;
     $("backdrop").hidden = false;
   }
   function closeSheet() {
+    $("sheet").classList.remove("wl-sheet");
     $("sheet").hidden = true;
     $("backdrop").hidden = true;
     $("sheetBody").innerHTML = "";
   }
+
+  // Paper wallet sheet (DualDex-style). Play money only: no Send/Receive, no keys, nothing on-chain.
+  function walletHtml(d) {
+    var px = (d && d.sol_usd) || state.solUsd || 0, cash = d ? Number(d.balance_sol) || 0 : Number((state.me || {}).balance_sol) || 0;
+    var eq = d ? Number(d.equity_sol) || cash : cash, un = d ? Number(d.unrealized_sol) || 0 : 0;
+    var big = state.showSol || !px ? fmtSol(eq) + " SOL" : fmtUsd(eq * px);
+    var sub = d ? (un >= 0 ? "+" : "") + (state.showSol || !px ? fmtSol(un) + " SOL" : fmtUsd(un * px)) + " open PnL" : "";
+    var pos = (d && d.positions) || [];
+    var row = function (img, nm, small, val, chg, cls) {
+      return '<div class="wl-row">' + img + '<div class="wl-nm"><b>' + nm + "</b><small>" + small + '</small></div><div class="wl-v"><b>' + val + '</b><small class="' + (cls || "") + '">' + chg + "</small></div></div>";
+    };
+    return '<h3 id="sheetTitle" class="wl-title">Paper wallet <span class="wl-act">● Account active</span></h3>' +
+      '<div class="wl-hero"><b>' + esc(big) + '</b><small class="' + (un >= 0 ? "up" : "down") + '">' + esc(sub) + '</small>' +
+      '<button type="button" class="wl-unit" data-wl="unit">Show in ' + (state.showSol ? "USD" : "SOL") + "</button></div>" +
+      '<div class="wl-acts"><button type="button" data-wl="swap"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 7h12l-3-3M17 17H5l3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Swap</button>' +
+      '<button type="button" data-wl="buy"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Buy</button>' +
+      '<button type="button" data-wl="refill"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Get SOL</button>' +
+      '<button type="button" data-wl="portfolio"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-7M22 19H2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Portfolio</button></div>' +
+      '<div class="wl-list"><div class="wl-h">Tokens</div>' +
+      row('<span class="wl-ic sol">◎</span>', "Solana", esc(fmtSol(cash)) + " SOL", px ? esc(fmtUsd(cash * px)) : esc(fmtSol(cash)), "available", "") +
+      pos.map(function (p) {
+        var v = p.value_sol == null ? null : Number(p.value_sol), pc = p.pnl_pct;
+        return row(p.image ? '<img class="wl-ic" src="' + esc(p.image) + '" alt="" onerror="this.remove()">' : '<span class="wl-ic"></span>', esc(p.symbol || "Token"),
+          esc(fmtSol(p.cost_sol || 0)) + " SOL in", v == null ? "—" : esc(px ? fmtUsd(v * px) : fmtSol(v) + " SOL"),
+          pc == null ? "" : (pc >= 0 ? "+" : "") + pc.toFixed(1) + "%", pc == null ? "" : pc >= 0 ? "up" : "down");
+      }).join("") + "</div>" +
+      '<p class="hint">Play money only. No wallet is connected, no keys, nothing on-chain. Send and Receive are off on purpose.</p>';
+  }
+  function openWallet() {
+    openSheet(walletHtml(state.portfolio));
+    $("sheet").classList.add("wl-sheet");
+    if (!state.offline) api("/api/portfolio").then(function (d) {
+      state.portfolio = d;
+      if (!$("sheet").hidden && $("sheet").classList.contains("wl-sheet")) $("sheetBody").innerHTML = walletHtml(d);
+    }).catch(function () {});
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-wl]");
+    if (!b) return;
+    var k = b.dataset.wl;
+    if (k === "unit") {
+      state.showSol = !state.showSol;
+      localStorage.setItem("ddp_show_sol", state.showSol ? "1" : "0");
+      renderBalance();
+      $("sheetBody").innerHTML = walletHtml(state.portfolio);
+      return;
+    }
+    if (k === "refill") { $("refillBtn").click(); setTimeout(openWallet, 600); return; }
+    closeSheet();
+    go(k === "swap" ? "trade" : k === "buy" ? "pulse" : "portfolio");
+  });
 
   function renderBalance() {
     var sol = state.me ? Number(state.me.balance_sol) : null;
@@ -1842,11 +1895,7 @@
     $("tradeSearch").addEventListener("click", openSearch);
     document.querySelectorAll(".filter-btn").forEach(function (b) { b.addEventListener("click", function () { openFilter(colOf(b)); }); });
     $("backdrop").addEventListener("click", closeSheet);
-    $("balPill").addEventListener("click", function () {
-      state.showSol = !state.showSol;
-      localStorage.setItem("ddp_show_sol", state.showSol ? "1" : "0");
-      renderBalance();
-    });
+    $("balPill").addEventListener("click", openWallet);
     $("refillBtn").addEventListener("click", function () {
       if (state.offline) { toast("Start the desk to add paper SOL.", "bad"); return; }
       api("/api/refill", { method: "POST", body: JSON.stringify({ amount: 1 }) }).then(function (r) {
