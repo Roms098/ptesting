@@ -289,6 +289,8 @@
   function renderClusters() {
     var el = $("cdClusters"); if (!el) return;
     var cl = ov && ov.clusters;
+    var sec = el.closest ? el.closest(".cd-sec") : null;
+    if (sec) sec.classList.toggle("is-empty", !!(ov && (!cl || !cl.bubbles.length)));   // phone hides an empty Clusters box
     if (!cl || !cl.bubbles.length) { el.innerHTML = '<div class="cd-empty">' + (ov ? "No holder data for this token" : "Loading…") + "</div>"; return; }
     var W = el.clientWidth || 320, H = 230, cx = W / 2, cy = H / 2, k = Math.min(W, H) / 11, placed = [];
     var bs = cl.bubbles.slice().sort(function (a, b) { return b.pct - a.pct; });

@@ -1433,3 +1433,28 @@ body.real-mode #pfStats { display: none; }
 .ag-ofc.sell b { color: var(--red); } .ag-ofc.hold b { color: var(--green); } .ag-ofc.nodata b { color: var(--faint); }
 /* Pulse: "3 rugs hidden · show" */
 .rugtog { border: 0; background: none; color: var(--teal); font: inherit; padding: 6px 2px; min-height: 32px; cursor: pointer; }
+
+/* ---------------- Trade v2 (phone, 2026-12-22) ----------------
+   Order on a phone: coin → chart → Buy/Sell → risk rows → trades → holders (Buy was below every risk box).
+   Risk details become one panel of divided rows; labels in sentence case; numbers already shown above are hidden. */
+@media (max-width: 1023px) {
+  .trade-grid > .chart-col { display: contents; }
+  .trade-grid > * { order: 6; }
+  .chart-col > .thead { order: 1; }
+  .chart-col > .cd-chartbox, .chart-col > .chart-note, .chart-col > .chart-wrap { order: 2; }
+  .trade-grid > .side-panel { order: 3; margin: 10px 10px 0; }
+  .chart-col > #cdMetrics { order: 4; }
+  .trade-grid > .tape-card { order: 5; }
+
+  #cdMetrics.cd-metrics { grid-template-columns: 1fr; gap: 0; margin: 10px; padding: 2px 14px; background: #0e1219;
+    border: 1px solid var(--line); border-radius: 14px; }
+  #cdMetrics .cd-card { background: none; border: 0; border-radius: 0; padding: 11px 0; border-bottom: 1px solid #1a202b; gap: 6px; }
+  #cdMetrics .cd-card:last-child { border-bottom: 0; }
+  #cdMetrics .cd-card > span { font-size: 13px; font-weight: 650; color: var(--text); text-transform: none; letter-spacing: 0; }
+  #cdMetrics .cd-5 span, #cdMetrics .cd-4 span { font-size: 11px; text-transform: none; color: var(--faint); }
+  #cdMetrics .cd-5 b, #cdMetrics .cd-4 b { font-size: 14px; font-variant-numeric: tabular-nums; }
+  .cd-vol span { text-transform: none; font-size: 11px; color: var(--faint); }
+
+  .infogrid > div:has(#infoTop), .infogrid > div:has(#infoDev), .infogrid > div:has(#infoHolders) { display: none; }
+  .cd-sec.is-empty { display: none; }
+}
