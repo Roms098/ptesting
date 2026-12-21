@@ -153,7 +153,7 @@ PRESETS["orderflow"] = {
     "max_run_pct": 40, "max_drop_pct": 15, "max_top10": 40, "max_dev": 10, "max_snipers": 18, "max_insiders": 20,
     "max_bundlers": 24, "require_socials": False, "watch_max": 8, "slippage": 10.0, "exit_slippage": 20.0,
     "tp_again": False, "flat_exit": False, "scale_in": False,
-    "of_gate": True, "of_exit": True, "of_exhaust": True, **_SAFE,
+    "of_gate": True, "of_exit": True, **_SAFE,
 }
 PRESETS["copy"] = {
     # 🪞 Copy Trade (paper): copies tracked smart wallets only. Buys a coin as soon as >= copy_min_wallets tracked wallets
@@ -188,7 +188,7 @@ CAUTIOUS_FREE_PCT = float(os.environ.get("NOSOC_FREE_PCT", 25))
 SNAP_KEYS = ("preset", "tp1", "tp1_sell", "tp2", "sl", "trail", "max_hold_min", "take_profit_usd", "tp_again", "tp_again_step_pct",
              "tp_again_sell_pct", "flat_exit", "flat_min", "flat_band_pct", "be_arm_pct", "be_floor_pct", "exit_gross", "rug_autosell",
              "rug_ready", "free_ride_pct", "scale_in", "scale_in_gain_pct", "scale_in_max", "exit_slippage",
-             "of_exit", "of_exhaust", "of_tf", "of_bars", "of_min_trades", "of_exit_sell_imb", "of_exit_delta_pct", "of_exit_flip_bars", "of_poc_break_pct",
+             "of_exit", "of_tf", "of_bars", "of_min_trades", "of_exit_sell_imb", "of_exit_delta_pct", "of_exit_flip_bars", "of_poc_break_pct",
              "copy_sell")
 ALERT_SRCS = ("early", "heaters", "smart")
 ALERT_SCAN_S = 5           # how often the agent asks the alert tracker to look for new signals while Trade on alerts is on
@@ -245,9 +245,12 @@ COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "fr
           "mirror_gate": True,
           # Copy buys the rug badge rates "risky" are still copied, at this fraction of the size (1 = off).
           "mirror_risky_x": 0.5,
+          # A coin we sold as a rug (write-off, rug guard, rug early exit) is not copied again for this many hours (0 = off).
+          # Scalper bots often re-buy the same dying coin; copying that buy again loses twice.
+          "mirror_rug_ban_h": 24,
           # 🕶 Shadow live: quote the same trade as a real Jupiter swap and log the gap (sends nothing, needs no wallet)
           "shadow_live": False}
-INT_KEYS = {"mirror_slot", "copy_min_wallets", "copy_max_age_s", "of_bars", "of_min_trades", "of_min_buy_imb", "of_exit_sell_imb", "of_exit_flip_bars", "pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
+INT_KEYS = {"mirror_slot", "mirror_rug_ban_h", "copy_min_wallets", "copy_max_age_s", "of_bars", "of_min_trades", "of_min_buy_imb", "of_exit_sell_imb", "of_exit_flip_bars", "pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
 NUM_KEYS = {"mirror_slot": (1, 16), "copy_min_wallets": (1, 20), "copy_max_age_s": (15, 86400), "of_bars": (1, 10), "of_min_trades": (1, 1000), "of_min_delta_pct": (0, 100), "of_min_buy_imb": (0, 50), "of_exit_sell_imb": (1, 50), "of_exit_delta_pct": (0, 100), "of_exit_flip_bars": (1, 5), "of_poc_break_pct": (0, 50),
             "alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
             "ind_candle_s": (5, 300), "ind_ema_fast": (2, 50), "ind_ema_slow": (3, 100), "ind_rsi_len": (3, 50), "ind_rsi_max": (50, 100),
@@ -259,7 +262,7 @@ NUM_KEYS = {"mirror_slot": (1, 16), "copy_min_wallets": (1, 20), "copy_max_age_s
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
             "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "scale_in_gain_pct": (5, 1000), "free_ride_pct": (1, 1000), "scale_in_max": (0, 5), "tp_again_step_pct": (10, 1000), "tp_again_sell_pct": (5, 90), "flat_min": (1, 240), "flat_band_pct": (0.5, 20), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400),
             "be_arm_pct": (0, 1000), "entry_confirm_s": (0, 600), "chase_m5_max": (0, 100000), "chase_low_x": (0, 100), "be_floor_pct": (-20, 20), "pause_resume_min": (0, 1440), "max_buy_ratio": (0, 100),
-            "mirror_risky_x": (0.1, 1), "pg_liq_drop_pct": (5, 99), "pg_dump_pct": (5, 99),
+            "mirror_risky_x": (0.1, 1), "mirror_rug_ban_h": (0, 168), "pg_liq_drop_pct": (5, 99), "pg_dump_pct": (5, 99),
             "pg_profit_pct": (0, 1000), "pg_liq_drop_profit_pct": (3, 99), "pg_dump_profit_pct": (3, 99)}
 
 
@@ -527,7 +530,7 @@ def sanitize(cfg: dict) -> dict:
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
                    "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
-                   "of_gate", "of_exit", "of_absorb", "of_exhaust",
+                   "of_gate", "of_exit", "of_absorb",
                    "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard", "pg_warn", "mirror_gate"):
             out[k] = bool(v)
         elif k == "mirror_slots":
@@ -809,6 +812,7 @@ WATCH_NOTE_S = 600         # one watchlist add/remove log line per coin per 10 m
 EXIT_STALE_S = 60          # exits never decide on a quote older than this
 SKIP_COOLDOWN_S = 45       # after skipping a token, ignore it this long (and log once, not every tick)
 RUG_SKIP_COOLDOWN_S = 300
+RUG_EXIT_REASONS = ("RUG", "rug_guard", "rug_early")   # trade reasons of a sell made because the coin looked like a rug
 PG_DUMP_S = 30.0            # post-buy guard: price dump window (seconds)
 PG_UNKNOWN_TICKS = 3        # post-buy guard: liquidity known before, then missing this many ticks in a row = drained
 WATCH_STALE_S = 45        # a watch not refreshed this long is dropped (token stopped passing)
@@ -1116,6 +1120,35 @@ class AgentEngine:
             self.store.db.execute("UPDATE agent_cfg SET resumed_at=?, paused_at=0 WHERE user_id=?", (now, uid))
             self.store.db.commit()
         self.log(uid, "resume", "Resumed new entries" + (" (auto, after the pause timer)" if auto else " (you tapped Resume)"))
+
+    def _entries_paused(self, uid: int, cfg: dict, now: float) -> bool:
+        """Loss-streak pause for NEW entries, own scanning and Copy buys alike (exits always keep running).
+        Starts after pause_losses losing sells in a row, lifts itself after pause_resume_min (0 = only Resume)."""
+        ps = self.pause_state(uid, cfg)
+        if ps:
+            if ps["resume_at"] and now >= ps["resume_at"]:
+                self.resume(uid, auto=True)
+                return False
+            return True
+        n = int(cfg.get("pause_losses") or 0)
+        if not (n and self.loss_streak(uid) >= n):
+            return False
+        with self.store.lock:   # log ONCE per pause (kind "pause": shown in the log, never sent to Telegram)
+            self.store.db.execute("UPDATE agent_cfg SET paused_at=? WHERE user_id=?", (now, uid))
+            self.store.db.commit()
+        mins = int(cfg.get("pause_resume_min") or 0)
+        self.log(uid, "pause", f"Paused new entries after {n} losses in a row. Exits keep running. "
+                               + (f"Auto-resume in {mins}m, or tap Resume." if mins else "Tap Resume to continue."))
+        return True
+
+    def _rug_exit_age(self, uid: int, mint: str, window_s: float, now: float | None = None) -> float | None:
+        """Seconds since our last agent sell of `mint` made because it looked like a rug, if inside `window_s`; else None."""
+        now = now or time.time()
+        q = ",".join("?" * len(RUG_EXIT_REASONS))
+        with self.store.lock:
+            r = self.store.db.execute(f"SELECT MAX(ts) t FROM trades WHERE user_id=? AND mint=? AND source='agent' AND side='sell' "
+                                      f"AND reason IN ({q}) AND ts>=?", (uid, mint, *RUG_EXIT_REASONS, now - window_s)).fetchone()
+        return now - r["t"] if r and r["t"] else None
 
     def day_pnl(self, uid: int) -> float:
         start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
@@ -2027,20 +2060,7 @@ class AgentEngine:
         self._watchlist(uid, cfg, cands, {p["mint"] for p in positions}, now)
         self._cands[uid] = cands
         self._balance_note(uid, cfg, now)
-        n = int(cfg.get("pause_losses") or 0)
-        ps = self.pause_state(uid, cfg)
-        if ps:
-            if ps["resume_at"] and now >= ps["resume_at"]:
-                self.resume(uid, auto=True)
-            else:
-                return
-        elif n and self.loss_streak(uid) >= n:
-            with self.store.lock:   # log ONCE per pause (kind "pause": shown in the log, never sent to Telegram)
-                self.store.db.execute("UPDATE agent_cfg SET paused_at=? WHERE user_id=?", (now, uid))
-                self.store.db.commit()
-            mins = int(cfg.get("pause_resume_min") or 0)
-            self.log(uid, "pause", f"Paused new entries after {n} losses in a row. Exits keep running. "
-                                   + (f"Auto-resume in {mins}m, or tap Resume." if mins else "Tap Resume to continue."))
+        if self._entries_paused(uid, cfg, now):
             return
         if now - self._last_scan_log.get(uid, 0) > SCAN_LOG_EVERY_S:
             self._last_scan_log[uid] = now
@@ -2255,6 +2275,7 @@ class AgentEngine:
             self.log(uid, "start", f"Mirroring arena bot{'s' if len(slots) > 1 else ''} {names}: copying their next buys and sells")
             return
         now = time.time()
+        paused = self._entries_paused(uid, cfg, now)   # loss-streak pause: copy sells still run, copy buys wait
         for ev in arena.events_since(seq, None):
             self._mirror_seq[uid] = ev["seq"]
             slot = ev.get("slot", labarena.PINNED_SLOT)
@@ -2268,7 +2289,8 @@ class AgentEngine:
                         await self._sell(uid, mint, sym, 100, "mirror", f"Mirrored bot #{slot} sell ({ev.get('reason')})", reason="mirror")
                         self._mirror_from.pop((uid, mint), None)
                 elif now - ev["ts"] <= self.MIRROR_MAX_AGE_S:
-                    if self.pause_state(uid, cfg):
+                    if paused:
+                        self.log(uid, "skip", f"Mirror: skipped {sym} (paused after {cfg.get('pause_losses')} losses in a row)")
                         continue
                     await self._mirror_buy(uid, cfg, mint, sym, slot)
                 else:
@@ -2318,6 +2340,10 @@ class AgentEngine:
             raise TradeError(f"max open positions ({cfg.get('max_open')}) reached")
         if mint in self.rugged_mints():
             raise TradeError("coin is flagged as rugged")
+        ban_h = float(cfg.get("mirror_rug_ban_h") or 0)
+        ago = self._rug_exit_age(uid, mint, ban_h * 3600) if ban_h else None
+        if ago is not None:
+            raise TradeError(f"we sold it as a rug {ago / 60:.0f}m ago (no copy for {ban_h:g}h)")
         deployed = sum(p["cost_sol"] for p in open_now)
         want = float(cfg["size"])
         bal = float(self.store.user(uid).get("balance_sol") or 0)
