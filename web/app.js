@@ -1054,6 +1054,67 @@
     var names = { sl: "Stop loss", trail: "Trailing stop", timeout: "Max hold", tpusd: "Take profit $" };
     return names[r] || r;
   }
+  // Portfolio v2: achievements (from your own trade record) and a realized-PnL curve. Display only.
+  var PF_ACH = [
+    ["First trade", function (a) { return a.n >= 1; }], ["First win", function (a) { return a.w >= 1; }],
+    ["10 trades", function (a) { return a.n >= 10; }], ["50 trades", function (a) { return a.n >= 50; }],
+    ["100 trades", function (a) { return a.n >= 100; }], ["3 wins in a row", function (a) { return a.best >= 3; }],
+    ["5 wins in a row", function (a) { return a.best >= 5; }], ["+0.5 SOL realized", function (a) { return a.r >= 0.5; }],
+    ["+1 SOL realized", function (a) { return a.r >= 1; }], ["+5 SOL realized", function (a) { return a.r >= 5; }],
+    ["Win rate 50%+ (20+ trades)", function (a) { return a.n >= 20 && a.wr >= 50; }],
+    ["Win rate 60%+ (50+ trades)", function (a) { return a.n >= 50 && a.wr >= 60; }],
+    ["A 2x trade", function (a) { return a.top >= 100; }], ["Green day", function (a) { return a.greenDays >= 1; }],
+    ["5 green days", function (a) { return a.greenDays >= 5; }]
+  ];
+  function pfClosed(d) { return (d.trades || []).filter(function (t) { return t.pnl_sol != null && t.side !== "buy"; }).sort(function (a, b) { return a.ts - b.ts; }); }
+  function pfAchHtml(d, wr) {
+    var cl = pfClosed(d), run = 0, best = 0, top = 0, days = {};
+    cl.forEach(function (t) {
+      run = t.pnl_sol > 0 ? run + 1 : 0; best = Math.max(best, run);
+      if (t.sol && t.pnl_sol != null) top = Math.max(top, t.pnl_sol / Math.max(1e-9, t.sol - t.pnl_sol) * 100);
+      var k = new Date(t.ts * 1000).toDateString(); days[k] = (days[k] || 0) + t.pnl_sol;
+    });
+    var green = Object.keys(days).filter(function (k) { return days[k] > 0; }).length;
+    var a = { n: d.closed != null ? d.closed : cl.length, w: d.wins != null ? d.wins : cl.filter(function (t) { return t.pnl_sol > 0; }).length,
+      best: best, r: Number(d.realized_sol) || 0, wr: wr || 0, top: top, greenDays: green };
+    var got = PF_ACH.filter(function (x) { return x[1](a); });
+    var next = PF_ACH.filter(function (x) { return !x[1](a); })[0];
+    var open = state.pfAchOpen;
+    return '<div class="ach-top"><div class="ach-streak"><b>' + run + '</b><span>win streak</span></div><div class="ach-main"><div class="ach-h"><b>Achievements</b><span>' +
+      got.length + "/" + PF_ACH.length + '</span></div><div class="ach-bar"><i style="width:' + Math.round(got.length / PF_ACH.length * 100) + '%"></i></div>' +
+      '<small>' + (next ? "Next: " + esc(next[0]) : "All done") + '</small></div><button type="button" class="ach-more" data-pfach="1" aria-expanded="' + (open ? "true" : "false") + '">' + (open ? "Hide" : "View all") + "</button></div>" +
+      (open ? '<div class="ach-list">' + PF_ACH.map(function (x) { var ok = x[1](a); return '<span class="' + (ok ? "ok" : "") + '">' + (ok ? "✓ " : "") + esc(x[0]) + "</span>"; }).join("") + "</div>" : "");
+  }
+  function pfChartHtml(d) {
+    var cl = pfClosed(d);
+    if (cl.length < 2) return '<div class="pfc-h"><b>Equity</b><span>Realized PnL appears after 2 closed trades</span></div>';
+    var cum = 0, pts = [0].concat(cl.map(function (t) { cum += t.pnl_sol; return cum; }));
+    var mn = Math.min.apply(null, pts), mx = Math.max.apply(null, pts), rng = (mx - mn) || 1, W = 360, H = 110;
+    var xy = pts.map(function (v, i) { return [(i / (pts.length - 1) * W).toFixed(1), (H - 6 - (v - mn) / rng * (H - 12)).toFixed(1)]; });
+    var line = xy.map(function (p, i) { return (i ? "L" : "M") + p[0] + " " + p[1]; }).join("");
+    var z = (H - 6 - (0 - mn) / rng * (H - 12)).toFixed(1), up = cum >= 0;
+    return '<div class="pfc-h"><b>Equity</b><span>realized PnL · last ' + cl.length + ' closed trades</span><b class="' + (up ? "up" : "down") + '">' + (up ? "+" : "") + fmtSol(cum) + " SOL</b></div>" +
+      '<svg class="pfc ' + (up ? "up" : "down") + '" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" aria-label="Realized PnL curve">' +
+      '<line x1="0" x2="' + W + '" y1="' + z + '" y2="' + z + '" class="pfc-zero"/><path d="' + line + "L" + W + " " + H + "L0 " + H + 'Z" class="pfc-fill"/><path d="' + line + '" class="pfc-line"/></svg>';
+  }
+  function pfExport() {
+    var tr = (state.portfolio && state.portfolio.trades) || [];
+    if (!tr.length) { toast("No trades to export yet."); return; }
+    var rows = [["time", "side", "symbol", "mint", "sol", "pnl_sol", "reason"]].concat(tr.map(function (t) {
+      return [new Date(t.ts * 1000).toISOString(), t.side, t.symbol || "", t.mint || "", t.sol, t.pnl_sol == null ? "" : t.pnl_sol, t.reason || ""];
+    }));
+    var csv = rows.map(function (r) { return r.map(function (v) { v = String(v == null ? "" : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(","); }).join("\n");
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = "pydex-paper-trades.csv";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  }
+  document.addEventListener("click", function (e) {
+    if (e.target.closest && e.target.closest("[data-pfach]")) { state.pfAchOpen = !state.pfAchOpen; if (state.portfolio) renderPortfolio(state.portfolio); }
+    if (e.target.closest && e.target.closest("#pfExport")) pfExport();
+  });
+
   function renderPortfolio(d) {
     state.portfolio = d || state.portfolio;
     var box = $("pfStats");
@@ -1061,6 +1122,7 @@
     if (!d) {
       box.innerHTML = '<div class="card"><span>Total value</span><b>—</b></div>';
       $("pfEquity").innerHTML = "";
+      $("pfAch").innerHTML = ""; $("pfChart").innerHTML = "";
       $("pfPositions").innerHTML = '<p class="empty">No open positions</p><button type="button" class="btn solid" data-jump="pulse">Go to Pulse</button>';
       $("pfHistory").innerHTML = '<p class="empty">No paper trades yet.</p>';
       return;
@@ -1078,13 +1140,20 @@
       if (px) s += " · " + (n >= 0 ? "+" : "") + fmtUsd(n * px);
       return '<b class="' + cls + '">' + s + "</b>";
     }
+    function short(sol) {
+      var n = Number(sol) || 0;
+      return '<b class="' + (n >= 0 ? "up" : "down") + '">' + (n >= 0 ? "+" : "") + n.toFixed(3) + "</b>" +
+        '<em class="pf-sub">SOL' + (px ? " · " + (n >= 0 ? "+" : "") + fmtUsd(n * px) : "") + "</em>";
+    }
     var wr = d.closed ? Math.round(d.wins / d.closed * 100) : winRate(d.trades);   // all-time from the server, else last 100 rows
     box.innerHTML =
-      '<div class="card"><span>Unrealized PnL</span>' + signed(d.unrealized_sol) + "</div>" +
-      '<div class="card"><span>Realized PnL</span>' + signed(d.realized_sol) + "</div>" +
-      '<div class="card"><span>Win rate</span><b>' + (wr == null ? "—" : wr + "%") + "</b></div>" +
-      '<div class="card"><span>Closed trades</span><b>' + (d.closed == null ? "—" : d.closed) + "</b>" +
-      (d.closed ? '<span style="display:block;font-size:12px;opacity:.7;margin-top:2px">' + d.wins + "W · " + d.losses + "L</span>" : "") + "</div>";
+      '<div class="card"><span>Unrealized</span>' + short(d.unrealized_sol) + "</div>" +
+      '<div class="card"><span>Realized</span>' + short(d.realized_sol) + "</div>" +
+      '<div class="card"><span>Win rate</span><b>' + (wr == null ? "—" : wr + "%") + "</b>" +
+      (d.closed ? '<em class="pf-sub">' + d.wins + "W · " + d.losses + "L</em>" : "") + "</div>" +
+      '<div class="card"><span>Closed</span><b>' + (d.closed == null ? "—" : d.closed) + '</b><em class="pf-sub">trades</em></div>';
+    $("pfAch").innerHTML = pfAchHtml(d, wr);
+    $("pfChart").innerHTML = pfChartHtml(d);
     var cash = Math.max(0, Number(d.balance_sol) || 0);
     var posv = Math.max(0, Number(d.positions_value_sol) || 0);
     var tot = cash + posv || 1;
@@ -1104,11 +1173,12 @@
       $("pfPositions").innerHTML = pos.map(function (p) {
         var pnl = p.pnl_sol == null ? "—" : ((p.pnl_sol >= 0 ? "+" : "") + fmtSol(p.pnl_sol) + " SOL");
         var cls = p.pnl_sol == null ? "" : (p.pnl_sol >= 0 ? "up" : "down");
-        return '<div class="linkrow" data-open="' + esc(p.mint) + '"><div style="min-width:0"><b>' +
-          esc(p.symbol || "Token") + '</b><span class="' + cls + '" style="display:block;font-size:12px">' + esc(pnl) +
-          " · " + esc(fmtSol(p.value_sol || 0)) + " SOL</span></div><div class=\"pos-actions\">" +
-          '<button type="button" class="btn" data-sell="' + esc(p.mint) + '" data-pct="50">Sell 50%</button>' +
-          '<button type="button" class="btn danger" data-sell="' + esc(p.mint) + '" data-pct="100">Close</button>' +
+        var pct = p.pnl_sol != null && p.cost_sol ? (p.pnl_sol / p.cost_sol * 100) : null;
+        return '<div class="linkrow pf-row" data-open="' + esc(p.mint) + '">' + (p.image ? '<img class="pf-img" src="' + esc(p.image) + '" alt="" loading="lazy" onerror="this.remove()">' : '<i class="pf-img ph"></i>') +
+          '<div class="pf-nm"><b>' + esc(p.symbol || "Token") + "</b><small>" + (p.cost_sol != null ? esc(fmtSol(p.cost_sol)) + " in · " : "") + esc(fmtSol(p.value_sol || 0)) + ' SOL now</small></div>' +
+          '<div class="pf-pnl ' + cls + '"><b>' + (pct == null ? "—" : (pct >= 0 ? "+" : "") + pct.toFixed(1) + "%") + "</b><small>" + esc(pnl) + "</small></div><div class=\"pos-actions\">" +
+          '<button type="button" class="btn" data-sell="' + esc(p.mint) + '" data-pct="50">50%</button>' +
+          '<button type="button" class="btn danger" data-sell="' + esc(p.mint) + '" data-pct="100">Sell all</button>' +
           '<button type="button" class="btn ghost" data-writeoff="' + esc(p.mint) + '">Write off</button></div></div>';
       }).join("");
     }

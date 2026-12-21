@@ -1543,3 +1543,48 @@ body.real-mode #pfStats { display: none; }
 .sh-rec { margin-top: 7px; font-size: 11px; color: var(--muted); }
 .sh-tag { display: inline-block; margin: 0 3px 2px 0; padding: 1px 6px; border-radius: 5px; background: rgba(240,86,86,.1); color: #f6a3a3; }
 @media (prefers-reduced-motion: reduce) { .agh-pill.on::before { animation: none; } }
+
+/* ===== Portfolio v2 (DualDex-style): 4-cell strip, achievements, equity curve, position rows ===== */
+#view-portfolio #pfStats { box-sizing: border-box; width: auto; padding: 0; margin: 0 10px 10px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); }
+#view-portfolio #pfStats .card { border: 0; border-right: 1px solid var(--line); border-radius: 0; padding: 8px 8px; background: transparent; min-width: 0; }
+#view-portfolio #pfStats .card:last-child { border-right: 0; }
+#view-portfolio #pfStats .card span { font-size: 10.5px; color: var(--muted); }
+#view-portfolio #pfStats .card b { display: block; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-sub { display: block; font-style: normal; font-size: 10.5px; color: var(--faint); }
+.pf-ach { padding: 10px 12px; }
+.ach-top { display: flex; align-items: center; gap: 10px; }
+.ach-streak { width: 52px; text-align: center; border-right: 1px solid var(--line); padding-right: 8px; }
+.ach-streak b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.ach-streak span { font-size: 9.5px; color: var(--muted); }
+.ach-main { flex: 1; min-width: 0; }
+.ach-h { display: flex; justify-content: space-between; font-size: 12.5px; }
+.ach-h span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ach-bar { height: 5px; border-radius: 3px; background: var(--ink); margin: 5px 0 3px; overflow: hidden; }
+.ach-bar i { display: block; height: 100%; background: linear-gradient(90deg, #e3b341, #f59e0b); border-radius: 3px; }
+.ach-main small { font-size: 10.5px; color: var(--faint); }
+.ach-more { min-height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--ink); color: var(--text); font-size: 12px; }
+.ach-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+.ach-list span { font-size: 11px; padding: 3px 7px; border-radius: 6px; border: 1px solid var(--line); color: var(--faint); }
+.ach-list span.ok { color: var(--yellow); border-color: rgba(227,179,65,.4); background: rgba(227,179,65,.08); }
+.pf-chart { padding: 10px 12px 8px; }
+.pfc-h { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; }
+.pfc-h span { flex: 1; color: var(--faint); font-size: 10.5px; }
+.pfc-h b.up { color: var(--green); } .pfc-h b.down { color: var(--red); }
+.pfc { display: block; width: 100%; height: 110px; margin-top: 6px; }
+.pfc-line { fill: none; stroke: var(--teal); stroke-width: 1.6; vector-effect: non-scaling-stroke; }
+.pfc.down .pfc-line { stroke: var(--red); }
+.pfc-fill { fill: rgba(46,230,193,.10); }
+.pfc.down .pfc-fill { fill: rgba(240,86,86,.08); }
+.pfc-zero { stroke: var(--line); stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.pf-tabs { align-items: center; }
+.pf-tabs .pf-export { margin-left: auto; font-size: 12px; color: var(--muted); }
+.linkrow.pf-row { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px 10px; align-items: center; padding: 10px 12px; }
+.pf-img { flex: 0 0 32px; width: 32px; height: 32px; border-radius: 50%; object-fit: cover; background: var(--ink); }
+.pf-nm { flex: 1 1 0; min-width: 0; text-align: left; }
+.pf-nm b { font-size: 14px; }
+.pf-nm small, .pf-pnl small { display: block; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pf-pnl { flex: 0 0 auto; text-align: right; }
+.pf-pnl b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.pf-pnl.up b { color: var(--green); } .pf-pnl.down b { color: var(--red); }
+.pf-row .pos-actions { flex: 1 0 100%; display: flex; gap: 6px; justify-content: flex-end; }
+.pf-row .pos-actions .btn { min-height: 34px; padding: 0 12px; font-size: 12px; }

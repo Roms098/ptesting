@@ -363,9 +363,12 @@
         <h1>Portfolio</h1>
         <section class="panel" id="pfEquity"></section>
         <div class="cards" id="pfStats"></div>
-        <div class="subtabs" role="tablist">
+        <section class="panel pf-ach" id="pfAch"></section>
+        <section class="panel pf-chart" id="pfChart"></section>
+        <div class="subtabs pf-tabs" role="tablist">
           <button type="button" class="sub on" data-pftab="positions">Positions</button>
           <button type="button" class="sub" data-pftab="history">History</button>
+          <button type="button" class="sub pf-export" id="pfExport">Export CSV</button>
         </div>
         <div class="panel" id="pfPositions"></div>
         <div class="panel" id="pfHistory" hidden></div>
