@@ -1265,3 +1265,4 @@ body.real-mode #pfStats { display: none; }
 .of-now.buy { border-color: rgba(46,230,193,.6); } .of-now.buy b { background: rgba(46,230,193,.16); color: var(--teal); }
 .of-now.sell { border-color: rgba(240,113,120,.6); } .of-now.sell b { background: rgba(240,113,120,.16); color: #f07178; }
 .of-now.wait b { background: rgba(255,255,255,.06); color: var(--muted); }
+.claude-mark { color: #d97757; font-size: 18px; line-height: 1; }

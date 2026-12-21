@@ -55,7 +55,7 @@
         return "<div><time>" + t(l.ts) + '</time><i class="' + (col[l.kind] || "") + '">' + esc(l.kind) + "</i><span>" + esc(l.msg) + "</span></div>";
       }).join("") + "</div>";
     }
-    return '<details class="grok-log" id="grokLog"' + (grokLogOpen ? " open" : "") + '><summary>Grok log <small>history · free to view</small></summary>' +
+    return '<details class="grok-log" id="grokLog"' + (grokLogOpen ? " open" : "") + '><summary>' + esc(((grok && grok.name) || "Grok Core").replace(" Core", "")) + ' log <small>history · free to view</small></summary>' +
       (grokLogOpen ? '<div class="ag-actions" style="margin:6px 0"><button type="button" data-groklog="refresh">Refresh</button></div>' : "") +
       body + "</details>";
   }
@@ -79,23 +79,25 @@
   function grokCard() {
     if (!grok) return '<div id="grokCard"></div>';
     var st = grok.has_key ? grok.state : "nokey";
-    var pill = { running: "Running", paused: "Paused", stopped: "Stopped", nokey: "No XAI_API_KEY" }[st];
+    var nm = grok.name || "Grok Core", kn = grok.key_name || "XAI_API_KEY", claude = grok.provider === "claude";
+    var pill = { running: "Running", paused: "Paused", stopped: "Stopped", nokey: "No " + kn }[st];
     var btn = function (state, label) {
       return '<button type="button" data-grok="' + state + '"' + (grok.state === state ? ' class="on" disabled' : "") + ">" + label + "</button>";
     };
     var tg = function (k, label) {
       return '<label class="ag-toggle grok-tg"><span>' + label + '</span><input type="checkbox" data-grokt="' + k + '"' + (grok[k] ? " checked" : "") + "></label>";
     };
-    return '<div class="ag-card grok-card" id="grokCard"><h3 class="grok-h">' + GROK_SVG + ' Grok Core <span class="grok-pill ' + st + '">' + pill + "</span>" +
+    return '<div class="ag-card grok-card" id="grokCard"><h3 class="grok-h">' + (claude ? '<span class="claude-mark" aria-hidden="true">✳</span>' : GROK_SVG) + " " + esc(nm) + ' <span class="grok-pill ' + st + '">' + pill + "</span>" +
       "<small>" + grok.calls_today + "/" + grok.max_per_day + " calls today</small></h3>" +
       '<div class="ag-actions grok-btns">' + btn("running", grok.state === "stopped" ? "Start" : "Resume") + btn("paused", "Pause") + btn("stopped", "Stop") + "</div>" +
-      '<div class="grok-tgs">' + tg("entry_gate", "Entry gate") + tg("exit_gate", "Exit checks") + tg("auto_tune", "Auto-tune") + tg("x_search", "X search") + "</div>" +
+      '<div class="grok-tgs">' + tg("entry_gate", "Entry gate") + tg("exit_gate", "Exit checks") + tg("auto_tune", "Auto-tune") + tg("x_search", claude ? "Web search" : "X search") + "</div>" +
       (grok.state === "running" && grok.has_key ? '<div class="ag-actions" style="margin-top:8px"><button type="button" data-grok="tune">Review now</button></div>' : "") +
       (grok.last_action ? '<div class="ag-muted grok-last">Last: ' + esc(grok.last_action) + "</div>" : "") +
       (grok.last_error ? '<div class="ag-warn bad">' + esc(grok.last_error) + "</div>" : "") +
       grokLogHtml() +
-      '<div class="ag-muted grok-note">Stopping or pausing Grok leaves the paper desk running normally.' +
-      (grok.has_key ? "" : " Add XAI_API_KEY to .env to let Grok act.") + "</div></div>";
+      '<div class="ag-muted grok-note">Stopping or pausing ' + esc(nm) + " leaves the paper desk running normally." +
+      (claude ? " Web search finds public posts and news about a coin (no live X feed)." : "") +
+      (grok.has_key ? "" : " Add " + kn + " to .env to let it act" + (claude ? "" : " (or ANTHROPIC_API_KEY to use Claude Core instead)") + ".") + "</div></div>";
   }
 
   function render(full) {
@@ -684,7 +686,7 @@
       }
       api("/api/grok", { method: "POST", body: JSON.stringify({ state: gb.dataset.grok }) }).then(function (g) {
         grok = g; loadGrok();
-        toast(g.state === "running" ? "Grok Core running." : "Grok Core " + g.state + ". The paper desk keeps running normally.");
+        toast(g.state === "running" ? (g.name || "Grok Core") + " running." : (g.name || "Grok Core") + " " + g.state + ". The paper desk keeps running normally.");
       }).catch(function (er) { toast(er.message, "error"); });
       return;
     }
