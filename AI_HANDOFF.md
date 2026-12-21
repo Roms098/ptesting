@@ -56,6 +56,12 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-22 · Agent vision polish, floating site guide
+- Radar: PumpPortal/DexScreener source nodes, wireframe core, DEX badges with count and new-per-minute, auto-focus card
+  on the top 3 coins (tap pins one), full-screen button, reduced-motion support.
+- New `web/guide.js`: floating helper answering "how do I…" from a local topic list (no API calls), Hide remembered per
+  device, not shown on Chat (it would cover Send); unknown questions are handed to Chat. Update its `TOPICS` when a feature changes.
+
 ### 2026-12-22 · Why the 20 known tests fail (now 19) — OWNER DECISION PENDING
 - Fixed: `test_seeding_fresh_and_existing_3_trader_db` expected the dropped `bot11of` trader; it now checks that Alert momentum keeps its champion.
 - 10 tests (`test_bot11of.py` x7, `test_footprint_agent.py` x3) cover the `bot11of` trader / lab fp_gate the owner dropped. Not removed yet.
