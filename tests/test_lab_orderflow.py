@@ -1,3 +1,4 @@
+import pytest
 """📊 Orderflow lab trader: buys only on the desk's BUY NOW call, sells on SELL NOW / SL / TP / time; footprints come
 from the live tape first and GeckoTerminal only with spare calls. Local only, no network."""
 import asyncio
@@ -10,6 +11,13 @@ os.environ.setdefault("DESK_SKIP_DOTENV", "1")
 
 from app import labpresets, labsim, lablive, orderflow
 from app.agent import sanitize
+
+
+@pytest.fixture(autouse=True)
+def _no_live_flow(monkeypatch):
+    """These tests check the BUY NOW / copy-buy triggers alone: switch the 🌊 live-flow trigger off."""
+    monkeypatch.setattr(labsim, "FLOW_BR_MIN", 2.0)
+
 
 M = "LabOrderflowMint1111111111111111111111pump"
 
@@ -396,3 +404,19 @@ def test_1h_bot_trades_the_same_coin_again_but_stops_after_two_losses():
     assert M not in v.positions and v.loss_n[M] == 2   # stops after 2 losses on this coin
     # other bots still never re-buy a loser
     assert eng.champion("of1m").loss_n == {}
+
+
+def test_live_flow_trigger_buys_between_calls(monkeypatch):
+    monkeypatch.setattr(labsim, "FLOW_BR_MIN", 0.58)
+    p = {"flow_buy": 1, "of_max_age_s": 60, "copy_buy": 0}
+    assert labsim.of_trigger(p, {"buy_ratio": 0.7, "chg_m5": 3}) == "flow"
+    assert labsim.of_trigger(p, {"buy_ratio": 0.5, "chg_m5": 3}) is None        # sellers lead
+    assert labsim.of_trigger(p, {"buy_ratio": 0.7, "chg_m5": -4}) is None       # falling
+    assert labsim.of_trigger(dict(p, flow_buy=0), {"buy_ratio": 0.7, "chg_m5": 3}) is None
+
+
+def test_ofa_saved_strict_filters_are_loosened():
+    p = dict(labsim.default_params("ofa"), liq_min=34000, mc_min=43000, buy_ratio_min=0.77, age_min_m=300)
+    c = {"rug": False, "dropped": False, "dev_pct": None, "age_s": 120 * 60, "mc": 40000, "liq": 16000,
+         "vol_m5": 3000, "tx_m5": 40, "buy_ratio": 0.63, "chg_m5": 5}
+    assert labsim.ofa_prefilter(p, c) == (True, "")

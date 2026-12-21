@@ -100,7 +100,7 @@
       else {
         h += '<table class="lab-tbl"><thead><tr><th>Coin</th><th>Variant</th><th>Entry MC</th><th>Move</th><th>Held</th></tr></thead><tbody>';
         t.open.forEach(function (o) {
-          var via = o.trigger === "copy" ? " · 👛 copy buy" : o.trigger === "buynow" ? " · ▲ BUY NOW" : "";
+          var via = o.trigger === "copy" ? " · 👛 copy buy" : o.trigger === "buynow" ? " · ▲ BUY NOW" : o.trigger === "flow" ? " · 🌊 live flow" : "";
           h += "<tr><td>" + coin(o.mint, o.symbol) + "</td><td>" + esc(o.role) + " #" + esc(o.pid) + esc(via) + "</td><td>" + usd(o.entry_mc) + "</td>" +
             '<td class="' + cls(o.move_pct) + '">' + (o.suspect ? "⚠ " : "") + pct(o.move_pct, true) + "</td><td>" + dur(o.age_s) + "</td></tr>";
         });
@@ -389,6 +389,9 @@
         (r.open ? " · " + r.open + " open" : "") + '<small class="arena-diff">' + esc(r.diff) + "</small></div>" +
         '<div class="lab-acts"><button type="button" class="lab-apply" data-arenaapply="1" data-arenaslot="' + esc(r.bot) + '">Copy to Agent</button>' +
         mirrorBtn(Number(r.bot)) + "</div></div>";
+      // current entries + recent closed trades, same Open / Recent closed tabs as the other Lab cards
+      var d = (arena.top || []).concat(arena.pins || [], arena.pinned ? [arena.pinned] : []).filter(function (x) { return x && Number(x.slot) === Number(r.bot); })[0];
+      h += miniTrades("arena" + r.bot, d ? d.open : [], d ? d.recent : []);
     });
     // seats the Agent still copies that dropped out of the top 3: keep their switch so they can be turned off
     var top = rows.map(function (r) { return Number(r.bot); });

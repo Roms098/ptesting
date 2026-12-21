@@ -120,10 +120,10 @@ OF1H_MAX_LOSSES = 2       # the 1h bot re-buys a coin after reentry_m minutes, b
 # ranges (any coin age), all buying only on a fresh BUY NOW (or a copy buy when copy_buy is on) and selling on SELL NOW
 # (of_exit), SL, TP or max hold. Not a champion/challenger trader (not in ORDER).
 SPECS["ofa"] = {
-    "age_min_m": (1, 0, 360, 30), "age_max_m": (1440, 30, 2880, 90),
-    "mc_min": (8000, 3000, 100000, 5000), "mc_max": (1000000, 50000, 5000000, 50000),
-    "liq_min": (6000, 2000, 50000, 2000), "vol_m5_min": (1000, 0, 10000, 500), "min_tx_m5": (10, 0, 80, 5),
-    "buy_ratio_min": (0.55, 0.45, 0.78, 0.02), "chg_m5_min": (0, -10, 20, 2),
+    "age_min_m": (1, 0, 60, 15), "age_max_m": (1440, 360, 2880, 90),
+    "mc_min": (8000, 3000, 30000, 5000), "mc_max": (1000000, 300000, 5000000, 50000),
+    "liq_min": (6000, 2000, 15000, 2000), "vol_m5_min": (1000, 0, 3000, 500), "min_tx_m5": (10, 0, 30, 5),
+    "buy_ratio_min": (0.55, 0.45, 0.62, 0.02), "chg_m5_min": (0, -10, 4, 2),
     "of_max_age_s": (60, 20, 300, 20), "of_exit": (1, 0, 1, 1), "copy_buy": (1, 0, 1, 1), "copy_max_age_s": (180, 60, 600, 60),
     "tp_pct": (30, 10, 80, 5), "sl_pct": (15, 6, 30, 2), "max_hold_m": (30, 5, 240, 5),
 }
@@ -464,7 +464,10 @@ def of_prefilter(p: dict, c: dict, trader: str = "of1m") -> tuple[bool, str]:
 
 
 def ofa_prefilter(p: dict, c: dict) -> tuple[bool, str]:
-    """📊 Orderflow arena bot's coin filters, checked BEFORE asking for a footprint (cheap, no network)."""
+    """📊 Orderflow arena bot's coin filters, checked BEFORE asking for a footprint (cheap, no network). Params are
+    clamped into SPECS["ofa"]'s (loosened) bounds, so seats saved with stricter filters still trade."""
+    p = {k: (min(max(v, SPECS["ofa"][k][1]), SPECS["ofa"][k][2]) if k in SPECS["ofa"] and isinstance(v, (int, float)) else v)
+         for k, v in p.items()}
     if c.get("rug") or c.get("dropped"):
         return False, "rug/dropped"
     if c.get("dev_pct") is not None and c["dev_pct"] > 15:
@@ -496,6 +499,9 @@ def copy_wallets(c: dict, max_age_s: float) -> int:
     return int(c.get("copy_n") or 0) if age_s is not None and age_s <= max_age_s else 0
 
 
+FLOW_BR_MIN = 0.58   # 🌊 flow trigger: buyers must be at least this share of 5m txns
+
+
 def of_trigger(p: dict, c: dict) -> str | None:
     """📊 Orderflow bots' buy trigger (after Bot #11's rules): 'buynow' = a fresh BUY NOW call, 'copy' = 👛 a smart wallet
     (copy trade) bought within copy_max_age_s and copy_buy is on; None = no trigger."""
@@ -503,6 +509,14 @@ def of_trigger(p: dict, c: dict) -> str | None:
         return "buynow"
     if p.get("copy_buy", 0) and copy_wallets(c, p.get("copy_max_age_s", 180)) >= 1:
         return "copy"
+    # 🌊 live flow: no fresh call / copy buy, but buyers clearly lead right now and price isn't falling -> buy anyway,
+    # so the Orderflow bots keep trading between BUY NOW calls (flow_buy 0 turns it off)
+    if p.get("flow_buy", 1):
+        br, chg = c.get("buy_ratio"), c.get("chg_m5")
+        if chg is None:
+            chg = c.get("chg_h1")
+        if br is not None and br >= FLOW_BR_MIN and (chg or 0) >= 0:
+            return "flow"
     return None
 
 
