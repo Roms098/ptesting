@@ -190,10 +190,29 @@ LATEST_URLS = [b + p for b in _PF_BASES for p in ("/coins/latest", "/coins?offse
 
 
 async def _selftest(wallet: str | None) -> None:
+    import asyncio
     """Phone check with plain output: each URL's HTTP status, then the dev summary."""
     async with httpx.AsyncClient(timeout=10.0, headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"}) as c:
-        if not wallet or len(wallet) < 32:
+        if wallet and len(wallet) < 32:
+            print(f"'{wallet}' is not a wallet address (32-44 letters). Getting a real dev from the live feed instead.")
             wallet = None
+        if not wallet:                       # the desk's own live feed: the dev wallet of the next new pump.fun coin
+            try:
+                import json as _json
+                import websockets
+                from .pumpportal import WS_URL
+                print("waiting up to 30s for a new coin on PumpPortal ...")
+                async with websockets.connect(WS_URL, open_timeout=10) as ws:
+                    await ws.send(_json.dumps({"method": "subscribeNewToken"}))
+                    end = time.time() + 30
+                    while time.time() < end and not wallet:
+                        ev = _json.loads(await asyncio.wait_for(ws.recv(), timeout=max(1, end - time.time())))
+                        if ev.get("traderPublicKey") and ev.get("mint"):
+                            wallet = ev["traderPublicKey"]
+                            print(f"new coin {ev.get('symbol')} by dev {wallet}")
+            except Exception as e:  # noqa: BLE001
+                print(f"live feed: failed ({type(e).__name__})")
+        if not wallet:
             for u in LATEST_URLS:
                 try:
                     r = await c.get(u)
