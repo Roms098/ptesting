@@ -435,7 +435,7 @@ class SmartTracker:
         for uid in uids:
             self.engine.log(uid, "scan", f"Smart money: {sym} bought by {n} tracked wallets")
 
-    def activity(self, limit: int = 80) -> list[dict]:
+    def activity(self, limit: int = 300) -> list[dict]:
         labels = {w["address"]: (w.get("label") or "").strip() for w in self.wallets()}
         with self.store.lock:
             rows = self.store.db.execute(

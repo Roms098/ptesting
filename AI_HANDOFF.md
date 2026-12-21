@@ -56,6 +56,8 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+- **Wallet activity time chips (GMGN Monitor style)** (web/smart.js). Agent → Traders → Smart wallets → Wallet activity now has 1m/5m/15m/1h/6h/24h chips plus a buys·sells count for the window; `smart.activity()` history raised 80 → 300 rows so 24h stays full.
+
 - **Pulse: snipers / insiders / bundlers pills** (web/app.js `holdPills`). Each Pulse row shows `Snp`, `Ins`, `Bnd` as % of supply (GMGN Trenches style) when RugCheck supplied the number; yellow at 5%+, red at 10%+. Hidden when unknown.
 - 2026-12-21: **RugCheck.xyz in the coin scanner.** `GET /api/agent/scan/{mint}` adds `rugcheck` = `_rc_summary(await coin.report(m))` (`app/main.py`): score (higher = riskier), max LP locked % across markets, mint/freeze authority, rugged, up to 8 risks; None when RugCheck has nothing. `web/agent.js` `rcHtml` shows it under the scan result with a 'full report' link to rugcheck.xyz/tokens/<mint>. Test in `tests/test_coin_scanner.py`.
 - 2026-12-21: **Slow-rug exit off by default** (owner choice): `slow_rug_drop` default 0 in `COMMON`; set 8 in the Agent settings to turn it on. Lab bots unchanged (owner declined adding it there).

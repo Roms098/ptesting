@@ -1,7 +1,8 @@
 /* DualDesk — Smart wallets on Pulse. Public addresses only; never paste a private key or seed. */
 (function () {
   "use strict";
-  var st = null, filt = "all";
+  var st = null, filt = "all", win = "24h";
+  var WIN = [["1m", 60], ["5m", 300], ["15m", 900], ["1h", 3600], ["6h", 21600], ["24h", 86400]];
   function DD() { return window.DD || {}; }
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -48,13 +49,20 @@
     return '<label class="sw-tg"><input type="checkbox" data-swc="' + k + '"' + (on ? " checked" : "") + "> " + label + "</label>";
   }
   function activityHtml() {
-    var rows = (st.activity || []).filter(function (a) { return filt === "all" || a.side === (filt === "sells" ? "sell" : "buy"); });
+    var secs = (WIN.filter(function (w) { return w[0] === win; })[0] || WIN[5])[1], cut = Date.now() / 1000 - secs;
+    var inWin = (st.activity || []).filter(function (a) { return Number(a.ts) >= cut; });
+    var rows = inWin.filter(function (a) { return filt === "all" || a.side === (filt === "sells" ? "sell" : "buy"); });
+    var nb = inWin.filter(function (a) { return a.side !== "sell"; }).length;
     return '<details class="sw-act" open><summary>Wallet activity</summary>' +
       '<div class="sw-chips">' + ["all", "buys", "sells"].map(function (k) {
         return '<button type="button" data-swf="' + k + '" class="' + (filt === k ? "on" : "") + '">' +
           (k === "all" ? "All" : k === "buys" ? "Buys" : "Sells") + "</button>";
       }).join("") + "</div>" +
-      (rows.length ? rows.map(actLine).join("") : '<p class="sw-note">No wallet trades yet.</p>') +
+      '<div class="sw-chips">' + WIN.map(function (w) {
+        return '<button type="button" data-swwin="' + w[0] + '" class="' + (win === w[0] ? "on" : "") + '">' + w[0] + "</button>";
+      }).join("") + "</div>" +
+      '<p class="sw-note">' + win + ": " + nb + " buys · " + (inWin.length - nb) + " sells</p>" +
+      (rows.length ? rows.map(actLine).join("") : '<p class="sw-note">No wallet trades in the last ' + win + ".</p>") +
       "</details>";
   }
   function render() {
@@ -104,6 +112,8 @@
     }
     var f = e.target.closest && e.target.closest("[data-swf]");
     if (f) { filt = f.dataset.swf; render(); return; }
+    var w = e.target.closest && e.target.closest("[data-swwin]");
+    if (w) { win = w.dataset.swwin; render(); return; }
     var b = e.target.closest && e.target.closest("[data-swdel]"); if (!b) return;
     DD().api("/api/smart/wallets/" + encodeURIComponent(b.dataset.swdel), { method: "DELETE" })
       .then(function (d) { st = d; render(); }).catch(function (err) { toast(err.message, "bad"); });
