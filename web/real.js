@@ -42,7 +42,7 @@
         '<button type="button" class="rw-conn" id="rwConn">Connect Solana</button></section>' +
         '<div class="rw-banner" id="rwBanner">No balance on Solana</div>' +
         '<div class="cards" id="rwStats" hidden></div>';
-      $("pfStats").insertAdjacentElement("beforebegin", w);
+      $("pfStats").insertAdjacentElement("afterend", w);
       w.addEventListener("click", function (e) {
         if (!e.target.closest("#rwConn")) return;
         if (e.target.closest("#rwDisc")) { var pr = provider(); if (pr && pr.disconnect) pr.disconnect(); pub = null; walletSol = null; sync(); return; }

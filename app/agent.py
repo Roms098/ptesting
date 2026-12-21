@@ -153,7 +153,7 @@ PRESETS["orderflow"] = {
     "max_run_pct": 40, "max_drop_pct": 15, "max_top10": 40, "max_dev": 10, "max_snipers": 18, "max_insiders": 20,
     "max_bundlers": 24, "require_socials": False, "watch_max": 8, "slippage": 10.0, "exit_slippage": 20.0,
     "tp_again": False, "flat_exit": False, "scale_in": False,
-    "of_gate": True, "of_exit": True, **_SAFE,
+    "of_gate": True, "of_exit": True, "of_exhaust": True, **_SAFE,
 }
 PRESETS["copy"] = {
     # 🪞 Copy Trade (paper): copies tracked smart wallets only. Buys a coin as soon as >= copy_min_wallets tracked wallets
@@ -188,7 +188,7 @@ CAUTIOUS_FREE_PCT = float(os.environ.get("NOSOC_FREE_PCT", 25))
 SNAP_KEYS = ("preset", "tp1", "tp1_sell", "tp2", "sl", "trail", "max_hold_min", "take_profit_usd", "tp_again", "tp_again_step_pct",
              "tp_again_sell_pct", "flat_exit", "flat_min", "flat_band_pct", "be_arm_pct", "be_floor_pct", "exit_gross", "rug_autosell",
              "rug_ready", "free_ride_pct", "scale_in", "scale_in_gain_pct", "scale_in_max", "exit_slippage",
-             "of_exit", "of_tf", "of_bars", "of_min_trades", "of_exit_sell_imb", "of_exit_delta_pct", "of_exit_flip_bars", "of_poc_break_pct",
+             "of_exit", "of_exhaust", "of_tf", "of_bars", "of_min_trades", "of_exit_sell_imb", "of_exit_delta_pct", "of_exit_flip_bars", "of_poc_break_pct",
              "copy_sell")
 ALERT_SRCS = ("early", "heaters", "smart")
 ALERT_SCAN_S = 5           # how often the agent asks the alert tracker to look for new signals while Trade on alerts is on
@@ -527,7 +527,7 @@ def sanitize(cfg: dict) -> dict:
             out[k] = int(v) if k in INT_KEYS else round(v, 6)
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
                    "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
-                   "of_gate", "of_exit", "of_absorb",
+                   "of_gate", "of_exit", "of_absorb", "of_exhaust",
                    "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard", "pg_warn", "mirror_gate"):
             out[k] = bool(v)
         elif k == "mirror_slots":

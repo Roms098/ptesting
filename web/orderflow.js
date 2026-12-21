@@ -12,6 +12,7 @@
   var C = { buy: "#2ee6c1", sell: "#f07178", imb: "#4ea1ff", txt: "#c9d3e0", mute: "#6b7686", poc: "#e8edf5", amber: "#f5c451" };
 
   function DC() { return window.DDCoin || null; }
+  function chartSignals() { var d = DC(); return d && d._signals ? d._signals() : []; }   // was missing: footprint crashed with signals on
   function st() { var d = DC(); return d && d.state ? d.state() : {}; }
   function money(v) { var d = DC(); return d && d._fmt ? d._fmt(v) : String(Math.round(v)); }
   function k(v) {
@@ -35,7 +36,7 @@
       bar = document.createElement("div"); bar.id = "ofBar"; bar.className = "of-bar";
       chart.parentNode.insertBefore(bar, chart);
       var foot = document.createElement("div"); foot.id = "ofFoot"; foot.className = "of-foot"; foot.hidden = true;
-      foot.innerHTML = '<div class="of-scroll"><canvas></canvas></div><p class="of-legend">Cells: <b class="s">sold</b> × <b class="b">bought</b> swap $ per price level · <b class="i">blue</b> = aggressive imbalance (≥ 3× diagonal) · outlined = POC · Δ buy − sell · Σ total. A DEX pool has no order book: this is executed swap flow.</p>';
+      foot.innerHTML = '<div class="of-scroll"><canvas></canvas></div><p class="of-legend">Cells: <b class="s">sold</b> × <b class="b">bought</b> swap $ per price level · <b class="i">blue</b> = aggressive imbalance (≥ 3× diagonal) · outlined = POC · <b style="color:#f5c451">amber</b> = exhaustion (◆ sellers out at a low = bullish, ◆ buyers out at a high = bearish) · Δ buy − sell · Σ total. A DEX pool has no order book: this is executed swap flow.</p>';
       chart.parentNode.insertBefore(foot, chart.nextSibling);
       var stats = document.createElement("p"); stats.id = "ofStats"; stats.className = "of-stats";
       foot.parentNode.insertBefore(stats, foot.nextSibling);
@@ -159,6 +160,13 @@
         g.fillStyle = C.mute; g.fillText("no swaps", cx + cw / 2, HD + rows * RH / 2);
         return;
       }
+      // finished auction: amber outline on the exhausted extreme level + a label on the bar
+      var trd = (b.levels || []).filter(function (lv) { return lv.buy || lv.sell; });
+      var exP = b.exhaust === "sell" && trd.length ? trd[trd.length - 1].p : b.exhaust === "buy" && trd.length ? trd[0].p : null;
+      if (exP != null) {   // label just under the low (sellers out) or just over the high (buyers out)
+        g.fillStyle = C.amber; g.font = "bold 9px system-ui,sans-serif"; g.textAlign = "center";
+        g.fillText(b.exhaust === "sell" ? "◆ sellers out" : "◆ buyers out", cx + cw / 2, b.exhaust === "sell" ? yOf(exP) + RH + 7 : yOf(exP) - 6);
+      }
       (b.levels || []).forEach(function (lv) {
         var yy = yOf(lv.p), net = lv.buy - lv.sell, a = maxAbs ? 0.1 + 0.55 * Math.abs(net) / maxAbs : 0.1;
         if (lv.buy || lv.sell) {
@@ -168,6 +176,7 @@
           g.fillStyle = "rgba(255,255,255,.03)"; g.fillRect(cx, yy + 1, cw, RH - 2);
         }
         if (b.poc === lv.p) { g.strokeStyle = C.poc; g.lineWidth = 1.6; g.strokeRect(cx + 0.5, yy + 0.8, cw - 1, RH - 1.6); }
+        if (exP === lv.p) { g.strokeStyle = C.amber; g.lineWidth = 2; g.strokeRect(cx + 1, yy + 1.2, cw - 2, RH - 2.4); }
         var sTxt = k(lv.sell), bTxt = k(lv.buy), mid = cx + cw / 2;
         g.font = (lv.sell_imb ? "bold " : "") + "10px system-ui,sans-serif"; g.textAlign = "right";
         g.fillStyle = lv.sell_imb ? C.imb : C.txt; g.fillText(sTxt, mid - 5, yy + RH / 2);

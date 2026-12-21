@@ -454,7 +454,7 @@ class CoinData:
             if t.get("side") not in ("buy", "sell") or not t.get("ts"):
                 continue
             k = (t.get("tx"), round(float(t["ts"]), 3), t["side"], t.get("usd"))
-            tape[k] = {"ts": t["ts"], "side": t["side"], "usd": t.get("usd"), "mc": t.get("mc"), "tx": t.get("tx")}
+            tape[k] = {"ts": t["ts"], "side": t["side"], "usd": t.get("usd"), "mc": t.get("mc"), "tx": t.get("tx"), "wallet": t.get("wallet")}
         keep = sorted((v for v in tape.values() if now - v["ts"] <= TAPE_MAX_S), key=lambda v: v["ts"])[-TAPE_MAX:]
         self._tape[mint] = {(v.get("tx"), round(float(v["ts"]), 3), v["side"], v.get("usd")): v for v in keep}
         while len(self._tape) > TAPE_MINTS:
@@ -463,6 +463,14 @@ class CoinData:
 
     def tape(self, mint: str) -> list[dict]:
         return sorted((self._tape.get(mint) or {}).values(), key=lambda v: v["ts"])
+
+    def live(self, mint: str, since: float = 0) -> dict:
+        """Swaps on the tape newer than `since` (live PumpPortal + GT seen so far), newest first. No network call,
+        so the coin page can poll this every 2s while the GT snapshot (trades()) stays on its slower cadence."""
+        now = time.time()
+        rows = [v for v in self.tape(mint) if v["ts"] > since][-40:]
+        return {"trades": [{**v, "w": short(v.get("wallet")), "age": max(0, int(now - v["ts"]))} for v in reversed(rows)],
+                "ts": now}
 
     async def orderflow(self, mint: str, tf: str = "1", bars: int = 30) -> dict:
         """Footprint bars, volume profile, large trades and imbalance zones built only from real swaps on the tape.

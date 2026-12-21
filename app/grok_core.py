@@ -74,7 +74,7 @@ def tune_model_name() -> str:
 # ---------------------------------------------------------------- paper config safety
 BOOL_KEYS = {"ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate",
              "alert_mode", "usd_scale", "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip",
-             "rug_autosell", "rug_ready", "lab_unknown_fails", "of_gate", "of_exit", "of_absorb", "copy_mode", "copy_sell"}
+             "rug_autosell", "rug_ready", "lab_unknown_fails", "of_gate", "of_exit", "of_absorb", "of_exhaust", "copy_mode", "copy_sell"}
 OTHER_KEYS = {"preset", "sources", "alert_sources", "no_socials_mode", "ind_mode", "of_tf"}
 ALLOWED_KEYS = set(ag.NUM_KEYS) | BOOL_KEYS | OTHER_KEYS
 # Friendly names Grok (or the owner) may use for real config keys.
