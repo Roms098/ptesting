@@ -575,10 +575,16 @@
     if (el.offsetParent === null) return;   // hidden column/view: skip the rebuild (showView/tab click repaint it when shown)
     var y = el.scrollTop;
     if (!rows || !rows.length) {
+      el._sig = "";
       el.innerHTML = '<p class="empty">' + esc(empty || "Nothing here yet.") + "</p>";
       return;
     }
-    el.innerHTML = rows.map(rowHtml).join("");
+    var html = rows.map(rowHtml).join("");
+    // FPS: skip the rebuild when only the ages moved (tick() already updates [data-created] every second)
+    var sig = html.replace(/(data-created="[^"]*">)[^<]*/g, "$1");
+    if (sig === el._sig && el.firstChild) return;
+    el._sig = sig;
+    el.innerHTML = html;
     el.scrollTop = y;
   }
 

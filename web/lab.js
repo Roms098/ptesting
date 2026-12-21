@@ -6,6 +6,7 @@
   var arena = null, showAll = false, showBest = false;
   var ofarena = null, ofShowAll = false, ofShowBest = false;    // 📊 20-bot Orderflow arena
   var REFRESH_MS = 8000;
+  var lastLabHtml = "";   // last Lab HTML written (skip identical redraws)
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function sol(v, plus) {
@@ -413,9 +414,9 @@
       (notesOn() ? "ℹ️ Hide info" : "ℹ️ Show info") + "</button></div>" +
       '<p class="muted lab-intro">📊 Orderflow 1m / 15m / 1h (Bot #11 rules + BUY NOW or copy buy, by coin age), Quality, Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
       "1 SOL each · 0.1 SOL per entry · 1% fee + 3% slippage. Tap Copy to Agent or enable Auto-sync on one trader for your paper agent.</p>";
-    if (!data && err) { root.innerHTML = h + '<p class="muted">Lab unavailable: ' + esc(err) + "</p>"; return; }
-    if (!data) { root.innerHTML = h + '<p class="muted">Loading…</p>'; return; }
-    if (data.enabled === false) { root.innerHTML = h + '<p class="muted">The lab is turned off on this desk (LAB_IN_DESK=0).</p>'; return; }
+    if (!data && err) { lastLabHtml = ""; root.innerHTML = h + '<p class="muted">Lab unavailable: ' + esc(err) + "</p>"; return; }
+    if (!data) { lastLabHtml = ""; root.innerHTML = h + '<p class="muted">Loading…</p>'; return; }
+    if (data.enabled === false) { lastLabHtml = ""; root.innerHTML = h + '<p class="muted">The lab is turned off on this desk (LAB_IN_DESK=0).</p>'; return; }
     var s = data.status || {};
     h += '<p class="muted lab-status">' + (s.last_tick ? "Updated " + ago(s.last_tick) : "Starting…") + " · " + (s.candidates || 0) + " coins scanned" +
       (s.error ? ' · <span class="down">error: ' + esc(s.error) + "</span>" : "") + "</p>";
@@ -428,6 +429,8 @@
     h += rugGuardCard();
     h += arenaRugCard();
     trs.forEach(function (t) { if (HIDE_TRADERS.indexOf(t.trader) < 0 && OFT.indexOf(t.trader) < 0) h += traderCard(t); });
+    if (h === lastLabHtml && root.firstChild) return;    // FPS: same data, keep the DOM (and its images) as is
+    lastLabHtml = h;
     root.innerHTML = h;
   }
 

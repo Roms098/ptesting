@@ -1,6 +1,7 @@
 /* DualDesk Paper — Agent tab (server-side PAPER auto-trader UI). No wallets, no real trades. */
 (function () {
   "use strict";
+  var lastHtml = "";   // last Agent tab HTML written (skip identical redraws)
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
   var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)", arena1: "🏁 Arena #1 (lab)", arena1rug: "🏁🛡 Arena #1 + rug", orderflow: "📊 Orderflow", copy: "🪞 Copy Trade" };
   var SRC_NAMES = { scan: "🔎 Scanned", "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
@@ -42,7 +43,7 @@
         });
       }
       if (force || first || (tab !== "strategy" && tab !== "traders")) render();
-    }).catch(function (e) { root.innerHTML = '<div class="ag-empty">' + esc(e.message || "Could not load agent") + "</div>"; });
+    }).catch(function (e) { lastHtml = ""; root.innerHTML = '<div class="ag-empty">' + esc(e.message || "Could not load agent") + "</div>"; });
   }
 
   function loadGrok() {
@@ -149,9 +150,13 @@
         return '<button type="button" data-agtab="' + k + '" class="' + (tab === k ? "on" : "") + '">' + (k === "traders" ? "🏆 Top" : k === "hitrate" ? "💎 Alerts" : k[0].toUpperCase() + k.slice(1)) + "</button>";
       }).join("") + "</div>";
     var body = tab === "live" ? renderLive() : tab === "log" ? renderLog() : tab === "hitrate" ? renderHitrate() : tab === "traders" ? '<details class="smartw tt-smart" id="smartTop"><summary>🧠 Smart wallets <span id="smartSum" class="smartw-sum"></span></summary><div id="smartBody"></div></details><div id="ldRoot"></div>' : renderStrategy();
+    var html = head + '<div class="ag-body">' + body + "</div>";
+    // FPS: the 4s refresh often brings the same page; rebuilding it re-decodes every image and drops frames
+    if (tab !== "traders" && html === lastHtml && root.firstChild) return;
+    lastHtml = html;
     var keep = tab === "traders" ? document.getElementById("smartTop") : null;   // reuse the node: keep form text + open state
     if (keep) keep.remove();
-    root.innerHTML = head + '<div class="ag-body">' + body + "</div>";
+    root.innerHTML = html;
     if (keep) { var fresh = document.getElementById("smartTop"); if (fresh) fresh.replaceWith(keep); }
     if (tab === "traders" && window.DDLeaders) window.DDLeaders.mount(document.getElementById("ldRoot"));
     if (tab === "traders" && window.DDSmart) window.DDSmart.refresh();
