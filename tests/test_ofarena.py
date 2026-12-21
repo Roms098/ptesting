@@ -1,3 +1,4 @@
+import pytest
 """📊 Orderflow arena: 20 PAPER bots with different filters, buying only on BUY NOW (or copy buy). Local only, no network."""
 import asyncio
 import os
@@ -9,6 +10,13 @@ os.environ.setdefault("DESK_SKIP_DOTENV", "1")
 from app import labarena, labpresets, labsim, lablive, orderflow
 from app.agent import sanitize
 from tests.test_lab_orderflow import FakeCoin, FakeFeed
+
+
+@pytest.fixture(autouse=True)
+def _no_live_flow(monkeypatch):
+    """These tests check the BUY NOW / copy-buy triggers alone: switch the 🌊 live-flow trigger off."""
+    monkeypatch.setattr(labsim, "FLOW_BR_MIN", 2.0)
+
 
 M = "OfArenaMint1111111111111111111111111111pump"
 
@@ -57,9 +65,10 @@ def test_each_bot_uses_its_own_filters():
     p = labsim.default_params("ofa")
     c = cand(now, of_now="buy", of_ts=now)
     assert labsim.entry_check("ofa", p, c) == (True, "")
-    assert labsim.entry_check("ofa", dict(p, age_min_m=180), c)[1] == "age"
-    assert labsim.entry_check("ofa", dict(p, mc_max=60000), c)[1] == "mc"
-    assert labsim.entry_check("ofa", dict(p, buy_ratio_min=0.78), c)[1] == "buy ratio"
+    young = cand(now, of_now="buy", of_ts=now, created_ms=(now - 30 * 60) * 1000)
+    assert labsim.entry_check("ofa", dict(p, age_min_m=60), young)[1] == "age"
+    assert labsim.entry_check("ofa", dict(p, mc_max=300000), cand(now, of_now="buy", of_ts=now, mc_usd=400000))[1] == "mc"
+    assert labsim.entry_check("ofa", p, cand(now, of_now="buy", of_ts=now, buys_m5=40, sells_m5=40))[1] == "buy ratio"
     assert labsim.entry_check("ofa", p, cand(now, smart_n=1, smart_last_ts=now - 20, smart_wallets=["W"])) == (True, "")
     assert labsim.entry_check("ofa", dict(p, copy_buy=0), cand(now, smart_n=1, smart_last_ts=now - 20))[1] == "no BUY NOW"
 
