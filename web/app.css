@@ -1268,3 +1268,7 @@ body.real-mode #pfStats { display: none; }
 .of-now .of-bn { grid-column: 1 / -1; margin-top: 6px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--text, #e6edf3); font-size: 13px; text-align: left; }
 .of-now .of-bn.on { border-color: rgba(46,230,193,.6); color: var(--teal); background: rgba(46,230,193,.08); }
 .claude-mark { color: #d97757; font-size: 18px; line-height: 1; }
+
+/* Lab: 📊 Orderflow cards show whether 👛 copy buy is on */
+.lab-note.lab-copybuy { color: var(--muted, #8b93a7); }
+.lab-note.lab-copybuy.on b { color: var(--accent, #2ee6c0); }

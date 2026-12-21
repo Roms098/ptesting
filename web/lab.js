@@ -84,6 +84,10 @@
       var BAND = { of1m: "Coins under 30 min old, 1m footprint bars.", of15m: "Coins 30 min to 6 h old, 15m footprint bars.", of1h: "Coins older than 6 h, 1h footprint bars." };
       h += '<p class="lab-note muted">' + BAND[t.trader] + ' Bot #11 rules + BUY NOW: a coin must first pass arena Bot #11\'s scalper rules (5m volume, trades, buy share, 5m move), then it buys when the Trade screen shows ▲ BUY NOW on the real swap footprint or a smart wallet just bought (👛 copy buy). Sells on ▼ SELL NOW, stop loss, take profit or max hold. Strongest 5m move first.' +
         (ofn != null ? " Footprints checked (last 3 min): <b>" + (ofc || 0) + "</b> · showing BUY NOW: <b>" + ofn + "</b>." : "") + "</p>";
+      var cp = t.champion_params || {}, cOn = cp.copy_buy == null || !!Number(cp.copy_buy);
+      h += '<p class="lab-note lab-copybuy' + (cOn ? " on" : "") + '">👛 Copy buy: <b>' + (cOn ? "ON" : "OFF") + "</b> · " +
+        (cOn ? "also buys when a smart wallet bought in the last " + Math.round((cp.copy_max_age_s || 180) / 60) + " min (Bot #11 rules still apply)."
+             : "this champion buys on ▲ BUY NOW only (the tuner turned copy buy off).") + "</p>";
     }
     if (rk.length) h += '<p class="lab-note muted">Champion exits: ' + rk.map(function (k) { return esc(reason(k)) + " " + rs[k]; }).join(" · ") + "</p>";
     h += '<div class="lab-sub">' +
@@ -94,7 +98,8 @@
       else {
         h += '<table class="lab-tbl"><thead><tr><th>Coin</th><th>Variant</th><th>Entry MC</th><th>Move</th><th>Held</th></tr></thead><tbody>';
         t.open.forEach(function (o) {
-          h += "<tr><td>" + coin(o.mint, o.symbol) + "</td><td>" + esc(o.role) + " #" + esc(o.pid) + "</td><td>" + usd(o.entry_mc) + "</td>" +
+          var via = o.trigger === "copy" ? " · 👛 copy buy" : o.trigger === "buynow" ? " · ▲ BUY NOW" : "";
+          h += "<tr><td>" + coin(o.mint, o.symbol) + "</td><td>" + esc(o.role) + " #" + esc(o.pid) + esc(via) + "</td><td>" + usd(o.entry_mc) + "</td>" +
             '<td class="' + cls(o.move_pct) + '">' + (o.suspect ? "⚠ " : "") + pct(o.move_pct, true) + "</td><td>" + dur(o.age_s) + "</td></tr>";
         });
         h += "</tbody></table>";

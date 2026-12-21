@@ -311,3 +311,18 @@ def test_old_param_sets_are_topped_up_and_without_bot11_use_defaults():
     eng._set_params(v, {k: x for k, x in v.params.items() if k != "copy_buy"})
     eng.seed_of_from_bot11(None)
     assert set(eng.champion("of1h").params) == set(labsim.SPECS["of1h"])
+
+
+def test_buy_trigger_is_recorded_and_shown():
+    now = time.time()
+    assert labsim.of_trigger(P, cand(of_now="buy", of_ts=now)) == "buynow"
+    assert labsim.of_trigger(P, cand(smart_buys=[{"wallet": "W1", "ts": now - 20}])) == "copy"
+    assert labsim.of_trigger(dict(P, copy_buy=0), cand(smart_buys=[{"wallet": "W1", "ts": now - 20}])) is None
+    T = {"mint": M, "symbol": "OFL", "price_usd": 0.0001, "mc_usd": 40000, "liq_usd": 20000, "source": "live",
+         "created_ms": (now - 600) * 1000, "vol_m5": 8000, "buys_m5": 70, "sells_m5": 20, "chg_m5": 12,
+         "smart_n": 1, "smart_last_ts": now - 20, "smart_wallets": ["W1"]}     # as the live feed carries it
+    lab = _lab(FakeFeed({M: T}), FakeCoin(live=False))
+    lab.step(now)
+    row = next(x for x in lab.view()["traders"] if x["trader"] == "of1m")
+    assert row["champion_params"]["copy_buy"] == 1
+    assert [o["trigger"] for o in row["open"]] == ["copy"]
