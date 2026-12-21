@@ -185,10 +185,39 @@ async def lookup_some(tokens: list[dict], now: float | None = None) -> int:
     return done
 
 
-if __name__ == "__main__":        # phone check: python -m app.devhistory <dev wallet>
+LATEST_URL = "https://frontend-api-v3.pump.fun/coins/latest"
+
+
+async def _selftest(wallet: str | None) -> None:
+    """Phone check with plain output: each URL's HTTP status, then the dev summary."""
+    async with httpx.AsyncClient(timeout=10.0, headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0"}) as c:
+        if not wallet or len(wallet) < 32:
+            try:
+                r = await c.get(LATEST_URL)
+                print(f"latest coin: HTTP {r.status_code}")
+                d = r.json() if r.status_code == 200 else {}
+                d = d[0] if isinstance(d, list) and d else d
+                wallet = (d or {}).get("creator")
+                print(f"  newest coin {(d or {}).get('symbol')} by dev {wallet}")
+            except Exception as e:  # noqa: BLE001
+                print(f"latest coin: failed ({type(e).__name__}: {e})")
+        if not wallet:
+            print("RESULT: pump.fun did not answer. Devs stay 'unchecked'. Send this screen to Claude.")
+            return
+        for url in PF_URLS:
+            try:
+                r = await c.get(url.format(wallet=wallet))
+                coins = parse_coins(r.json()) if r.status_code == 200 else None
+                print(f"{url.split('?')[0].replace(wallet, '<dev>')}: HTTP {r.status_code}" + (f", {len(coins)} coins" if coins is not None else ""))
+                if coins is not None:
+                    print("RESULT: works ->", summarize(coins, None))
+                    return
+            except Exception as e:  # noqa: BLE001
+                print(f"{url.split('?')[0]}: failed ({type(e).__name__})")
+        print("RESULT: no dev-coins answer. Devs stay 'unchecked'. Send this screen to Claude.")
+
+
+if __name__ == "__main__":        # phone check: .venv/bin/python -m app.devhistory   (optionally a dev wallet)
     import asyncio
     import sys
-    if len(sys.argv) < 2:
-        sys.exit("usage: python -m app.devhistory <dev wallet address>")
-    res = asyncio.run(lookup(sys.argv[1], None))
-    print(res if res else "NO ANSWER from pump.fun (blocked, changed or wallet unknown): devs stay 'unchecked'")
+    asyncio.run(_selftest(sys.argv[1] if len(sys.argv) > 1 else None))
