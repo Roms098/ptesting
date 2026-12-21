@@ -608,6 +608,11 @@ def _age_min(t: dict) -> float | None:
     return (time.time() * 1000 - c) / 60000 if c else None
 
 
+def fail_text(e: dict) -> str:
+    """Why a watchlist coin waits, with the exact numbers when we have them ("buy ratio 61% < 74%")."""
+    return (e.get("fail_why") or e.get("fails") or ["not passing yet"])[0]
+
+
 def evaluate(t: dict, cfg: dict) -> dict:
     """Score a token 0-100 on the metrics we actually have; unknown metrics show '—' and never pass/fail."""
     checks = []
@@ -1592,7 +1597,7 @@ class AgentEngine:
                 else:
                     e["state"], e["why"] = "confirming", "waiting for the first price"
             else:
-                e["state"], e["why"] = "waiting", (e.get("fails") or ["not passing yet"])[0]
+                e["state"], e["why"] = "waiting", fail_text(e)
             if e.get("recovering"):
                 e["why"] = "recovering: " + ", ".join(e["recovering"][:2]) + " · " + e["why"]
 
@@ -1659,7 +1664,7 @@ class AgentEngine:
                       "raw_score": c.get("raw_score", c["score"]), "blocked": bool(c.get("blocked")),
                       "running": bool(c.get("running")), "peak_mc": c.get("peak_mc"), "off_peak_pct": c.get("off_peak_pct"),
                       "recovering": c.get("recovering"),
-                      "fails": c["fails"], "rel": rel, "match": bool(rel and (psrc or terms)), "rank": rank,
+                      "fails": c["fails"], "fail_why": c.get("fail_why") or [], "rel": rel, "match": bool(rel and (psrc or terms)), "rank": rank,
                       "added": old["added"] if old else now, "seen": old["seen"] if (old and m not in listed) else now,
                       "state": "waiting", "why": "", "_checked": now}
             if sticky:

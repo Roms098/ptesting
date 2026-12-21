@@ -34,3 +34,10 @@ def test_ui_shows_real_score_and_hides_core_card():
     import os
     js = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "agent.js")).read()
     assert '"/100 · blocked"' in js and "SHOW_CORE_CARD = false" in js
+
+
+def test_watchlist_reason_shows_the_exact_numbers():
+    from app.agent import fail_text
+    assert fail_text({"fail_why": ["buy ratio 61% < 74%"], "fails": ["buy ratio low"]}) == "buy ratio 61% < 74%"
+    assert fail_text({"fails": ["buy ratio low"]}) == "buy ratio low"
+    assert fail_text({}) == "not passing yet"
