@@ -355,12 +355,13 @@
     }
     if (!rows.length) return h + '<p class="muted lab-empty">Orderflow arena starting…</p></section>';
     var list = ofShowAll ? rows : rows.slice(0, 10);
-    h += '<div class="arena-scroll"><table class="lab-tbl arena-tbl"><thead><tr><th>#</th><th>Bot</th><th>Trades</th><th>Win</th><th>PnL</th><th>Open</th></tr></thead><tbody>';
+    h += '<div class="arena-scroll"><table class="lab-tbl arena-tbl"><thead><tr><th>#</th><th>Bot</th><th>Trades</th><th>Win</th><th>PnL</th><th>Balance</th></tr></thead><tbody>';
     list.forEach(function (r) {
       h += '<tr' + (r.rank === 1 ? ' class="arena-top"' : "") + "><td>" + r.rank + "</td><td><b>#" + esc(r.bot) + "</b>" +
         (r.gen > 1 ? ' <small>g' + esc(r.gen) + "</small>" : "") + '<small class="arena-diff">' + esc(r.diff) + "</small></td><td>" + (r.trades || 0) +
-        (r.rebuys ? ' <small>↻' + r.rebuys + "</small>" : "") + "</td><td>" + (r.win_rate == null ? "—" : r.win_rate.toFixed(0) + "%") +
-        '</td><td class="' + cls(r.pnl_sol) + '">' + sol(r.pnl_sol, true) + "</td><td>" + (r.open || 0) + "</td></tr>";
+        (r.rebuys ? ' <small>↻' + r.rebuys + "</small>" : "") + (r.open ? '<small class="arena-diff">' + r.open + " open</small>" : "") +
+        "</td><td>" + (r.win_rate == null ? "—" : r.win_rate.toFixed(0) + "%") +
+        '</td><td class="' + cls(r.pnl_sol) + '">' + sol(r.pnl_sol, true) + "</td><td>" + sol(r.balance) + "</td></tr>";
     });
     h += "</tbody></table></div>";
     if (rows.length > 10) h += '<button type="button" class="lab-sync arena-more" data-ofaall="1">' + (ofShowAll ? "Show top 10" : "Show all " + rows.length) + "</button>";
