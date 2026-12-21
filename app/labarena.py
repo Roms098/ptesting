@@ -30,6 +30,8 @@ ARENA_START_SOL = labsim.START_SOL          # 1.0 SOL per bot, also for replacem
 ARENA_REBUY_COOLDOWN_S = 60
 PINNED_SLOT = 11                            # the long-running top bot the Lab shows in its own card above Quality
 EXTRA_PINS = 4                              # plus the next 4 best bots (arena ranks 2-5) get their own Lab cards; their SEATS are kept
+TOP_COPY = 3                                # the Lab shows the arena's top 3; their buys/sells feed the Agent's Copy buys
+TOP_REFRESH_S = 30
 ELIM_MIN_TRADES = 10
 ELIM_MAX_WR = labsim.BAD_STREAK_WR          # 40%
 ELIM_BOTTOM_N = 5
@@ -149,6 +151,8 @@ class Arena:
         self.db.executescript(self._sql(SCHEMA))
         self.db.commit()
         self.bots: dict[int, Bot] = {}
+        self.top: list[int] = []            # seats of the current top TOP_COPY bots (Lab "Scalper top 3"; they send copy events)
+        self._top_ts = 0.0
         self._load()
         self.pins: list[int] = self._load_pins()
         self.rugs.load(self._q("SELECT mint, exit_ts FROM arena_trades WHERE pnl_pct <= ? AND exit_ts > ?", labsim.RUG_LOSS_PCT, time.time() - labsim.RUG_BAN_S))
@@ -220,6 +224,9 @@ class Arena:
 
     # ------------------------------------------------------------ step
     def tick(self, now: float, cands: dict[str, dict]):
+        if now - self._top_ts >= TOP_REFRESH_S:
+            self._top_ts = now
+            self.top = [b.slot for b, _ in self.ranking()[:TOP_COPY]]
         for b in list(self.bots.values()):
             self._exits(b, now, cands)
         for b in list(self.bots.values()):
@@ -251,7 +258,7 @@ class Arena:
                 self._sell(b, pos, c["price"] if c else pos["last_price"], c["mc"] if c else pos["last_mc"], now, acts[0][1])
 
     def _emit(self, b: Bot, kind: str, pos, now: float, **kw) -> None:
-        if b.slot != self.PINNED and b.slot not in self.pins:
+        if b.slot != self.PINNED and b.slot not in self.pins and b.slot not in self.top:
             return
         self.event_seq += 1
         ev = {"seq": self.event_seq, "kind": kind, "mint": pos["mint"], "symbol": pos["symbol"], "ts": now, "slot": b.slot, **kw}
@@ -511,6 +518,7 @@ class Arena:
                 "best": rows[0] if rows else None, "defaults": base, "log": log,
                 "pinned": self.bot_detail(self.PINNED) if self.PINNED else None,
                 "pins": [d for d in (self.bot_detail(s) for s in self.pins) if d],
+                "top": [d for d in (self.bot_detail(b.slot) for b, _ in ranked[:TOP_COPY]) if d],
                 **self.rounds_view(),
                 "rules": {"rebuy_cooldown_s": ARENA_REBUY_COOLDOWN_S, "elim_min_trades": ELIM_MIN_TRADES,
                           "elim_max_wr": ELIM_MAX_WR, "elim_bottom_n": ELIM_BOTTOM_N}}

@@ -85,3 +85,25 @@ def test_copy_best_to_agent_uses_the_orderflow_preset():
     cfg = sanitize(labpresets.map_lab_trader("ofa", p))
     assert cfg["preset"] == "orderflow" and cfg["of_gate"] is True and cfg["of_tf"] == "auto"
     assert cfg["min_age_s"] == 1800 and cfg["max_age_min"] == 480 and cfg["tp1"] == 40
+
+
+def test_scalper_top3_keep_their_record_and_feed_copy_buys():
+    st = store()
+    sc = labarena.Arena(st)
+    now = time.time()
+    # bot in seat 3 has the best record (not a pinned seat): it becomes rank 1
+    b3 = sc.bots[3]
+    for i in range(5):
+        st.x("INSERT INTO arena_trades(bot,mint,symbol,entry_ts,exit_ts,entry_mc,exit_mc,cost,proceeds,pnl,pnl_pct,hold_s,reason)"
+             " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", b3.id, f"M{i}", "X", now - 100, now - 50, 1, 1, 0.1, 0.15, 0.05, 50, 50, "tp")
+    sc.tick(now, {})
+    assert sc.top[0] == 3 and len(sc.top) == 3
+    v = sc.view()
+    assert v["leaderboard"][0]["bot"] == 3 and v["leaderboard"][0]["trades"] == 5 and v["leaderboard"][0]["win_rate"] == 100
+    assert [d["slot"] for d in v["top"]][0] == 3
+    pos = {"mint": M, "symbol": "OFA"}
+    sc._emit(b3, "buy", pos, now)
+    assert [e["slot"] for e in sc.events_since(0, None)] == [3]     # top-3 seat feeds the Agent's Copy buys
+    other = next(b for s, b in sc.bots.items() if s not in sc.top and s != labarena.PINNED_SLOT and s not in sc.pins)
+    sc._emit(other, "buy", pos, now)
+    assert len(sc.events_since(0, None)) == 1                       # others still don't

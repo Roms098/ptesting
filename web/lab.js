@@ -373,12 +373,30 @@
     }
     return h + "</section>";
   }
-  // the scalper arena (and Bot #11) keeps running in the background; its cards are hidden unless the user taps to show them
-  function scalperOn() { try { return localStorage.getItem("ddp_lab_scalper") === "1"; } catch (e) { return false; } }
-  function scalperToggle() {
-    var copying = data && data.mirror_arena;
-    return '<button type="button" class="lab-sync arena-more lab-scalper-btn" data-labscalper="1">' +
-      (scalperOn() ? "Hide scalper arena & Bot #11" : "🏁 Show scalper arena & Bot #11 (running in background" + (copying ? ", Agent is copying it" : "") + ")") + "</button>";
+  // 🏁 Scalper top 3: the scalper arena keeps running in the background (the Orderflow bots copy Bot #11's settings); the Lab
+  // shows only its 3 best bots, each with Copy to Agent and Copy buys (their buys/sells feed the Agent)
+  function scalperTop3Card() {
+    if (!arena || arena.enabled === false) return "";
+    var rows = (arena.leaderboard || []).slice(0, 3), medal = ["🥇", "🥈", "🥉"];
+    var h = '<section class="lab-card arena top3"><header class="lab-head"><div class="lab-head-left"><h2>🏁 Scalper top 3</h2>' +
+      '<span class="lab-pill">paper only</span></div></header>';
+    h += '<p class="lab-note muted">The 3 best of the 16 scalper arena bots (ranked by profit). The arena keeps running and replacing weak bots in the background; only the top 3 are shown.</p>';
+    if (!rows.length) return h + '<p class="muted lab-empty">Arena starting…</p></section>';
+    rows.forEach(function (r, i) {
+      h += '<div class="top3-row"><div class="top3-main"><b>' + medal[i] + " #" + esc(r.bot) + "</b>" + (r.gen > 1 ? " <small>g" + esc(r.gen) + "</small>" : "") +
+        ' · <span class="' + cls(r.pnl_sol) + '">' + sol(r.pnl_sol, true) + "</span> · " + (r.trades || 0) + " trades · " +
+        (r.win_rate == null ? "—" : r.win_rate.toFixed(0) + "%") + " win · balance " + sol(r.balance) +
+        (r.open ? " · " + r.open + " open" : "") + '<small class="arena-diff">' + esc(r.diff) + "</small></div>" +
+        '<div class="lab-acts"><button type="button" class="lab-apply" data-arenaapply="1" data-arenaslot="' + esc(r.bot) + '">Copy to Agent</button>' +
+        mirrorBtn(Number(r.bot)) + "</div></div>";
+    });
+    // seats the Agent still copies that dropped out of the top 3: keep their switch so they can be turned off
+    var top = rows.map(function (r) { return Number(r.bot); });
+    var extra = (data && data.mirror_arena) ? mirrorSeats().filter(function (x) { return top.indexOf(x) < 0; }) : [];
+    if (extra.length) {
+      h += '<p class="lab-note">Agent is also copying: ' + extra.map(function (x) { return mirrorBtn(x).replace("Copy buys: ON", "#" + x + " Copy buys: ON"); }).join(" ") + "</p>";
+    }
+    return h + "</section>";
   }
 
   // long explanations (intro and each card's notes) are hidden until the user taps "Show info"; remembered on this phone
@@ -403,12 +421,7 @@
     var OFT = ["of1m", "of15m", "of1h"];
     trs.filter(function (t) { return OFT.indexOf(t.trader) >= 0; }).forEach(function (t) { h += traderCard(t); });
     h += ofArenaCard();
-    h += scalperToggle();
-    if (scalperOn()) {
-      h += arenaCard();
-      h += pinnedBotCard();
-      h += pinCards();
-    }
+    h += scalperTop3Card();
     h += rugGuardCard();
     h += arenaRugCard();
     trs.forEach(function (t) { if (HIDE_TRADERS.indexOf(t.trader) < 0 && OFT.indexOf(t.trader) < 0) h += traderCard(t); });
@@ -430,11 +443,6 @@
   window.addEventListener("hashchange", function () { if (onLab()) { render(); load(); startTimer(); } });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && onLab()) load(); });
   document.addEventListener("click", function (e) {
-    if (e.target.closest && e.target.closest("[data-labscalper]")) {
-      try { localStorage.setItem("ddp_lab_scalper", scalperOn() ? "0" : "1"); } catch (ex) {}
-      render();
-      return;
-    }
     if (e.target.closest && e.target.closest("[data-ofabest]")) { ofShowBest = !ofShowBest; render(); return; }
     if (e.target.closest && e.target.closest("[data-ofaall]")) { ofShowAll = !ofShowAll; render(); return; }
     var oc = e.target.closest && e.target.closest("[data-ofaapply]");
