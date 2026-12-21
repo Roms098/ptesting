@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from . import devhistory, shield
 from . import auth, secretslog
 secretslog.install()
 from .auth import BOT_TOKEN, DEV_AUTH, current_user
@@ -34,6 +35,8 @@ MINT_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
 
 feed = Feed()
 store = Store()
+devhistory.attach(store)
+shield.attach(store)         # Scam shield: skipped-for-rug coins that later rugged (read-only count)     # dev wallets that rugged coins before (rug filter flags their next coins)
 agent_log: dict[int, list[dict]] = {}
 
 
@@ -76,6 +79,7 @@ chat.grok = grok
 from .leaders import Leaders  # noqa: E402
 leaders = Leaders(store, feed, smart, alerts, coin)
 smart.leaders = leaders
+coin.leaders = leaders      # holder "Top" tags on the token page
 realmod.FEED = feed
 
 # 🧪 Lab inside the desk: background PAPER-only lab traders on their own DB (data/lab.db). Never trades, never
@@ -125,7 +129,9 @@ def _sync_lab_autosync(lab=None) -> int:
 
 
 lab_live = lablive.LabLive(feed, smart, alerts, heat_since=HEAT_SINCE, on_step=_sync_lab_autosync)
+lab_live.of_src = coin                        # 📊 Orderflow lab trader: same footprint source as the Agent
 engine.mirror_source = lambda: lab_live.arena if lablive.enabled() else None
+engine.lab_source = lambda: lab_live.engine if lablive.enabled() else None     # 📊 Orderflow bots' Copy buys
 
 
 # --------------------------------------------------------------- lifespan
@@ -154,7 +160,7 @@ async def lifespan(app: FastAPI):
     async def _watch_held():
         while True:
             try:
-                feed.watch_mints = set(store.held_mints())
+                feed.watch_mints = set(store.held_mints()) | engine.scanned_mints()   # + 🔎 watched scans
             except Exception:  # noqa: BLE001
                 log.exception("watch_mints")
             await asyncio.sleep(10)
@@ -190,7 +196,7 @@ async def lifespan(app: FastAPI):
     await feed.stop()
 
 
-app = FastAPI(title="DualDesk Paper", lifespan=lifespan)
+app = FastAPI(title="PYDEX Paper", lifespan=lifespan)
 @app.get("/api/heat/log")
 async def heat_log(cu=Depends(current_user)):
     """Read-only: when each coin first heated under the legacy 🔥 score vs the ⚡ fast-heat blend (measurement)."""
@@ -211,6 +217,7 @@ async def lab_view(cu=Depends(current_user)):
     v["mirror_arena"] = bool(_mcfg.get("mirror_arena"))
     v["mirror_slot"] = int(_mcfg.get("mirror_slot") or 11)
     v["mirror_slots"] = list(engine._mirror_slots(_mcfg))    # every top-5 seat the Agent is copying right now
+    v["mirror_lab"] = list(_mcfg.get("mirror_lab") or [])    # 📊 Orderflow lab bots the Agent is copying
     return v
 
 
@@ -220,6 +227,16 @@ async def lab_arena_view(cu=Depends(current_user)):
     if not lablive.enabled() or lab_live.engine is None or lab_live.arena is None:
         return {"paper_only": True, "enabled": False, "leaderboard": []}
     v = await asyncio.to_thread(lab_live.arena.view)
+    v["enabled"] = True
+    return v
+
+
+@app.get("/api/lab/ofarena")
+async def lab_ofarena_view(cu=Depends(current_user)):
+    """Read-only leaderboard of the 20-bot PAPER 📊 Orderflow arena in the Lab."""
+    if not lablive.enabled() or lab_live.engine is None or getattr(lab_live, "ofarena", None) is None:
+        return {"paper_only": True, "enabled": False, "leaderboard": []}
+    v = await asyncio.to_thread(lab_live.ofarena.view)
     v["enabled"] = True
     return v
 
@@ -241,6 +258,21 @@ async def lab_arena_apply(body: ArenaApplyReq | None = None, cu=Depends(current_
     saved = engine.save_cfg(cu["id"], labpresets.map_lab_trader("scalper", params))
     engine.log(cu["id"], "preset", f"Copied Lab arena scalper bot #{slot} to Paper Agent")
     return {"ok": True, "paper_only": True, "bot": slot, "label": "Arena best scalper", "config": saved}
+
+
+@app.post("/api/lab/ofarena/apply")
+async def lab_ofarena_apply(body: ArenaApplyReq | None = None, cu=Depends(current_user)):
+    """Copy the best Orderflow arena bot's settings (or one seat's) onto this user's PAPER Agent 📊 Orderflow preset."""
+    if not lablive.enabled() or getattr(lab_live, "ofarena", None) is None:
+        raise HTTPException(400, "Lab is not running")
+    from . import labpresets
+    best = lab_live.ofarena.best_params(body.slot if body else None)
+    if not best:
+        raise HTTPException(400, "Orderflow arena has no bots")
+    slot, params = best
+    saved = engine.save_cfg(cu["id"], labpresets.map_lab_trader("ofa", params))
+    engine.log(cu["id"], "preset", f"Copied Lab Orderflow arena bot #{slot} to Paper Agent")
+    return {"ok": True, "paper_only": True, "bot": slot, "label": "Orderflow arena bot", "config": saved}
 
 
 class LabApplyReq(BaseModel):
@@ -364,7 +396,7 @@ async def reset(cu=Depends(current_user)):
     return {"balance_sol": store.user(cu["id"])["balance_sol"]}
 
 
-PULSE_SIGNAL_CAP = int(os.environ.get("PULSE_SIGNAL_CAP", "120"))   # whale/volume/liquidity/social/heaters tabs (was 60)
+PULSE_SIGNAL_CAP = int(os.environ.get("PULSE_SIGNAL_CAP", "200"))   # whale/volume/liquidity/social/heaters tabs (was 60)
 
 
 @app.get("/api/pulse")
@@ -580,6 +612,8 @@ async def coin_overview(mint: str, cu=Depends(current_user)):
         d = {**d, "runner": alerts.coin_runner(mint)}
         if feed.tokens.get(mint):
             d["rug_risk"] = _rugrisk.badge(feed.tokens[mint])   # not cached with the overview: live score for coins that never alerted
+        from . import orderflow as _ofa
+        d["auto_tf"] = _ofa.tf_for_token(feed.tokens.get(_coin_mint(mint)))   # chart / footprint timeframe by coin age
     return d
 
 
@@ -599,11 +633,97 @@ async def coin_trades(mint: str, cu=Depends(current_user)):
     return await coin.trades(_coin_mint(mint))
 
 
+@app.get("/api/agent/scan/{mint}")
+async def agent_scan(mint: str, cu=Depends(current_user)):
+    """Coin scanner: paste a CA and get the Agent's own verdict on it with the user's current settings (same
+    evaluate() the scanner uses on Pulse coins), plus the rug rating. Read-only: never buys."""
+    from .agent import evaluate, scaled_cfg
+    m = _coin_mint(mint.strip())
+    t = feed.tokens.get(m) or await feed.quote(m)
+    if not t:
+        raise HTTPException(404, "Token not found on DexScreener/GeckoTerminal")
+    if t.get("holders") is None and feed.helius.enabled:       # holder checks need data; fetch once if missing
+        info = await feed.helius.holders(m)
+        if info:
+            feed.apply_holder_info(m, info)
+            t = feed.tokens.get(m) or t
+    cfg, _ = engine.cfg(cu["id"])
+    ev = evaluate(t, scaled_cfg(cfg, feed.sol_usd))
+    rug = _rugrisk.assess_tok(t)
+    return {"token": public_token(t), "preset": cfg.get("preset"), "min_score": cfg.get("min_score"), **ev,
+            "rug": {k: rug.get(k) for k in ("level", "score", "reasons")}, "rugcheck": _rc_summary(await coin.report(m)),
+            "watching": m in engine.scanned(cu["id"]),
+            "running": bool(engine.cfg(cu["id"])[1])}
+
+
+def _rc_summary(rc: dict | None) -> dict | None:
+    """RugCheck.xyz full report -> the parts its site leads with: score (higher = riskier), LP locked %, mint/freeze
+    authority, and the risk list. None when RugCheck has nothing (very new coin, API down)."""
+    if not isinstance(rc, dict) or not rc:
+        return None
+    lp = None
+    for mk in rc.get("markets") or []:
+        v = ((mk or {}).get("lp") or {}).get("lpLockedPct")
+        if isinstance(v, (int, float)):
+            lp = max(lp or 0, float(v))
+    risks = [{"name": r.get("name"), "level": r.get("level"), "desc": r.get("description")}
+             for r in (rc.get("risks") or []) if isinstance(r, dict) and r.get("name")][:8]
+    return {"score": rc.get("score_normalised", rc.get("score")), "lp_locked_pct": lp,
+            "mint_auth": bool(rc.get("mintAuthority")), "freeze_auth": bool(rc.get("freezeAuthority")),
+            "rugged": bool(rc.get("rugged")), "risks": risks}
+
+
+class ScanWatch(BaseModel):
+    on: bool = True
+
+
+@app.post("/api/agent/scan/{mint}/watch")
+async def agent_scan_watch(mint: str, req: ScanWatch, cu=Depends(current_user)):
+    """Watch a scanned coin: the Agent adds it as an extra source for 2 h and buys it only if it passes."""
+    m = _coin_mint(mint.strip())
+    if req.on:
+        t = feed.tokens.get(m) or await feed.quote(m)
+        if not t:
+            raise HTTPException(404, "Token not found on DexScreener/GeckoTerminal")
+        feed.watch_mints = set(feed.watch_mints) | {m}       # start refreshing it now, not in 10 s
+    return {"scanned": engine.scan_watch(cu["id"], m, req.on)}
+
+
+@app.get("/api/agent/buynow")
+async def agent_buynow_list(cu=Depends(current_user)):
+    """🔔 Coins this user asked the Agent to auto-buy on the Trade screen's BUY NOW call (paper)."""
+    return {"buynow": engine.buynow_view(cu["id"]), "running": engine.cfg(cu["id"])[1]}
+
+
+@app.post("/api/agent/buynow/{mint}")
+async def agent_buynow_watch(mint: str, req: ScanWatch, cu=Depends(current_user)):
+    """Start / stop watching a coin for BUY NOW: the Agent buys it once (preset size, any preset) when the orderflow
+    call says BUY NOW and the rug checks pass, then its normal exits manage it. Watches last 2 h. PAPER only."""
+    m = _coin_mint(mint.strip())
+    if req.on:
+        t = feed.tokens.get(m) or await feed.quote(m)
+        if not t:
+            raise HTTPException(404, "Token not found on DexScreener/GeckoTerminal")
+        feed.watch_mints = set(feed.watch_mints) | {m}       # keep its price and swap tape fresh from now on
+    return {"buynow": engine.buynow_watch(cu["id"], m, req.on), "running": engine.cfg(cu["id"])[1]}
+
+
+@app.get("/api/coin/{mint}/live")
+async def coin_live(mint: str, since: float = 0, cu=Depends(current_user)):
+    """Live trades feed: swaps newer than `since` from the in-memory tape (no outside API call). Polling it marks
+    the coin as viewed so PumpPortal streams its swaps."""
+    m = _coin_mint(mint)
+    feed.viewing[m] = time.time()
+    return coin.live(m, since)
+
+
 @app.get("/api/coin/{mint}/orderflow")
 async def coin_orderflow(mint: str, tf: str = "1", bars: int = 30, cu=Depends(current_user)):
     """Footprint + orderflow overlays from real swaps, plus this user's open paper position lines (entry/SL/TP)."""
     from . import orderflow as _of
     m = _coin_mint(mint)
+    if tf == "auto":
+        tf = _of.tf_for_token(feed.tokens.get(m))
     d = await coin.orderflow(m, tf, bars)
     d["position"] = None
     try:
@@ -623,7 +743,26 @@ async def coin_orderflow(mint: str, tf: str = "1", bars: int = 30, cu=Depends(cu
             d["position"] = _of.position_levels(pos, ap, ecfg, coin.supply(m), feed.sol_usd)
     except Exception as e:  # noqa: BLE001
         log.warning("orderflow position lines: %s", e)
+    d["now"] = _of_now(d)
     return d
+
+
+def _of_now(d: dict) -> dict | None:
+    """BUY NOW / SELL NOW / WAIT from the same rules the 📊 Orderflow preset trades on (entry_signal / exit_signal with
+    that preset's of_* settings), on the footprint just built. Informational: paper desk, nothing is traded here."""
+    from . import orderflow as _of
+    from .agent import default_cfg
+    try:
+        ocfg = {k: v for k, v in default_cfg("orderflow").items() if k.startswith("of_")}
+        fp = {"tick": d.get("tick"), "bars": d.get("bars") or []}
+        ex = _of.exit_signal(fp, ocfg)
+        if ex:
+            return {"action": "sell", "why": ex}
+        ok, why = _of.entry_signal(fp, ocfg)
+        return {"action": "buy" if ok else "wait", "why": why.replace("orderflow: ", "")}
+    except Exception as e:  # noqa: BLE001
+        log.warning("orderflow now: %s", e)
+        return None
 
 
 @app.get("/api/portfolio")

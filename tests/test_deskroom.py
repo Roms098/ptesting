@@ -36,14 +36,68 @@ def test_signal_thread_roles_and_verdict():
     kinds = dr.signal_kinds("M1", t, {"whale": {"M1"}}, NOW)
     lines = dr.signal_thread(t, kinds, NOW)
     who = [w for w, _ in lines]
-    assert who[0] == "bolt" and who[1] == "flux" and who[-1] == "mira" and len(lines) <= 3
-    assert "8.0 SOL" in lines[1][1] and lines[-1][1].startswith("Flux, ")       # Mira answers the last speaker
-    assert "no red flags" in lines[-1][1]
-    bad = tok(whale_sol=6.0, top10=48, liq_usd=3000)
-    last = dr.signal_thread(bad, ["whale"], NOW)[-1][1]
-    assert "top 10 holds 48%" in last and "Pass." in last
+    assert who == ["bolt", "flux", "echo", "mira", "ori"], who
+    assert "8.0 SOL" in lines[1][1]
+    assert "no red flags" in lines[3][1].lower() and "$ABC" in lines[3][1]          # verdict names the coin
+    assert who[-1] == "ori"
+    bad = tok(whale_sol=6.0, top10=60)
+    verdict = [x for w, x in dr.signal_thread(bad, ["whale"], NOW) if w == "mira"][0]
+    assert "Top 10 holders own 60%" in verdict and "risky" in verdict and "Skip" in verdict     # the rug filter's own reason
     unk = tok(top10=None)
-    assert "unchecked" in dr.signal_thread(unk, ["whale"], NOW)[-1][1]
+    assert "unchecked" in [x for w, x in dr.signal_thread(unk, ["whale"], NOW) if w == "mira"][0]
+
+
+def test_signal_thread_is_a_debate_with_a_vote():
+    """Each speaker votes buy or skip with a reason from the data; nobody speaks twice in a row; Ori counts the vote."""
+    for t, kinds, result in ((tok(whale_sol=8.0), ["new", "whale"], "BUY"),
+                             (tok(whale_sol=6.0, top10=60), ["new", "whale"], "SKIP"),     # rug filter risky beats 3 buys
+                             (tok(whale_sol=6.0, dev_pct=None), ["new", "whale"], "BUY")):  # Echo skips, 3-1 buy
+        lines = dr.signal_thread(t, kinds, NOW)
+        who = [w for w, _ in lines]
+        assert all(a != b for a, b in zip(who, who[1:])), who
+        assert who[-1] == "ori" and result in lines[-1][1], lines
+        for w, x in lines[:-1]:
+            assert any(v in x.lower() for v in ("buy", "skip", "pass")), (w, x)
+        assert not any(x.startswith(("Bolt, ", "Flux, ", "Mira, ")) for _, x in lines), lines
+
+
+def test_vote_tally_uses_the_rug_filter():
+    clean = dr.signal_thread(tok(whale_sol=8.0), ["new", "whale"], NOW)[-1][1]
+    assert "4-0" in clean and "BUY" in clean and "safe" in clean
+    risky = dr.signal_thread(tok(whale_sol=6.0, top10=60), ["new", "whale"], NOW)[-1][1]
+    assert "3-1" in risky and "risky" in risky and "SKIP" in risky and "looks safe" not in risky
+    old = dr.signal_thread(tok(whale_sol=6.0, created_ms=(NOW - 300 * 60) * 1000, dev_pct=None), ["new", "whale"], NOW)
+    assert "2-2" in old[-1][1] and "SKIP" in old[-1][1], old
+
+
+def test_echo_checks_the_dev():
+    def echo(**kw):
+        return [x for w, x in dr.signal_thread(tok(whale_sol=5.0, **kw), ["new", "whale"], NOW) if w == "echo"][0]
+    assert "2%" in echo() and "buy" in echo().lower() and "rug filter" in echo().lower()
+    assert "selling" in echo(dev_sold=True).lower() and "skip" in echo(dev_sold=True).lower()
+    assert "20%" in echo(dev_pct=20) and "skip" in echo(dev_pct=20).lower()
+    assert "unchecked" in echo(dev_pct=None).lower() and "skip" in echo(dev_pct=None).lower()
+    t = dr.signal_thread(tok(whale_sol=5.0, dev_sold=True), ["new", "whale"], NOW)
+    assert "SKIP" in t[-1][1] and "dev/creator" not in [x for w, x in t if w == "mira"][0]   # Mira doesn't repeat Echo
+
+
+def test_debate_kinds_from_data():
+    t = tok(whale_sol=3.0, vol_m5=100, smart_n=2)
+    assert set(dr.debate_kinds(t, NOW)) >= {"new", "whale", "volume", "smart", "social"}
+
+
+def test_signal_thread_wording_varies_between_coins():
+    openers = {dr.signal_thread(tok(mint=f"M{i}", symbol=f"S{i}", whale_sol=5.0), ["new", "whale"], NOW)[0][1].replace(f"S{i}", "X")
+               for i in range(12)}
+    assert len(openers) >= 3, openers
+
+
+def test_volume_pace_only_when_numbers_agree():
+    sane = dr.signal_thread(tok(vol_m5=5000, vol_h1=12000), ["volume"], NOW)
+    assert any("5.0x the hourly pace" in x for _, x in sane), sane
+    odd = dr.signal_thread(tok(vol_m5=68100, vol_h1=0.02), ["volume"], NOW)     # 1h from another feed, smaller than 5m
+    text = " ".join(x for _, x in odd)
+    assert "5m volume $68.1K" in text and "hourly pace" not in text, text
 
 
 def test_agent_thread_and_review():
@@ -119,3 +173,20 @@ def test_review_posts_only_when_notable_and_not_repeated():
         assert out and out[0]["who"] == "atlas" and "momentum is silent" in out[0]["text"]
         assert ch.post_review(1) == []                       # identical review is not repeated
         st.db.close()
+
+
+def test_owner_can_ask_for_a_debate_on_a_coin():
+    async def run():
+        with tempfile.TemporaryDirectory() as d:
+            st, f = Store(os.path.join(d, "t.db")), F()
+            st.user(1)
+            ch = DeskChat(st, f, AgentEngine(st, f))
+            f.tokens["M1"] = tok(whale_sol=9.0)
+            for q in ("is $ABC safe to buy?", "should we buy abc", "debate $ABC"):
+                r = await ch.ask(1, q)
+                assert r[-1]["who"] == "ori" and ("BUY" in r[-1]["text"] or "SKIP" in r[-1]["text"]), (q, r)
+                assert any(m["who"] == "echo" for m in r) and r[-1]["mint"] == "M1"
+            r = await ch.ask(1, "is $NOPE safe to buy?")
+            assert len(r) == 1 and "NOPE" in r[0]["text"] and "can't find" in r[0]["text"]
+            st.db.close()
+    asyncio.run(run())

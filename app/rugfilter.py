@@ -45,7 +45,7 @@ class RugFilter:
             tok["mint_auth"] = info["mint_auth"]
         if info.get("freeze_auth") is not None:
             tok["freeze_auth"] = info["freeze_auth"]
-        for k in ("rc_score", "lp_locked_pct", "rc_flags", "rc_danger"):
+        for k in ("rc_score", "lp_locked_pct", "rc_flags", "rc_danger", "top_owners"):
             if info.get(k) is not None:
                 tok[k] = info[k]
         if info.get("rugcheck"):
@@ -233,6 +233,9 @@ def _parse_rugcheck(info: dict, data) -> None:
     for r in risks:
         if isinstance(r, dict) and r.get("name"):
             flags.append({"name": str(r["name"])[:40], "level": str(r.get("level") or "").lower(), "value": str(r.get("value") or "")[:20]})
+    owners = [h.get("owner") for h in (data.get("topHolders") or []) if isinstance(h, dict) and h.get("owner")]
+    if owners:
+        info["top_owners"] = owners[:10]          # wallet owners of the top holders (wallet-age check)
     if risks or score is not None:
         info["rc_flags"] = flags
         info["rc_danger"] = sorted({f["name"] for f in flags if f["level"] == "danger"})

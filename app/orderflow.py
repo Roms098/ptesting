@@ -9,6 +9,8 @@ liquidity. Nothing is estimated: a bar with no swaps on the tape is returned wit
 """
 from __future__ import annotations
 
+import time
+
 import math
 
 IMB_RATIO = 3.0        # buy >= 3x the sell one level below (diagonal) = aggressive buying, and vice versa
@@ -17,6 +19,9 @@ STACK_MIN = 3          # this many imbalances in a row in one bar = a stacked im
 TARGET_ROWS = 24       # price levels across the visible range
 MAX_BARS = 60
 BIG_MIN_N = 8          # need this many trades before calling any trade "large"
+EXH_TINY = 0.15        # exhaustion: the bar's extreme level has <= 15% of the aggressive volume of the heaviest of the
+EXH_HEAVY = 0.30       #   3 traded levels next to it, and those 3 levels carry >= 30% of the bar's volume on that side
+EXH_MIN_USD = 20.0     #   (and >= $20 at the heaviest one, so a couple of tiny swaps can't fake it)
 
 
 def _f(v):
@@ -84,6 +89,27 @@ def _stacks(levels_desc: list[dict], key: str, n: int = STACK_MIN) -> list[tuple
     return out
 
 
+def exhaustion(levels_desc: list[dict], bar_buy: float, bar_sell: float) -> str | None:
+    """Finished auction at a bar extreme. 'sell' = sellers exhausted at the low (heavy selling just above the low, almost
+    none at the low itself, e.g. 668 / 577 / 446 then 22 x 0) -> bullish. 'buy' = buyers exhausted at the high -> bearish.
+    levels_desc: footprint levels high -> low. Needs 4+ traded levels; thin bars return None."""
+    traded = [lv for lv in levels_desc if lv["buy"] or lv["sell"]]
+    if len(traded) < 4:
+        return None
+
+    def done(extreme, near, side, total):
+        other = "buy" if side == "sell" else "sell"
+        heavy = max(lv[side] for lv in near)
+        pushed = sum(lv[side] for lv in near)
+        # that side was the aggressor next to the extreme (not a bounce bar with one stray swap), then dried up at it
+        return (heavy >= EXH_MIN_USD and extreme[side] <= EXH_TINY * heavy and pushed >= EXH_HEAVY * total
+                and pushed >= sum(lv[other] for lv in near))
+
+    sell_out = done(traded[-1], traded[-4:-1], "sell", bar_sell)
+    buy_out = done(traded[0], traded[1:4], "buy", bar_buy)
+    return "sell" if sell_out and not buy_out else "buy" if buy_out and not sell_out else None
+
+
 def footprint(trades: list[dict], step: int, tick: float | None = None, candles: list | None = None,
               max_bars: int = MAX_BARS, ratio: float = IMB_RATIO, min_usd: float = IMB_MIN_USD,
               rows: int = TARGET_ROWS) -> dict:
@@ -110,7 +136,7 @@ def footprint(trades: list[dict], step: int, tick: float | None = None, candles:
         rows_ = bars.get(k, {}).get("trades", [])
         c = cmap.get(k)
         bar = {"t": k, "n": len(rows_), "no_ticks": not rows_, "levels": [], "delta": 0.0, "total": 0.0,
-               "buy": 0.0, "sell": 0.0, "poc": None, "buy_imb": 0, "sell_imb": 0, "stacks": []}
+               "buy": 0.0, "sell": 0.0, "poc": None, "buy_imb": 0, "sell_imb": 0, "stacks": [], "exhaust": None}
         if c:
             bar.update({"o": c[1], "h": c[2], "l": c[3], "c": c[4]})
         if rows_ and tick:
@@ -138,6 +164,7 @@ def footprint(trades: list[dict], step: int, tick: float | None = None, candles:
                         "sell_imb": sum(1 for lv in levels if lv["sell_imb"]),
                         "stacks": [{"side": "buy", "lo": a, "hi": b + tick, "n": n} for a, b, n in _stacks(levels, "buy_imb")]
                                   + [{"side": "sell", "lo": a, "hi": b + tick, "n": n} for a, b, n in _stacks(levels, "sell_imb")]})
+            bar["exhaust"] = exhaustion(levels, buy, sell)
             if not c:
                 bar.update({"o": rows_[0]["mc"], "h": max(t["mc"] for t in rows_), "l": min(t["mc"] for t in rows_),
                             "c": rows_[-1]["mc"]})
@@ -283,6 +310,7 @@ OF_DEFAULTS = {
     "of_min_delta_pct": 8,      # active bar (or window) delta >= 8% of volume (~54/46 net aggressive buying)
     "of_min_buy_imb": 2,        # buy imbalances across the window (and more than sell imbalances)
     "of_absorb": True,          # buy absorption: heavy selling that failed to push price down also counts as an entry
+    "of_exhaust": False,        # finished auction: sellers exhausted at a bar low = entry, buyers exhausted at the high = exit
     "of_exit_sell_imb": 2,      # exit: this many sell imbalances in the last bar (or a stacked sell imbalance)
     "of_exit_delta_pct": 20,    # exit: delta flip, each of the last of_exit_flip_bars bars sells >= 20% net
     "of_exit_flip_bars": 2,
@@ -323,6 +351,8 @@ def entry_signal(fp: dict, cfg: dict, price: float | None = None) -> tuple[bool,
         return False, f"orderflow: price under the POC support ({_compact(price)} < {_compact(poc)})"
     if last["sell_imb"] >= c["of_exit_sell_imb"] and last["delta"] < 0:
         return False, f"orderflow: aggressive selling now ({last['sell_imb']} sell imbalances, delta {_compact(last['delta'])})"
+    if c["of_exhaust"] and last.get("exhaust") == "buy":
+        return False, "orderflow: buyers exhausted at the high of the last bar"
     # If the newest bar just opened (< 4 trades) and isn't actively dumping, combine it with the last closed bar
     # so 1-3 swaps in a newly opened minute neither mask a strong closed bar nor get discarded when bullish.
     forming_dump = last["delta"] < 0 and -_pct(last["delta"], last["total"]) >= c["of_exit_delta_pct"]
@@ -349,6 +379,13 @@ def entry_signal(fp: dict, cfg: dict, price: float | None = None) -> tuple[bool,
             if (b["delta"] < 0 and -_pct(b["delta"], b["total"]) >= c["of_min_delta_pct"] and b.get("c") is not None
                     and b.get("o") is not None and b["c"] >= b["o"] and b.get("poc") is not None and b["c"] >= b["poc"]):
                 return True, f"buy absorption: {_compact(-b['delta'])} net selling did not push price down, delta now +{dpct:.0f}%"
+    if c["of_exhaust"] and not forming_dump and price:
+        for i in (len(bars) - 1, len(bars) - 2):
+            b = bars[i] if i >= 0 else {}
+            lows = [lv["p"] for lv in b.get("levels") or [] if lv["buy"] or lv["sell"]]
+            after = sum(x["delta"] for x in bars[i + 1:])     # flow since the exhaustion bar (that bar's own selling is the setup)
+            if b.get("exhaust") == "sell" and lows and price >= min(lows) and after >= 0:
+                return True, f"seller exhaustion: selling dried up at the {_compact(min(lows))} low and price is holding above it"
     why = []
     if not delta_ok:
         if dpct < c["of_min_delta_pct"]:
@@ -373,6 +410,8 @@ def exit_signal(fp: dict, cfg: dict, price: float | None = None) -> str | None:
     if last["delta"] < 0 and (stacked or (last["sell_imb"] >= c["of_exit_sell_imb"] and last["sell_imb"] > last["buy_imb"])):
         return (f"aggressive selling: {last['sell_imb']} sell imbalances" + (" (stacked)" if stacked else "")
                 + f", delta {_compact(last['delta'])}")
+    if c["of_exhaust"] and (last.get("exhaust") == "buy" or (len(bars) >= 2 and bars[-2].get("exhaust") == "buy" and last["delta"] < 0)):
+        return "buyer exhaustion at the high (buying dried up at the top of the bar)"
     k = int(c["of_exit_flip_bars"])
     tail = bars[-k:]
     if len(tail) == k and len(bars) > k and all(b["delta"] < 0 and -_pct(b["delta"], b["total"]) >= c["of_exit_delta_pct"] for b in tail)             and bars[-k - 1]["delta"] > 0:
@@ -381,3 +420,71 @@ def exit_signal(fp: dict, cfg: dict, price: float | None = None) -> str | None:
     if poc and price and last["delta"] < 0 and price < poc * (1 - c["of_poc_break_pct"] / 100):
         return f"broke under POC support ({_compact(price)} < {_compact(poc)}) with negative delta"
     return None
+
+
+STALE_MIN_S = 120          # newest swap older than max(this, 2 bars) = stale footprint: no buy, no hold call
+
+
+def is_stale(fp: dict | None, now: float | None = None) -> bool:
+    """True when the footprint's newest bar ended long ago (old trades say nothing about now)."""
+    bars = [b for b in (fp or {}).get("bars") or [] if not b.get("no_ticks")]
+    if not bars:
+        return True
+    now = time.time() if now is None else now
+    step = float((fp or {}).get("step") or 60)
+    return now - (bars[-1]["t"] + step) > max(STALE_MIN_S, 2 * step)
+
+
+def hold_call(fp: dict | None, cfg: dict, now: float | None = None) -> dict:
+    """Sell or hold a HELD coin on real swaps: {"action": sell|hold|nodata, "why"}. No / stale / thin data = nodata
+    (the normal stops still run)."""
+    c = {**OF_DEFAULTS, **(cfg or {})}
+    if not fp or is_stale(fp, now):
+        return {"action": "nodata", "why": "no fresh swaps"}
+    bars = _window(fp, max(c["of_bars"], c["of_exit_flip_bars"]))
+    n = sum(b["n"] for b in bars)
+    if not bars or n < max(4, c["of_min_trades"] // 2):
+        return {"action": "nodata", "why": f"only {n} swaps, too thin to call"}
+    ex = exit_signal(fp, c, fp.get("price"))
+    if ex:
+        return {"action": "sell", "why": ex}
+    cum = sum(b["delta"] for b in bars)
+    side = "buyers in control" if cum > 0 else "no sell signal yet"
+    return {"action": "hold", "why": f"{side}: delta {'+' if cum > 0 else ''}{_compact(cum)} over {len(bars)} bars, {n} trades"}
+
+
+def now_call(fp: dict | None, cfg: dict) -> dict | None:
+    """The desk's BUY NOW / SELL NOW / WAIT call on a footprint with the given of_* settings (the Trade screen strip,
+    the 📊 Orderflow lab trader). SELL wins over BUY. None without a footprint."""
+    if not fp:
+        return None
+    ex = exit_signal(fp, cfg, fp.get("price"))
+    if ex:
+        return {"action": "sell", "why": ex}
+    ok, why = entry_signal(fp, cfg, fp.get("price"))
+    return {"action": "buy" if ok else "wait", "why": str(why).replace("orderflow: ", "")}
+
+
+# Footprint timeframe by coin age: a young coin trades in seconds (1m bars), an older one needs wider bars to show
+# who is in control (15m, then 1h). Unknown age = 1m.
+TF_AGE_RULES = ((30 * 60, "1"), (6 * 3600, "15"))
+TF_LABEL = {"1": "1m", "5": "5m", "15": "15m", "60": "1h"}
+
+
+def tf_for_age(age_s: float | None) -> str:
+    if age_s is None:
+        return "1"
+    for limit, tf in TF_AGE_RULES:
+        if age_s < limit:
+            return tf
+    return "60"
+
+
+def tf_for_token(t: dict | None, now: float | None = None) -> str:
+    import time as _t
+    c = (t or {}).get("created_ms")
+    try:
+        age = ((now or _t.time()) - float(c) / 1000.0) if c else None
+    except (TypeError, ValueError):
+        age = None
+    return tf_for_age(age)

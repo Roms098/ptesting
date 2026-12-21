@@ -1,6 +1,7 @@
 /* DualDesk Paper — coin detail (chart, metrics, clusters, activity, holders). Reads only our own /api/coin/* endpoints. */
 (function () {
   "use strict";
+  var tfPicked = false;   // false = timeframe follows the coin's age (server's auto_tf) until the user taps one
   var mint = "", tf = "15", ov = null, ch = null, tr = null, timers = [], busy = {};
   function DD() { return window.DD || {}; }
   function $(id) { return document.getElementById(id); }
@@ -19,7 +20,9 @@
   var view = { count: 80, right: null, touch: false };
   // Desk vs GeckoTerminal chart switch
   var PREF_KEY = "ddp_chart_src";
-  function pref() { try { return localStorage.getItem(PREF_KEY) === "gt" ? "gt" : "desk"; } catch (e) { return "desk"; } }
+  // Desk chart always first: the GeckoTerminal embed is a heavy page that lagged the phone; it loads only when tapped.
+  function pref() { return "desk"; }
+  var slowDesk = false;
   var viewSrc = pref(), autoWhy = "", loadStart = 0, lastOk = 0, chErr = false, loaded = false, autoOff = false;
   var gestures = [];
   function allCandles() { return (ch && ch.candles) || []; }
@@ -49,7 +52,7 @@
     var box = $("cdChart"); if (!box) return;
     var body = $("tradeBody");
     var cs = series();
-    if (body) body.classList.toggle("has-cd", viewSrc === "gt" || cs.length > 0);
+    if (body) body.classList.add("has-cd");   // the old embedded chart lower on the page never shows
     if (!cs.length) { box.innerHTML = '<div class="cd-empty">' + (ch ? "No candle data yet" : "Loading chart…") + "</div>"; geo = null; return; }
     var W = box.clientWidth || 320, H = 280, PR = 58, PT = 10, PB = 18, VH = 46, dpr = window.devicePixelRatio || 1;
     var cv = box.querySelector("canvas");
@@ -258,6 +261,13 @@
     var rug = r.status ? '<b class="' + (r.status === "Clean" ? "up" : "down") + '">' + (r.status === "Clean" ? "✓ " : "⚠ ") + r.status + "</b>" +
       (r.reasons && r.reasons.length ? "<small>" + esc(r.reasons.join(", ")) + "</small>" : "") : "<b>—</b>";
     var h = '<div class="cd-card"><span>Rug check</span>' + rug + "</div>";
+    var sf = ov.safety;
+    if (sf) {
+      var yn = function (on, okWord, badWord) { return on == null ? '<b>—</b>' : '<b class="' + (on ? "down" : "up") + '">' + (on ? badWord : okWord) + "</b>"; };
+      var lp = sf.lp_locked_pct == null ? "<b>—</b>" : '<b class="' + (sf.lp_locked_pct >= 95 ? "up" : sf.lp_locked_pct >= 50 ? "" : "down") + '">' + pct(sf.lp_locked_pct, 0) + "</b>";
+      h += '<div class="cd-card wide"><span>Safety</span><div class="cd-4 cd-3">' + "<div><span>LP locked/burned</span>" + lp + "</div>" +
+        "<div><span>Mint authority</span>" + yn(sf.mint_auth, "Off", "On") + "</div><div><span>Freeze authority</span>" + yn(sf.freeze_auth, "Off", "On") + "</div></div></div>";
+    }
     var rr = ov.rug_risk;
     if (rr) h += '<div class="cd-card wide cd-rugrisk"><span>Rug risk</span><b class="' + (rr.level === "ok" ? "up" : "down") + '">' +
       (rr.level === "rug" ? "☠ RUG" : rr.level === "risky" ? "⚠ Risky" : "✓ OK") + " · " + esc(rr.score) + '/100' + (rr.partial ? "*" : "") + "</b><small>" +
@@ -279,6 +289,8 @@
   function renderClusters() {
     var el = $("cdClusters"); if (!el) return;
     var cl = ov && ov.clusters;
+    var sec = el.closest ? el.closest(".cd-sec") : null;
+    if (sec) sec.classList.toggle("is-empty", !!(ov && (!cl || !cl.bubbles.length)));   // phone hides an empty Clusters box
     if (!cl || !cl.bubbles.length) { el.innerHTML = '<div class="cd-empty">' + (ov ? "No holder data for this token" : "Loading…") + "</div>"; return; }
     var W = el.clientWidth || 320, H = 230, cx = W / 2, cy = H / 2, k = Math.min(W, H) / 11, placed = [];
     var bs = cl.bubbles.slice().sort(function (a, b) { return b.pct - a.pct; });
@@ -315,7 +327,9 @@
         Math.round(p.window_s / 60) + "m · " + p.n + " trades</small></div>";
     } else bar = '<div class="cd-presst"><small>No recent trades</small></div>';
     var rows = (tr.trades || []).slice(0, 15).map(function (t) {
-      return '<div class="cd-tr ' + t.side + '"><b>' + usd(t.usd) + "</b><span>" + (t.mc ? "at " + usd(t.mc) + " MC" : "") + "</span><span>" + esc(t.w) + "</span><em>" + t.age + "s</em></div>";
+      var age = t.ts ? Math.max(0, Math.round(Date.now() / 1000 - clockOff - t.ts)) : t.age;
+      var nw = t._new && Date.now() - t._new < 1500 ? " new" : "";
+      return '<div class="cd-tr ' + t.side + nw + '"><b>' + usd(t.usd) + "</b><span>" + (t.mc ? "at " + usd(t.mc) + " MC" : "") + "</span><span>" + esc(t.w || "") + "</span><em>" + age + "s</em></div>";
     }).join("");
     el.innerHTML = bar + (rows ? '<div class="cd-trl">' + rows + "</div>" : "");
   }
@@ -329,7 +343,8 @@
       '<div class="cd-stackt"><span class="a">Top 3 ' + pct(s.top3, 0) + '</span><span class="b">4-10 ' + pct(s.mid, 0) + '</span><span class="c">Rest ' + pct(s.rest, 0) + "</span></div>";
     var max = Math.max.apply(null, ov.holders.map(function (x) { return x.pct; })) || 1;
     h += ov.holders.map(function (x, i) {
-      return '<div class="cd-h"><span class="rk">' + (i + 1) + '</span><span class="w">' + esc(x.w) + "</span>" +
+      return '<div class="cd-h"><span class="rk">' + (i + 1) + '</span><span class="w">' + esc(x.w) +
+        (x.age && x.age !== "—" ? ' <small class="age-w" title="Wallet age">' + esc(x.age) + "</small>" : "") + "</span>" +
         '<span class="tgs">' + x.tags.map(function (t) { return '<em class="tg ' + t.toLowerCase() + '">' + esc(t) + "</em>"; }).join("") + "</span>" +
         '<span class="bar"><i style="width:' + (x.pct / max * 100).toFixed(0) + '%"></i></span><b>' + x.pct.toFixed(2) + "%</b></div>";
     }).join("");
@@ -391,6 +406,7 @@
     } else {
       if (desk) desk.hidden = false;
       if (emb) emb.hidden = true;
+      if (fr && fr.getAttribute("src")) { fr.removeAttribute("src"); fr.dataset.src = ""; }   // stop the embed using the phone
     }
     renderNote();
     alertChip();
@@ -402,7 +418,7 @@
       el = document.createElement("p"); el.id = "cdNote"; el.className = "cd-note";
       box.insertBefore(el, $("cdChart"));
     }
-    if (viewSrc === "gt" && autoWhy) { el.hidden = false; el.textContent = "Live chart unavailable, showing GeckoTerminal"; }
+    if (viewSrc === "desk" && slowDesk) { el.hidden = false; el.textContent = "Desk chart is slow to load right now. Tap GeckoTerminal above to open that chart."; }
     else el.hidden = true;
   }
   function setSrc(src, why, remember) {
@@ -417,28 +433,65 @@
     if (!embedSrc()) return;   // nothing to fall back to
     var n = allCandles().length, now = Date.now();
     // once loaded: request failed with nothing to show, or fewer than 3 candles
-    if (chErr && !n) return setSrc("gt", "error");
-    if (loaded && n < 3) return setSrc("gt", "few");
-    // candles failing for >15s (never loaded, or last good load >15s ago and the latest request failed)
-    if (loadStart && now - Math.max(loadStart, lastOk) > 15000 && (!loaded || chErr)) return setSrc("gt", "stale");
+    // slow or empty desk chart: say so and offer GeckoTerminal (one tap) instead of loading the heavy embed by itself
+    var slow = (chErr && !n) || (loaded && n < 3) || (loadStart && now - Math.max(loadStart, lastOk) > 15000 && (!loaded || chErr));
+    if (slow && !slowDesk) { slowDesk = true; renderNote(); }
+    else if (!slow && slowDesk) { slowDesk = false; renderNote(); }
   }
-  function loadOv() { load("ov", "/api/coin/" + mint, function (d) { ov = d; fillHeader(d); renderMetrics(); renderClusters(); renderHolders(); if (ch && !ch.alert) { ch.alert = d.alert; } alertChip(); }); }
-  function loadTr() { load("tr", "/api/coin/" + mint + "/trades", function (d) { tr = d; renderActivity(); }); }
+  function loadOv() { load("ov", "/api/coin/" + mint, function (d) {
+    ov = d;
+    if (!tfPicked && d && d.auto_tf && d.auto_tf !== tf) {   // 1m young coin, 15m a few hours old, 1h older
+      tf = d.auto_tf; ch = null; view.right = null; tfBar(); drawChart(); loadChart();
+    }
+    fillHeader(d); renderMetrics(); renderClusters(); renderHolders(); if (ch && !ch.alert) { ch.alert = d.alert; } alertChip(); }); }
+  // Live trades feed: GT snapshot every 10s (pressure bar + older swaps) merged with live tape swaps every 2s.
+  var liveTs = 0, clockOff = 0;
+  function trKey(t) { return t.tx || (t.ts + ":" + t.side + ":" + t.usd); }
+  function mergeTr(rows, fresh) {
+    var seen = {}, out = [];
+    (rows || []).concat((tr && tr.trades) || []).forEach(function (t) {
+      var k = trKey(t); if (seen[k]) return; seen[k] = 1;
+      if (fresh) t._new = t._new || Date.now();
+      out.push(t);
+    });
+    return out.sort(function (a, b) { return b.ts - a.ts; }).slice(0, 40);
+  }
+  function loadTr() {
+    load("tr", "/api/coin/" + mint + "/trades", function (d) {
+      if (d.ts) clockOff = Date.now() / 1000 - d.ts;
+      var live = mergeTr(d.trades, false);
+      tr = d; tr.trades = live; renderActivity();
+    });
+  }
+  function loadLive() {
+    load("live", "/api/coin/" + mint + "/live?since=" + liveTs, function (d) {
+      if (!d.trades || !d.trades.length) { if (tr) renderActivity(); return; }   // still tick the ages
+      if (d.ts) clockOff = Date.now() / 1000 - d.ts;
+      var fresh = liveTs > 0;          // first call fills the list; later ones are new swaps and flash
+      d.trades.forEach(function (t) { if (t.ts > liveTs) liveTs = t.ts; });
+      var rows = mergeTr(d.trades.map(function (t) { if (fresh) t._new = Date.now(); return t; }), false);
+      tr = tr || { trades: [], pressure: null };
+      tr.trades = rows; renderActivity();
+    });
+  }
   function inTrade() { return (location.hash || "").indexOf("#trade/") === 0; }
   function stop() { timers.forEach(clearInterval); timers = []; }
   function tfBar() {
     var el = $("cdTf"); if (!el) return;
-    el.innerHTML = [["1", "1m"], ["5", "5m"], ["15", "15m"], ["60", "1h"]].map(function (o) {
-      return '<button type="button" data-cdtf="' + o[0] + '" class="' + (tf === o[0] ? "on" : "") + '">' + o[1] + "</button>";
+    el.innerHTML = [["1", "1m"], ["5", "5m"], ["15", "15m"], ["60", "1h"], ["240", "4h"], ["1440", "1d"]].map(function (o) {
+      var auto = !tfPicked && ov && ov.auto_tf === o[0];
+      return '<button type="button" data-cdtf="' + o[0] + '" class="' + (tf === o[0] ? "on" : "") + '"' +
+        (auto ? ' title="Picked by coin age (1m under 30 min, 15m under 6h, 1h older). Tap another to change."' : "") + ">" + o[1] + (auto ? " ·auto" : "") + "</button>";
     }).join("");
   }
   function show(m) {
     if (!m || String(m).indexOf("SAMPLE") === 0 || String(m).indexOf("PREVIEW") === 0) { $("tradeBody") && $("tradeBody").classList.remove("has-cd"); return; }
     if (m === mint) return;
-    stop(); mint = m; ov = ch = tr = null; busy = {}; view.right = null; view.count = 80; gestures = [];
-    viewSrc = pref(); autoWhy = ""; autoOff = false; loadStart = Date.now(); lastOk = 0; chErr = false; loaded = false;
+    stop(); mint = m; ov = ch = tr = null; tfPicked = false; busy = {}; liveTs = 0; view.right = null; view.count = 80; gestures = [];
+    viewSrc = pref(); autoWhy = ""; slowDesk = false; autoOff = false; loadStart = Date.now(); lastOk = 0; chErr = false; loaded = false;
     tfBar(); applySrc(); drawChart(); renderVol(); renderMetrics(); renderClusters(); renderActivity(); renderHolders();
-    loadChart(); loadOv(); loadTr();
+    loadChart(); loadOv(); loadTr(); loadLive();
+    timers.push(setInterval(function () { if (inTrade() && !document.hidden) loadLive(); }, 2000));   // live trades feed (no outside API call)
     timers.push(setInterval(function () { if (!inTrade()) { stop(); mint = ""; return; } if (!document.hidden) loadTr(); }, 10000));
     timers.push(setInterval(function () { if (inTrade() && !document.hidden) loadChart(); }, 5000));   // server caches ~30s; between polls live MC moves the last candle
     timers.push(setInterval(function () { if (inTrade() && !document.hidden && viewSrc === "desk") drawChart(); }, 2000));
@@ -450,7 +503,7 @@
     if (sb) { setSrc(sb.dataset.cdsrc, "", true); return; }
     var b = e.target.closest("[data-cdtf]");
     if (!b) return;
-    tf = b.dataset.cdtf; ch = null; view.right = null; gestures = []; tfBar(); drawChart(); loadChart();
+    tf = b.dataset.cdtf; tfPicked = true; ch = null; view.right = null; gestures = []; tfBar(); drawChart(); loadChart();
   });
   window.addEventListener("resize", function () { if (mint) { drawChart(); renderClusters(); } });
   window.DDCoin = { show: show, _fmt: usd, _redraw: drawChart, _signals: function () { return (ch && ch.signals) || []; }, state: function () { return { mint: mint, tf: tf, view: viewSrc }; } };

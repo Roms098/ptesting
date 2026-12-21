@@ -9,9 +9,11 @@
   if (pref.sig == null) pref.sig = true;   // BUY / SELL chart signals, on by default
   function save() { try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch (e) {} }
   var data = null, key = "", busy = false, timer = null, scrolled = "";
+  var bn = null, bnAt = 0, bnRun = true;   // 🔔 Agent auto-buy-on-BUY-NOW watches ({mint: entry}) and whether the Agent runs
   var C = { buy: "#2ee6c1", sell: "#f07178", imb: "#4ea1ff", txt: "#c9d3e0", mute: "#6b7686", poc: "#e8edf5", amber: "#f5c451" };
 
   function DC() { return window.DDCoin || null; }
+  function chartSignals() { var d = DC(); return d && d._signals ? d._signals() : []; }   // was missing: footprint crashed with signals on
   function st() { var d = DC(); return d && d.state ? d.state() : {}; }
   function money(v) { var d = DC(); return d && d._fmt ? d._fmt(v) : String(Math.round(v)); }
   function k(v) {
@@ -24,7 +26,7 @@
   function signed(v) { return (v > 0 ? "+" : "") + k(v); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function inTrade() { return (location.hash || "").indexOf("#trade/") === 0; }
-  function ofTf(tf) { return tf === "1" || tf === "5" || tf === "15" ? tf : "15"; }
+  function ofTf(tf) { return tf === "1" || tf === "5" || tf === "15" || tf === "60" ? tf : "15"; }
 
   // ------------------------------------------------------------ UI scaffold
   function ensure() {
@@ -35,8 +37,11 @@
       bar = document.createElement("div"); bar.id = "ofBar"; bar.className = "of-bar";
       chart.parentNode.insertBefore(bar, chart);
       var foot = document.createElement("div"); foot.id = "ofFoot"; foot.className = "of-foot"; foot.hidden = true;
-      foot.innerHTML = '<div class="of-scroll"><canvas></canvas></div><p class="of-legend">Cells: <b class="s">sold</b> × <b class="b">bought</b> swap $ per price level · <b class="i">blue</b> = aggressive imbalance (≥ 3× diagonal) · outlined = POC · Δ buy − sell · Σ total. A DEX pool has no order book: this is executed swap flow.</p>';
+      foot.innerHTML = '<div class="of-scroll"><canvas></canvas></div><p class="of-legend">Cells: <b class="s">sold</b> × <b class="b">bought</b> swap $ per price level · <b class="i">blue</b> = aggressive imbalance (≥ 3× diagonal) · outlined = POC · <b style="color:#f5c451">amber</b> = exhaustion (◆ sellers out at a low = bullish, ◆ buyers out at a high = bearish) · Δ buy − sell · Σ total. A DEX pool has no order book: this is executed swap flow.</p>';
       chart.parentNode.insertBefore(foot, chart.nextSibling);
+      var now = document.createElement("div"); now.id = "ofNow"; now.className = "of-now"; now.hidden = true;
+      now.setAttribute("role", "status"); now.setAttribute("aria-live", "polite");
+      foot.parentNode.insertBefore(now, foot);
       var stats = document.createElement("p"); stats.id = "ofStats"; stats.className = "of-stats";
       foot.parentNode.insertBefore(stats, foot.nextSibling);
     }
@@ -55,7 +60,36 @@
     var foot = document.getElementById("ofFoot"); if (foot) foot.hidden = !pref.fp || gt;
     renderStats();
   }
+  // ▲ BUY NOW / ▼ SELL NOW / WAIT: the Orderflow preset's own entry/exit rules on this footprint (server: _of_now)
+  function renderNow() {
+    var el = document.getElementById("ofNow"); if (!el) return;
+    var s = st(), n = data && data.now;
+    if (s.view === "gt" || !pref.fp || !n) { el.hidden = true; return; }
+    var lab = n.action === "buy" ? "▲ BUY NOW" : n.action === "sell" ? "▼ SELL NOW" : "WAIT";
+    var held = data.position ? (n.action === "sell" ? " · you hold this coin" : "") : (n.action === "sell" ? " · don't buy now" : "");
+    el.hidden = false; el.className = "of-now " + n.action;
+    el.innerHTML = "<b>" + lab + "</b><span>" + esc(n.why || "") + esc(held) + "</span><small>Orderflow preset rules · paper signal, not advice</small>" + bnButton(s.mint);
+  }
+  // 🔔 Agent auto-buy: watch this coin and let the Paper Agent buy it the first time this strip says BUY NOW
+  function bnButton(mint) {
+    if (!mint || data && data.position) return "";
+    var w = bn && bn[mint];
+    if (!w) return '<button type="button" class="of-bn" data-ofbn="1">🔔 Agent: buy when BUY NOW shows</button>';
+    var note = !bnRun ? " · start the Agent for this to work" : w.call === "blocked" ? " · " + w.why : "";
+    return '<button type="button" class="of-bn on" data-ofbn="0">🔔 Agent watching for BUY NOW (' + Math.ceil((w.left_s || 0) / 60) + " min left) · tap to stop" + esc(note) + "</button>";
+  }
+  function loadBn(force) {
+    var api = (window.DD || {}).api;
+    if (!api || (!force && Date.now() - bnAt < 10000)) return;
+    bnAt = Date.now();
+    api("/api/agent/buynow").then(function (d) { setBn(d); }).catch(function () {});
+  }
+  function setBn(d) {
+    bn = {}; (d.buynow || []).forEach(function (x) { bn[x.mint] = x; });
+    bnRun = d.running !== false; renderNow();
+  }
   function renderStats() {
+    renderNow();
     var el = document.getElementById("ofStats"); if (!el) return;
     var s = st();
     if (s.view === "gt" || (!pref.fp && !pref.ov)) { el.hidden = true; return; }
@@ -86,6 +120,7 @@
     busy = true;
     var api = (window.DD || {}).api;
     if (!api) { busy = false; return; }
+    loadBn(false);
     api("/api/coin/" + s.mint + "/orderflow?tf=" + tf + "&bars=30").then(function (d) {
       if (key !== kk) return;
       data = d; draw();
@@ -159,6 +194,13 @@
         g.fillStyle = C.mute; g.fillText("no swaps", cx + cw / 2, HD + rows * RH / 2);
         return;
       }
+      // finished auction: amber outline on the exhausted extreme level + a label on the bar
+      var trd = (b.levels || []).filter(function (lv) { return lv.buy || lv.sell; });
+      var exP = b.exhaust === "sell" && trd.length ? trd[trd.length - 1].p : b.exhaust === "buy" && trd.length ? trd[0].p : null;
+      if (exP != null) {   // label just under the low (sellers out) or just over the high (buyers out)
+        g.fillStyle = C.amber; g.font = "bold 9px system-ui,sans-serif"; g.textAlign = "center";
+        g.fillText(b.exhaust === "sell" ? "◆ sellers out" : "◆ buyers out", cx + cw / 2, b.exhaust === "sell" ? yOf(exP) + RH + 7 : yOf(exP) - 6);
+      }
       (b.levels || []).forEach(function (lv) {
         var yy = yOf(lv.p), net = lv.buy - lv.sell, a = maxAbs ? 0.1 + 0.55 * Math.abs(net) / maxAbs : 0.1;
         if (lv.buy || lv.sell) {
@@ -168,6 +210,7 @@
           g.fillStyle = "rgba(255,255,255,.03)"; g.fillRect(cx, yy + 1, cw, RH - 2);
         }
         if (b.poc === lv.p) { g.strokeStyle = C.poc; g.lineWidth = 1.6; g.strokeRect(cx + 0.5, yy + 0.8, cw - 1, RH - 1.6); }
+        if (exP === lv.p) { g.strokeStyle = C.amber; g.lineWidth = 2; g.strokeRect(cx + 1, yy + 1.2, cw - 2, RH - 2.4); }
         var sTxt = k(lv.sell), bTxt = k(lv.buy), mid = cx + cw / 2;
         g.font = (lv.sell_imb ? "bold " : "") + "10px system-ui,sans-serif"; g.textAlign = "right";
         g.fillStyle = lv.sell_imb ? C.imb : C.txt; g.fillText(sTxt, mid - 5, yy + RH / 2);
@@ -272,6 +315,18 @@
 
   // ------------------------------------------------------------ wiring
   document.addEventListener("click", function (e) {
+    var bb = e.target.closest("[data-ofbn]");
+    if (bb) {
+      var api = (window.DD || {}).api, m = st().mint, on = bb.dataset.ofbn === "1";
+      if (!api || !m) return;
+      bb.disabled = true;
+      api("/api/agent/buynow/" + m, { method: "POST", body: JSON.stringify({ on: on }) }).then(function (d) {
+        setBn(d);
+        var t = (window.DD || {}).toast;
+        if (t) t(on ? (d.running ? "Agent will buy this coin when BUY NOW shows (2 h watch)." : "Watching, but the Agent is stopped: start it in the Agent tab.") : "Stopped watching for BUY NOW.");
+      }).catch(function (er) { bb.disabled = false; var t = (window.DD || {}).toast; if (t) t(er.message, "error"); });
+      return;
+    }
     var b = e.target.closest("[data-of]");
     if (b) {
       var a = b.dataset.of;
@@ -283,6 +338,6 @@
   });
   window.addEventListener("resize", function () { if (pref.fp) drawFootprint(); });
   document.addEventListener("ddtoken", function () { data = null; key = ""; scrolled = ""; setTimeout(function () { renderBar(); load(true); }, 50); });
-  timer = setInterval(function () { if (inTrade()) { renderBar(); load(false); } }, 10000);
+  timer = setInterval(function () { if (inTrade() && !document.hidden) { renderBar(); load(false); } }, 10000);
   window.DDOrderflow = { signalsOn: function () { return !!pref.sig; }, overlay: function (g, geo, o) { overlay(g, geo, o); try { drawSigLine(); } catch (e) { console.warn("signals", e); } }, reload: function () { load(true); }, _data: function () { return data; } };
 })();

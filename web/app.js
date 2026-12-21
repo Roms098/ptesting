@@ -337,8 +337,10 @@
     if (init) headers["X-Telegram-Init-Data"] = init;
     else headers["X-Dev-User"] = localStorage.getItem("ddp_dev_user") || "1000";
     if (opts.body) headers["Content-Type"] = "application/json";
+    var t0 = performance.now(), isGet = !opts.method || opts.method === "GET";
     return fetch(path, { method: opts.method || "GET", headers: headers, body: opts.body, cache: "no-store" })
       .then(function (res) {
+        if (isGet && speed) { var ms = performance.now() - t0; speed.ms = speed.ms == null ? ms : speed.ms * 0.7 + ms * 0.3; }   // smoothed
         return res.json().catch(function () { return {}; }).then(function (data) {
           if (!res.ok) throw new Error(errText(data, res.status));
           state.offline = false;
@@ -377,7 +379,11 @@
   }
   function renderQuickLabels() {
     var t = "⚡ " + fmtAmt(quickAmount());
-    document.querySelectorAll(".qbuy").forEach(function (b) { b.textContent = t; });
+    var amt = fmtAmt(quickAmount());
+    document.querySelectorAll(".qbuy").forEach(function (b) {
+      var q = b.querySelector(".qamt");
+      if (q) q.textContent = amt; else b.textContent = t;
+    });
   }
   function sourceLabel() {
     var src = (state.pulse && state.pulse.source) || (state.discover && state.discover.source) || "";
@@ -500,11 +506,11 @@
     if (s < 86400) return Math.floor(s / 3600) + "h ago";
     return Math.floor(s / 86400) + "d ago";
   }
-  var SIG_ICON = { whale: ["🐋", "Whale buy (~ = estimated from 5m buy size and flow)"], volume: ["📈", "Volume vs hourly pace"], liquidity: ["💧", "Liquidity growth"] };
+  var SIG_ICON = { whale: ["Whale", "Whale buy (~ = estimated from 5m buy size and flow)"], volume: ["Vol", "Volume vs hourly pace"], liquidity: ["Liq", "Liquidity growth"] };
   function sigBadges(t) {
     var s = t.sig || {}, out = "";
     ["whale", "volume", "liquidity"].forEach(function (k) {
-      if (s[k]) out += '<span class="sig-b ' + k + '" title="' + SIG_ICON[k][1] + '">' + SIG_ICON[k][0] + " " + esc(s[k]) + "</span>";
+      if (s[k]) out += '<span class="sig-b ' + k + '" title="' + SIG_ICON[k][1] + '">' + SIG_ICON[k][0] + " <b>" + esc(s[k]) + "</b></span>";
     });
     return out;
   }
@@ -524,57 +530,76 @@
     return '<div class="smart-line">🧠 ' + esc(t.smart_n) + (names ? " · " + esc(names) : "") +
       (t.smart_last_ts ? " · " + agoSec(t.smart_last_ts) : "") + "</div>";
   }
+  // Pulse row stat strip: label + value, coloured only when the number is a warning (GMGN-style Snp/Ins/Bnd).
+  function statCell(label, title, v, digits, warn, bad) {
+    if (v == null || v === "" || isNaN(Number(v))) return '<span class="st na" title="' + title + ': no data yet"><i>' + label + "</i>—</span>";
+    v = Number(v);
+    var cls = v >= bad ? " hot-red" : (v >= warn ? " hot-yel" : "");
+    return '<span class="st' + cls + '" title="' + title + " " + v.toFixed(1) + '%"><i>' + label + "</i>" + v.toFixed(v < 1 && v > 0 ? 1 : digits) + "%</span>";
+  }
+  // Snipers / insiders / bundlers as % of supply; shown only when RugCheck gave us the number.
+  function holdPills(t) {
+    return [["snipers", "Snp", "Snipers hold"], ["insiders", "Ins", "Insiders hold"], ["bundlers", "Bnd", "Bundlers hold"]].map(function (k) {
+      var v = t[k[0]];
+      if (v == null || v === "" || isNaN(Number(v))) return "";
+      return statCell(k[1], k[2], v, 0, 5, 10);
+    }).join("");
+  }
+  var BOLT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13 2 4 14h7l-1 8 10-14h-7z"/></svg>';
   function rowHtml(t) {
     cacheToken(t);
-    var tx = (Number(t.buys) || 0) + (Number(t.sells) || 0);
-    var buyPct = tx ? Math.round((Number(t.buys) || 0) / tx * 100) : 0;
-    var hold = t.holders == null ? "—" : String(t.holders);
-    var top = t.top10 == null ? "—" : (Number(t.top10).toFixed(0) + "%");
-    var dev = t.dev_pct == null ? "—" : (Number(t.dev_pct).toFixed(1) + "%");
-    var devCls = "";
-    if (t.dev_pct != null && Number(t.dev_pct) >= 5) devCls = "hot-red";
-    else if (t.dev_pct != null && Number(t.dev_pct) >= 3) devCls = "hot-yel";
+    var buys = Number(t.buys) || 0, tx = buys + (Number(t.sells) || 0);
+    var buyPct = tx ? Math.round(buys / tx * 100) : 50;
+    var hold = t.holders == null ? "—" : fmtCompact(t.holders).replace("$", "");
     var bondCls = t.complete || Number(t.bonding) >= 80 ? "bond hi" : "bond";
-    return '<div class="trow" data-open="' + esc(t.mint) + '" role="link" tabindex="0">' +
+    var bondW = t.complete ? 100 : Math.max(0, Math.min(100, Number(t.bonding) || 0));
+    var sigs = sigBadges(t) + (t.smart ? '<span class="smart-b" title="Tracked wallets that bought">Smart <b>' + esc(t.smart) + "</b></span>" : "");
+    return '<div class="trow pr" data-open="' + esc(t.mint) + '" role="link" tabindex="0" aria-label="' + esc((t.symbol || "") + " " + (t.name || "")) + '">' +
       '<div class="av"><div class="tile" style="background:' + tileColor(t.symbol) + '">' + letterOf(t) + imgHtml(t) +
-      '</div><span class="' + bondCls + '">' + esc(bondLabel(t)) + "</span></div>" +
-      '<div class="mid"><div class="symline"><span class="sym">' + esc(t.symbol || "—") + "</span>" +
-      dexBadge(t) + rugBadge(t) + sigBadges(t) + (t.smart ? '<span class="smart-b" title="Tracked wallets that bought">🧠 ' + esc(t.smart) + "</span>" : "") +
-      '<span class="name">' + esc(t.name || "") + "</span></div>" +
-      '<div class="metaline"><span class="age" data-created="' + esc(t.created_ms || "") + '">' + esc(fmtAge(t.created_ms)) + "</span>" +
-      socials(t) + '<span class="holders">' + ICONS.user + esc(hold) + "</span></div>" +
-      smartLine(t) + heatLine(t) +
-      '<div class="pills"><span class="tag ' + topClass(t.top10) + '">' + ICONS.crown + esc(top) + "</span>" +
-      '<span class="tag ' + devCls + '">' + esc(dev) + "</span></div></div>" +
+      '<span class="bondbar" aria-hidden="true"><i style="width:' + bondW + '%"></i></span></div>' +
+      '<span class="' + bondCls + '" title="Bonding curve progress">' + esc(bondLabel(t)) + "</span></div>" +
+      '<div class="mid">' +
+      '<div class="l1"><span class="sym">' + esc(t.symbol || "—") + '</span><span class="name">' + esc(t.name || "") + "</span>" + rugBadge(t) + "</div>" +
+      '<div class="l2"><span class="age" data-created="' + esc(t.created_ms || "") + '">' + esc(fmtAge(t.created_ms)) + "</span>" +
+      '<span class="holders" title="Holders">' + ICONS.user + esc(hold) + "</span>" + socials(t) + dexBadge(t) + "</div>" +
+      '<div class="l3 stats">' + statCell("T10", "Top 10 holders own", t.top10, 0, 30, 50) + statCell("Dev", "Dev holds", t.dev_pct, 1, 3, 5) + holdPills(t) + "</div>" +
+      (sigs ? '<div class="l4">' + sigs + "</div>" : "") +
+      smartLine(t) + heatLine(t) + "</div>" +
       '<div class="right"><div class="mc"><em>MC</em><b>' + esc(fmtCompact(t.mc_usd)) + "</b></div>" +
-      '<div class="substat">V <b>' + esc(fmtCompact(t.vol_usd)) + "</b></div>" +
-      '<div class="substat">TX <b>' + tx + "</b></div>" +
-      '<span class="ratio" title="Buys versus sells"><i style="width:' + buyPct + '%"></i></span>' +
-      '<button type="button" class="qbuy" data-buy="' + esc(t.mint) + '">⚡ ' + esc(fmtAmt(quickAmount())) + "</button></div></div>";
+      '<div class="substat"><em>V</em><b>' + esc(fmtCompact(t.vol_usd)) + "</b></div>" +
+      '<div class="txline" title="' + buys + " buys / " + (tx - buys) + ' sells"><span class="ratio"><i style="width:' + buyPct + '%"></i></span><b>' + tx + "</b></div>" +
+      '<button type="button" class="qbuy" data-buy="' + esc(t.mint) + '" aria-label="Quick buy ' + esc(t.symbol || "") + '">' + BOLT + '<span class="qamt">' + esc(fmtAmt(quickAmount())) + "</span></button></div></div>";
   }
   function paintList(el, rows, empty) {
     if (!el) return;
+    if (el.offsetParent === null) return;   // hidden column/view: skip the rebuild (showView/tab click repaint it when shown)
     var y = el.scrollTop;
     if (!rows || !rows.length) {
+      el._sig = "";
       el.innerHTML = '<p class="empty">' + esc(empty || "Nothing here yet.") + "</p>";
       return;
     }
-    el.innerHTML = rows.map(rowHtml).join("");
+    var html = rows.map(rowHtml).join("");
+    // FPS: skip the rebuild when only the ages moved (tick() already updates [data-created] every second)
+    var sig = html.replace(/(data-created="[^"]*">)[^<]*/g, "$1");
+    if (sig === el._sig && el.firstChild) return;
+    el._sig = sig;
+    el.innerHTML = html;
     el.scrollTop = y;
   }
 
   var PREVIEW = [
-    { mint: "PREVIEW1", symbol: "TEAL", name: "Teal Desk", mc_usd: 5900, liq_usd: 2100, vol_usd: 47.6, buys: 2, sells: 0, bonding: 18, created_ms: Date.now() - 36000, holders: 42, top10: 22, dev_pct: 1.2, twitter: "https://x.com", source: "preview", chg_m5: 4.2, chg_h24: 11 },
-    { mint: "PREVIEW2", symbol: "FROG", name: "Paper Frog", mc_usd: 28400, liq_usd: 9000, vol_usd: 2100, buys: 40, sells: 38, bonding: 72, created_ms: Date.now() - 300000, holders: 180, top10: 54, dev_pct: 6.1, website: "https://example.com", source: "preview", chg_m5: -1.2, chg_h24: 8.4 },
+    { mint: "PREVIEW1", symbol: "TEAL", name: "Teal Desk", mc_usd: 5900, liq_usd: 2100, vol_usd: 47.6, buys: 2, sells: 0, bonding: 18, created_ms: Date.now() - 36000, holders: 42, top10: 22, dev_pct: 1.2, snipers: 2, insiders: 0.4, bundlers: 3, twitter: "https://x.com", source: "preview", chg_m5: 4.2, chg_h24: 11 },
+    { mint: "PREVIEW2", symbol: "FROG", name: "Paper Frog", mc_usd: 28400, liq_usd: 9000, vol_usd: 2100, buys: 40, sells: 38, bonding: 72, created_ms: Date.now() - 300000, holders: 180, top10: 54, dev_pct: 6.1, snipers: 9, insiders: 4, bundlers: 14, website: "https://example.com", source: "preview", chg_m5: -1.2, chg_h24: 8.4 },
     { mint: "PREVIEW3", symbol: "MINT", name: "Desk Cat", mc_usd: 120000, liq_usd: 40000, vol_usd: 18400, buys: 220, sells: 140, bonding: 100, complete: true, created_ms: Date.now() - 7200000, migrated_ms: Date.now() - 3600000, holders: 640, top10: 31, dev_pct: 0.4, telegram: "https://t.me", source: "preview", chg_m5: 1.1, chg_h24: 42.5 },
     { mint: "PREVIEW4", symbol: "PULP", name: "Pulp Note", mc_usd: 8100, liq_usd: 900, vol_usd: 90, buys: 3, sells: 1, bonding: 6, created_ms: Date.now() - 14000, holders: 9, top10: 18, dev_pct: 2.4, source: "preview", chg_m5: 0.4, chg_h24: -2 },
     { mint: "PREVIEW5", symbol: "LARK", name: "Lark Coin", mc_usd: 46000, liq_usd: 12000, vol_usd: 8300, buys: 90, sells: 40, bonding: 88, created_ms: Date.now() - 900000, holders: 260, top10: 41, dev_pct: 3.3, twitter: "https://x.com", website: "https://example.com", source: "preview", chg_m5: 6, chg_h24: 12.4 },
     { mint: "PREVIEW6", symbol: "NIB", name: "Nib Paper", mc_usd: 1900, liq_usd: 400, vol_usd: 40, buys: 1, sells: 4, bonding: 3, created_ms: Date.now() - 8000, holders: 4, top10: 70, dev_pct: 8, source: "preview", chg_m5: -3, chg_h24: -6.2 }
   ];
   var NODE_LISTS = ["smart", "whale", "volume", "liquidity", "social", "heaters"];
-  // Pulse lists can now hold 120-250 coins from every Solana DEX; paint at most this many rows per column so the
-  // Pixel 7 stays smooth (the count badge still shows the full list size).
-  var PULSE_RENDER_MAX = 100;
+  // Pulse lists hold 120-250 coins from every Solana DEX (feeds.LIST_CAPS). Only visible columns are painted now
+  // (one on a phone), so show the whole list; the cap is the largest server list.
+  var PULSE_RENDER_MAX = 400;
   var heatSort = "hot";
   var ALL_LISTS = ["new", "stretch", "migrated"].concat(NODE_LISTS);
   var NODE_EMPTY = {
@@ -593,10 +618,16 @@
       return !t.complete && Number(t.bonding) < 35;
     });
   }
+  // Pulse hides coins the rug filter calls RUG (risky ones stay, with their badge). Saved per browser; tap to show.
+  var hideRugs = true;
+  try { hideRugs = localStorage.getItem("ddp_hide_rugs") !== "0"; } catch (e) { /* storage off: default on */ }
+  function rugHidden(t) {
+    return !!(hideRugs && t && t.rug && t.rug.level === "rug");
+  }
   function rowsFor(list, haveLive, lists) {
     var raw = (lists && lists[list]) || [];
     if (haveLive) {
-      var rows = raw.filter(function (t) { return passFilter(t, list); });
+      var rows = raw.filter(function (t) { return passFilter(t, list) && !rugHidden(t); });
       if (list === "heaters" && heatSort === "new") {
         rows = rows.slice().sort(function (a, b) {
           var sa = (a.heat && a.heat.since) || 0, sb = (b.heat && b.heat.since) || 0;
@@ -607,6 +638,12 @@
     }
     return { raw: raw, rows: previewRows(list) };
   }
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest || !e.target.closest("[data-rugtoggle]")) return;
+    hideRugs = !hideRugs;
+    try { localStorage.setItem("ddp_hide_rugs", hideRugs ? "1" : "0"); } catch (er) { /* fine */ }
+    renderPulse();
+  });
   function applyPulseLayout() {
     var replace = PULSE_SMART_LAYOUT === "replace-new";
     var tabs = document.querySelector(".subtabs");
@@ -650,6 +687,14 @@
     var haveLive = state.apiOk && (ALL_LISTS.some(function (k) {
       return (lists[k] || []).length;
     }) || (state.pulse && state.pulse.source === "live"));
+    document.querySelectorAll("[data-list]").forEach(function (btn) {
+      var on = btn.dataset.list === state.list;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll("[data-col]").forEach(function (col) {
+      col.classList.toggle("on", col.dataset.col === state.list);
+    });
     ALL_LISTS.forEach(function (k) {
       var pack = rowsFor(k, haveLive, lists);
       var n = haveLive ? (counts[k] != null ? counts[k] : pack.raw.length) : pack.rows.length;
@@ -664,19 +709,13 @@
       else if (haveLive && k !== "smart") empty = "No tokens in this list yet.";
       paintList($("list-" + k), pack.rows.slice(0, PULSE_RENDER_MAX), empty);
     });
-    document.querySelectorAll("[data-list]").forEach(function (btn) {
-      var on = btn.dataset.list === state.list;
-      btn.classList.toggle("on", on);
-      btn.setAttribute("aria-selected", on ? "true" : "false");
-    });
-    document.querySelectorAll("[data-col]").forEach(function (col) {
-      col.classList.toggle("on", col.dataset.col === state.list);
-    });
     var shown = rowsFor(state.list, haveLive, lists);
     var meta = shown.rows.length + (shown.rows.length === 1 ? " token" : " tokens");
     if (haveLive && shown.raw.length !== shown.rows.length) meta = shown.rows.length + " of " + shown.raw.length + " tokens";
     meta += " · " + (haveLive ? sourceLabel() : (state.offline ? "offline" : "loading"));
-    if ($("listMeta")) $("listMeta").textContent = meta;
+    var rugN = haveLive ? shown.raw.filter(function (t) { return t && t.rug && t.rug.level === "rug"; }).length : 0;
+    if ($("listMeta")) $("listMeta").innerHTML = esc(meta) + (rugN ? ' · <button type="button" class="rugtog" data-rugtoggle>' +
+      (hideRugs ? rugN + " rug" + (rugN === 1 ? "" : "s") + " hidden · show" : "hide " + rugN + " rug" + (rugN === 1 ? "" : "s")) + "</button>" : "");
     markFilters();
     renderBanner();
     renderCandidates();
@@ -733,7 +772,7 @@
     }
     if (flat && ys.length === 1) d = "M0 " + (h / 2) + "H" + w;
     var up = ys[ys.length - 1] >= ys[0];
-    return '<svg class="dc-spark" viewBox="0 0 ' + w + " " + h + '" width="' + w + '" height="' + h + '" aria-hidden="true"><path d="' + d + '" fill="none" stroke="' + (flat ? "var(--teal)" : up ? "var(--teal)" : "var(--red)") + '" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+    return '<svg class="dc-spark" viewBox="0 0 ' + w + " " + h + '" width="' + w + '" height="' + h + '" preserveAspectRatio="none" aria-hidden="true"><path d="' + d + '" vector-effect="non-scaling-stroke" fill="none" stroke="' + (flat ? "var(--teal)" : up ? "var(--teal)" : "var(--red)") + '" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>';
   }
   function discPool(ignoreDex) {
     var d = state.discover;
@@ -763,7 +802,7 @@
         if (key === "mc") return Number(t.mc_usd) || 0;
         if (key === "liq") return Number(t.liq_usd) || 0;
         if (key === "vol") return Number(t["vol_" + tf] != null ? t["vol_" + tf] : t.vol_usd) || 0;
-        if (key === "tx") return Number(t["tx_" + tf] != null ? t["tx_" + tf] : ((t.buys || 0) + (t.sells || 0))) || 0;
+        if (key === "trend" || key === "tx") return Number(t["tx_" + tf] != null ? t["tx_" + tf] : ((t.buys || 0) + (t.sells || 0))) || 0;
         if (key === "holders") return t.holders == null ? -1 : Number(t.holders);
         if (key === "m5" || key === "h1" || key === "h6" || key === "h24") {
           var v = chgOf(t, ["chg_" + key]);
@@ -813,23 +852,27 @@
       box.innerHTML = '<p class="empty">No tokens in this filter yet.</p>';
       return;
     }
-    box.innerHTML = rows.map(function (t) {
+    var tfLbl = { m5: "5m", h1: "1h", h6: "6h", h24: "24h" }[tf] || tf;
+    var ranked = state.discSort === "trend";
+    box.innerHTML = rows.map(function (t, i) {
       var vol = t["vol_" + tf] != null ? t["vol_" + tf] : (tf === "h24" ? t.vol_usd : null);
-      var hold = t.holders != null ? t.holders : (t["tx_" + tf] != null ? t["tx_" + tf] : ((t.buys || 0) + (t.sells || 0) || null));
-      var holdKind = t.holders != null ? "holders" : "txns";
+      var txn = t["tx_" + tf] != null ? t["tx_" + tf] : ((t.buys || 0) + (t.sells || 0) || null);
+      var who = t.holders != null
+        ? '<span class="holders" title="Holders">' + ICONS.user + esc(discCount(t.holders)) + "</span>"
+        : (txn != null ? '<span class="holders" title="Transactions (' + esc(tfLbl) + ')">' + esc(discCount(txn)) + " tx</span>" : "");
       var chg = chgOf(t, ["chg_" + tf]);
-      var initials = String(t.symbol || "?").replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "?";
-      var img = '<span class="dc-logo">' + (t.image ? '<img src="' + esc(t.image) + '" alt="" onerror="this.remove()">' : "") + '<span class="dc-ph">' + esc(initials) + "</span></span>";
-      var spark = sparkSvg(t.spark);
-      return '<article class="dc-card" data-open="' + esc(t.mint) + '">' +
-        '<div class="dc-top">' + img +
-        '<div class="dc-id"><b>' + esc(t.symbol || "—") + "</b>" + dexBadge(t) + rugBadge(t) + "<span class=\"dc-name\">" + esc((t.name || "").toLowerCase()) + "</span><span class=\"dc-age\">" + esc(discAge(t.created_ms)) + "</span></div>" +
-        (spark || "<span class=\"dc-spark\"></span>") +
-        '<button type="button" class="qbuy dc-buy" data-buy="' + esc(t.mint) + '">⚡ ' + esc(fmtAmt(quickAmount())) + "</button></div>" +
-        '<div class="dc-metrics">' +
-        '<div><b>' + esc(fmtCompact(t.mc_usd)) + "</b>" + chgHtml(chg) + "</div>" +
-        "<div><b>" + (vol == null ? "—" : esc(fmtCompact(vol))) + "</b><span>—</span></div>" +
-        "<div><b>" + esc(discCount(hold)) + "</b><span>—</span></div></div></article>";
+      var chgCls = chg == null || !isFinite(chg) ? "flat" : chg > 0 ? "up" : chg < 0 ? "down" : "flat";
+      var chgTxt = chg == null || !isFinite(chg) ? "—" : (chg > 0 ? "+" : "") + chg.toFixed(1) + "%";
+      return '<article class="trow pr dr" data-open="' + esc(t.mint) + '" role="link" tabindex="0" aria-label="' + esc((t.symbol || "") + " " + (t.name || "")) + '">' +
+        '<div class="av"><div class="tile" style="background:' + tileColor(t.symbol) + '">' + letterOf(t) + imgHtml(t) + "</div></div>" +
+        '<div class="mid">' +
+        '<div class="l1">' + (ranked ? '<span class="rk">#' + (i + 1) + "</span>" : "") + '<span class="sym">' + esc(t.symbol || "—") + '</span><span class="name">' + esc(t.name || "") + "</span>" + rugBadge(t) + "</div>" +
+        '<div class="l2"><span class="age">' + esc(discAge(t.created_ms)) + "</span>" + who + dexBadge(t) + "</div>" +
+        '<div class="l3 stats"><span class="st"><i>MC</i>' + esc(fmtCompact(t.mc_usd)) + '</span><span class="st"><i>Liq</i>' + esc(fmtCompact(t.liq_usd)) +
+        '</span><span class="st"><i>Vol</i>' + (vol == null ? "—" : esc(fmtCompact(vol))) + "</span></div></div>" +
+        '<div class="right"><div class="chg ' + chgCls + '"><em>' + esc(tfLbl) + "</em>" + chgTxt + "</div>" +
+        (sparkSvg(t.spark) || '<span class="dc-spark"></span>') +
+        '<button type="button" class="qbuy dc-buy" data-buy="' + esc(t.mint) + '" aria-label="Quick buy ' + esc(t.symbol || "") + '">' + BOLT + '<span class="qamt">' + esc(fmtAmt(quickAmount())) + "</span></button></div></article>";
     }).join("");
   }
 
@@ -852,14 +895,11 @@
       link.hidden = true;
       return;
     }
-    wrap.hidden = false;
+    wrap.hidden = true;                // old embedded chart: never loaded (lag); the desk chart above replaces it
     missing.hidden = true;
     link.hidden = false;
     link.href = src.replace("?embed=1&info=0&swaps=0&grayscale=0&light_chart=0", "").replace("?embed=1&theme=dark&info=0", "");
-    if (frame.dataset.src !== src) {
-      frame.dataset.src = src;
-      frame.src = src;
-    }
+    if (frame && frame.getAttribute("src")) { frame.removeAttribute("src"); frame.dataset.src = ""; }
   }
   function setChgEl(id, n) {
     var el = $(id);
@@ -1040,8 +1080,6 @@
     }
     var wr = d.closed ? Math.round(d.wins / d.closed * 100) : winRate(d.trades);   // all-time from the server, else last 100 rows
     box.innerHTML =
-      '<div class="card"><span>Total value</span><b>' + esc(money(d.equity_sol)) + "</b></div>" +
-      '<div class="card"><span>Available</span><b>' + esc(money(d.balance_sol)) + "</b></div>" +
       '<div class="card"><span>Unrealized PnL</span>' + signed(d.unrealized_sol) + "</div>" +
       '<div class="card"><span>Realized PnL</span>' + signed(d.realized_sol) + "</div>" +
       '<div class="card"><span>Win rate</span><b>' + (wr == null ? "—" : wr + "%") + "</b></div>" +
@@ -1050,9 +1088,15 @@
     var cash = Math.max(0, Number(d.balance_sol) || 0);
     var posv = Math.max(0, Number(d.positions_value_sol) || 0);
     var tot = cash + posv || 1;
-    $("pfEquity").innerHTML = "<h2>Equity</h2><div class=\"equity-bar\"><i style=\"width:" +
-      (cash / tot * 100).toFixed(1) + "%\"></i><b style=\"width:" + (posv / tot * 100).toFixed(1) +
-      "%\"></b></div><p class=\"hint\">Teal is available cash. Blue is open positions. " + esc(money(d.equity_sol)) + "</p>";
+    // DualDEX-style summary: total equity big, then what's in positions and what's free to trade
+    var usdOf = function (sol) { return px ? fmtUsd((Number(sol) || 0) * px) : ""; };
+    $("pfEquity").innerHTML =
+      '<div class="pf-hero"><div class="pf-total"><span>Total equity</span><b>' + esc(fmtSol(d.equity_sol || 0)) + ' <small>SOL</small></b>' +
+      (px ? "<em>" + esc(usdOf(d.equity_sol)) + "</em>" : "") + "</div>" +
+      '<div class="pf-split"><div><span>In positions</span><b>' + esc(fmtSol(posv)) + " SOL</b><em>" + (d.positions || []).length + " open</em></div>" +
+      '<div><span>Available</span><b>' + esc(fmtSol(cash)) + " SOL</b><em>" + esc(usdOf(cash)) + "</em></div></div></div>" +
+      '<div class="equity-bar" aria-hidden="true"><i style="width:' + (cash / tot * 100).toFixed(1) + '%"></i><b style="width:' +
+      (posv / tot * 100).toFixed(1) + '%"></b></div>';
     var pos = d.positions || [];
     if (!pos.length) {
       $("pfPositions").innerHTML = '<p class="empty">No open positions</p><button type="button" class="btn solid" data-jump="pulse">Go to Pulse</button>';
@@ -1282,6 +1326,7 @@
     });
     renderNav();
     renderBadge();
+    if (name === "pulse") { try { renderPulse(); } catch (e) { /* not booted yet */ } }   // hidden columns were skipped
     var sc = $("scroller");
     if (sc) sc.scrollTop = 0;
     syncBackButton();
@@ -2011,6 +2056,20 @@
     window.addEventListener("resize", applyInsets);
   }
 
+  // Speed readout (top bar): smoothed desk response time from api() and page fps, sampled 1 s every 5 s
+  var speed = { ms: null, fps: null };
+  function sampleFps() {
+    if (document.hidden) return;
+    var n = 0, t0 = performance.now();
+    (function f(t) { n++; if (t - t0 < 1000) requestAnimationFrame(f); else { speed.fps = Math.round(n * 1000 / (t - t0)); paintSpeed(); } })(t0);
+  }
+  function paintSpeed() {
+    var el = $("speed"); if (!el) return;
+    var ms = speed.ms == null ? null : Math.round(speed.ms);
+    el.textContent = (ms == null ? "—" : ms) + " ms · " + (speed.fps == null ? "—" : speed.fps) + " fps";
+    el.className = "speed " + (ms == null ? "" : ms < 300 ? "ok" : ms < 1000 ? "slow" : "bad");
+  }
+
   function tick() {
     document.querySelectorAll("[data-created]").forEach(function (el) {
       if (el.dataset.created) el.textContent = fmtAge(el.dataset.created);
@@ -2036,6 +2095,7 @@
     loadPulse();
     loadNotes();
     setInterval(tick, 1000);
+    setInterval(sampleFps, 5000); setTimeout(sampleFps, 1500);
     setInterval(function () {
       if (document.hidden) return;   // phone screen off / app in background: stop polling (saves battery and API calls)
       loadPulse();

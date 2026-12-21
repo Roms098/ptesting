@@ -59,22 +59,48 @@ def max_per_day() -> int:
     return int(_env_num("GROK_MAX_PER_DAY", 200))
 
 
+# 🟠 Claude Core: the same AI core on Anthropic's Messages API. Used when ANTHROPIC_API_KEY is set (or CORE_PROVIDER=claude);
+# CORE_PROVIDER=grok forces xAI. Claude has no X feed: the "X search" toggle uses Claude's web search tool instead.
+CLAUDE_API = "https://api.anthropic.com/v1/messages"
+CLAUDE_MODEL = "claude-haiku-5-5"          # fast + cheap: entry/exit checks every few seconds
+CLAUDE_TUNE_MODEL = "claude-sonnet-5-5"    # auto-tune review only
+
+
+def provider() -> str:
+    want = (os.environ.get("CORE_PROVIDER") or "").strip().lower()
+    if want in ("claude", "grok"):
+        return want
+    return "claude" if (os.environ.get("ANTHROPIC_API_KEY") or "").strip() else "grok"
+
+
+def key_name() -> str:
+    return "ANTHROPIC_API_KEY" if provider() == "claude" else "XAI_API_KEY"
+
+
+def core_name() -> str:
+    return "Claude Core" if provider() == "claude" else "Grok Core"
+
+
 def has_key() -> bool:
-    return bool((os.environ.get("XAI_API_KEY") or "").strip())
+    return bool((os.environ.get(key_name()) or "").strip())
 
 
 def model_name() -> str:
+    if provider() == "claude":
+        return (os.environ.get("CLAUDE_CORE_MODEL") or CLAUDE_MODEL).strip() or CLAUDE_MODEL
     return (os.environ.get("GROK_CORE_MODEL") or DEFAULT_MODEL).strip() or DEFAULT_MODEL
 
 
 def tune_model_name() -> str:
+    if provider() == "claude":
+        return (os.environ.get("CLAUDE_TUNE_MODEL") or CLAUDE_TUNE_MODEL).strip() or CLAUDE_TUNE_MODEL
     return (os.environ.get("GROK_TUNE_MODEL") or DEFAULT_TUNE_MODEL).strip() or DEFAULT_TUNE_MODEL
 
 
 # ---------------------------------------------------------------- paper config safety
 BOOL_KEYS = {"ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate",
              "alert_mode", "usd_scale", "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip",
-             "rug_autosell", "rug_ready", "lab_unknown_fails", "of_gate", "of_exit", "of_absorb", "copy_mode", "copy_sell"}
+             "rug_autosell", "rug_ready", "lab_unknown_fails", "of_gate", "of_exit", "of_absorb", "of_exhaust", "copy_mode", "copy_sell"}
 OTHER_KEYS = {"preset", "sources", "alert_sources", "no_socials_mode", "ind_mode", "of_tf"}
 ALLOWED_KEYS = set(ag.NUM_KEYS) | BOOL_KEYS | OTHER_KEYS
 # Friendly names Grok (or the owner) may use for real config keys.
@@ -141,9 +167,12 @@ def _short(s, n: int = 160) -> str:
 
 
 def response_text(data: dict) -> str:
-    """Text from an xAI Responses API reply (output_text, or the message items in output)."""
+    """Text from an xAI Responses API reply (output_text, or the message items in output), or from an Anthropic
+    Messages reply (content blocks of type text; web-search blocks are skipped)."""
     if not isinstance(data, dict):
         return ""
+    if data.get("type") == "message" and isinstance(data.get("content"), list):
+        return "".join(c.get("text") or "" for c in data["content"] if isinstance(c, dict) and c.get("type") == "text").strip()
     if isinstance(data.get("output_text"), str) and data["output_text"].strip():
         return data["output_text"].strip()
     parts = []
@@ -157,8 +186,8 @@ def response_text(data: dict) -> str:
 
 
 MINT_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
-CMD_STOP = re.compile(r"^(stop grok|grok stop)$")
-CMD_PAUSE = re.compile(r"^(pause grok|grok pause)$")
+CMD_STOP = re.compile(r"^(stop (?:grok|claude)|(?:grok|claude) stop)$")
+CMD_PAUSE = re.compile(r"^(pause (?:grok|claude)|(?:grok|claude) pause)$")
 CMD_RESUME = re.compile(r"^(resume grok|start grok|grok start|grok resume)$")
 CMD_STATUS = re.compile(r"^(grok status|grok)$")
 CMD_LOG = re.compile(r"^(?:grok logs?|logs? grok)$")
@@ -277,10 +306,11 @@ class GrokCore:
     # ------------------------------------------------------------ Grok log (history; DB only, never calls xAI)
     @staticmethod
     def _scrub(msg: str) -> str:
-        key = (os.environ.get("XAI_API_KEY") or "").strip()
         s = str(msg or "")
-        if key:
-            s = s.replace(key, "[redacted]")
+        for kn in ("XAI_API_KEY", "ANTHROPIC_API_KEY"):
+            key = (os.environ.get(kn) or "").strip()
+            if key:
+                s = s.replace(key, "[redacted]")
         return re.sub(r"(?i)bearer\s+[A-Za-z0-9._\-]+", "Bearer [redacted]", s)
 
     def log_add(self, uid: int, kind: str, msg: str):
@@ -322,14 +352,15 @@ class GrokCore:
     def status(self, uid: int) -> dict:
         d = self.get(uid)
         st = d["state"]
-        return {"state": st, "label": ("No XAI_API_KEY" if not has_key() else st.capitalize()),
+        return {"state": st, "label": (f"No {key_name()}" if not has_key() else st.capitalize()),
+                "name": core_name(), "provider": provider(), "key_name": key_name(),
                 "has_key": has_key(), "model": model_name(), "tune_model": tune_model_name(), "active": st == "running" and has_key(),
                 **{k: d[k] for k in TOGGLES}, "tune_interval_s": d["tune_interval_s"],
                 "calls_today": self.calls_today(uid), "max_per_day": max_per_day(), "calls_per_min": calls_per_min(),
                 "rate_limited_until": self._cooldown_until if time.time() < self._cooldown_until else None,
                 "last_action": d["last_action"], "last_ts": d["last_ts"], "last_error": d["last_error"],
                 "last_tune": d["last_tune"] or None,
-                "note": "Stopping or pausing Grok leaves the paper desk running normally."}
+                "note": f"Stopping or pausing {core_name()} leaves the paper desk running normally."}
 
     # ------------------------------------------------------------ xAI
     def _budget_ok(self, uid: int) -> bool:
@@ -344,9 +375,13 @@ class GrokCore:
         self.update(uid, calls_day=datetime.now().strftime("%Y-%m-%d"), calls_n=self.calls_today(uid) + 1)
 
     async def _post(self, payload: dict, timeout: float | None = None) -> tuple[int, dict | None]:
-        key = (os.environ.get("XAI_API_KEY") or "").strip()
+        key = (os.environ.get(key_name()) or "").strip()
         async with httpx.AsyncClient(timeout=timeout or TIMEOUT_S) as c:
-            r = await c.post(API, headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"}, json=payload)
+            if provider() == "claude":
+                r = await c.post(CLAUDE_API, headers={"x-api-key": key, "anthropic-version": "2023-06-01",
+                                                      "content-type": "application/json"}, json=payload)
+            else:
+                r = await c.post(API, headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"}, json=payload)
         try:
             data = r.json()
         except ValueError:
@@ -359,24 +394,32 @@ class GrokCore:
         model defaults to model_name() (fast); timeout defaults to TIMEOUT_S."""
         if not has_key() or not self._budget_ok(uid):
             return None
-        payload = {"model": model or model_name(), "max_output_tokens": max_tokens,
-                   "input": [{"role": "system", "content": system}, {"role": "user", "content": user[:6000]}]}
-        if x:
-            payload["tools"] = [{"type": "x_search"}]
+        if provider() == "claude":
+            payload = {"model": model or model_name(), "max_tokens": max_tokens, "system": system,
+                       "messages": [{"role": "user", "content": user[:6000]}]}
+            if x:   # no X feed on Claude: public web search (X posts, news) for the coin, a few lookups at most
+                payload["tools"] = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 3}]
+                payload["max_tokens"] = max(max_tokens, 800)
+        else:
+            payload = {"model": model or model_name(), "max_output_tokens": max_tokens,
+                       "input": [{"role": "system", "content": system}, {"role": "user", "content": user[:6000]}]}
+            if x:
+                payload["tools"] = [{"type": "x_search"}]
         self._count(uid)
         try:
             code, data = await self._post(payload, timeout=timeout)
         except Exception as e:  # noqa: BLE001
             log.warning("grok call failed: %s", type(e).__name__)
-            self._note(uid, "xAI call failed", f"network: {type(e).__name__}")
+            self._note(uid, core_name() + " call failed", f"network: {type(e).__name__}")
             return None
         if code == 429:
             self._cooldown_until = time.time() + RATE_COOLDOWN_S
-            self._note(uid, "xAI rate limit", "xAI 429: rate limited, pausing calls for 60s")
+            self._note(uid, core_name() + " rate limit", f"{'Anthropic' if provider() == 'claude' else 'xAI'} 429: rate limited, pausing calls for 60s")
             return None
         if code != 200:
             log.warning("grok http %s", code)
-            self._note(uid, "xAI error", f"xAI http {code}")
+            self._note(uid, core_name() + " error", f"{'Anthropic' if provider() == 'claude' else 'xAI'} http {code}"
+                       + (" (out of credits: top up your account)" if code == 402 or (code == 400 and "credit" in str(data).lower()) else ""))
             if not (x and code in (400, 404, 422) and self._budget_ok(uid)):
                 return None
             payload.pop("tools", None)   # x_search unavailable for this model/account: answer without X
@@ -596,7 +639,7 @@ class GrokCore:
         """One review of paper results; may patch settings / start-stop the paper agent. Only while running + key."""
         d = self.get(uid)
         if d["state"] != "running" or not has_key():
-            return {"ok": False, "reply": "Grok Core is not running" if has_key() else "XAI_API_KEY is not set"}
+            return {"ok": False, "reply": f"{core_name()} is not running" if has_key() else f"{key_name()} is not set"}
         if not manual and not d["auto_tune"]:
             return {"ok": False, "reply": "Auto-tune is off"}
         self.update(uid, last_tune=time.time())
@@ -675,7 +718,7 @@ class GrokCore:
     def status_text(self, uid: int) -> str:
         s = self.status(uid)
         on = lambda b: "on" if b else "off"  # noqa: E731
-        txt = (f"Grok Core: {s['state']}" + ("" if s["has_key"] else " (no XAI_API_KEY)") +
+        txt = (f"{core_name()}: {s['state']}" + ("" if s["has_key"] else f" (no {key_name()})") +
                f" · entry gate {on(s['entry_gate'])} · exits {on(s['exit_gate'])} · auto-tune {on(s['auto_tune'])}"
                f" · X search {on(s['x_search'])} · calls today {s['calls_today']}/{s['max_per_day']}"
                f" · model {s['model']} · tune model {s['tune_model']}")
@@ -686,10 +729,11 @@ class GrokCore:
     async def handle_chat(self, uid: int, text: str) -> list[tuple[str, str]] | None:
         """Owner commands for Grok (deterministic, before normal chat). None = not a Grok command."""
         raw = " ".join(text.strip().split()).lstrip("/")
+        raw = re.sub(r"(?i)\bclaude\b", "grok", raw)     # "claude status", "resume claude": same commands as grok
         t = raw.lower()
         if CMD_STOP.match(t):
             self.set_state(uid, "stopped")
-            return [("grok", "Grok Core stopped. No setting changes, entry gating, exit checks or X checks from me. "
+            return [("grok", f"{core_name()} stopped. No setting changes, entry gating, exit checks or X checks from me. "
                              "The paper desk keeps running normally on its current settings. Say “resume grok” to bring me back.")]
         if CMD_PAUSE.match(t):
             self.set_state(uid, "paused")
@@ -697,7 +741,7 @@ class GrokCore:
                              "Say “resume grok” to continue.")]
         if CMD_RESUME.match(t):
             self.set_state(uid, "running")
-            warn = "" if has_key() else " ⚠ XAI_API_KEY is not set, so I can't act until you add it to .env."
+            warn = "" if has_key() else f" ⚠ {key_name()} is not set, so I can't act until you add it to .env."
             return [("grok", "Grok Core running." + warn + " " + self.status_text(uid))]
         if CMD_STATUS.match(t):
             return [("grok", self.status_text(uid))]
@@ -709,7 +753,7 @@ class GrokCore:
         m = CMD_X.match("grok " + body)
         if m:
             if not has_key():
-                return [("grok", "X checks need XAI_API_KEY in .env.")]
+                return [("grok", f"X checks need {key_name()} in .env.")]
             ref = m.group(1)
             mint, sym = self._resolve(uid, ref)
             if not mint and not MINT_RE.match(ref):
@@ -732,7 +776,7 @@ class GrokCore:
         if m:
             return [("grok", await self.buy_cmd(uid, m.group(1)))]
         if not has_key():
-            return [("grok", "I need XAI_API_KEY in .env to follow instructions. Commands that work without it: "
+            return [("grok", f"I need {key_name()} in .env to follow instructions. Commands that work without it: "
                              "stop grok · pause grok · resume grok · grok status · grok sell <coin> · grok exit all.")]
         system = ("You are Grok Core, the owner's core trader on a PAPER Solana memecoin desk. Follow the owner's instruction "
                   "by changing paper agent settings. " + self._PLAN)

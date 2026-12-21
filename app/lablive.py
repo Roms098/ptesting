@@ -18,6 +18,7 @@ import sqlite3
 import time
 
 from . import labarena, labsim
+from . import orderflow as _of
 from .feeds import public_token
 
 log = logging.getLogger("lablive")
@@ -26,7 +27,21 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lab_seed.db")
 POLL_S = float(os.environ.get("LAB_POLL_S", "6"))
 ALERT_EVERY_S = 15
+# 📊 Orderflow lab trader: footprints for a few coins per lab tick. Live swap tape (PumpPortal) is free; a coin without
+# fresh live swaps costs one GeckoTerminal call, made only when the shared GT bucket has spare tokens (Agent first).
+OF_PER_STEP = int(os.environ.get("LAB_OF_PER_STEP", "12"))     # coins with live swaps (free, no API call)
+OF_GT_PER_STEP = int(os.environ.get("LAB_OF_GT_PER_STEP", "1"))  # coins that need a GeckoTerminal call
+OF_TTL_S = 20              # do not rebuild one coin's footprint more often than this
+OF_KEEP_S = 180            # calls older than this are dropped
+OF_LIVE_MIN_SWAPS = 12     # same "fresh live tape" rule as CoinData.orderflow_fp
+OF_LIVE_MAX_AGE_S = 6
+OF_GT_SPARE = 4
 LABELS = labsim.LABELS
+
+
+def ofarena_on() -> bool:
+    """📊 20-bot Orderflow arena: off unless LAB_OFARENA=1. Its saved bots stay in the lab DB for when it is turned back on."""
+    return os.environ.get("LAB_OFARENA", "0").strip().lower() in ("1", "true", "on", "yes")
 
 
 def enabled() -> bool:
@@ -51,6 +66,13 @@ def seed_if_missing(path: str, seed: str = SEED) -> bool:
     return True
 
 
+def _meta(row) -> dict:
+    try:
+        return (json.loads(row["state"] or "{}") or {}).get("meta") or {}
+    except (ValueError, TypeError, KeyError, IndexError):
+        return {}
+
+
 class LabLive:
     def __init__(self, feed, smart=None, alerts=None, path: str | None = None, heat_since: dict | None = None,
                  on_step=None):
@@ -61,9 +83,13 @@ class LabLive:
         self.seeded = False
         self.conn = self.store = self.engine = None
         self.arena = None
+        self.ofarena = None          # 📊 20-bot Orderflow arena (labarena.OfArena)
         self._alerts: dict[str, dict] = {}
         self._alerts_ts = 0.0
         self._task = None
+        self.of_src = None                       # CoinData (orderflow_fp + tape), set by main; None = no orderflow trader data
+        self._of: dict[str, dict] = {}           # mint -> {"now": buy|sell|wait, "why", "ts"}
+        self._last_c: dict[str, dict] = {}       # candidates of the last step (picks which coins get a footprint)
         self.status = {"ticks": 0, "last_tick": 0, "candidates": 0, "error": None, "seeded_from_snapshot": self.seeded}
 
     def open(self):
@@ -77,9 +103,20 @@ class LabLive:
         self.engine = labsim.Engine(self.store, lookup=self.lookup, seed_arena_challenger=True)
         self.arena = labarena.Arena(self.store, lookup=self.lookup)
         shared = self.engine.rugs                 # one rug book: a coin that rugged one bot is banned for all of them
+        shared.creator_of = self.feed.tokens.get   # dev check: a coin whose dev rugged before is banned before any buy
+        shared.attach_db(self.conn)                # the rug card (counters, rows, dev bans) survives restarts
         shared.load([{"mint": m, "exit_ts": t} for m, t in self.arena.rugs.ban.items()])
         self.arena.rugs = shared
+        if ofarena_on():        # closed by default: 20 more bots per tick slowed the desk on the phone
+            self.ofarena = labarena.OfArena(self.store, lookup=self.lookup)
+            shared.load([{"mint": m, "exit_ts": t} for m, t in self.ofarena.rugs.ban.items()])
+            self.ofarena.rugs = shared
         self.status["seeded_from_snapshot"] = self.seeded
+        try:          # 📊 Orderflow x3 = Bot #11's rules + BUY NOW: copy Bot #11's current settings in (once per band)
+            b = self.arena.bots.get(labarena.PINNED_SLOT)
+            self.engine.seed_of_from_bot11(dict(b.params) if b else None, b.id if b else None)
+        except Exception:
+            log.exception("orderflow seed from bot #11")
 
     # ------------------------------------------------------------ candidate feed (same sources as lab/feed.py)
     def _pulse_lists(self) -> dict[str, list[str]]:
@@ -149,14 +186,18 @@ class LabLive:
                     continue
                 toks[m] = public_token(t)
                 tags.setdefault(m, []).append(lst)
+        trending = set(self.feed.lists.get("trending") or [])
         for m in self._discover():
             toks.setdefault(m, public_token(self.feed.tokens[m]))
             tags.setdefault(m, []).append("disc")
+            if m in trending and "trending" not in tags[m]:
+                tags[m].append("trending")       # 🔥 Discover trending (boosted / profiled / takeover / trending pools)
         alerts = self._alert_rows(now)
         copy_since = self._copy_open_since()
         out = {}
         for m, t in toks.items():
             t.setdefault("mint", m)
+            self._attach_of(t, m, now)
             sells = self._smart_sells_for(m, copy_since.get(m))
             c = labsim.make_candidate(t, now, alerts.get(m), tags.get(m), smart_sells=sells)
             if c:
@@ -168,12 +209,89 @@ class LabLive:
         if not t:
             return None
         sells = self._smart_sells_for(mint, self._copy_open_since().get(mint))
-        return labsim.make_candidate(public_token(t), time.time(), self._alerts.get(mint), smart_sells=sells)
+        pt = public_token(t)
+        self._attach_of(pt, mint, time.time())
+        return labsim.make_candidate(pt, time.time(), self._alerts.get(mint), smart_sells=sells)
+
+    # ------------------------------------------------------------ 📊 orderflow calls for the Orderflow trader
+    def _attach_of(self, t: dict, mint: str, now: float) -> None:
+        o = self._of.get(mint)
+        if o and now - o["ts"] <= OF_KEEP_S:
+            t["of_now"], t["of_why"], t["of_ts"] = o["now"], o["why"], o["ts"]
+
+    def _of_wanted(self, now: float) -> list[str]:
+        """Coins that need a fresh call, most important first: held by an Orderflow variant (for SELL NOW), then
+        coins that pass an Orderflow variant's cheap filters (for BUY NOW), busiest first."""
+        if self.engine is None:
+            return []
+        vs = [v for v in self.engine.v.values() if v.trader in labsim.OF_BANDS]
+        held = [m for v in vs for m in v.positions]
+        oa = list(self.ofarena.bots.values()) if self.ofarena is not None else []
+        held += [m for b in oa for m in b.positions]
+        entry = [v for v in vs if v.entries and v.role in ("champion", "challenger")]
+        pre = []
+        for m, c in self._last_c.items():
+            if m in held or self.engine.rugs.banned(m, now):
+                continue
+            if any(labsim.of_prefilter(v.params, c, v.trader)[0] for v in entry) or \
+                    any(labsim.ofa_prefilter(b.params, c)[0] for b in oa):
+                pre.append(c)
+        pre.sort(key=lambda c: (-(c.get("chg_m5") or 0), -(c.get("vol_m5") or 0)))   # like the scalper: strongest 5m move first
+        out = []
+        for m in list(dict.fromkeys(held)) + [c["mint"] for c in pre]:
+            o = self._of.get(m)
+            if o is None or now - o["ts"] >= OF_TTL_S:
+                out.append(m)
+        return out
+
+    def _live_tape(self, mint: str, now: float) -> bool:
+        try:
+            tape = self.of_src.tape(mint)
+        except Exception:  # noqa: BLE001
+            return False
+        recent = [x for x in tape if now - x["ts"] <= 240]
+        return len(recent) >= OF_LIVE_MIN_SWAPS and now - recent[-1]["ts"] <= OF_LIVE_MAX_AGE_S
+
+    async def of_refresh(self, now: float | None = None) -> int:
+        """Build up to OF_PER_STEP footprints and store the BUY NOW / SELL NOW / WAIT call. Returns how many were built."""
+        if self.of_src is None:
+            return 0
+        now = time.time() if now is None else now
+        from .agent import default_cfg
+        ocfg = {k: v for k, v in default_cfg("orderflow").items() if k.startswith("of_")}
+        lim = getattr(self.feed, "gt_limit", None)
+        done = gt_done = 0
+        for m in self._of_wanted(now):
+            if done >= OF_PER_STEP + OF_GT_PER_STEP:
+                break
+            if self._live_tape(m, now):
+                if done - gt_done >= OF_PER_STEP:
+                    continue
+            else:                                # needs GeckoTerminal: only with spare tokens, the Agent goes first
+                if gt_done >= OF_GT_PER_STEP or (lim is not None and not lim.background_ok(OF_GT_SPARE)):
+                    continue
+                gt_done += 1
+            try:
+                tf = _of.tf_for_token(self.feed.tokens.get(m), now)       # 1m / 15m / 1h by coin age
+                fp = await self.of_src.orderflow_fp(m, tf, int(ocfg.get("of_bars") or 3))
+                call = _of.now_call(fp, ocfg)
+            except Exception as e:  # noqa: BLE001
+                log.warning("lab orderflow %s: %s", m, e)
+                call = None
+            done += 1
+            self._of[m] = {"now": call["action"] if call else "wait", "ts": time.time(),
+                           "why": (_of.TF_LABEL.get(tf, tf) + ": " + call["why"]) if call else "no swap data yet"}
+        for m in [m for m, o in self._of.items() if now - o["ts"] > OF_KEEP_S]:
+            self._of.pop(m, None)
+        self.status["of_calls"] = sum(1 for o in self._of.values() if o["now"] == "buy")
+        self.status["of_checked"] = len(self._of)            # coins with a footprint call in the last OF_KEEP_S
+        return done
 
     # ------------------------------------------------------------ loop
     def step(self, now: float | None = None) -> int:
         now = time.time() if now is None else now
         c = self.candidates(now)
+        self._last_c = c
         self.engine.tick(now, c)
         if self.arena is not None:
             try:
@@ -181,6 +299,12 @@ class LabLive:
             except Exception as e:  # noqa: BLE001
                 self.status["arena_error"] = f"{type(e).__name__}: {e}"[:200]
                 log.exception("arena step")
+        if self.ofarena is not None:
+            try:
+                self.ofarena.tick(now, c)    # 📊 20-bot Orderflow arena: buys only on the BUY NOW calls of_refresh attached
+            except Exception as e:  # noqa: BLE001
+                self.status["ofarena_error"] = f"{type(e).__name__}: {e}"[:200]
+                log.exception("orderflow arena step")
         self.status.update(ticks=self.status["ticks"] + 1, last_tick=int(now), candidates=len(c), error=None)
         if self.on_step is not None:
             try:
@@ -193,6 +317,10 @@ class LabLive:
         await asyncio.sleep(10)
         while True:
             try:
+                try:
+                    await self.of_refresh()          # 📊 footprints for the Orderflow trader (async, before the sync step)
+                except Exception:  # noqa: BLE001
+                    log.exception("lab orderflow refresh")
                 await asyncio.to_thread(self.step)
             except asyncio.CancelledError:
                 raise
@@ -240,7 +368,8 @@ class LabLive:
                     move = (px / r["entry_mark"] - 1) * 100 if px and r["entry_mark"] else None
                     opens.append({"pid": pid, "role": role, "mint": r["mint"], "symbol": r["symbol"], "entry_ts": r["entry_ts"],
                                   "entry_mc": r["entry_mc"], "move_pct": round(move, 1) if move is not None else None,
-                                  "age_s": int(now - r["entry_ts"]), "suspect": bool(tok.get("suspect"))})
+                                  "age_s": int(now - r["entry_ts"]), "suspect": bool(tok.get("suspect")),
+                                  "trigger": _meta(r).get("trigger")})
             closed = q("SELECT pid, role, mint, symbol, entry_ts, exit_ts, entry_mc, exit_mc, pnl, pnl_pct, hold_s, reason "
                        "FROM trades WHERE trader=? ORDER BY exit_ts DESC, id DESC LIMIT ?", t, recent)
             out.append({

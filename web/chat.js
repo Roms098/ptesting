@@ -115,23 +115,7 @@
     if (logEl) logEl.addEventListener("click", function (e) {
       var b = e.target.closest && e.target.closest("[data-apply]"); if (b && !b.disabled) applySugg(b);
     });
-    var form = $("chatForm");
-    if (form && !$("grokHints")) {
-      var h = document.createElement("div");
-      h.id = "grokHints"; h.className = "grok-hints";
-      h.innerHTML = '<span class="grok-hint-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14">' + ICON.grok + "</svg></span>" +
-        ["grok status", "grok log", "pause grok", "stop grok", "resume grok", "grok check x ", "grok exit all"].map(function (c) {
-          return '<button type="button" data-grokcmd="' + esc(c) + '">' + esc(c.trim()) + "</button>";
-        }).join("");
-      form.parentNode.insertBefore(h, form);
-      h.addEventListener("click", function (e) {
-        var b = e.target.closest && e.target.closest("[data-grokcmd]"); if (!b) return;
-        var inp = $("chatText"); if (!inp) return;
-        var c = b.dataset.grokcmd;
-        if (/ $/.test(c)) { inp.value = c; inp.focus(); return; }   // needs a coin: let the owner finish typing
-        inp.value = c; send(null, false);
-      });
-    }
+    // Grok command chips removed (owner asked, 2026-12-22); typed "grok ..." commands still work.
     var box = $("chatBanter");
     if (box) box.addEventListener("change", function () {
       DD().api("/api/chat/banter", { method: "POST", body: JSON.stringify({ banter: box.checked }) })

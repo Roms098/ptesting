@@ -17,8 +17,11 @@ import math
 import os
 import random
 import sqlite3
+import logging
 import time
 from collections import deque
+
+log = logging.getLogger("labsim")
 
 START_SOL = 1.0
 SIZE_SOL = 0.1
@@ -77,12 +80,70 @@ SPECS = {
         "mc_max": (60000, 20000, 200000, 10000), "max_alert_mult": (1.5, 1.1, 3.0, 0.1),
         "tp_pct": (40, 20, 100, 5), "sl_pct": (20, 10, 35, 2), "max_hold_m": (15, 5, 60, 5),
     },
+    # 📊 Orderflow x3 = arena Bot #11 (the long-running rank-1 scalper) + the desk's BUY NOW call, one per coin-age band
+    # (OF_BANDS). A coin must first pass Bot #11's scalper rules (5m volume, trades, buy share, 5m move, not turning down;
+    # the 1m band also uses Bot #11's MC / liquidity, the older bands their own size filters), then the 📊 Orderflow BUY
+    # NOW call on the real swap footprint at the band's timeframe. Sells on SELL NOW or SL / TP / time. On start the lab
+    # copies Bot #11's current settings into all three once (Engine.seed_of_from_bot11); the tuner moves them from there.
+    "of1m": {
+        "mc_min": (6000, 3000, 20000, 1000), "mc_max": (60000, 25000, 150000, 5000), "liq_min": (4000, 2000, 10000, 1000),
+        "of_max_age_s": (30, 10, 90, 10), "of_exit": (1, 0, 1, 1), "max_hold_m": (10, 4, 20, 1),
+    },
+    "of15m": {
+        "mc_min": (15000, 5000, 60000, 5000), "mc_max": (2000000, 300000, 5000000, 100000),
+        "liq_min": (10000, 5000, 40000, 2500),
+        "of_max_age_s": (120, 30, 300, 30), "of_exit": (1, 0, 1, 1), "max_hold_m": (60, 20, 180, 10),
+    },
+    "of1h": {
+        "mc_min": (50000, 20000, 300000, 10000), "mc_max": (20000000, 2000000, 100000000, 2000000),
+        "liq_min": (20000, 10000, 100000, 5000),
+        "of_max_age_s": (300, 60, 900, 60), "of_exit": (1, 0, 1, 1), "max_hold_m": (240, 60, 720, 30),
+    },
 }
+# Bot #11's flow + exit rules, same names and ranges as the scalper (so its values copy over unchanged)
+OF_B11_FLOW = ("vol_m5_min", "buy_ratio_min", "min_tx_m5", "chg_m5_min", "tp_pct", "sl_pct")
+OF_B11_SIZE = ("mc_min", "mc_max", "liq_min", "max_hold_m")      # copied into the 1m band only
+for _t in ("of1m", "of15m", "of1h"):
+    SPECS[_t].update({k: SPECS["scalper"][k] for k in OF_B11_FLOW})
+    # 👛 copy buy: also buy (after Bot #11's rules) when a smart wallet bought within copy_max_age_s
+    SPECS[_t].update({"copy_buy": (1, 0, 1, 1), "copy_max_age_s": (180, 60, 600, 30)})
+# 1h band (coins older than 6 h): Bot #11's 5m filters are tuned for brand-new coins (80+ trades, a 4%+ move in 5 min)
+# and older coins almost never pass them. This band filters on the coin's last HOUR instead (volume, trades, 1h move),
+# keeps a loose 5m buy share, takes only Bot #11's TP/SL, and may trade the same coin again (OF1H re-entry below).
+# BUY NOW (or copy buy) stays the real gate.
+for _k in ("vol_m5_min", "min_tx_m5", "chg_m5_min"):
+    SPECS["of1h"].pop(_k, None)
+OF1H_LOOSE = {"vol_h1_min": (10000, 2000, 100000, 1000), "tx_h1_min": (100, 30, 1000, 10),
+              "chg_h1_min": (-5, -30, 50, 5), "buy_ratio_min": (0.52, 0.45, 0.75, 0.01),
+              "mc_min": (30000, 10000, 300000, 5000), "liq_min": (10000, 5000, 100000, 2500),
+              "reentry_m": (10, 5, 60, 5)}
+SPECS["of1h"].update(OF1H_LOOSE)
+OF1H_MAX_LOSSES = 2       # the 1h bot re-buys a coin after reentry_m minutes, but not after 2 losing trades on it
+# 📊 Orderflow arena ("ofa", app/labarena.OfArena): 20 PAPER bots, each with different coin filters spread over these
+# ranges (any coin age), all buying only on a fresh BUY NOW (or a copy buy when copy_buy is on) and selling on SELL NOW
+# (of_exit), SL, TP or max hold. Not a champion/challenger trader (not in ORDER).
+SPECS["ofa"] = {
+    "age_min_m": (1, 0, 60, 15), "age_max_m": (1440, 360, 2880, 90),
+    "mc_min": (8000, 3000, 30000, 5000), "mc_max": (1000000, 300000, 5000000, 50000),
+    "liq_min": (6000, 2000, 15000, 2000), "vol_m5_min": (1000, 0, 3000, 500), "min_tx_m5": (10, 0, 30, 5),
+    "buy_ratio_min": (0.55, 0.45, 0.62, 0.02), "chg_m5_min": (0, -10, 4, 2),
+    "of_max_age_s": (60, 20, 300, 20), "of_exit": (1, 0, 1, 1), "copy_buy": (1, 0, 1, 1), "copy_max_age_s": (180, 60, 600, 60),
+    "tp_pct": (30, 10, 80, 5), "sl_pct": (15, 6, 30, 2), "max_hold_m": (30, 5, 240, 5),
+}
+OF_COPY_KEYS = {"of1m": OF_B11_FLOW + OF_B11_SIZE, "of15m": OF_B11_FLOW, "of1h": ("tp_pct", "sl_pct")}
+OF_SEED_TAG = "SEEDED from Bot #11"
+OF1H_LOOSE_TAG = "1h band: filters on the last hour"
+# coin age band (minutes, max None = no limit) and footprint timeframe of each Orderflow trader; the bands match
+# orderflow.TF_AGE_RULES, so the call lablive attaches to a coin is always on its band's timeframe.
+OF_BANDS = {"of1m": (1, 30, "1"), "of15m": (30, 360, "15"), "of1h": (360, None, "60")}
 LABELS = {
     "quality": "Quality", "momentum": "Alert momentum", "scalper": "Scalper",
     "copy": "Copy Trade", "heaters": "Heaters", "early": "Early",
+    "of1m": "Bot #11 + Orderflow 1m (< 30 min)", "of15m": "Bot #11 + Orderflow 15m (30 min - 6 h)",
+    "of1h": "Bot #11 + Orderflow 1h (older than 6 h)",
 }
-ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early")
+ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h")
+OF_FRESH_EXIT_S = 60      # a SELL NOW call older than this is not acted on
 
 
 def default_params(trader: str) -> dict:
@@ -98,7 +159,7 @@ def _clip(trader, k, v, p=None):
 def _valid(trader, p) -> bool:
     if "mc_min" in p and p["mc_min"] >= p["mc_max"]:
         return False
-    if "age_min_m" in p and p["age_min_m"] >= p["age_max_m"]:
+    if "age_min_m" in p and "age_max_m" in p and p["age_min_m"] >= p["age_max_m"]:
         return False
     if trader == "quality" and p["tp1_pct"] >= p["tp2_pct"]:
         return False
@@ -356,11 +417,15 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         "age_s": (now - created / 1000.0) if created else None, "vol_m5": _f(tok.get("vol_m5")),
         "buys_m5": b, "sells_m5": s, "tx_m5": tx or _f(tok.get("tx_m5")),
         "buy_ratio": (b / tx) if tx and b is not None else None, "chg_m5": _f(tok.get("chg_m5")),
+        "vol_h1": _f(tok.get("vol_h1")), "tx_h1": _f(tok.get("tx_h1")), "chg_h1": _f(tok.get("chg_h1")),
         "heat": _f(heat.get("score")) if isinstance(heat, dict) else None,
         "alert_kinds": kinds, "alert_ages": alert_ages, "alert_age_s": a_age, "alert_mult": a_mult, "rug": rug, "dropped": dropped,
         "tags": tags or [], "suspect": bool(tok.get("suspect")),
         "smart_buys": norm_buys, "smart_sells": norm_sells,
         "copy_wallets": copy_wallets, "copy_n": copy_n, "copy_age_s": copy_age_s,
+        # 📊 the desk's live BUY NOW / SELL NOW / WAIT call on this coin's footprint (lablive fills it for a few coins)
+        "of": tok.get("of_now"), "of_why": tok.get("of_why"),
+        "of_age_s": (max(0.0, now - float(tok["of_ts"])) if tok.get("of_ts") else None),
     }
     if not quote_plausible(out):          # suspect or price/market-cap unit mismatch: not usable by the lab
         return None
@@ -368,6 +433,96 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
 
 
 # ---------------------------------------------------------------- entry filters
+def of_prefilter(p: dict, c: dict, trader: str = "of1m") -> tuple[bool, str]:
+    """📊 Orderflow coin filters checked BEFORE asking for a footprint (cheap, no network): age band, size, then Bot #11's
+    scalper rules. Only coins that pass get a footprint, so the BUY NOW call is the last gate."""
+    if c.get("rug") or c.get("dropped"):
+        return False, "rug/dropped"
+    lo, hi, _ = OF_BANDS[trader]
+    age_m = c["age_s"] / 60 if c.get("age_s") is not None else None
+    if age_m is None or age_m < lo or (hi is not None and age_m >= hi):
+        return False, "age"
+    if not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
+        return False, "mc"
+    if c.get("liq") is None or c["liq"] < p["liq_min"]:
+        return False, "liq"
+    if trader == "of1h":          # older coins: the last hour, not the last 5 minutes
+        if c.get("vol_h1") is None or c.get("tx_h1") is None:
+            return False, "no 1h data"
+        if c["vol_h1"] < p["vol_h1_min"] or c["tx_h1"] < p["tx_h1_min"]:
+            return False, "1h traction"
+        if c.get("chg_h1") is not None and c["chg_h1"] < p["chg_h1_min"]:
+            return False, "1h falling"
+    elif (c.get("vol_m5") or 0) < p["vol_m5_min"] or (c.get("tx_m5") or 0) < p["min_tx_m5"]:
+        return False, "traction"
+    br = c.get("buy_ratio")       # Bot #11's scalper rules (keys missing in an older param set: no check)
+    if p.get("buy_ratio_min") is not None and (br is None or br < p["buy_ratio_min"]):
+        return False, "buy ratio"
+    if p.get("chg_m5_min") is not None and (c.get("chg_m5") is None or c["chg_m5"] < p["chg_m5_min"]):
+        return False, "no momentum"
+    r60 = c.get("ret60")
+    if trader != "of1h" and r60 is not None and r60 < 0:     # a 1-minute dip is noise on 1h bars
+        return False, "turning down"
+    return True, ""
+
+
+def ofa_prefilter(p: dict, c: dict) -> tuple[bool, str]:
+    """📊 Orderflow arena bot's coin filters, checked BEFORE asking for a footprint (cheap, no network). Params are
+    clamped into SPECS["ofa"]'s (loosened) bounds, so seats saved with stricter filters still trade."""
+    p = {k: (min(max(v, SPECS["ofa"][k][1]), SPECS["ofa"][k][2]) if k in SPECS["ofa"] and isinstance(v, (int, float)) else v)
+         for k, v in p.items()}
+    if c.get("rug") or c.get("dropped"):
+        return False, "rug/dropped"
+    if c.get("dev_pct") is not None and c["dev_pct"] > 15:
+        return False, "dev"
+    age_m = c["age_s"] / 60 if c.get("age_s") is not None else None
+    if age_m is None or not (p["age_min_m"] <= age_m < p["age_max_m"]):
+        return False, "age"
+    if not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
+        return False, "mc"
+    if c.get("liq") is None or c["liq"] < p["liq_min"]:
+        return False, "liq"
+    if (c.get("vol_m5") or 0) < p["vol_m5_min"] or (c.get("tx_m5") or 0) < p["min_tx_m5"]:
+        return False, "traction"
+    br = c.get("buy_ratio")
+    if br is None or br < p["buy_ratio_min"]:
+        return False, "buy ratio"
+    if c.get("chg_m5") is not None and c["chg_m5"] < p["chg_m5_min"]:
+        return False, "falling"
+    return True, ""
+
+
+def copy_wallets(c: dict, max_age_s: float) -> int:
+    """How many different smart wallets bought this coin within max_age_s (the Copy Trade signal)."""
+    buys = c.get("smart_buys") or []
+    if buys:
+        return len({x.get("wallet") or x.get("label") for x in buys
+                    if x.get("age_s") is not None and x["age_s"] <= max_age_s and (x.get("wallet") or x.get("label"))})
+    age_s = c.get("copy_age_s")
+    return int(c.get("copy_n") or 0) if age_s is not None and age_s <= max_age_s else 0
+
+
+FLOW_BR_MIN = 0.58   # 🌊 flow trigger: buyers must be at least this share of 5m txns
+
+
+def of_trigger(p: dict, c: dict) -> str | None:
+    """📊 Orderflow bots' buy trigger (after Bot #11's rules): 'buynow' = a fresh BUY NOW call, 'copy' = 👛 a smart wallet
+    (copy trade) bought within copy_max_age_s and copy_buy is on; None = no trigger."""
+    if c.get("of") == "buy" and c.get("of_age_s") is not None and c["of_age_s"] <= p["of_max_age_s"]:
+        return "buynow"
+    if p.get("copy_buy", 0) and copy_wallets(c, p.get("copy_max_age_s", 180)) >= 1:
+        return "copy"
+    # 🌊 live flow: no fresh call / copy buy, but buyers clearly lead right now and price isn't falling -> buy anyway,
+    # so the Orderflow bots keep trading between BUY NOW calls (flow_buy 0 turns it off)
+    if p.get("flow_buy", 1):
+        br, chg = c.get("buy_ratio"), c.get("chg_m5")
+        if chg is None:
+            chg = c.get("chg_h1")
+        if br is not None and br >= FLOW_BR_MIN and (chg or 0) >= 0:
+            return "flow"
+    return None
+
+
 def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
     """(ok, reason-if-not). Unknown holders/top10 pass (desk only enriches a few coins) and is flagged in trade meta."""
     if c["rug"] or c["dropped"]:
@@ -432,16 +587,7 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
             return False, "turning down"
         return True, ""
     if trader == "copy":
-        buys = c.get("smart_buys") or []
-        if buys:
-            fresh = {x.get("wallet") or x.get("label") for x in buys
-                     if x.get("age_s") is not None and x["age_s"] <= p["copy_max_age_s"] and (x.get("wallet") or x.get("label"))}
-            n_w = len(fresh)
-        else:
-            n_w = int(c.get("copy_n") or 0)
-            age_s = c.get("copy_age_s")
-            if age_s is None or age_s > p["copy_max_age_s"]:
-                n_w = 0
+        n_w = copy_wallets(c, p["copy_max_age_s"])
         if n_w < p["copy_min_wallets"]:
             return False, "no fresh copy buy"
         if not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
@@ -472,6 +618,22 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
         if (rise if rise is not None else (c["chg_m5"] or 0)) < p["rise_min_pct"]:
             return False, "not rising"
         return True, ""
+    if trader == "ofa":
+        ok, why = ofa_prefilter(p, c)
+        if not ok:
+            return False, why
+        if of_trigger(p, c):
+            return True, ""
+        return False, "stale BUY NOW" if c.get("of") == "buy" else "no BUY NOW"
+    if trader in OF_BANDS:
+        ok, why = of_prefilter(p, c, trader)
+        if not ok:
+            return False, why
+        if of_trigger(p, c):
+            return True, ""
+        if c.get("of") == "buy":
+            return False, "stale BUY NOW"
+        return False, "no BUY NOW / copy buy" if p.get("copy_buy", 0) else "no BUY NOW"
     if trader == "early":
         if "early" not in c["alert_kinds"]:
             return False, "no early alert"
@@ -494,7 +656,7 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
 
 
 def entry_score(trader: str, c: dict) -> float:
-    if trader == "scalper":
+    if trader in ("scalper", "ofa") or trader in OF_BANDS:      # 📊 Orderflow picks like the scalper: strongest 5m move first
         return c["chg_m5"] or 0
     if trader == "copy":
         return (c.get("copy_n") or 0) * 100000.0 - (c.get("copy_age_s") or 0.0)
@@ -549,6 +711,9 @@ def rug_guard(p: dict, pos: dict, c: dict, now: float) -> str | None:
     return None
 
 
+FRESH_BAN_N = int(os.environ.get("LAB_FRESH_BAN_N", "5"))   # this many brand-new wallets in the top 10 = banned
+
+
 class RugBook:
     """Coins that rugged (a rug-guard exit or a loss of RUG_LOSS_PCT or worse) are banned for every bot for 24 h, and
     the last events are kept for the Lab's Rug guard card. Many bots hit the same coin at once, so same-coin events are grouped."""
@@ -558,10 +723,91 @@ class RugBook:
         self.events: deque = deque(maxlen=40)
         self.guard_exits = 0
         self.rug_losses = 0
+        self.dev_bans = 0
+        self.fresh_bans = 0
+        self.creator_of = None          # mint -> dev wallet (set by lablive); None = no dev check
+        self._dev_seen: dict[str, float] = {}   # mint -> when its dev was checked (once per coin per 10 min)
+        self._dev_ban_ts: dict[str, float] = {}  # dev bans (kept across restarts with the card)
+        self._conn = None
+
+    # --- the card's counters, recent rows and dev bans live in the lab DB so a restart keeps them
+    def attach_db(self, conn) -> None:
+        import json
+        self._conn = conn
+        try:
+            conn.execute("CREATE TABLE IF NOT EXISTS rug_book (k TEXT PRIMARY KEY, v TEXT)")
+            conn.commit()
+            row = conn.execute("SELECT v FROM rug_book WHERE k='state'").fetchone()
+        except Exception:  # noqa: BLE001
+            return
+        if not row:
+            return
+        try:
+            st = json.loads(row[0])
+        except ValueError:
+            return
+        self.guard_exits = max(self.guard_exits, int(st.get("guard_exits") or 0))
+        self.rug_losses = max(self.rug_losses, int(st.get("rug_losses") or 0))
+        self.dev_bans = max(self.dev_bans, int(st.get("dev_bans") or 0))
+        self.fresh_bans = max(self.fresh_bans, int(st.get("fresh_bans") or 0))
+        for m, ts in (st.get("dev_ban_ts") or {}).items():
+            self._dev_ban_ts[m] = float(ts)
+            self.ban[m] = max(self.ban.get(m, 0.0), float(ts))
+            self._dev_seen[m] = float(ts)
+        have = {(e["mint"], e["ts"]) for e in self.events}
+        for e in reversed(st.get("events") or []):
+            if (e.get("mint"), e.get("ts")) not in have:
+                self.events.appendleft(e)
+
+    def _save(self, now: float) -> None:
+        if self._conn is None:
+            return
+        import json
+        self._dev_ban_ts = {m: t for m, t in self._dev_ban_ts.items() if now - t < RUG_BAN_S}
+        st = {"guard_exits": self.guard_exits, "rug_losses": self.rug_losses, "dev_bans": self.dev_bans, "fresh_bans": self.fresh_bans,
+              "dev_ban_ts": self._dev_ban_ts, "events": list(self.events)}
+        try:
+            self._conn.execute("INSERT INTO rug_book (k, v) VALUES ('state', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (json.dumps(st),))
+            self._conn.commit()
+        except Exception:  # noqa: BLE001
+            log.warning("rug book save failed")
 
     def banned(self, mint: str, now: float) -> bool:
         ts = self.ban.get(mint)
-        return ts is not None and now - ts < RUG_BAN_S
+        if ts is not None and now - ts < RUG_BAN_S:
+            return True
+        return self._dev_ban(mint, now)
+
+    def _dev_ban(self, mint: str, now: float) -> bool:
+        """Ban a coin before any bot buys it when its dev rugged before / is a serial launcher (devhistory)."""
+        if self.creator_of is None or now - self._dev_seen.get(mint, 0) < 120:
+            return False
+        self._dev_seen[mint] = now
+        if len(self._dev_seen) > 5000:
+            self._dev_seen = {m: t for m, t in self._dev_seen.items() if now - t < 120}
+        try:
+            from . import devhistory
+            info = self.creator_of(mint)
+            creator, sym = (info.get("creator"), info.get("symbol")) if isinstance(info, dict) else (info, None)
+            why = devhistory.dev_flag(creator, mint, now)
+            fresh = None
+            if not why and isinstance(info, dict) and (info.get("fresh_holders") or 0) >= FRESH_BAN_N:
+                fresh = info["fresh_holders"]
+                why = f"{fresh} of the top {info.get('fresh_checked') or 10} holders are brand-new wallets"
+        except Exception:  # noqa: BLE001
+            return False
+        if not why:
+            return False
+        self.ban[mint] = now
+        self._dev_ban_ts[mint] = now
+        if fresh is not None:
+            self.fresh_bans += 1
+        else:
+            self.dev_bans += 1
+        self.events.appendleft({"ts": now, "mint": mint, "who": "dev check", "reason": "dev", "why": why,
+                                "symbol": sym, "pnl_pct": 0.0, "worst_pct": 0.0, "held_s": 0, "rebuy": False, "bots": 0, "trace": []})
+        self._save(now)
+        return True
 
     def load(self, rows) -> None:
         """rows: dicts with mint + exit_ts of recent trades that lost RUG_LOSS_PCT or more (restart keeps the bans)."""
@@ -584,14 +830,17 @@ class RugBook:
             if ev["mint"] == mint and now - ev["ts"] < 300:
                 ev["bots"] += 1
                 ev["worst_pct"] = min(ev["worst_pct"], round(pnl_pct, 1))
+                self._save(now)
                 return
         self.events.appendleft({"ts": now, "mint": mint, "symbol": pos.get("symbol"), "who": who, "reason": reason,
                                 "pnl_pct": round(pnl_pct, 1), "worst_pct": round(pnl_pct, 1), "held_s": int(now - pos["entry_ts"]),
                                 "rebuy": bool((pos.get("state") or {}).get("rebuy")), "bots": 1, "trace": trace})
+        self._save(now)
 
     def view(self, now: float) -> dict:
         return {"enabled": RUG_GUARD, "rules": dict(RG), "loss_pct": RUG_LOSS_PCT, "banned": sum(1 for t in self.ban.values() if now - t < RUG_BAN_S),
-                "guard_exits": self.guard_exits, "rug_losses": self.rug_losses, "events": list(self.events)[:10]}
+                "guard_exits": self.guard_exits, "rug_losses": self.rug_losses, "dev_bans": self.dev_bans,
+                "fresh_bans": self.fresh_bans, "events": list(self.events)[:10]}
 
 
 def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) -> list[tuple[float, str]]:
@@ -643,6 +892,15 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
                 if ts is not None and ts > pos["entry_ts"]:
                     if not copied or s.get("wallet") in copied or s.get("label") in copied:
                         return [(1.0, "copy-sell")]
+        if held_m >= p["max_hold_m"]:
+            return [(1.0, "time")]
+    elif trader in OF_BANDS or trader == "ofa":
+        if gain <= -p["sl_pct"]:
+            return [(1.0, "sl")]
+        if gain >= p["tp_pct"]:
+            return [(1.0, "tp")]
+        if p.get("of_exit", 1) and c.get("of") == "sell" and c.get("of_age_s") is not None and c["of_age_s"] <= OF_FRESH_EXIT_S:
+            return [(1.0, "of-sell")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
     elif trader in ("scalper", "heaters", "early"):
@@ -735,8 +993,13 @@ class Variant:
         self.entries = bool(row["entries"])
         self.marker = row["marker"] or 0
         self.created_ts = row["created_ts"]
+        try:                                   # 🏁🛡 the Quality variant seeded from arena bot #11 + rug checks
+            self.seeded = '"seed"' in (row["changes"] or "")
+        except (KeyError, IndexError):
+            self.seeded = False
         self.positions: dict[str, dict] = {}   # mint -> pos
         self.losers: set[str] = set()
+        self.loss_n: dict[str, int] = {}       # losing trades per coin (the 1h Orderflow bot may re-buy)
         self.last_exit: dict[str, float] = {}
         self.n_closed = 0
 
@@ -753,6 +1016,8 @@ class Engine:
         self.v: dict[int, Variant] = {}
         self.sanitized = sanitize_lab(store)
         self.rugs = RugBook()
+        self.events: list[dict] = []    # 📊 Orderflow champions' buys / sells, for the Agent's "Copy buys" (mirror_lab)
+        self.event_seq = 0
         self.rugs.load(store.q("SELECT mint, exit_ts FROM trades WHERE pnl_pct <= ? AND exit_ts > ?", RUG_LOSS_PCT, time.time() - RUG_BAN_S))
         self._load()
 
@@ -774,6 +1039,7 @@ class Engine:
                 v.last_exit[r["mint"]] = r["exit_ts"]
                 if r["pnl"] < 0:
                     v.losers.add(r["mint"])
+                    v.loss_n[r["mint"]] = v.loss_n.get(r["mint"], 0) + 1
         if self.seed_arena:
             self._seed_arena_challenger()
 
@@ -792,8 +1058,77 @@ class Engine:
         now = time.time()
         v = self._new_variant("quality", p, "challenger", self.champion("quality").pid,
                               {"seed": ["-", "arena bot #11 + rug checks"]}, now)
+        v.seeded = True
         self.store.event(now, "quality", v.pid, f"CHALLENGER #{v.pid}: arena top-1 bot #11 entries + rug checks (holders>=50, top10<=35%)")
         self.log(f"[quality] seeded challenger #{v.pid}: arena bot #11 + rug checks")
+
+    def _copy_event(self, v: Variant, kind: str, mint: str, symbol: str, now: float, reason=None, role=None):
+        """Champion trades of every Lab trader (and every trade of the 🏁🛡 Arena #1 + rug variant, as "arenarug"),
+        kept in memory (last 400) for the Agent's Copy buys."""
+        role = role or v.role
+        if v.trader == "quality" and getattr(v, "seeded", False) and role in ("champion", "challenger"):
+            trader = "arenarug"
+        elif v.trader in ORDER and role == "champion":
+            trader = v.trader
+        else:
+            return
+        self.event_seq += 1
+        self.events.append({"seq": self.event_seq, "kind": kind, "trader": trader, "mint": mint, "symbol": symbol,
+                            "ts": now, "reason": reason})
+        del self.events[:-400]
+
+    def events_since(self, seq: int) -> list[dict]:
+        return [e for e in list(self.events) if e["seq"] > seq]
+
+    def _set_params(self, v: Variant, params: dict):
+        v.params = dict(params)
+        self.store.x("UPDATE param_sets SET params=? WHERE pid=?", pkey(params), v.pid)
+
+    def seed_of_from_bot11(self, bot: dict | None, bot_id=None, now: float | None = None) -> list[str]:
+        """Once per database and band: switch the 📊 Orderflow traders to arena Bot #11's scalper rules + BUY NOW. The
+        champion gets Bot #11's flow / exit settings (the 1m band also its MC, liquidity and hold time); a challenger gets
+        a small mutation of that so the tuner keeps comparing. Open positions are left alone. Without Bot #11 the scalper
+        defaults are used. Every active Orderflow param set is also topped up with any missing key (older databases).
+        Returns the traders seeded this call."""
+        now = now or time.time()
+        seeded = []
+        for t in OF_BANDS:
+            vs = [v for v in self.variants(t) if v.role in ("champion", "challenger", "retiring")]
+            if t == "of1h" and not self.store.q("SELECT 1 FROM events WHERE trader=? AND msg LIKE ? LIMIT 1", t, OF1H_LOOSE_TAG + "%"):
+                d = default_params(t)
+                for v in vs:      # once: the 1h band drops Bot #11's new-coin 5m filters for its own looser ones
+                    p = {k: v.params.get(k, d[k]) for k in SPECS[t]}
+                    p.update({k: d[k] for k in OF1H_LOOSE})
+                    if not _valid(t, p):
+                        p.update(mc_min=d["mc_min"], mc_max=d["mc_max"])
+                    self._set_params(v, p if v.role == "champion" else mutate(t, p, self.rng, {pkey(p)})[0])
+                self.store.event(now, t, vs[0].pid if vs else None,
+                                 f"{OF1H_LOOSE_TAG}: 1h volume >= {d['vol_h1_min']}, 1h trades >= {d['tx_h1_min']}, 1h move >= "
+                                 f"{d['chg_h1_min']}%, buy share >= {d['buy_ratio_min']}, MC >= {d['mc_min']}, liq >= {d['liq_min']}, "
+                                 f"re-buy after {d['reentry_m']} min")
+                self.log("[of1h] filters on the last hour, can re-buy")
+            if self.store.q("SELECT 1 FROM events WHERE trader=? AND msg LIKE ? LIMIT 1", t, OF_SEED_TAG + "%"):
+                for v in vs:
+                    if any(k not in v.params for k in SPECS[t]):
+                        self._set_params(v, {**default_params(t), **v.params})
+                continue
+            p = default_params(t)
+            src = bot or {}
+            for k in OF_COPY_KEYS[t]:
+                if src.get(k) is not None:
+                    p[k] = _clip(t, k, float(src[k]))
+            if not _valid(t, p):
+                p.update({k: default_params(t)[k] for k in ("mc_min", "mc_max")})
+            for v in vs:
+                if v.role == "champion":
+                    self._set_params(v, p)
+                else:
+                    self._set_params(v, mutate(t, p, self.rng, {pkey(p)})[0])
+            who = f"Bot #11 (id {bot_id})" if bot else "scalper defaults (Bot #11 not found)"
+            self.store.event(now, t, vs[0].pid if vs else None, f"{OF_SEED_TAG}: {who} rules + BUY NOW")
+            self.log(f"[{t}] switched to Bot #11 rules + BUY NOW")
+            seeded.append(t)
+        return seeded
 
     def _new_variant(self, trader, params, role, parent, changes, now, marker=0):
         pid = self.store.x("INSERT INTO param_sets(trader,params,role,parent_pid,created_ts,status,changes,balance,entries,marker)"
@@ -906,11 +1241,13 @@ class Engine:
                      now - pos["entry_ts"], reason, json.dumps(pos["state"].get("meta", {})))
         self.store.x("DELETE FROM positions WHERE id=?", pos["id"])
         self.rugs.close(pos, reason, pnl / pos["cost"] * 100, now, f"{v.trader} #{v.pid}")
+        self._copy_event(v, "sell", pos["mint"], pos["symbol"], now, reason, pos.get("role"))
         v.positions.pop(pos["mint"], None)
         v.n_closed += 1
         v.last_exit[pos["mint"]] = now
         if pnl < 0:
             v.losers.add(pos["mint"])
+            v.loss_n[pos["mint"]] = v.loss_n.get(pos["mint"], 0) + 1
         self.store.event(now, v.trader, v.pid, f"CLOSE {pos['symbol']} {reason} pnl {pnl:+.4f} SOL ({pnl / pos['cost'] * 100:+.1f}%)")
         self.log(f"[{v.trader}#{v.pid}] CLOSE {pos['symbol']} {reason} {pnl:+.4f} SOL")
 
@@ -919,7 +1256,12 @@ class Engine:
             return
         ok = []
         for m, c in cands.items():
-            if m in v.positions or m in v.losers or now - v.last_exit.get(m, 0) < REENTRY_COOLDOWN_S or self.rugs.banned(m, now):
+            if m in v.positions or self.rugs.banned(m, now):
+                continue
+            if v.trader == "of1h":      # trades the same coin again: own cooldown, stops after OF1H_MAX_LOSSES losses on it
+                if v.loss_n.get(m, 0) >= OF1H_MAX_LOSSES or now - v.last_exit.get(m, 0) < v.params.get("reentry_m", 10) * 60:
+                    continue
+            elif m in v.losers or now - v.last_exit.get(m, 0) < REENTRY_COOLDOWN_S:
                 continue
             if not quote_plausible(c):
                 continue
@@ -942,6 +1284,8 @@ class Engine:
                 "known_holders": c["holders"] is not None, "buy_ratio": c["buy_ratio"] and round(c["buy_ratio"], 3),
                 "vol_m5": c["vol_m5"], "chg_m5": c["chg_m5"], "alerts": c["alert_kinds"],
                 "age_m": c["age_s"] and round(c["age_s"] / 60, 1), "tags": c["tags"]}
+        if v.trader in OF_BANDS:
+            meta["trigger"] = of_trigger(v.params, c)
         st = {"peak": mark, "meta": meta, "tokens0": tokens, "role": v.role, "rg": rg_seed(c, now)}
         if v.trader == "copy":
             buys = c.get("smart_buys") or []
@@ -965,6 +1309,7 @@ class Engine:
                                  tokens, SIZE_SOL, 0.0, json.dumps(pos["state"]), now, mark, c["mc"])
         v.positions[c["mint"]] = pos
         self._set(v, balance=v.balance - SIZE_SOL)
+        self._copy_event(v, "buy", c["mint"], c["symbol"], now, meta.get("trigger"))
         self.store.event(now, v.trader, v.pid, f"OPEN {c['symbol']} mc ${c['mc']:,.0f}")
         self.log(f"[{v.trader}#{v.pid}] OPEN {c['symbol']} mc ${c['mc']:,.0f}")
 
@@ -1105,6 +1450,8 @@ STRICT_DIR = {
                 "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
     "early": {"alert_max_age_s": -1, "vol_m5_min": 1, "buys_m5_min": 1, "buy_ratio_min": 1, "rise_min_pct": 1,
               "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
+    **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1,
+           "vol_h1_min": 1, "tx_h1_min": 1, "chg_h1_min": 1, "reentry_m": 1, "copy_buy": 0, "copy_max_age_s": -1, "of_max_age_s": -1, "of_exit": 0, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0} for t in ("of1m", "of15m", "of1h")},
 }
 
 

@@ -11,6 +11,8 @@ import logging
 import os
 import time
 
+from . import walletage
+
 log = logging.getLogger("coin")
 
 HOLDERS_TTL = 60          # holders/metrics cache (s)
@@ -26,7 +28,8 @@ RUGCHECK_FULL = "https://api.rugcheck.xyz/v1/tokens/{mint}/report"
 TAPE_MAX_S = 6 * 3600     # orderflow tape: keep 6h of swaps per mint
 TAPE_MAX = 3000
 TAPE_MINTS = 40
-TF = {"1": ("minute", 1), "5": ("minute", 5), "15": ("minute", 15), "60": ("hour", 1)}
+TF = {"1": ("minute", 1), "5": ("minute", 5), "15": ("minute", 15), "60": ("hour", 1), "240": ("hour", 4), "1440": ("day", 1)}
+SNIPER_WINDOW_S = 30      # a holder that bought within this many seconds of launch is tagged Sniper
 
 
 def _f(v):
@@ -70,7 +73,25 @@ def buy_pressure(trades: list[dict], now: float, window_s: float = 300) -> dict 
             "n": len(rs), "window_s": window_s}
 
 
-def holder_tags(h: dict, smart: set, creator: str | None, fresh: set) -> list[str]:
+def early_buyers(trades: list[dict], created_s: float | None, window_s: float = SNIPER_WINDOW_S) -> set:
+    """Wallets that bought within window_s of launch (needs trades that reach back to launch; else empty)."""
+    if not created_s:
+        return set()
+    return {t["wallet"] for t in trades or []
+            if t.get("side") == "buy" and t.get("wallet") and created_s <= float(t.get("ts") or 0) <= created_s + window_s}
+
+
+def safety(report: dict | None, tok: dict) -> dict:
+    """LP locked/burned % (best market) and mint / freeze authority. None = unknown."""
+    if report:
+        locks = [_f(((m or {}).get("lp") or {}).get("lpLockedPct")) for m in report.get("markets") or []]
+        locks = [x for x in locks if x is not None]
+        return {"lp_locked_pct": round(max(locks), 1) if locks else None,
+                "mint_auth": bool(report.get("mintAuthority")), "freeze_auth": bool(report.get("freezeAuthority"))}
+    return {"lp_locked_pct": _f(tok.get("lp_locked_pct")), "mint_auth": tok.get("mint_auth"), "freeze_auth": tok.get("freeze_auth")}
+
+
+def holder_tags(h: dict, smart: set, creator: str | None, fresh: set, snipers: set = frozenset(), top: set = frozenset()) -> list[str]:
     tags = []
     o = h.get("owner") or h.get("address")
     if h.get("pool"):
@@ -83,6 +104,10 @@ def holder_tags(h: dict, smart: set, creator: str | None, fresh: set) -> list[st
         tags.append("New")
     if o in smart or h.get("address") in smart:
         tags.append("Smart")
+    if o in snipers:
+        tags.append("Sniper")
+    if o in top:
+        tags.append("Top")
     return tags
 
 
@@ -194,6 +219,7 @@ def apply_live(candles: list, mc: float, now: float, step: int) -> list:
 class CoinData:
     def __init__(self, feed, smart=None, store=None):
         self.feed, self.smart, self.store = feed, smart, store
+        self.leaders = None   # set in main.py; gives holders a "Top" tag
         self._c: dict = {}
         self._supply_cache: dict = {}
         from .feeds import RateLimiter, GT
@@ -289,16 +315,9 @@ class CoinData:
 
     # -- Helius: wallet age (cached per wallet, budgeted per refresh)
     async def check_fresh(self, owners: list[str]) -> set:
-        h = self.feed.helius
-        now = time.time()
-        todo = [o for o in owners if o and not (self._fresh.get(o) and now - self._fresh[o][0] < FRESH_TTL)]
-        if h.enabled:
-            for o in todo[:FRESH_BATCH]:
-                res = await h._rpc("getSignaturesForAddress", [o, {"limit": FRESH_TX}])
-                if res is None:
-                    break
-                self._fresh[o] = (now, len(res) < FRESH_TX)
-        return {o for o in owners if o in self._fresh and self._fresh[o][1]}
+        """Brand-new wallets among these owners (walletage: one cached Helius call per wallet, FRESH_BATCH per refresh)."""
+        await walletage.look(owners, self.feed.helius, FRESH_BATCH)
+        return {o for o in owners if (walletage.info(o) or {}).get("fresh")}
 
     async def helius_holders(self, mint: str) -> list[dict]:
         """Fallback when RugCheck has no report: largest token accounts + their owners."""
@@ -363,22 +382,41 @@ class CoinData:
                 smart = {w["address"] for w in self.smart.wallets()}
             except Exception:  # noqa: BLE001
                 pass
+        snipers, top = await self._sniper_top(mint, tok, [h.get("owner") for h in raw if h.get("owner")])
         for h in raw:
-            h["tags"] = holder_tags(h, smart, creator, fresh)
+            h["tags"] = holder_tags(h, smart, creator, fresh, snipers, top)
         raw.sort(key=lambda h: -(h.get("pct") or 0))
         real = [h for h in raw if not h["pool"]]
         out = {
             "mint": mint, "source": "rugcheck" if rep else ("helius" if raw else None),
-            "rug": rug_status(rep, tok), "top": top_n_pct(raw), "stack": stack_bar(raw),
+            "rug": rug_status(rep, tok), "safety": safety(rep, tok), "top": top_n_pct(raw), "stack": stack_bar(raw),
             "supply_held": supply_held(raw, creator_pct, tok, checked), "clusters": cluster_view(raw),
             "holders": [{"w": short(h.get("owner") or h.get("address")), "owner": h.get("owner") or h.get("address"),
-                         "pct": round(h.get("pct") or 0, 2), "tags": h["tags"]} for h in real[:MAX_HOLDERS]],
+                         "pct": round(h.get("pct") or 0, 2), "tags": h["tags"],
+                         "age": walletage.age_label(walletage.info(h.get("owner")))} for h in real[:MAX_HOLDERS]],
             "holder_count": (rep or {}).get("totalHolders") or tok.get("holders"),
             "liq_usd": _f(tok.get("liq_usd")) or _f((rep or {}).get("totalMarketLiquidity")),
             "fees_sol": None, "track_record": None, "fresh_checked": checked,
             "alert": self.alert(mint), "ts": int(time.time()),
         }
         return self._put(("ov", mint), out)
+
+    async def _sniper_top(self, mint: str, tok: dict, owners: list[str]) -> tuple[set, set]:
+        """Holders that bought in the first seconds (from stored tape + recent pool trades) and 7D top-10 traders."""
+        snipers, top = set(), set()
+        try:
+            created = _f(tok.get("created_ms"))
+            rows = list(self.tape(mint)) + list((await self.trades(mint)).get("trades") or [])
+            snipers = early_buyers(rows, created / 1000 if created else None)
+        except Exception as e:  # noqa: BLE001
+            log.warning("sniper tags %s: %s", mint, e)
+        lead = getattr(self, "leaders", None)
+        if lead is not None:
+            try:
+                top = {o for o in owners if lead.is_top(o)}
+            except Exception as e:  # noqa: BLE001
+                log.warning("top tags %s: %s", mint, e)
+        return snipers, top
 
     # -- chart
     async def candles(self, mint: str, tf: str = "15") -> dict:
@@ -454,7 +492,7 @@ class CoinData:
             if t.get("side") not in ("buy", "sell") or not t.get("ts"):
                 continue
             k = (t.get("tx"), round(float(t["ts"]), 3), t["side"], t.get("usd"))
-            tape[k] = {"ts": t["ts"], "side": t["side"], "usd": t.get("usd"), "mc": t.get("mc"), "tx": t.get("tx")}
+            tape[k] = {"ts": t["ts"], "side": t["side"], "usd": t.get("usd"), "mc": t.get("mc"), "tx": t.get("tx"), "wallet": t.get("wallet")}
         keep = sorted((v for v in tape.values() if now - v["ts"] <= TAPE_MAX_S), key=lambda v: v["ts"])[-TAPE_MAX:]
         self._tape[mint] = {(v.get("tx"), round(float(v["ts"]), 3), v["side"], v.get("usd")): v for v in keep}
         while len(self._tape) > TAPE_MINTS:
@@ -464,11 +502,19 @@ class CoinData:
     def tape(self, mint: str) -> list[dict]:
         return sorted((self._tape.get(mint) or {}).values(), key=lambda v: v["ts"])
 
+    def live(self, mint: str, since: float = 0) -> dict:
+        """Swaps on the tape newer than `since` (live PumpPortal + GT seen so far), newest first. No network call,
+        so the coin page can poll this every 2s while the GT snapshot (trades()) stays on its slower cadence."""
+        now = time.time()
+        rows = [v for v in self.tape(mint) if v["ts"] > since][-40:]
+        return {"trades": [{**v, "w": short(v.get("wallet")), "age": max(0, int(now - v["ts"]))} for v in reversed(rows)],
+                "ts": now}
+
     async def orderflow(self, mint: str, tf: str = "1", bars: int = 30) -> dict:
         """Footprint bars, volume profile, large trades and imbalance zones built only from real swaps on the tape.
         Bars with candles but no swaps on the tape come back with no_ticks=True (shown as such, never filled in)."""
         from . import orderflow as of
-        tf = tf if tf in ("1", "5", "15") else "1"
+        tf = tf if tf in ("1", "5", "15", "60") else "1"
         step = int(tf) * 60
         bars = max(4, min(of.MAX_BARS, int(bars or 30)))
         await self.trades(mint)
@@ -504,7 +550,7 @@ class CoinData:
         swap's MC. Uses fresh live swaps already on the tape (e.g. PumpPortal) before calling GeckoTerminal. None when
         the tape is empty."""
         from . import orderflow as of
-        step = int(tf if tf in ("1", "5", "15") else "1") * 60
+        step = int(tf if tf in ("1", "5", "15", "60") else "1") * 60
         now = time.time()
         start = (int(now) // step - max(1, int(bars)) - 1) * step
         tape = self.tape(mint)

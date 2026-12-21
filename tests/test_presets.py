@@ -28,7 +28,7 @@ def test_presets_and_filter():
         assert migrated["ai_gate"] is False
 
     cfg = default_cfg("aggressive")
-    tok = {"mc_usd": 10000, "liq_usd": 8000, "holders": 60, "top10": 20, "dev_pct": 2, "twitter": "x",
+    tok = {"mc_usd": 10000, "liq_usd": 12000, "holders": 60, "top10": 20, "dev_pct": 2, "twitter": "x",
            "vol_m5": 2000, "buys_m5": 80, "sells_m5": 20, "chg_m5": 12,
            "created_ms": time.time() * 1000 - 120000}
     ev = evaluate(tok, cfg)

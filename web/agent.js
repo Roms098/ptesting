@@ -1,9 +1,10 @@
 /* DualDesk Paper — Agent tab (server-side PAPER auto-trader UI). No wallets, no real trades. */
 (function () {
   "use strict";
+  var lastHtml = "";   // last Agent tab HTML written (skip identical redraws)
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
   var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)", arena1: "🏁 Arena #1 (lab)", arena1rug: "🏁🛡 Arena #1 + rug", orderflow: "📊 Orderflow", copy: "🪞 Copy Trade" };
-  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
+  var SRC_NAMES = { scan: "🔎 Scanned", "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
   var SCAN_SRC = ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "liquidity", "social", "early"];   // chips (alert:* rows are not scan sources)
   var ALERT_SRC = { early: "💎 Early", heaters: "🔥 Heaters", smart: "🧠 Smart" };
   // Grok mark: a ring broken by the signature diagonal slash (inline, currentColor, like the chat persona icons)
@@ -30,11 +31,19 @@
     if (!root) return;
     loadGrok();
     return api("/api/agent").then(function (d) {
+      var prev = data && data.cfg;
       data = d;
       var first = !draft;
       if (!draft) draft = JSON.parse(JSON.stringify(d.cfg));
+      else if (prev) {
+        // keep the draft in step with the server for every key you haven't edited here: settings changed elsewhere
+        // (Lab "Copy buys" off, budget, presets) must not come back when Start saves the draft
+        Object.keys(d.cfg).forEach(function (k) {
+          if (JSON.stringify(draft[k]) === JSON.stringify(prev[k])) draft[k] = JSON.parse(JSON.stringify(d.cfg[k]));
+        });
+      }
       if (force || first || (tab !== "strategy" && tab !== "traders")) render();
-    }).catch(function (e) { root.innerHTML = '<div class="ag-empty">' + esc(e.message || "Could not load agent") + "</div>"; });
+    }).catch(function (e) { lastHtml = ""; root.innerHTML = '<div class="ag-empty">' + esc(e.message || "Could not load agent") + "</div>"; });
   }
 
   function loadGrok() {
@@ -45,6 +54,72 @@
       if (grokLogOpen && el) loadGrokLog();
     }).catch(function () { /* Grok Core optional: the desk works without it */ });
   }
+  // 📊 last orderflow call on a held coin, from real swaps: SELL / HOLD / NO DATA (+ the reason)
+  function ofCallHtml(c) {
+    if (!c) return "";
+    var lab = { sell: "SELL", hold: "HOLD", nodata: "NO DATA" }[c.action] || c.action;
+    return '<div class="ag-ofc ' + esc(c.action) + '">📊 <b>' + lab + "</b> " + esc(c.why || "") + "</div>";
+  }
+  function ofSwitchHtml(c) {
+    var on = !!(c.of_gate && c.of_exit);
+    return '<div class="ag-row ag-ofsw"><div class="nm"><b>📊 Orderflow</b><small>' +
+      (on ? "On: buys only when real swaps show buyers in control, sells when sellers take over" : "Off: tap to check real swaps before each buy and while holding") +
+      '</small></div><div class="rt"><button type="button" class="agb ' + (on ? "pass" : "") + '" data-agof="' + (on ? "off" : "on") + '">' + (on ? "ON" : "OFF") + "</button></div></div>";
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-agof]");
+    if (!b || !draft) return;
+    var on = b.dataset.agof === "on";
+    saveAlert({ of_gate: on, of_exit: on }).then(function () { toast(on ? "📊 Orderflow on: entries and holds follow real swaps." : "📊 Orderflow off."); });
+  });
+
+  // Report / Strategy race / Scam shield (DualDex-style cards; display only except "Use", which the user taps)
+  var raceD = null, raceAt = 0;
+  function loadRace() {
+    if (Date.now() - raceAt < 30000) return;
+    raceAt = Date.now();
+    api("/api/lab").then(function (d) { raceD = d; if (tab === "live") render(false); }).catch(function () {});
+  }
+  function reportCard() {
+    var s = data.stats || {};
+    var cell = function (k, v, c) { return '<div><span>' + k + '</span><b class="' + (c || "") + '">' + v + "</b></div>"; };
+    return '<div class="ag-card ag-rep"><h3>Report <small>paper</small></h3><div class="rep-big ' + cls(s.pnl_sol) + '">' + sol(s.pnl_sol) + " <i>SOL</i></div>" +
+      '<div class="rep-sub">realized ' + sol(s.realized_sol) + " · open " + sol(s.unrealized_sol) + "</div>" +
+      '<div class="rep-grid">' + cell("Trades", (s.closed || 0) + (s.open ? " +" + s.open : "")) + cell("Win rate", s.win_rate == null ? "—" : Math.round(s.win_rate) + "%") +
+      cell("Today", sol(s.day_pnl_sol), cls(s.day_pnl_sol)) + cell("In use", num(s.deployed_sol, 2) + "/" + num(s.budget_sol, 1)) + "</div></div>";
+  }
+  function raceCard() {
+    var tr = (raceD && raceD.traders) || [];
+    if (!tr.length) return "";
+    var rows = tr.map(function (x) { return { t: x.trader, l: x.label, s: x.stats || {} }; })
+      .sort(function (a, b) { return (b.s.pnl_sol || 0) - (a.s.pnl_sol || 0); });
+    var mx = rows.reduce(function (m, r) { return Math.max(m, Math.abs(r.s.pnl_sol || 0)); }, 0) || 1;
+    return '<div class="ag-card ag-race"><h3>Strategy race <small>Lab bots · same market · paper</small></h3>' + rows.map(function (r, i) {
+      var p = r.s.pnl_sol || 0;
+      return '<div class="race-row"><span class="race-n">' + (i ? i + 1 : "♛") + '</span><div class="race-nm"><b>' + esc(r.l) + "</b><small>" +
+        (r.s.trades || 0) + " trades · " + (r.s.win_rate == null ? "—" : Math.round(r.s.win_rate) + "% wins") + '</small><i class="race-bar ' + (p >= 0 ? "up" : "down") +
+        '" style="width:' + Math.max(4, Math.round(Math.abs(p) / mx * 100)) + '%"></i></div><b class="race-p ' + cls(p) + '">' + sol(p) + '</b>' +
+        '<button type="button" class="race-use" data-agrace="' + esc(r.t) + '" data-agracel="' + esc(r.l) + '">Use</button></div>';
+    }).join("") + '<small class="ag-muted">Use copies that bot\u2019s settings onto your paper Agent. Past results don\u2019t predict the next ones.</small></div>';
+  }
+  function shieldCard() {
+    var sh = data.shield || {}, dr = data.dev_record || {}, rg = (raceD && raceD.rug_guard) || {};
+    var cell = function (v, k) { return "<div><b>" + v + "</b><span>" + k + "</span></div>"; };
+    var rec = (sh.recent || []).slice(0, 3).map(function (r) { return '<span class="sh-tag">$' + esc(r.symbol) + "</span>"; }).join("");
+    return '<div class="ag-card ag-shield"><h3>Scam shield</h3><small class="ag-muted">Coins with rug signals are never bought. If one we skipped later rugs, it shows here.</small>' +
+      '<div class="sh-grid">' + cell(sh.later_rugged || 0, "skipped, then rugged") + cell("≈" + num(sh.sol_kept || 0, 2), "SOL not lost") +
+      cell(dr.rugs_seen || 0, "rugs seen") + cell((rg.dev_bans || 0) + (rg.fresh_bans || 0), "Lab dev bans") + "</div>" +
+      (rec ? '<div class="sh-rec">Dodged: ' + rec + "</div>" : "") + "</div>";
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-agrace]");
+    if (!b) return;
+    if (!window.confirm("Copy " + b.dataset.agracel + "'s settings onto your paper Agent?")) return;
+    api("/api/lab/apply", { method: "POST", body: JSON.stringify({ trader: b.dataset.agrace }) })
+      .then(function () { toast("Copied " + b.dataset.agracel + " to your paper Agent"); load(true); })
+      .catch(function (er) { toast("Couldn\u2019t copy: " + ((er && er.message) || "Lab not running")); });
+  });
+
   function grokLogHtml() {
     var body = "";
     if (grokLogOpen) {
@@ -55,7 +130,7 @@
         return "<div><time>" + t(l.ts) + '</time><i class="' + (col[l.kind] || "") + '">' + esc(l.kind) + "</i><span>" + esc(l.msg) + "</span></div>";
       }).join("") + "</div>";
     }
-    return '<details class="grok-log" id="grokLog"' + (grokLogOpen ? " open" : "") + '><summary>Grok log <small>history · free to view</small></summary>' +
+    return '<details class="grok-log" id="grokLog"' + (grokLogOpen ? " open" : "") + '><summary>' + esc(((grok && grok.name) || "Grok Core").replace(" Core", "")) + ' log <small>history · free to view</small></summary>' +
       (grokLogOpen ? '<div class="ag-actions" style="margin:6px 0"><button type="button" data-groklog="refresh">Refresh</button></div>' : "") +
       body + "</details>";
   }
@@ -72,52 +147,126 @@
     if (d.open !== grokLogOpen) { grokLogOpen = d.open; if (d.open) loadGrokLog(); }
   }, true);
   document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-aacw]");
+    if (!b || !draft) return;
+    var left = (draft.copy_wallets || []).filter(function (a) { return a !== b.dataset.aacw; });
+    saveAlert({ copy_wallets: left }).then(function () { toast("Stopped copying that wallet."); });
+  });
+  document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("[data-groklog]");
     if (b) { e.preventDefault(); loadGrokLog(); }
   });
 
+  // Claude / Grok Core card removed from the Agent tab (owner asked, 2026-12-22). Typed "grok ..." chat commands still work.
+  var SHOW_CORE_CARD = false;
   function grokCard() {
-    if (!grok) return '<div id="grokCard"></div>';
+    if (!grok || !SHOW_CORE_CARD) return '<div id="grokCard"></div>';
     var st = grok.has_key ? grok.state : "nokey";
-    var pill = { running: "Running", paused: "Paused", stopped: "Stopped", nokey: "No XAI_API_KEY" }[st];
+    var nm = grok.name || "Grok Core", kn = grok.key_name || "XAI_API_KEY", claude = grok.provider === "claude";
+    var pill = { running: "Running", paused: "Paused", stopped: "Stopped", nokey: "No " + kn }[st];
     var btn = function (state, label) {
       return '<button type="button" data-grok="' + state + '"' + (grok.state === state ? ' class="on" disabled' : "") + ">" + label + "</button>";
     };
     var tg = function (k, label) {
       return '<label class="ag-toggle grok-tg"><span>' + label + '</span><input type="checkbox" data-grokt="' + k + '"' + (grok[k] ? " checked" : "") + "></label>";
     };
-    return '<div class="ag-card grok-card" id="grokCard"><h3 class="grok-h">' + GROK_SVG + ' Grok Core <span class="grok-pill ' + st + '">' + pill + "</span>" +
+    return '<div class="ag-card grok-card" id="grokCard"><h3 class="grok-h">' + (claude ? '<span class="claude-mark" aria-hidden="true">✳</span>' : GROK_SVG) + " " + esc(nm) + ' <span class="grok-pill ' + st + '">' + pill + "</span>" +
       "<small>" + grok.calls_today + "/" + grok.max_per_day + " calls today</small></h3>" +
       '<div class="ag-actions grok-btns">' + btn("running", grok.state === "stopped" ? "Start" : "Resume") + btn("paused", "Pause") + btn("stopped", "Stop") + "</div>" +
-      '<div class="grok-tgs">' + tg("entry_gate", "Entry gate") + tg("exit_gate", "Exit checks") + tg("auto_tune", "Auto-tune") + tg("x_search", "X search") + "</div>" +
+      '<div class="grok-tgs">' + tg("entry_gate", "Entry gate") + tg("exit_gate", "Exit checks") + tg("auto_tune", "Auto-tune") + tg("x_search", claude ? "Web search" : "X search") + "</div>" +
       (grok.state === "running" && grok.has_key ? '<div class="ag-actions" style="margin-top:8px"><button type="button" data-grok="tune">Review now</button></div>' : "") +
       (grok.last_action ? '<div class="ag-muted grok-last">Last: ' + esc(grok.last_action) + "</div>" : "") +
       (grok.last_error ? '<div class="ag-warn bad">' + esc(grok.last_error) + "</div>" : "") +
       grokLogHtml() +
-      '<div class="ag-muted grok-note">Stopping or pausing Grok leaves the paper desk running normally.' +
-      (grok.has_key ? "" : " Add XAI_API_KEY to .env to let Grok act.") + "</div></div>";
+      '<div class="ag-muted grok-note">Stopping or pausing ' + esc(nm) + " leaves the paper desk running normally." +
+      (claude ? " Web search finds public posts and news about a coin (no live X feed)." : "") +
+      (grok.has_key ? "" : " Add " + kn + " to .env to let it act" + (claude ? "" : " (or ANTHROPIC_API_KEY to use Claude Core instead)") + ".") + "</div></div>";
   }
 
   function render(full) {
     if (!data) return;
     var s = data.stats, run = data.running;
-    var head = '<div class="ag-head"><div class="ag-stats">' +
-      '<div><span>PnL</span><b class="' + cls(s.pnl_sol) + '">' + sol(s.pnl_sol) + "</b></div>" +
-      "<div><span>Win rate</span><b>" + (s.win_rate == null ? "—" : s.win_rate + "%") + "</b></div>" +
-      "<div><span>Trades</span><b>" + (s.closed == null ? "—" : s.closed) + "</b></div>" +
-      "<div><span>Open</span><b>" + s.open + "/" + s.max_open + "</b></div>" +
-      "<div><span>Status</span><b class=\"" + (run ? "up" : "") + "\">" + (run ? "Running" : "Stopped") + "</b></div></div>" +
+    var dayLim = s.day_limit_sol || 0, dayUsed = Math.max(0, -(s.day_pnl_sol || 0));
+    var head = '<div class="ag-head v2"><div class="agh-top"><div class="agh-name"><b>Agent</b><small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " · Solana · paper</small></div>" +
+      '<span class="agh-pill' + (run ? " on" : "") + '">' + (run ? "Running" : "Stopped") + "</span>" +
       '<button type="button" class="ag-go' + (run ? " stop" : "") + '" data-ag="toggle">' + (run ? "Stop" : "Start") + "</button></div>" +
+      '<div class="ag-stats">' +
+      '<div><span>PnL</span><b class="' + cls(s.pnl_sol) + '">' + sol(s.pnl_sol) + "<i>SOL</i></b></div>" +
+      "<div><span>Win rate</span><b>" + (s.win_rate == null ? "—" : Math.round(s.win_rate) + "%") + "<i>" + (s.closed || 0) + " closed</i></b></div>" +
+      '<div><span>Open</span><b class="' + (s.open >= s.max_open ? "full" : "") + '">' + s.open + "/" + s.max_open + "</b></div>" +
+      '<div><span>Day loss</span><b class="' + (dayLim && dayUsed >= dayLim * 0.8 ? "down" : "") + '">' + (dayLim ? Math.round(dayUsed / dayLim * 100) + "%" : "—") + "<i>of " + num(dayLim, 2) + "</i></b></div></div></div>" +
       '<div class="ag-tabs">' + ["live", "strategy", "log", "hitrate", "traders"].map(function (k) {
         return '<button type="button" data-agtab="' + k + '" class="' + (tab === k ? "on" : "") + '">' + (k === "traders" ? "🏆 Top" : k === "hitrate" ? "💎 Alerts" : k[0].toUpperCase() + k.slice(1)) + "</button>";
       }).join("") + "</div>";
     var body = tab === "live" ? renderLive() : tab === "log" ? renderLog() : tab === "hitrate" ? renderHitrate() : tab === "traders" ? '<details class="smartw tt-smart" id="smartTop"><summary>🧠 Smart wallets <span id="smartSum" class="smartw-sum"></span></summary><div id="smartBody"></div></details><div id="ldRoot"></div>' : renderStrategy();
+    var html = head + '<div class="ag-body">' + body + "</div>";
+    // FPS: the 4s refresh often brings the same page; rebuilding it re-decodes every image and drops frames
+    if (window.DDVision) window.DDVision.update(data);
+    if (tab !== "traders" && html === lastHtml && root.firstChild) return;
+    lastHtml = html;
     var keep = tab === "traders" ? document.getElementById("smartTop") : null;   // reuse the node: keep form text + open state
     if (keep) keep.remove();
-    root.innerHTML = head + '<div class="ag-body">' + body + "</div>";
+    root.innerHTML = html;
     if (keep) { var fresh = document.getElementById("smartTop"); if (fresh) fresh.replaceWith(keep); }
+    var vslot = document.getElementById("agVisionSlot");
+    if (vslot && window.DDVision) vslot.replaceWith(window.DDVision.node());
     if (tab === "traders" && window.DDLeaders) window.DDLeaders.mount(document.getElementById("ldRoot"));
     if (tab === "traders" && window.DDSmart) window.DDSmart.refresh();
+  }
+
+  // 🔎 Coin scanner: paste a CA, get the Agent's own verdict with your current settings (/api/agent/scan, read-only)
+  var MINT_RX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/, scanRes = null, scanBusy = "", scanQ = "";
+  function checkChips(checks) {
+    return (checks || []).map(function (k) {
+      var v = k.value == null ? "—" : k.k === "mc" || k.k === "liq" || k.k === "vol" ? usd(k.value) :
+        k.k === "age" ? Math.round(k.value) + "m" : typeof k.value === "number" ? k.value.toFixed(k.k === "holders" ? 0 : 1) + (k.k === "holders" ? "" : "%") : k.value;
+      return '<span class="' + (k.ok === true ? "ok" : k.ok === false ? "bad" : "") + '">' + esc(k.label) + " " + esc(v) + "</span>";
+    }).join("");
+  }
+  function scanHtml() {
+    if (scanBusy) return '<div class="ag-scanres"><small class="ag-muted">Scanning ' + esc(scanBusy.slice(0, 4) + "…" + scanBusy.slice(-4)) + "…</small></div>";
+    if (!scanRes) return "";
+    if (scanRes.error) return '<div class="ag-scanres"><div class="ag-warn bad">' + esc(scanRes.error) + "</div></div>";
+    var d = scanRes, t = d.token || {}, rug = d.rug || {};
+    var rl = rug.level ? '<span class="agb ' + (rug.level === "ok" ? "pass" : "fail") + '">rug: ' + esc(rug.level) + "</span>" : "";
+    return '<div class="ag-scanres"><div class="ag-row" data-scanopen="' + esc(t.mint) + '"><img src="' + esc(t.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
+      '<div class="nm"><b>' + esc(t.symbol || "?") + "</b><small>" + usd(t.mc_usd) + " MC · " + esc(PRESET_NAMES[d.preset] || d.preset || "") + " settings</small></div>" +
+      '<div class="rt"><span class="agb ' + (d.pass ? "pass" : "fail") + '">' + (d.pass ? "PASS" : "FAIL") + "</span> " + rl + "<br><small>" + d.score + "/100 (needs " + d.min_score + ")</small></div></div>" +
+      '<div class="ag-chips">' + checkChips(d.checks) + "</div>" +
+      (d.fail_why && d.fail_why.length ? '<p class="ag-muted" style="margin:6px 0 0">Why not: ' + esc(d.fail_why.join(" · ")) + "</p>" : '<p class="ag-muted" style="margin:6px 0 0">The Agent would buy this coin with your current settings.</p>') +
+      (rug.reasons && rug.reasons.length ? '<p class="ag-muted" style="margin:4px 0 0">Rug signs: ' + esc(rug.reasons.slice(0, 4).join(" · ")) + "</p>" : "") +
+      rcHtml(d.rugcheck, t.mint) +
+      '<div class="ag-actions"><button type="button" data-scanopen="' + esc(t.mint) + '">Open coin</button>' +
+      '<button type="button" class="' + (d.watching ? "" : "save") + '" data-scanwatch="' + esc(t.mint) + '" data-on="' + (d.watching ? "0" : "1") + '">' +
+      (d.watching ? "Stop watching" : "👀 Watch &amp; buy when it passes") + "</button></div>" +
+      '<p class="ag-muted" style="margin:4px 0 0">' + (d.watching ? "Watching for 2 h as a 🔎 Scanned source: same filters, watch timer and rug checks as any coin." +
+        (d.running ? "" : " Press Start so the Agent can buy it.") : "Watching adds it to the Agent's sources for 2 h. It only buys if every check passes.") + "</p></div>";
+  }
+  function rcHtml(rc, mint) {   // RugCheck.xyz summary, like pasting the CA on rugcheck.xyz
+    var link = ' <a href="https://rugcheck.xyz/tokens/' + esc(mint || "") + '" target="_blank" rel="noopener">full report ↗</a>';
+    if (!rc) return '<p class="ag-muted" style="margin:6px 0 0">RugCheck: no report yet (very new coin or RugCheck unavailable).' + link + "</p>";
+    var yn = function (bad) { return bad ? '<b class="bad">yes ✗</b>' : '<b class="ok">no ✓</b>'; };
+    var sc = rc.score == null ? "—" : Math.round(rc.score);
+    var risks = (rc.risks || []).map(function (r) {
+      return '<span class="' + (r.level === "danger" ? "bad" : r.level === "warn" ? "" : "ok") + '" title="' + esc(r.desc || "") + '">' + esc(r.name) + "</span>";
+    }).join("");
+    return '<div class="rc-box"><div><b>RugCheck</b> score ' + esc(String(sc)) + (rc.rugged ? ' · <b class="bad">RUGGED</b>' : "") +
+      " · LP locked " + (rc.lp_locked_pct == null ? "—" : Math.round(rc.lp_locked_pct) + "%") +
+      " · mint authority " + yn(rc.mint_auth) + " · freeze authority " + yn(rc.freeze_auth) + link + "</div>" +
+      (risks ? '<div class="ag-chips">' + risks + "</div>" : '<small class="ag-muted">No risks listed.</small>') + "</div>";
+  }
+  function scanCoin(mint) {
+    mint = (mint || "").trim();
+    if (!MINT_RX.test(mint) || scanBusy === mint) return;
+    scanBusy = mint; scanRes = null; paintScan();
+    api("/api/agent/scan/" + encodeURIComponent(mint)).then(function (d) { scanRes = d; })
+      .catch(function (e) { scanRes = { error: e.message || "Scan failed" }; })
+      .then(function () { scanBusy = ""; paintScan(); });
+  }
+  function paintScan() { if (!root) return; root.querySelectorAll("[data-scanbox]").forEach(function (el) { el.innerHTML = scanHtml(); }); }
+  function scanCard() {
+    return '<div class="ag-card"><h3>🔎 Scan a coin</h3><input type="text" class="ag-scanin" data-agscan="1" inputmode="text" autocomplete="off" spellcheck="false" ' +
+      'placeholder="Paste a token CA (mint address)" aria-label="Token contract address to scan" value="' + esc(scanQ) + '"><div data-scanbox="1">' + scanHtml() + "</div></div>";
   }
 
   function renderLive() {
@@ -136,7 +285,8 @@
     var pos = data.positions.length ? data.positions.map(function (p) {
       return '<div class="ag-row"><img src="' + esc(p.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
         '<div class="nm"><b>' + esc(p.symbol || "?") + "</b><small>" + num(p.cost_sol) + " SOL in · " + age(p.opened_at * 1000) + (p.tp1_done ? " · TP1 done" : "") + (p.suspect ? ' · <span class="hr-rug" title="sources disagree: no stop/TP until confirmed">price?</span>' : "") + (p.alert ? " · ⚡ " + esc(ALERT_SRC[p.alert] || p.alert) + " alert" + (p.alert_mc ? " " + usd(p.alert_mc) : "") : "") + "</small></div>" +
-        '<div class="rt"><b class="' + cls(p.pnl_pct) + '">' + (p.pnl_pct == null ? "—" : (p.pnl_pct >= 0 ? "+" : "") + p.pnl_pct.toFixed(1) + "%") + "</b><br><small>" + num(p.value_sol) + " SOL</small></div></div>";
+        '<div class="rt"><b class="' + cls(p.pnl_pct) + '">' + (p.pnl_pct == null ? "—" : (p.pnl_pct >= 0 ? "+" : "") + p.pnl_pct.toFixed(1) + "%") + "</b><br><small>" + num(p.value_sol) + " SOL</small></div></div>" +
+        ofCallHtml(p.of_call);
     }).join("") : '<div class="ag-empty">' + (data.running ? "Watching for entries…" : "Press Start to run the agent") + "</div>";
     var allC = data.candidates || [];
     var hiddenN = allC.filter(function (c) { return c.hopeless && !c.pass; }).length;
@@ -164,7 +314,8 @@
         (w.match ? " · matches scanner" : "") + " · on list " + mins + "m" + (w.why ? " · " + esc(w.why) : "") +
         (w.peak_mc && w.off_peak_pct >= 20 ? " · peak " + usd(w.peak_mc) : "") + "</small></div>" +
         '<div class="rt"><span class="agb ' + cl + '">' + lab + "</span>" + (w.running ? ' <span class="agb pass" title="Keeps making new highs">Running ↗</span>' : "") +
-        "<br><small" + (w.blocked ? ' title="Raw score ' + w.raw_score + ', capped: fails a hard filter or already peaked"' : "") + ">" + w.score + "/100</small></div></div>";
+        "<br><small" + (w.blocked ? ' class="ag-blk" title="Real score ' + w.raw_score + ', blocked: fails a hard filter or already peaked"' : "") + ">" +
+        (w.blocked ? w.raw_score + "/100 · blocked" : w.score + "/100") + "</small></div></div>";
     }).join("") || '<div class="ag-empty">' + (data.cfg.watch_max ? (data.running ? "No candidates worth waiting on yet" : "Press Start to build the watchlist") : "Watchlist is off (size 0)") + "</div>";
     var ss = (data.src_stats || []).map(function (x) {
       return '<div class="ag-row"><div class="nm"><b>' + esc(SRC_NAMES[x.src] || x.src) + (x.active ? "" : " (off)") + "</b><small>" +
@@ -172,8 +323,10 @@
         '<div class="rt"><b class="' + cls(x.trades ? x.pnl_sol : null) + '">' + (x.trades ? sol(x.pnl_sol) : "—") + "</b><br><small>" +
         x.trades + " trades · " + (x.win_rate == null ? "—" : x.win_rate + "% win") + "</small></div></div>";
     }).join("");
-    return lowBal + grokCard() + '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + "</div>" +
+    loadRace();
+    return '<div id="agVisionSlot"></div>' + lowBal +
       '<div class="ag-card"><h3>Positions <small>' + data.positions.length + " · " + num(s.deployed_sol, 2) + " / " + num(s.budget_sol, 2) + " SOL</small></h3>" + pos + "</div>" +
+      reportCard() + raceCard() + shieldCard() + scanCard() + grokCard() + '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + ofSwitchHtml(data.cfg) + "</div>" +
       '<div class="ag-card"><h3>Watchlist <small>' + (data.cfg.prompt ? "best match for \u201c" + esc(data.cfg.prompt) + "\u201d" : "best scores") + "</small></h3>" + wl + "</div>" +
       '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>";
   }
@@ -323,7 +476,7 @@
   }
   function renderLog() {
     if (!data.log.length) return '<div class="ag-card"><div class="ag-empty">No decisions yet. Press Start.</div></div>';
-    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down", pause: "down", resume: "up", balance: "down", rug_early: "down", rug_guard: "down", free_ride: "up", fade: "", stale: "", preset: "", of_exit: "down", copy_sell: "" };
+    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down", pause: "down", resume: "up", balance: "down", rug_early: "down", rug_guard: "down", free_ride: "up", hold: "up", fade: "", stale: "", preset: "", of_exit: "down", copy_sell: "" };
     return '<div class="ag-card ag-log">' + data.log.map(function (l) {
       var parts = String(l.msg || "").split("\n"), body = esc(parts[0]);
       if (parts.length > 1)   // compact SCAN line: tap to expand per-source counts, top rejects, near misses
@@ -332,7 +485,11 @@
     }).join("") + "</div>";
   }
 
+  function ladderText(l) { return (l || []).map(function (x) { return x[0] + ":" + x[1]; }).join(", "); }
   function tpSummary(c) {
+    if ((c.tp_ladder || []).length) {
+      return c.tp_ladder.map(function (x) { return "+" + x[0] + "% (sell " + x[1] + "%)"; }).join(", ") + " (ladder)";
+    }
     if (c.tp_again) {   // the engine sells tp_again_sell_pct at each TP level; TP1 sell % is not used
       var p = Math.round(c.tp_again_sell_pct);
       return "+" + c.tp1 + "% (sell " + p + "%), +" + c.tp2 + "% (sell " + p + "%), then " + p + "% every +" + c.tp_again_step_pct + "% (take profit again)";
@@ -349,10 +506,16 @@
     var part = (c.tp_again ? c.tp_again_sell_pct : c.tp1_sell) / 100;
     var win = (part >= 1 && !c.tp_again) ? c.size * c.tp1 / 100 - fees
       : c.size * part * c.tp1 / 100 + c.size * (1 - part) * c.tp2 / 100 - fees;
+    if ((c.tp_ladder || []).length) {   // every ladder step filled; whatever the steps leave rides at the last level
+      var left = 1;
+      win = -fees;
+      c.tp_ladder.forEach(function (x) { win += c.size * (x[1] / 100) * x[0] / 100; left -= x[1] / 100; });
+      if (left > 0) win += c.size * left * c.tp_ladder[c.tp_ladder.length - 1][0] / 100;
+    }
     var rr = loss > 0 ? win / loss : 0;
     var day = c.budget_sol * c.day_loss_pct / 100;
     var warn = [];
-    if (c.tp2 <= c.tp1 && !tp2Unused(c)) warn.push("TP2 should be above TP1");   // TP1 sells the whole bag: TP2 unused
+    if (c.tp2 <= c.tp1 && !tp2Unused(c) && !(c.tp_ladder || []).length) warn.push("TP2 should be above TP1");   // TP1 sells the whole bag: TP2 unused
     if (c.size * c.max_open > c.budget_sol) warn.push("size × max positions exceeds budget");
     if (c.trail && c.trail >= c.tp1) warn.push("trail is wider than TP1 gain");
     if (rr < 1) warn.push("reward:risk below 1");
@@ -442,6 +605,7 @@
       pmToggle(c, "copy_sell", "Mirror wallet sells", "Paper-sell when a tracked wallet sells the coin after our entry. Stop loss / take profit stay as backstops") +
       '<div class="ag-fields" style="margin-top:8px"><label>Min copy wallets<input type="number" inputmode="numeric" step="1" min="1" data-aaln="copy_min_wallets" value="' + esc(c.copy_min_wallets) + '"><em>tracked wallets that bought</em></label>' +
       '<label>Copy freshness (s)<input type="number" inputmode="numeric" step="1" min="15" data-aaln="copy_max_age_s" value="' + esc(c.copy_max_age_s) + '"><em>skip buys older than this</em></label></div>' +
+      copyWalletsHtml(c) +
       (note ? '<p class="ag-muted" style="margin:8px 0 0;color:#f5a623">⚠️ ' + esc(note) + "</p>" : "") +
       '<small class="ag-muted">Saves as you change it. Wallet checks run about every 18s, so copies follow with a short delay.</small></div>';
   }
@@ -487,6 +651,14 @@
       draft.sources = r.cfg.sources; return load(true);
     }).catch(function (er) { toast(er.message, "error"); return load(true); });
   }
+  // GMGN-style "copy this wallet": the picked wallets (empty = every tracked wallet). Pick them in Agent → Top.
+  function copyWalletsHtml(c) {
+    var ws = c.copy_wallets || [];
+    var sh = function (a) { return a.slice(0, 4) + "…" + a.slice(-4); };
+    return '<div class="ag-cw"><b>Copy only these wallets</b>' + (ws.length
+      ? ws.map(function (a) { return '<span class="ag-cwc"><code>' + esc(sh(a)) + '</code><button type="button" data-aacw="' + esc(a) + '" aria-label="Stop copying ' + esc(sh(a)) + '">✕</button></span>'; }).join("")
+      : '<small class="ag-muted">None picked: every tracked smart wallet is copied. Pick wallets in Top traders → Copy wallet.</small>') + "</div>";
+  }
   function pmToggle(c, k, label, hint) {
     var on = !!c[k];
     return '<div class="ag-toggle" style="margin-top:8px"><span>' + label + (hint ? '<small class="ag-muted" style="display:block">' + hint + "</small>" : "") +
@@ -505,8 +677,66 @@
       '<small class="ag-muted">Saves as you change it.</small></div>';
   }
 
+  // 🪜 Take-profit ladder, 🛡 rug guard on every trade, thin-liquidity filter and 🚀 hold strong coins
+  var LADDERS = [["Off", ""], ["Scalp", "10:40, 20:30, 35:30"], ["Safe 4-step", "20:25, 40:25, 80:25, 150:25"],
+    ["Moon", "50:25, 100:25, 200:25, 500:25"]];
+  function winCard(c) {
+    var cur = ladderText(c.tp_ladder);
+    var chips = LADDERS.map(function (l) {
+      return '<button type="button" data-ag="pmv" data-k="tp_ladder" data-v="' + esc(l[1]) + '" class="' + (cur === l[1] ? "on" : "") + '">' + esc(l[0]) + "</button>";
+    }).join("");
+    return '<div class="ag-card"><h3>🪜 Win rate &amp; rug shield <small>paper</small></h3>' +
+      '<div class="ag-toggle"><span>Take-profit ladder<small class="ag-muted" style="display:block">Sell in steps: each "gain:sell" sells that % of the bag at that net gain. ' +
+      'Replaces TP1 / TP2 while on. Off = TP1 / TP2 rules.</small></span></div>' +
+      '<div class="ag-chipsel" style="margin-top:8px">' + chips + "</div>" +
+      '<div class="ag-fields" style="margin-top:8px"><label style="grid-column:1/-1">Ladder steps<input type="text" data-aalt="tp_ladder" value="' + esc(cur) +
+      '" placeholder="20:25, 40:25, 80:25, 150:25"><em>up to 6 steps, gain%:sell%</em></label></div>' +
+      pmToggle(c, "ladder_lock", "Ladder lock (stop climbs)", "After step 2 the rest is sold if profit falls back to the step before, so a winner can't turn into a loss.") +
+      pmToggle(c, "guard_all", "🛡 Rug guard on every trade", "Sell at once when the pool's liquidity falls " + c.pg_liq_drop_pct + "% from its high since the buy (" + c.pg_liq_drop_profit_pct + "% once in profit) or vanishes from every feed: the money is leaving the pool.") +
+      pmToggle(c, "hold_strong", "🚀 Hold strong coins longer", "A coin up +" + c.hold_min_net + "% net with a clean rug badge and 4+ signs (trending, socials, buyers ahead, volume rising, uptrend, deep liquidity, many holders, near its high) keeps " + c.hold_keep_pct + "% at its last take profit, skips max hold / flat / stale exits and trails " + c.hold_trail_pct + "% off the peak (max " + c.hold_max_h + "h). Stop loss and rug exits stay on.") +
+      '<div class="ag-fields" style="margin-top:8px">' +
+      '<label>Min liq / MC %<input type="number" inputmode="decimal" step="any" min="0" data-aaln="min_liq_mc_pct" value="' + esc(c.min_liq_mc_pct) + '"><em>skip thin pools (0 = off, try 8)</em></label>' +
+      '<label>Runner from net %<input type="number" inputmode="decimal" step="any" min="5" data-aaln="hold_min_net" value="' + esc(c.hold_min_net) + '"><em>profit before holding long</em></label>' +
+      '<label>Runner trail %<input type="number" inputmode="decimal" step="any" min="5" data-aaln="hold_trail_pct" value="' + esc(c.hold_trail_pct) + '"><em>off the peak</em></label>' +
+      '<label>Runner max hours<input type="number" inputmode="decimal" step="any" min="1" data-aaln="hold_max_h" value="' + esc(c.hold_max_h) + '"><em>hard limit</em></label>' +
+      '<label>Runner keep %<input type="number" inputmode="decimal" step="any" min="5" max="90" data-aaln="hold_keep_pct" value="' + esc(c.hold_keep_pct) + '"><em>not sold at the last TP</em></label></div>' +
+      bnList() +
+      '<small class="ag-muted">Saves as you change it. Applies to new positions; open ones keep the rules they were bought with.</small></div>';
+  }
+  // 🔔 coins the Agent buys the first time the Trade screen says BUY NOW (added from the coin's footprint strip)
+  function bnList() {
+    var L = (data && data.buynow) || [];
+    var rows = L.map(function (x) {
+      var st = x.call === "buy" ? "BUY NOW" : x.call === "blocked" ? "blocked" : x.call === "held" ? "held" : "waiting";
+      return '<div class="ag-toggle" style="margin-top:6px"><span>' + esc(x.symbol) + ' <small class="ag-muted">' + esc(st) + " · " + Math.ceil(x.left_s / 60) + " min left</small>" +
+        '<small class="ag-muted" style="display:block">' + esc(x.why || "") + "</small></span>" +
+        '<button type="button" data-agbn="' + esc(x.mint) + '">Stop</button></div>';
+    }).join("");
+    return '<div style="margin-top:10px"><b>🔔 Buy when BUY NOW shows</b><small class="ag-muted" style="display:block">Open a coin, turn on Footprint and tap "🔔 Agent: buy when BUY NOW shows". ' +
+      "The Agent (while running, any preset) buys it once with your size when the orderflow call says BUY NOW and the rug checks pass; then stop loss, take profit and the rug guard manage it. Watches last 2 h.</small>" +
+      (rows || '<small class="ag-muted">No coins watched.</small>') + "</div>";
+  }
+
   // 🏁 Arena Top 1: copies the settings of the Lab scalper arena's current #1 bot (live, paper) onto the Agent
   var ARENA_CHIP = '<button type="button" data-agarena="1">🏁 Arena Top 1 (live)</button>';
+
+  // Simple setup (DualDEX-style): one Calm-Balanced-Aggressive slider (the 3 presets) and the size spelled out
+  var PROFILES = ["calm", "balanced", "aggressive"];
+  function simpleCard(c) {
+    var i = PROFILES.indexOf(c.preset);
+    var bud = Number(c.budget_sol) || 0, bal = Number(data && data.balance_sol) || 0, base = bud || bal;
+    var sz = Number(c.size) || 0, mo = Math.max(1, Number(c.max_open) || 1);
+    var line = base ? num(base, 2) + " SOL " + (bud ? "budget" : "balance") + " × " + (sz / base * 100).toFixed(1) + "% = " + num(sz, 3) + " SOL per trade"
+                    : num(sz, 3) + " SOL per trade";
+    return '<div class="ag-card ag-simple"><h3>Strategy profile' + (i < 0 ? ' <small class="ag-custom">Custom: ' + esc(PRESET_NAMES[c.preset] || c.preset) + "</small>" : "") + "</h3>" +
+      '<input type="range" min="0" max="2" step="1" value="' + (i < 0 ? 1 : i) + '" data-agprofile="1" aria-label="Strategy profile: Calm, Balanced or Aggressive"' + (i < 0 ? ' class="off"' : "") + ">" +
+      '<div class="ag-ticks"><span>Calm</span><span>Balanced</span><span>Aggressive</span></div>' +
+      '<label class="ag-budget">Budget <input type="number" inputmode="decimal" min="0.1" step="0.1" data-agbudget="1" value="' + esc(String(bud || "")) +
+      '" aria-label="Strategy budget in SOL"> SOL <small class="ag-muted">most the Agent puts into trades at once · kept when you switch presets</small></label>' +
+      '<p class="ag-line">' + esc(line) + "</p>" +
+      '<p class="ag-muted">Up to ' + num(sz * mo, 3) + " SOL in " + mo + " open trades · take profit +" + esc(String(c.tp1)) + "% · stop loss -" + esc(String(c.sl)) +
+      "%" + (c.day_loss_pct ? " · daily loss limit " + esc(String(c.day_loss_pct)) + "%" : "") + "</p></div>";
+  }
 
   function presetOnly(c) {
     var P = (data && data.presets) || {};
@@ -529,7 +759,7 @@
       '<h3 style="margin-top:12px">Scan source</h3><div class="ag-chipsel">' + SCAN_SRC.map(function (k) {
         return '<button type="button" data-agsrc="' + k + '" class="' + ((c.sources || []).indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
       }).join("") + '</div><small class="ag-muted">Tap to add or remove. Choosing a preset again resets these.</small></div>' + alertCard(c) + copyCard(c) + shadowCard(c) +
-      positionCard(c) +
+      positionCard(c) + winCard(c) +
       '<div class="ag-card"><div class="ag-sum" style="grid-template-columns:1fr">' + rows + "</div></div>" +
       '<div class="ag-actions"><button type="button" data-ag="adv">Edit settings (stop loss, take profit, slippage...)</button></div>';
   }
@@ -537,7 +767,8 @@
     var c = draft;
     var prompt = '<div class="ag-card"><h3>Coin scanner</h3><textarea class="ag-prompt" data-p="prompt" rows="2" maxlength="200" ' +
       'placeholder="e.g. dog, pepe, socials, whale buys, volume breakout">' + esc(c.prompt || "") + '</textarea>' +
-      '<small class="ag-muted">Type what to scan for. Source words (trending, new, final, migrated, smart; whale or volume = Momentum) pick the scan sources, "socials" turns on Require socials, other words (like dog or pepe) match coin names. Applies when you press Save at the bottom.</small></div>';
+      '<div data-scanbox="1">' + scanHtml() + '</div>' +
+      '<small class="ag-muted">Paste a token CA here to scan that coin now. Or type what to scan for. Source words (trending, new, final, migrated, smart; whale or volume = Momentum) pick the scan sources, "socials" turns on Require socials, other words (like dog or pepe) match coin names. Applies when you press Save at the bottom.</small></div>';
     var presets = '<div class="ag-card"><h3>Preset</h3><div class="ag-chipsel">' + Object.keys(PRESET_NAMES).map(function (k) {
       return '<button type="button" data-agpreset="' + k + '" class="' + (c.preset === k ? "on" : "") + '">' + PRESET_NAMES[k] + "</button>";
     }).join("") + ARENA_CHIP + '</div><h3 style="margin-top:10px">Scan source</h3><div class="ag-chipsel">' + SCAN_SRC.map(function (k) {
@@ -581,8 +812,8 @@
     var rl = '<details class="ag-card"><summary>Risk limits</summary><div class="ag-fields">' +
       field("budget_sol", "Strategy budget (SOL)", "max deployed") + field("day_loss_pct", "Daily loss limit (%)", "of budget, then Stop") + field("pause_losses", "Pause after N losses", "in a row (net); Resume button", "1") + field("pause_resume_min", "Auto-resume after (min)", "0 = only Resume", "1") +
       field("be_arm_pct", "Breakeven stop after net %", "stop moves to breakeven, 0 = only after a TP") + "</div></details>";
-    if (!ADVANCED) return presetOnly(c);
-    return prompt + presets + summary(c) + entries + copyCard(c) + positionCard(c) + mf + sf + mg + rl +
+    if (!ADVANCED) return simpleCard(c) + presetOnly(c);
+    return simpleCard(c) + prompt + presets + summary(c) + entries + copyCard(c) + positionCard(c) + winCard(c) + mf + sf + mg + rl +
       '<p class="ag-muted" style="margin:6px 2px">Everything here applies when you press Save. Preset-only view and the Trade on alerts card save instantly.</p><div class="ag-actions"><button type="button" data-ag="adv">Presets only</button><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
   }
 
@@ -624,8 +855,26 @@
       }
       api("/api/grok", { method: "POST", body: JSON.stringify({ state: gb.dataset.grok }) }).then(function (g) {
         grok = g; loadGrok();
-        toast(g.state === "running" ? "Grok Core running." : "Grok Core " + g.state + ". The paper desk keeps running normally.");
+        toast(g.state === "running" ? (g.name || "Grok Core") + " running." : (g.name || "Grok Core") + " " + g.state + ". The paper desk keeps running normally.");
       }).catch(function (er) { toast(er.message, "error"); });
+      return;
+    }
+    var sw = e.target.closest("[data-scanwatch]");
+    if (sw && root && root.contains(sw)) {
+      var on = sw.dataset.on === "1"; sw.disabled = true;
+      api("/api/agent/scan/" + encodeURIComponent(sw.dataset.scanwatch) + "/watch", { method: "POST", body: JSON.stringify({ on: on }) }).then(function () {
+        if (scanRes && !scanRes.error) scanRes.watching = on;
+        toast(on ? "Watching " + ((scanRes && scanRes.token && scanRes.token.symbol) || "coin") + " for 2 h." : "Stopped watching.");
+        paintScan(); load(true);
+      }).catch(function (er) { toast(er.message, "error"); sw.disabled = false; });
+      return;
+    }
+    var so = e.target.closest("[data-scanopen]");
+    if (so && root && root.contains(so)) { location.hash = "#trade/" + so.dataset.scanopen; return; }
+    var bnb = e.target.closest && e.target.closest("[data-agbn]");
+    if (bnb && root && root.contains(bnb)) {
+      api("/api/agent/buynow/" + bnb.dataset.agbn, { method: "POST", body: JSON.stringify({ on: false }) })
+        .then(function () { return load(true); }).catch(function (er) { toast(er.message, "error"); });
       return;
     }
     var b = e.target.closest("[data-ag],[data-agtab],[data-agpreset],[data-agsrc],[data-cand],[data-aalsrc],[data-agarena]");
@@ -646,18 +895,7 @@
     }
     if (b.dataset.agtab) { tab = b.dataset.agtab; render(); return; }
     if (b.dataset.cand) { open[b.dataset.cand] = !open[b.dataset.cand]; render(); return; }
-    if (b.dataset.agpreset) {
-      if (!ADVANCED) {
-        api("/api/agent/settings", { method: "POST", body: JSON.stringify({ preset: b.dataset.agpreset }) }).then(function (r) {
-          draft = r.cfg; toast(PRESET_NAMES[r.cfg.preset] + " preset applied."); return load(true);
-        }).catch(function (er) { toast(er.message, "error"); });
-        return;
-      }
-      var p = data.presets[b.dataset.agpreset];
-      // a preset replaces EVERY setting (server sends its complete values): nothing from the old preset or manual edits survives
-      draft = JSON.parse(JSON.stringify(p)); draft.preset = b.dataset.agpreset;
-      render(); return;
-    }
+    if (b.dataset.agpreset) { applyPreset(b.dataset.agpreset); return; }
     if (b.dataset.agsrc) {
       var k = b.dataset.agsrc, i = draft.sources.indexOf(k);
       if (i >= 0) { if (draft.sources.length > 1 || draft.alert_mode) draft.sources.splice(i, 1); else { toast("Keep at least one source.", "error"); return; } }
@@ -705,7 +943,30 @@
     } else if (a === "save") saveDraft();
     else if (a === "reset") api("/api/agent/reset", { method: "POST" }).then(function (r) { draft = r.cfg; toast("Reset to preset defaults."); load(true); });
   });
+  function applyPreset(k) {
+    if (!ADVANCED) {
+      api("/api/agent/settings", { method: "POST", body: JSON.stringify({ preset: k }) }).then(function (r) {
+        draft = r.cfg; toast(PRESET_NAMES[r.cfg.preset] + " preset applied."); return load(true);
+      }).catch(function (er) { toast(er.message, "error"); });
+      return;
+    }
+    var p = data.presets[k];
+    // a preset replaces EVERY setting (server sends its complete values): nothing from the old preset or manual edits survives
+    draft = JSON.parse(JSON.stringify(p)); draft.preset = k;
+    render();
+  }
   document.addEventListener("change", function (e) {
+    if (root && root.contains(e.target) && e.target.dataset && e.target.dataset.agprofile) { applyPreset(PROFILES[+e.target.value] || "balanced"); return; }
+    if (root && root.contains(e.target) && e.target.dataset && e.target.dataset.agbudget) {
+      var bv = parseFloat(e.target.value);
+      if (isNaN(bv) || bv < 0.1) { toast("Budget must be at least 0.1 SOL.", "error"); return; }
+      if (draft) draft.budget_sol = bv;     // advanced view: a later Save keeps it too
+      api("/api/agent/settings", { method: "POST", body: JSON.stringify({ budget_sol: bv }) }).then(function (r) {
+        if (r && r.cfg) draft = ADVANCED ? Object.assign(draft || {}, { budget_sol: r.cfg.budget_sol }) : r.cfg;
+        toast("Budget set to " + bv + " SOL."); return load(true);
+      }).catch(function (er) { toast(er.message, "error"); });
+      return;
+    }
     if (root && root.contains(e.target) && e.target.dataset && e.target.dataset.grokt) {
       var gp = {}; gp[e.target.dataset.grokt] = e.target.checked;
       api("/api/grok", { method: "POST", body: JSON.stringify(gp) }).then(function (g) { grok = g; loadGrok(); })
@@ -716,10 +977,13 @@
     var el = e.target;
     if (el.dataset.aal) { draft[el.dataset.aal] = el.checked; var p = {}; p[el.dataset.aal] = el.checked; saveAlert(p); }
     else if (el.dataset.aaln) { var v = parseFloat(el.value); if (isNaN(v)) return; var q = {}; q[el.dataset.aaln] = v; saveAlert(q); }
+    else if (el.dataset.aalt) { var tq = {}; tq[el.dataset.aalt] = el.value; saveAlert(tq); }
   });
   document.addEventListener("input", function (e) {
     if (!root || !root.contains(e.target) || !draft) return;
     var el = e.target;
+    if (el.dataset.agscan) { scanQ = el.value.trim(); scanCoin(scanQ); return; }   // kept across the 4 s Live redraws
+    if (el.dataset.p === "prompt" && MINT_RX.test(el.value.trim())) { scanCoin(el.value); return; }   // a CA = scan it, not a keyword   // a CA = scan it, not a keyword
     if (el.dataset.p) { draft[el.dataset.p] = el.value; return; }
     if (el.dataset.m) { draft[el.dataset.m] = el.value; return; }
     if (el.dataset.f) { var v = parseFloat(el.value); if (!isNaN(v)) draft[el.dataset.f] = v; }

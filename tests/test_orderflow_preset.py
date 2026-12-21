@@ -113,7 +113,8 @@ def test_engine_gate_and_exit_cfg():
         cfg = default_cfg("orderflow")
         ok, why = asyncio.run(eng._of_entry("M", cfg))                 # no source -> skip, never a yes
         assert not ok and "no swap data" in why
-        tr = buying_bar(int(1e9)) + buying_bar(int(1e9) + 60, 10400) + buying_bar(int(1e9) + 120, 10800)
+        t0 = int(__import__("time").time() // 60 * 60) - 180     # fresh swaps: stale ones are never a buy
+        tr = buying_bar(t0) + buying_bar(t0 + 60, 10400) + buying_bar(t0 + 120, 10800)
 
         async def src(mint, tf, bars):
             fp = of.footprint(tr, 60, tick=TK)

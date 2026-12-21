@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0e14">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="DualDesk Paper — practice Solana memecoin trades with play money. No wallet and no on-chain transactions.">
-  <title>DualDesk Paper</title>
+  <meta name="description" content="PYDEX Paper — practice Solana memecoin trades with play money. No wallet and no on-chain transactions.">
+  <title>PYDEX Paper</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2311151d'/%3E%3Crect x='5' y='7' width='14' height='18' rx='3' fill='%232ee6c1'/%3E%3Crect x='13' y='11' width='14' height='14' rx='3' fill='%237af0d8'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="app.css">
   <script src="https://telegram.org/js/telegram-web-app.js" async></script>
@@ -21,8 +21,9 @@
           <rect x="13" y="11" width="14" height="14" rx="3" fill="#7af0d8"/>
         </svg>
         <div class="brand-words">
-          <strong>DualDesk</strong>
+          <strong>PYDEX</strong>
           <span class="paper">PAPER</span>
+          <span class="speed" id="speed" title="Desk response time · page frames per second">— ms · — fps</span>
         </div>
       </div>
       <nav class="desk-nav" aria-label="Desk">
@@ -178,13 +179,13 @@
             <label class="dc-search"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
               <input id="dcQ" type="search" placeholder="Filter by name" autocomplete="off">
             </label>
+          </div>
+          <div class="dc-row dc-segrow">
             <div class="dc-seg" role="tablist" aria-label="List">
               <button type="button" data-disc="all">All</button>
               <button type="button" data-disc="migrated">Migrated</button>
               <button type="button" class="on" data-disc="bonding">Bonding</button>
             </div>
-          </div>
-          <div class="dc-row">
             <div class="dc-seg dc-tf" role="tablist" aria-label="Timeframe">
               <button type="button" data-tf="m5">5m</button>
               <button type="button" class="on" data-tf="h1">1h</button>
@@ -195,6 +196,7 @@
           <div class="dc-row dc-sortrow">
             <span class="dc-sortlbl">Sort</span>
             <select id="dcSort" aria-label="Sort by">
+              <option value="trend">Trending</option>
               <option value="age">Age</option>
               <option value="mc">Market cap</option>
               <option value="liq" selected>Liquidity</option>
@@ -359,8 +361,8 @@
 
       <section id="view-portfolio" class="view" aria-label="Portfolio">
         <h1>Portfolio</h1>
-        <div class="cards" id="pfStats"></div>
         <section class="panel" id="pfEquity"></section>
+        <div class="cards" id="pfStats"></div>
         <div class="subtabs" role="tablist">
           <button type="button" class="sub on" data-pftab="positions">Positions</button>
           <button type="button" class="sub" data-pftab="history">History</button>
@@ -441,6 +443,7 @@
   </div>
   <div class="toast" id="toast" hidden role="status"></div>
   <script src="app.js" defer></script>
+  <script src="vision.js" defer></script>
   <script src="agent.js" defer></script>
   <script src="coin.js" defer></script>
   <script src="orderflow.js" defer></script>

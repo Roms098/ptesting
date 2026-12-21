@@ -13,6 +13,8 @@ import logging
 import os
 import time
 
+from . import devhistory, shield
+from . import walletage
 from . import socials as soc
 
 log = logging.getLogger("rugrisk")
@@ -71,6 +73,10 @@ LIQ_TINY_PTS = _env("RUG_LIQ_TINY_PTS", 10)
 DEV_SELL_FRAC = _env("RUG_DEV_SELL_FRAC", 50)            # dev holding fell this % from its recent peak ...
 DEV_SELL_MIN_PTS = _env("RUG_DEV_SELL_MIN_PTS", 1.0)     # ... and by at least this many percentage points
 DEV_SELL_PTS = _env("RUG_DEV_SELL_PTS", 30)
+DEV_HIST_PTS = _env("RUG_DEV_HIST_PTS", 40)
+WALLET_PER_MIN = int(_env("RUG_WALLET_PER_MIN", 20))  # Helius wallet-age lookups a minute (top holders of scanned coins)
+DEV_SERIAL_PTS = _env("RUG_DEV_SERIAL_PTS", 40)        # pump.fun: 5+ past coins, none graduated, 90%+ dead (hard)
+DEV_WEAK_PTS = _env("RUG_DEV_WEAK_PTS", 12)            # pump.fun: 3+ past coins, none graduated, 70%+ dead            # dev wallet rugged a coin the desk saw before (hard)
 DEV_SELL_HARD_FRAC = _env("RUG_DEV_SELL_HARD_FRAC", 80)  # dev dumped this much of a >= 3% bag = rug
 HONEYPOT_MIN_TX = _env("RUG_HONEYPOT_MIN_TX", 30)        # 5m trades before one-sided flow means anything
 HONEYPOT_MAX_SELL_PCT = _env("RUG_HONEYPOT_MAX_SELL_PCT", 2)
@@ -331,6 +337,33 @@ def assess(t: dict, now: float | None = None) -> dict:
     else:
         add("dev_sell", "Dev selling", "ok", "no sell seen")
 
+    # --- dev history: this dev wallet rugged coins the desk saw before (devhistory.py)
+    if t.get("creator"):
+        prior = devhistory.prior_rugs(t.get("creator"), t.get("mint"))
+        if prior:
+            n = len(prior)
+            names = ", ".join("$" + s_ for _, s_ in prior[:3])
+            hard.append(f"dev {devhistory.HISTORY_REASON} {n} coin{'s' if n != 1 else ''} before")
+            add("dev_history", "Dev history", "bad", f"{n} rug{'s' if n != 1 else ''}", DEV_HIST_PTS,
+                f"This dev wallet already rugged {n} coin{'s' if n != 1 else ''} the desk saw ({names})")
+        else:
+            add("dev_history", "Dev history", "ok", "no rugs seen")
+    else:
+        add("dev_history", "Dev history", "unknown", None)
+    # --- dev past coins from pump.fun (devhistory.lookup): serial launcher = hard, weak dev = warning, graduates = plus
+    pf = devhistory.pf_summary(t.get("creator"), t.get("mint"), now) if t.get("creator") else None
+    if pf is None:
+        add("dev_past", "Dev's past coins", "unknown", None)
+    elif pf["verdict"] == "serial":
+        hard.append(f"dev serial launcher: {pf['line']}")
+        add("dev_past", "Dev's past coins", "bad", f"{pf['n']} made, 0 graduated", DEV_SERIAL_PTS,
+            f"Serial launcher: the {pf['line']} (none graduated)")
+    elif pf["verdict"] == "weak":
+        add("dev_past", "Dev's past coins", "warn", f"{pf['n']} made, 0 graduated", DEV_WEAK_PTS,
+            f"Weak dev record: the {pf['line']}")
+    else:
+        add("dev_past", "Dev's past coins", "ok", pf["line"].replace("dev made ", ""))
+
     # --- buy-only flow (possible honeypot)
     b, s = _f(t.get("buys_m5")), _f(t.get("sells_m5"))
     if b is None or s is None or t.get("suspect"):
@@ -415,6 +448,9 @@ def assess_tok(t: dict, now: float | None = None) -> dict:
     try:
         track(t, now)
         out = assess(t, now)
+        if out.get("hard"):
+            devhistory.note_rug(t, out["hard"])     # remember the dev wallet of a coin that actually rugged
+            shield.note_rug(t.get("mint"))          # Scam shield: was this a coin the Agent skipped?
     except Exception:  # noqa: BLE001  never break a feed over a badge
         log.exception("rug assess")
         out = {"level": "ok", "score": 0, "reasons": ["Not checked: assessment error"], "not_checked": ["all"], "partial": True,
@@ -547,7 +583,40 @@ class RugRisk:
             t.pop("_rr", None)
             done.append(m)
         self.status["scanned"] += len(done)
+        try:                                   # dev past coins (pump.fun), held + watched coins first, budgeted
+            watched = set().union(*self._watching().values()) if self._watching() else set()
+            order = [m for m in held_all if m in self.feed.tokens] + [m for m in watched if m in self.feed.tokens and m not in held_all]
+            for lst in SCAN_LISTS:
+                order += [m for m in self.feed.lists.get(lst, [])[:30] if m in self.feed.tokens]
+            seen_m, toks = set(), []
+            for m in order:
+                if m not in seen_m:
+                    seen_m.add(m)
+                    toks.append(self.feed.tokens[m])
+            self.status["dev_lookups"] = self.status.get("dev_lookups", 0) + await devhistory.lookup_some(toks[:60], now)
+            await self._fresh_holders(toks[:60], now)
+            if now - getattr(self, "_dev_rec_at", 0) >= 60:       # the desk's own launch record per dev, once a minute
+                self._dev_rec_at = now
+                self.status["dev_coins"] = devhistory.record_tokens(list(self.feed.tokens.values()), getattr(self.feed, "sol_usd", None), now)
+        except Exception:  # noqa: BLE001
+            log.exception("dev past coins")
         return done
+
+    async def _fresh_holders(self, toks: list[dict], now: float) -> None:
+        """Count brand-new wallets among each coin's top holders (RugCheck owners), WALLET_PER_MIN Helius calls a minute."""
+        self._wa_calls = [x for x in getattr(self, "_wa_calls", []) if now - x < 60]
+        room = WALLET_PER_MIN - len(self._wa_calls)
+        for t in toks:
+            owners = t.get("top_owners") or []
+            if not owners:
+                continue
+            if room > 0:
+                n = await walletage.look(owners, getattr(self.feed, "helius", None), room, now)
+                self._wa_calls += [now] * n
+                room -= n
+            fresh, checked = walletage.fresh_count(owners, now)
+            if checked:
+                t["fresh_holders"], t["fresh_checked"] = fresh, checked
 
     # --- warnings (Chat + Telegram)
     def _msg(self, sym: str, a: dict, prev: tuple | None, held: bool) -> str:

@@ -31,6 +31,7 @@ FALLBACK = "Ask about your balance, positions, the agent, scan sources, whale/vo
 
 # name, role, tint (css class)
 PERSONAS = {
+    "flow": {"name": "Flow", "role": "Orderflow", "tint": "cyan", "icon": "chart"},
     "flux": {"name": "Flux", "role": "Volume", "tint": "teal", "icon": "chart"},
     "mira": {"name": "Mira", "role": "Risk", "tint": "purple", "icon": "shield"},
     "bolt": {"name": "Bolt", "role": "Sniper", "tint": "gold", "icon": "bolt"},
@@ -47,6 +48,11 @@ PERSONAS = {
 
 # Questions that go to the Gemini filter advisor even without pressing the Gemini button.
 FILTER_RE = re.compile(r"\b(filters?|recommend\w*|suggest\w*|market ?cap|mc range|volume range|liquidity range|settings?)\b", re.I)
+# "should we buy $X" / "is $X safe" / "debate $X": the desk debates that coin on the rug filter data (chat only, no trade).
+# "flow $X" / "orderflow $X" / "footprint $X": Flow reads that coin's footprint of real swaps.
+FLOW_RE = re.compile(r"\b(?:flow|orderflow|footprint)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I)
+DEBATE_RES = (re.compile(r"\b(?:should (?:we|i) buy|debate|buy or (?:not|skip)|safe to buy)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I),
+              re.compile(r"\bis\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+safe", re.I))
 # What Gemini may suggest, with hard limits. Anything else it returns is dropped.
 PULSE_KEYS = {"min_vol": (0, 1e9), "min_mc": (0, 1e12), "max_mc": (0, 1e12), "min_fees": (0, 1000)}
 AGENT_KEYS = {"mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12), "min_holders": (0, 1e9),
@@ -371,6 +377,42 @@ class DeskChat:
             self.post_review(uid, now=now)
 
     # ---------------------------------------------------------------- Q&A
+    async def _tape(self, t: dict, now: float, uid: int = 0) -> tuple[str, bool]:
+        """Flow's read of a coin from the engine's footprint source (live swap tape + pool trades)."""
+        fp = None
+        try:
+            cfg = {k: v for k, v in self.engine.cfg(uid)[0].items() if k.startswith("of_")}
+            fp = await self.engine._of_footprint(t.get("mint"), {**cfg, "of_tf": "auto"})
+        except Exception:  # noqa: BLE001
+            log.warning("flow footprint failed")
+        return deskroom.flow_read(fp, t.get("symbol") or "?", now)
+
+    async def _flow(self, uid: int, text: str) -> list[dict] | None:
+        m = FLOW_RE.search(text)
+        if not m:
+            return None
+        t = self._find(m.group("sym"))
+        if t is None:
+            if not m.group("cash"):
+                return None
+            return [self.post(uid, "flow", f"I can't find ${m.group('sym').upper()} on the desk feed right now.")]
+        line, _ = await self._tape(t, time.time(), uid)
+        return [self.post(uid, "flow", line, t.get("mint"), t.get("symbol"))]
+
+    async def _debate(self, uid: int, text: str) -> list[dict] | None:
+        """Desk debate on the coin the owner named, or None when the text is not a debate question."""
+        m = next((r.search(text) for r in DEBATE_RES if r.search(text)), None)
+        if not m:
+            return None
+        t = self._find(m.group("sym"))
+        if t is None:
+            if not m.group("cash"):
+                return None          # "should we buy more?": not a coin, answer normally
+            return [self.post(uid, "vega", f"I can't find ${m.group('sym').upper()} on the desk feed right now.")]
+        now = time.time()
+        lines = deskroom.signal_thread(t, deskroom.debate_kinds(t, now), now, flow=await self._tape(t, now, uid))
+        return [self.post(uid, who, x, t.get("mint"), t.get("symbol")) for who, x in lines]
+
     def _find(self, q: str) -> dict | None:
         q = q.lower().lstrip("$")
         for t in self.feed.tokens.values():
@@ -505,7 +547,7 @@ class DeskChat:
     @staticmethod
     def _role_prompt(persona: str) -> str:
         p = PERSONAS.get(persona) or PERSONAS["vega"]
-        return (f"You are {p['name']} ({p['role']}) on DualDesk Paper, a PAPER trading desk with role-based agents: Bolt sniper, "
+        return (f"You are {p['name']} ({p['role']}) on PYDEX Paper, a PAPER trading desk with role-based agents: Bolt sniper, "
                 "Flux volume/whales, Mira risk, Vega analyst, Echo socials research, Atlas feed/networks, Ori strategy, Iris charts. "
                 f"Answer as {p['name']} in at most 2 short sentences (under 200 characters). Use only the desk state given. "
                 "Never invent prices, market caps or results; if a figure is missing, say you don't have it. "
@@ -621,7 +663,7 @@ class DeskChat:
         if not gemini_has_key():
             return [self.post(uid, "gemini", "Gemini isn't set up. Add GEMINI_API_KEY to your .env file and restart the server.")]
         system = (
-            "You are Gemini, the filter advisor on DualDesk Paper, a PAPER Solana memecoin trading desk. "
+            "You are Gemini, the filter advisor on PYDEX Paper, a PAPER Solana memecoin trading desk. "
             "Use ONLY the desk data below; never invent prices, market caps or results. If the data is thin or missing, say so. "
             "When asked to recommend market filters, base every number on the pulse_market_now percentiles and the agent state, "
             "and explain briefly why. Pulse filter keys (per column new|stretch|migrated): min_vol, min_mc, max_mc (USD), min_fees (SOL, estimated). "
@@ -636,7 +678,8 @@ class DeskChat:
         except Exception:  # noqa: BLE001
             log.warning("gemini advise failed")
         if not data or not str(data.get("text") or "").strip():
-            return [self.post(uid, "gemini", "Gemini didn't answer (rate limit or quota). Try again in a minute.")]
+            why = getattr(gemini_gate(), "last_error", "") or "no answer"
+            return [self.post(uid, "gemini", f"Gemini didn't answer: {why}. Try again in a minute; if it keeps failing, check GEMINI_API_KEY / GEMINI_MODEL in .env.")]
         sugg = self.clean_suggestions(data.get("suggestions"))
         reply = " ".join(str(data["text"]).split())[:480]
         return [self.post(uid, "gemini", reply, data={"suggestions": sugg} if sugg else None)]
@@ -654,6 +697,13 @@ class DeskChat:
                 g = [("grok", "Grok command failed; the paper desk is unaffected. Try again.")]
             if g is not None:
                 return [self.post(uid, who, msg) for who, msg in g]
+        if not gemini:
+            fl = await self._flow(uid, text)
+            if fl is not None:
+                return fl
+            deb = await self._debate(uid, text)
+            if deb is not None:
+                return deb
         if gemini or FILTER_RE.search(text):
             return await self.advise(uid, text)
         self._topic = None
