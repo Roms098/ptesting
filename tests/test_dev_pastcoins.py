@@ -44,6 +44,14 @@ def test_parse_handles_list_and_wrapped_payloads():
     assert devhistory.parse_coins({"error": "x"}) is None and devhistory.parse_coins("nope") is None
 
 
+def setup_function(_):
+    devhistory.PF_URLS[:] = ["https://example.test/dev/{wallet}"]       # an outside source for the lookup tests
+
+
+def teardown_function(_):
+    devhistory.PF_URLS[:] = []
+
+
 def _client(status=200, body=None):
     def h(req):
         return httpx.Response(status, json=body if body is not None else {})
@@ -76,4 +84,36 @@ def test_weak_dev_is_a_warning_not_a_block():
     a = rugrisk.assess(tok(creator="DEVW"), NOW)
     sig = [x for x in a["signals"] if x["k"] == "dev_past"][0]
     assert sig["status"] in ("warn", "bad") and not any(h.startswith("dev serial") for h in a["hard"])
+    devhistory.reset()
+
+
+def test_desk_feed_records_launches_and_builds_the_dev_record():
+    import os
+    import tempfile
+    from app.store import Store
+    devhistory.reset()
+    with tempfile.TemporaryDirectory() as d:
+        devhistory.attach(Store(os.path.join(d, "t.db")))
+        sol = 150.0
+        toks = [{"mint": f"D{i}", "symbol": f"D{i}", "creator": "SER", "mc_usd": 30 * sol, "created_ms": (NOW - 5 * 3600) * 1000}
+                for i in range(6)]
+        toks.append({"mint": "NOCREATOR", "mc_usd": 1})
+        assert devhistory.record_tokens(toks, sol, NOW) == 6
+        s = devhistory.pf_summary("SER")
+        assert s["verdict"] == "serial" and s["n"] == 6           # its next coin: 6 past coins, all dead
+        new = tok(creator="SER", mint="NEWX")
+        assert rugrisk.assess(new, NOW)["level"] == "rug"
+        # a graduated coin turns the dev "good"
+        devhistory.record_tokens([{"mint": "D0", "symbol": "D0", "creator": "SER", "mc_usd": 90000, "complete": True,
+                                   "created_ms": (NOW - 5 * 3600) * 1000}], sol, NOW + 120)
+        assert devhistory.pf_summary("SER", now=NOW + 200)["verdict"] == "good"
+        devhistory.reset()
+
+
+def test_report_counts():
+    devhistory.reset()
+    devhistory.record_tokens([{"mint": f"R{i}", "creator": "RR", "mc_usd": 30 * 150, "created_ms": (NOW - 5 * 3600) * 1000}
+                              for i in range(6)], 150.0, NOW)
+    r = devhistory.report(NOW)
+    assert r["coins"] == 6 and r["devs"] == 1 and r["serial"] == 1
     devhistory.reset()

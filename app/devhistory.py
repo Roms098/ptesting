@@ -21,9 +21,11 @@ _store = None
 
 # ---- dev past coins from pump.fun (its website API: not official, may change; failures leave the dev unchecked)
 _PF_BASES = ("https://frontend-api-v3.pump.fun", "https://frontend-api-v2.pump.fun", "https://frontend-api.pump.fun")
-PF_URLS = [u.strip() for u in os.environ.get("DEV_COINS_URLS", ",".join(
-    [b + "/coins/user-created-coins/{wallet}?offset=0&limit=50&includeNsfw=true" for b in _PF_BASES]
-    + [_PF_BASES[0] + "/coins?creator={wallet}&offset=0&limit=50&includeNsfw=true"])).split(",") if u.strip()]
+# pump.fun closed these to apps (Dec 2026: v3 404, v2 403, v1 530 from the owner's phone), so no URL by default; the
+# dev record comes from the desk's own live feed instead (record_tokens). DEV_COINS_URLS can turn a source back on.
+PF_URLS = [u.strip() for u in os.environ.get("DEV_COINS_URLS", "").split(",") if u.strip()]
+_coins: dict[str, dict] = {}     # mint -> {creator, symbol, created_ms, mc_sol, complete} (memory copy of dev_coins)
+_by_dev: dict[str, set] = {}     # creator -> mints
 PF_TTL_S = 6 * 3600          # a dev's record is re-read at most every 6 h
 PF_FAIL_TTL_S = 600          # a failed lookup is retried after 10 min
 PF_PER_MIN = int(os.environ.get("DEV_LOOKUPS_PER_MIN", "6"))
@@ -43,10 +45,17 @@ def attach(store) -> None:
         store.db.execute("CREATE TABLE IF NOT EXISTS dev_rugs (mint TEXT PRIMARY KEY, creator TEXT NOT NULL, symbol TEXT,"
                          " ts REAL, why TEXT)")
         store.db.execute("CREATE INDEX IF NOT EXISTS dev_rugs_creator ON dev_rugs(creator)")
+        store.db.execute("CREATE TABLE IF NOT EXISTS dev_coins (mint TEXT PRIMARY KEY, creator TEXT NOT NULL, symbol TEXT,"
+                         " created_ms REAL, mc_sol REAL, complete INTEGER DEFAULT 0, updated REAL)")
+        store.db.execute("CREATE INDEX IF NOT EXISTS dev_coins_creator ON dev_coins(creator)")
         store.db.commit()
         rows = store.db.execute("SELECT mint, creator, symbol FROM dev_rugs").fetchall()
+        launches = store.db.execute("SELECT mint, creator, symbol, created_ms, mc_sol, complete FROM dev_coins").fetchall()
     for r in rows:
         _add(r["creator"], r["mint"], r["symbol"] or "?")
+    for r in launches:
+        _keep(r["mint"], {"creator": r["creator"], "symbol": r["symbol"], "created_ms": r["created_ms"],
+                          "mc_sol": r["mc_sol"], "complete": bool(r["complete"])})
 
 
 def reset() -> None:
@@ -56,6 +65,8 @@ def reset() -> None:
     _seen.clear()
     _pf.clear()
     _pf_calls.clear()
+    _coins.clear()
+    _by_dev.clear()
     _store = None
 
 
@@ -129,9 +140,53 @@ def summarize(coins: list[dict], mint: str | None, now: float | None = None) -> 
             "line": f"dev made {n} other coin{'s' if n != 1 else ''}: {grads} graduated, {dead} dead"}
 
 
-def pf_summary(creator: str | None) -> dict | None:
+def _keep(mint: str, row: dict) -> None:
+    _coins[mint] = row
+    _by_dev.setdefault(row["creator"], set()).add(mint)
+
+
+def record_tokens(tokens, sol_usd: float | None, now: float | None = None) -> int:
+    """Save / refresh every feed coin that has a dev wallet: launch time, market cap (SOL), graduated. Returns count."""
+    now = time.time() if now is None else now
+    rows = []
+    for t in tokens or []:
+        c, m = t.get("creator"), t.get("mint")
+        if not c or not m:
+            continue
+        mc = t.get("mc_usd")
+        mc_sol = float(mc) / float(sol_usd) if mc is not None and sol_usd else None
+        old = _coins.get(m) or {}
+        row = {"creator": c, "symbol": t.get("symbol") or old.get("symbol") or "?",
+               "created_ms": t.get("created_ms") or old.get("created_ms"),
+               "mc_sol": mc_sol if mc_sol is not None else old.get("mc_sol"),
+               "complete": bool(old.get("complete") or t.get("complete") or t.get("migrated"))}
+        _keep(m, row)
+        rows.append((m, c, row["symbol"], row["created_ms"], row["mc_sol"], int(row["complete"]), now))
+    if rows and _store is not None:
+        try:
+            with _store.lock:
+                _store.db.executemany(
+                    "INSERT INTO dev_coins (mint, creator, symbol, created_ms, mc_sol, complete, updated) VALUES (?,?,?,?,?,?,?)"
+                    " ON CONFLICT(mint) DO UPDATE SET mc_sol=COALESCE(excluded.mc_sol, mc_sol),"
+                    " complete=MAX(complete, excluded.complete), symbol=excluded.symbol, updated=excluded.updated", rows)
+                _store.db.commit()
+        except Exception:  # noqa: BLE001
+            log.exception("dev coins write")
+    return len(rows)
+
+
+def pf_summary(creator: str | None, mint: str | None = None, now: float | None = None) -> dict | None:
+    """The dev's record: an outside lookup if one answered, else the launches the desk saw on its own feed.
+    None = nothing known (fewer than 1 other coin seen and no outside answer)."""
     hit = _pf.get(creator or "")
-    return hit[1] if hit else None
+    if hit and hit[1] is not None:
+        return hit[1]
+    mints = _by_dev.get(creator or "") or set()
+    coins = [{"mint": m, "market_cap": _coins[m].get("mc_sol"), "complete": _coins[m].get("complete"),
+              "created_timestamp": _coins[m].get("created_ms")} for m in mints if m != mint]
+    if not coins:
+        return None
+    return summarize(coins, mint, now)
 
 
 def pf_needs(creator: str | None, now: float | None = None) -> bool:
@@ -174,7 +229,7 @@ async def lookup_some(tokens: list[dict], now: float | None = None) -> int:
     _pf_calls[:] = [x for x in _pf_calls if now - x < 60]
     done = 0
     for t in tokens:
-        if len(_pf_calls) >= PF_PER_MIN:
+        if not PF_URLS or len(_pf_calls) >= PF_PER_MIN:
             break
         c = t.get("creator")
         if not pf_needs(c, now):
@@ -241,7 +296,21 @@ async def _selftest(wallet: str | None) -> None:
         print("RESULT: no dev-coins answer. Devs stay 'unchecked'. Send this screen to Claude.")
 
 
-if __name__ == "__main__":        # phone check: .venv/bin/python -m app.devhistory   (optionally a dev wallet)
+def report(now: float | None = None) -> dict:
+    """How much the desk has learned: coins recorded, devs, and how many devs are serial / weak right now."""
+    now = time.time() if now is None else now
+    verdicts = [summarize([{"mint": m, "market_cap": _coins[m].get("mc_sol"), "complete": _coins[m].get("complete"),
+                            "created_timestamp": _coins[m].get("created_ms")} for m in ms], None, now)["verdict"]
+                for ms in _by_dev.values()]
+    return {"coins": len(_coins), "devs": len(_by_dev), "serial": verdicts.count("serial"), "weak": verdicts.count("weak"),
+            "rugs_seen": len(_seen)}
+
+
+if __name__ == "__main__":        # phone check: .venv/bin/python -m app.devhistory
     import asyncio
     import sys
-    asyncio.run(_selftest(sys.argv[1] if len(sys.argv) > 1 else None))
+    from .store import Store
+    attach(Store())
+    print("Dev record from your desk's own live feed:", report())
+    if PF_URLS:
+        asyncio.run(_selftest(sys.argv[1] if len(sys.argv) > 1 else None))

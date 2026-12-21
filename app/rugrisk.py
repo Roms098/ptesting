@@ -349,7 +349,7 @@ def assess(t: dict, now: float | None = None) -> dict:
     else:
         add("dev_history", "Dev history", "unknown", None)
     # --- dev past coins from pump.fun (devhistory.lookup): serial launcher = hard, weak dev = warning, graduates = plus
-    pf = devhistory.pf_summary(t.get("creator")) if t.get("creator") else None
+    pf = devhistory.pf_summary(t.get("creator"), t.get("mint"), now) if t.get("creator") else None
     if pf is None:
         add("dev_past", "Dev's past coins", "unknown", None)
     elif pf["verdict"] == "serial":
@@ -591,6 +591,9 @@ class RugRisk:
                     seen_m.add(m)
                     toks.append(self.feed.tokens[m])
             self.status["dev_lookups"] = self.status.get("dev_lookups", 0) + await devhistory.lookup_some(toks[:60], now)
+            if now - getattr(self, "_dev_rec_at", 0) >= 60:       # the desk's own launch record per dev, once a minute
+                self._dev_rec_at = now
+                self.status["dev_coins"] = devhistory.record_tokens(list(self.feed.tokens.values()), getattr(self.feed, "sol_usd", None), now)
         except Exception:  # noqa: BLE001
             log.exception("dev past coins")
         return done
