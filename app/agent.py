@@ -233,6 +233,7 @@ COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "fr
           # 🪞 Mirror arena bot #11: buy/sell the same coins as the Lab arena's pinned bot (paper; replaces the Agent's own entries)
           "mirror_arena": False, "mirror_slot": 11,   # which pinned arena seat to copy (11, or one of the top-5 pins)
           "mirror_slots": [],                       # copy SEVERAL top-5 seats at once (max 5); empty = just mirror_slot
+          "mirror_lab": [],                         # 📊 copy the Lab Orderflow bots' champions too: "of1m", "of15m", "of1h"
           # Post-buy rug guard for COPIED positions (most copied coins rug): every tick a copied position is sold all at once
           # when liquidity falls pg_liq_drop_pct from its high since the buy, when liquidity vanishes, or when price dumps
           # pg_dump_pct inside PG_DUMP_S. It never blocks a buy. Paper only.
@@ -553,6 +554,8 @@ def sanitize(cfg: dict) -> dict:
             out[k] = bool(v)
         elif k == "tp_ladder":
             out[k] = wr.parse_ladder(v)
+        elif k == "mirror_lab":
+            out[k] = [t for t in ("of1m", "of15m", "of1h") if t in (v if isinstance(v, (list, tuple)) else [])]
         elif k == "mirror_slots":
             seats = []
             for x in (v if isinstance(v, (list, tuple)) else []):
@@ -892,6 +895,9 @@ class AgentEngine:
         self._suspect_log: dict[tuple, float] = {}
         self._sellerr_log: dict[tuple, float] = {}
         self.mirror_source = None           # callable -> the Lab arena (set by main); used by mirror_arena mode
+        self.lab_source = None              # callable -> the Lab engine (set by main); used by mirror_lab (Orderflow bots)
+        self._mlab_seq: dict[int, int] = {}
+        self._mlab_cur: dict[int, tuple] = {}
         self._mirror_seq: dict[int, int] = {}
         self._mirror_cur: dict[int, tuple] = {}    # uid -> arena seats being copied (a change restarts from now)
         self._mirror_from: dict[tuple, int] = {}   # (uid, mint) -> arena seat we copied that coin from (its sell closes ours)
@@ -2254,8 +2260,11 @@ class AgentEngine:
         except Exception:  # noqa: BLE001  (never let a watch break the tick)
             log.exception("buynow watch")
         # ---- mirror mode: copy the arena's pinned bot instead of scanning (exits above keep running as the safety net)
-        if cfg.get("mirror_arena"):
-            await self._mirror(uid, cfg)
+        if cfg.get("mirror_arena") or cfg.get("mirror_lab"):
+            if cfg.get("mirror_arena"):
+                await self._mirror(uid, cfg)
+            if cfg.get("mirror_lab"):
+                await self._mirror_lab(uid, cfg)
             return
         # ---- entries
         cfg = scaled_cfg(cfg, self.feed.sol_usd)   # USD limits follow the SOL price (see usd_scale)
@@ -2502,6 +2511,46 @@ class AgentEngine:
             except TradeError as e:
                 self.log(uid, "skip", f"Mirror: {ev['kind']} {sym} not done: {e}")
 
+    LAB_NAMES = {"of1m": "Orderflow 1m", "of15m": "Orderflow 15m", "of1h": "Orderflow 1h"}
+
+    async def _mirror_lab(self, uid: int, cfg: dict) -> None:
+        """Paper-copy the Lab's 📊 Bot #11 + Orderflow champions (mirror_lab): buy when one buys, sell when it sells. Same
+        size, gate and limits as copying an arena bot."""
+        lab = self.lab_source() if self.lab_source else None
+        if lab is None or not hasattr(lab, "events_since"):
+            return
+        want = tuple(cfg.get("mirror_lab") or ())
+        if self._mlab_cur.get(uid) != want:           # switched / added a bot: start from now, never replay old trades
+            self._mlab_cur[uid] = want
+            self._mlab_seq.pop(uid, None)
+        if uid not in self._mlab_seq:
+            self._mlab_seq[uid] = lab.event_seq
+            self.log(uid, "start", "Copying Lab bot" + ("s " if len(want) > 1 else " ") +
+                     ", ".join(self.LAB_NAMES.get(t, t) for t in want) + ": their next buys and sells")
+            return
+        now = time.time()
+        paused = self._entries_paused(uid, cfg, now)
+        for ev in lab.events_since(self._mlab_seq[uid]):
+            self._mlab_seq[uid] = ev["seq"]
+            t = ev.get("trader")
+            if t not in want:
+                continue
+            mint, sym, name = ev["mint"], ev["symbol"] or "?", self.LAB_NAMES.get(t, t)
+            try:
+                if ev["kind"] == "sell":
+                    if self._src_of(uid, mint) == "mirror" and self.store.position(uid, mint) and self._mirror_from.get((uid, mint)) in (None, t):
+                        await self._sell(uid, mint, sym, 100, "mirror", f"Copied {name} sell ({ev.get('reason')})", reason="mirror")
+                        self._mirror_from.pop((uid, mint), None)
+                elif now - ev["ts"] <= self.MIRROR_MAX_AGE_S:
+                    if paused:
+                        self.log(uid, "skip", f"Copy {name}: skipped {sym} (paused after {cfg.get('pause_losses')} losses in a row)")
+                        continue
+                    await self._mirror_buy(uid, cfg, mint, sym, t)
+                else:
+                    self.log(uid, "skip", f"Copy {name}: skipped {sym} (bot bought it {int(now - ev['ts'])}s ago, too late)")
+            except TradeError as e:
+                self.log(uid, "skip", f"Copy {name}: {ev['kind']} {sym} not done: {e}")
+
     @classmethod
     def _mirror_slots(cls, cfg: dict) -> list[int]:
         """Arena seats to copy: the chosen top-5 list, or the single mirror_slot when the list is empty."""
@@ -2584,7 +2633,8 @@ class AgentEngine:
         self.store.agent_seen(uid, mint)
         self._mirror_from[(uid, mint)] = slot
         self._pg_seed((uid, mint), tok, time.time())
-        self.log(uid, "enter", f"Mirrored bot #{slot}: bought {sym} with {r['sol']:.4f} SOL{note}")
+        who = f"Mirrored bot #{slot}" if isinstance(slot, int) else f"Copied Lab {self.LAB_NAMES.get(slot, slot)}"
+        self.log(uid, "enter", f"{who}: bought {sym} with {r['sol']:.4f} SOL{note}")
 
     async def grok_buy(self, uid: int, mint: str, why: str = "Grok Core") -> dict:
         """Paper buy asked for through Grok Core (owner chat command). Same sizing, slippage and exit snapshot as an
