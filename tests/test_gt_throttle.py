@@ -1,6 +1,7 @@
 """GeckoTerminal background throttling + quiet Termux access logs."""
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -13,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_defaults_are_throttled(monkeypatch):
     for k in ("GT_CALLS_PER_MIN", "GT_PER_MIN"):
         monkeypatch.delenv(k, raising=False)
-    assert Feed().gt_limit.per_minute == 12
+    assert Feed().gt_limit.per_minute == 6           # lowered from 12 after 429s on the phone's IP
     assert feeds.XCHECK_S == 45
     assert feeds.GT_ROTATE_EVERY_S == 60
     assert feeds.GT_SPARE_TOKENS == 4
@@ -22,7 +23,7 @@ def test_defaults_are_throttled(monkeypatch):
 def test_gt_per_min_env_override():
     env = {k: v for k, v in os.environ.items() if k not in ("GT_CALLS_PER_MIN", "GT_PER_MIN")}
     env["GT_PER_MIN"] = "18"
-    out = subprocess.run([str(ROOT / ".venv/bin/python"), "-c",
+    out = subprocess.run([sys.executable, "-c",
                           "from app.feeds import Feed; print(Feed().gt_limit.per_minute)"],
                          env={**env, "DESK_SKIP_DOTENV": "1"}, cwd=ROOT, capture_output=True, text=True)
     assert out.stdout.strip() == "18", out.stderr

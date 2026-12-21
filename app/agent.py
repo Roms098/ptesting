@@ -2470,9 +2470,22 @@ class AgentEngine:
             except Exception:  # noqa: BLE001
                 log.exception("agent tick failed for %s", uid)
 
+    def _prune_logs(self, now: float) -> None:
+        """Log/skip throttle tables got one entry per coin forever; forget entries older than an hour (expired skips at once)."""
+        old = now - 3600
+        for d in (self._watch_log, self._suspect_log, self._sellerr_log, self._of_last):
+            for k in [k for k, v in d.items() if (v[0] if isinstance(v, tuple) else v) < old]:
+                del d[k]
+        for k in [k for k, v in self._skip_until.items() if v < now]:
+            del self._skip_until[k]
+
     async def run(self):
+        last_prune = 0.0
         while True:
             await self.tick()
+            if time.time() - last_prune > 600:
+                last_prune = time.time()
+                self._prune_logs(last_prune)
             await asyncio.sleep(TICK_S)
 
     def start(self):

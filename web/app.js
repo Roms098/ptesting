@@ -554,6 +554,7 @@
   }
   function paintList(el, rows, empty) {
     if (!el) return;
+    if (el.offsetParent === null) return;   // hidden column/view: skip the rebuild (showView/tab click repaint it when shown)
     var y = el.scrollTop;
     if (!rows || !rows.length) {
       el.innerHTML = '<p class="empty">' + esc(empty || "Nothing here yet.") + "</p>";
@@ -650,6 +651,14 @@
     var haveLive = state.apiOk && (ALL_LISTS.some(function (k) {
       return (lists[k] || []).length;
     }) || (state.pulse && state.pulse.source === "live"));
+    document.querySelectorAll("[data-list]").forEach(function (btn) {
+      var on = btn.dataset.list === state.list;
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    document.querySelectorAll("[data-col]").forEach(function (col) {
+      col.classList.toggle("on", col.dataset.col === state.list);
+    });
     ALL_LISTS.forEach(function (k) {
       var pack = rowsFor(k, haveLive, lists);
       var n = haveLive ? (counts[k] != null ? counts[k] : pack.raw.length) : pack.rows.length;
@@ -663,14 +672,6 @@
       else if (haveLive && NODE_LISTS.indexOf(k) >= 0 && k !== "smart") empty = NODE_EMPTY[k];
       else if (haveLive && k !== "smart") empty = "No tokens in this list yet.";
       paintList($("list-" + k), pack.rows.slice(0, PULSE_RENDER_MAX), empty);
-    });
-    document.querySelectorAll("[data-list]").forEach(function (btn) {
-      var on = btn.dataset.list === state.list;
-      btn.classList.toggle("on", on);
-      btn.setAttribute("aria-selected", on ? "true" : "false");
-    });
-    document.querySelectorAll("[data-col]").forEach(function (col) {
-      col.classList.toggle("on", col.dataset.col === state.list);
     });
     var shown = rowsFor(state.list, haveLive, lists);
     var meta = shown.rows.length + (shown.rows.length === 1 ? " token" : " tokens");
@@ -1282,6 +1283,7 @@
     });
     renderNav();
     renderBadge();
+    if (name === "pulse") { try { renderPulse(); } catch (e) { /* not booted yet */ } }   // hidden columns were skipped
     var sc = $("scroller");
     if (sc) sc.scrollTop = 0;
     syncBackButton();

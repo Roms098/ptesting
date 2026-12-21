@@ -1100,6 +1100,12 @@ class Feed:
         for m in list(self.tokens):
             if m not in keep and self.tokens[m].get("seen", 0) < cutoff and not self.tokens[m].get("pinned"):
                 del self.tokens[m]
+        # per-mint side tables grew forever (one entry per coin ever seen): drop coins that left memory and aren't held
+        alive = set(self.tokens) | set(self.watch_mints)
+        for d in (self.holders_checked, self._gt_win_ts, self.info_ts, self._gt_quote_ts, self.quote_cache,
+                  self.gt_px, self.supply, self.xflag, self.xchecked):
+            for m in [m for m in d if m not in alive]:
+                del d[m]
 
     # ---------------------------------------------------- holders enrich
     def _holder_targets(self) -> list[str]:

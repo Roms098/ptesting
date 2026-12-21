@@ -283,6 +283,6 @@
   });
   window.addEventListener("resize", function () { if (pref.fp) drawFootprint(); });
   document.addEventListener("ddtoken", function () { data = null; key = ""; scrolled = ""; setTimeout(function () { renderBar(); load(true); }, 50); });
-  timer = setInterval(function () { if (inTrade()) { renderBar(); load(false); } }, 10000);
+  timer = setInterval(function () { if (inTrade() && !document.hidden) { renderBar(); load(false); } }, 10000);
   window.DDOrderflow = { signalsOn: function () { return !!pref.sig; }, overlay: function (g, geo, o) { overlay(g, geo, o); try { drawSigLine(); } catch (e) { console.warn("signals", e); } }, reload: function () { load(true); }, _data: function () { return data; } };
 })();
