@@ -71,7 +71,7 @@
       (t.challenger_pid ? ' · challenger #' + esc(t.challenger_pid) : " · no challenger") + "</span>" +
       '<div class="lab-acts"><button type="button" class="lab-apply" data-labapply="' + esc(t.trader) + '">Copy to Agent</button>' +
       '<button type="button" class="lab-sync' + (isSync ? " on" : "") + '" data-labsync="' + esc(t.trader) + '" aria-pressed="' + (isSync ? "true" : "false") + '" title="Auto-apply newly promoted champions to Paper Agent">' + (isSync ? "Auto-sync: ON" : "Auto-sync") + "</button>" +
-      (OF_IDS.indexOf(t.trader) >= 0 ? labMirrorBtn(t.trader) : "") + "</div></div></header>";
+      labMirrorBtn(t.trader) + "</div></div></header>";
     h += '<div class="lab-stats">' +
       '<div><span>Win rate</span><b>' + (st.win_rate == null ? "—" : st.win_rate.toFixed(0) + "%") + "</b></div>" +
       '<div><span>Profit factor</span><b class="' + pfCls(st.profit_factor) + '">' + pfStr(st.profit_factor) + "</b></div>" +
@@ -175,7 +175,7 @@
     var roleTxt = a.role === "challenger" ? "testing as challenger vs champion #" + esc(a.champion_pid)
       : a.role === "champion" ? "promoted to Quality champion" : a.role === "rejected" ? "rejected" : esc(a.role);
     var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🏁🛡 Arena #1 + rug</h2></div>' +
-      '<div class="lab-head-right"><span class="lab-champ">#' + esc(a.pid) + " · <b>" + roleTxt + '</b></span><div class="lab-acts">' + syncBtn("arenarug") + "</div></div></header>";
+      '<div class="lab-head-right"><span class="lab-champ">#' + esc(a.pid) + " · <b>" + roleTxt + '</b></span><div class="lab-acts">' + syncBtn("arenarug") + labMirrorBtn("arenarug") + "</div></div></header>";
     h += '<div class="lab-stats">' +
       '<div><span>Win rate</span><b>' + (st.win_rate == null ? "—" : st.win_rate.toFixed(0) + "%") + "</b></div>" +
       '<div><span>Profit factor</span><b class="' + pfCls(st.profit_factor) + '">' + pfStr(st.profit_factor) + "</b></div>" +
@@ -524,7 +524,7 @@
         .then(function (r) {
           if (data) data.mirror_lab = (r.cfg && r.cfg.mirror_lab) || nextL;
           render();
-          var nm = { of1m: "Orderflow 1m", of15m: "Orderflow 15m", of1h: "Orderflow 1h" }[tr] || tr;
+          var nm = { of1m: "Orderflow 1m", of15m: "Orderflow 15m", of1h: "Orderflow 1h", arenarug: "Arena #1 + rug", quality: "Quality", momentum: "Alert momentum", scalper: "Scalper", copy: "Copy Trade", heaters: "Heaters", early: "Early" }[tr] || tr;
           if (DD().toast) DD().toast(wantL ? "Copy buys ON for " + nm + ". The Agent now copies its buys and sells instead of scanning. Make sure the Agent is started." : "Copy buys OFF for " + nm);
         })
         .catch(function (ex) { lb.disabled = false; if (DD().toast) DD().toast("Copy buys failed: " + (ex.message || "error")); });

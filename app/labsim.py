@@ -903,6 +903,10 @@ class Variant:
         self.entries = bool(row["entries"])
         self.marker = row["marker"] or 0
         self.created_ts = row["created_ts"]
+        try:                                   # 🏁🛡 the Quality variant seeded from arena bot #11 + rug checks
+            self.seeded = '"seed"' in (row["changes"] or "")
+        except (KeyError, IndexError):
+            self.seeded = False
         self.positions: dict[str, dict] = {}   # mint -> pos
         self.losers: set[str] = set()
         self.loss_n: dict[str, int] = {}       # losing trades per coin (the 1h Orderflow bot may re-buy)
@@ -964,15 +968,22 @@ class Engine:
         now = time.time()
         v = self._new_variant("quality", p, "challenger", self.champion("quality").pid,
                               {"seed": ["-", "arena bot #11 + rug checks"]}, now)
+        v.seeded = True
         self.store.event(now, "quality", v.pid, f"CHALLENGER #{v.pid}: arena top-1 bot #11 entries + rug checks (holders>=50, top10<=35%)")
         self.log(f"[quality] seeded challenger #{v.pid}: arena bot #11 + rug checks")
 
     def _copy_event(self, v: Variant, kind: str, mint: str, symbol: str, now: float, reason=None, role=None):
-        """Champion trades of the 📊 Orderflow bots, kept in memory (last 400) for the Agent's Copy buys."""
-        if v.trader not in OF_BANDS or (role or v.role) != "champion":
+        """Champion trades of every Lab trader (and every trade of the 🏁🛡 Arena #1 + rug variant, as "arenarug"),
+        kept in memory (last 400) for the Agent's Copy buys."""
+        role = role or v.role
+        if v.trader == "quality" and getattr(v, "seeded", False) and role in ("champion", "challenger"):
+            trader = "arenarug"
+        elif v.trader in ORDER and role == "champion":
+            trader = v.trader
+        else:
             return
         self.event_seq += 1
-        self.events.append({"seq": self.event_seq, "kind": kind, "trader": v.trader, "mint": mint, "symbol": symbol,
+        self.events.append({"seq": self.event_seq, "kind": kind, "trader": trader, "mint": mint, "symbol": symbol,
                             "ts": now, "reason": reason})
         del self.events[:-400]
 

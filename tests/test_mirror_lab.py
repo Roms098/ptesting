@@ -74,7 +74,7 @@ def test_old_buy_is_not_chased(monkeypatch):
     assert st.position(1, MINT) is None
 
 
-def test_lab_engine_records_only_orderflow_champion_trades():
+def test_lab_engine_records_champion_trades_only():
     now = time.time()
     eng = labsim.Engine(labsim.Store(sqlite3.connect(os.path.join(tempfile.mkdtemp(), "lab.db"))), random.Random(1))
     v = eng.champion("of1m")
@@ -82,8 +82,21 @@ def test_lab_engine_records_only_orderflow_champion_trades():
                                "source": "live", "created_ms": (now - 600) * 1000, "vol_m5": 9000, "buys_m5": 90,
                                "sells_m5": 20, "chg_m5": 12, "of_now": "buy", "of_ts": now}, now)
     eng._buy(v, c, now)
-    eng._buy(eng.champion("scalper"), c, now)       # other traders are not copied
-    assert [(e["kind"], e["trader"]) for e in eng.events_since(0)] == [("buy", "of1m")]
+    eng._buy(eng.champion("scalper"), c, now)       # every Lab champion can be copied now
+    assert [(e["kind"], e["trader"]) for e in eng.events_since(0)] == [("buy", "of1m"), ("buy", "scalper")]
     pos = v.positions[MINT]
     eng._sell(v, pos, 1.0, 0.00013, 52000, now + 60, "tp")
-    assert [(e["kind"], e["reason"]) for e in eng.events_since(1)] == [("sell", "tp")]
+    assert [(e["kind"], e["reason"]) for e in eng.events_since(2)] == [("sell", "tp")]
+
+
+
+def test_arena_rug_and_other_lab_traders_feed_copy_buys():
+    """🏁🛡 Arena #1 + rug (seeded Quality variant, champion or challenger) -> "arenarug"; any Lab champion -> its trader."""
+    from types import SimpleNamespace as NS
+    eng = NS(events=[], event_seq=0)
+    emit = lambda v: labsim.Engine._copy_event(eng, v, "buy", "MintA", "AAA", 1.0, "x")
+    emit(NS(trader="quality", seeded=True, role="challenger"))
+    emit(NS(trader="heaters", seeded=False, role="champion"))
+    emit(NS(trader="quality", seeded=False, role="challenger"))      # plain challenger: not copied
+    assert [e["trader"] for e in eng.events] == ["arenarug", "heaters"]
+    assert sanitize({"mirror_lab": ["arenarug", "early", "bad"]})["mirror_lab"] == ["arenarug", "early"]
