@@ -526,6 +526,16 @@
     return '<div class="smart-line">🧠 ' + esc(t.smart_n) + (names ? " · " + esc(names) : "") +
       (t.smart_last_ts ? " · " + agoSec(t.smart_last_ts) : "") + "</div>";
   }
+  // Snipers / insiders / bundlers as % of supply (GMGN-style pills); shown only when RugCheck gave us the number.
+  function holdPills(t) {
+    return [["snipers", "Snp", "Snipers hold"], ["insiders", "Ins", "Insiders hold"], ["bundlers", "Bnd", "Bundlers hold"]].map(function (k) {
+      var v = t[k[0]];
+      if (v == null || v === "" || isNaN(Number(v))) return "";
+      v = Number(v);
+      var cls = v >= 10 ? " hot-red" : (v >= 5 ? " hot-yel" : "");
+      return '<span class="tag hp' + cls + '" title="' + k[2] + " " + v.toFixed(1) + '% of supply">' + k[1] + " " + v.toFixed(v < 1 ? 1 : 0) + "%</span>";
+    }).join("");
+  }
   function rowHtml(t) {
     cacheToken(t);
     var tx = (Number(t.buys) || 0) + (Number(t.sells) || 0);
@@ -547,7 +557,7 @@
       socials(t) + '<span class="holders">' + ICONS.user + esc(hold) + "</span></div>" +
       smartLine(t) + heatLine(t) +
       '<div class="pills"><span class="tag ' + topClass(t.top10) + '">' + ICONS.crown + esc(top) + "</span>" +
-      '<span class="tag ' + devCls + '">' + esc(dev) + "</span></div></div>" +
+      '<span class="tag ' + devCls + '">' + esc(dev) + "</span>" + holdPills(t) + "</div></div>" +
       '<div class="right"><div class="mc"><em>MC</em><b>' + esc(fmtCompact(t.mc_usd)) + "</b></div>" +
       '<div class="substat">V <b>' + esc(fmtCompact(t.vol_usd)) + "</b></div>" +
       '<div class="substat">TX <b>' + tx + "</b></div>" +
@@ -567,8 +577,8 @@
   }
 
   var PREVIEW = [
-    { mint: "PREVIEW1", symbol: "TEAL", name: "Teal Desk", mc_usd: 5900, liq_usd: 2100, vol_usd: 47.6, buys: 2, sells: 0, bonding: 18, created_ms: Date.now() - 36000, holders: 42, top10: 22, dev_pct: 1.2, twitter: "https://x.com", source: "preview", chg_m5: 4.2, chg_h24: 11 },
-    { mint: "PREVIEW2", symbol: "FROG", name: "Paper Frog", mc_usd: 28400, liq_usd: 9000, vol_usd: 2100, buys: 40, sells: 38, bonding: 72, created_ms: Date.now() - 300000, holders: 180, top10: 54, dev_pct: 6.1, website: "https://example.com", source: "preview", chg_m5: -1.2, chg_h24: 8.4 },
+    { mint: "PREVIEW1", symbol: "TEAL", name: "Teal Desk", mc_usd: 5900, liq_usd: 2100, vol_usd: 47.6, buys: 2, sells: 0, bonding: 18, created_ms: Date.now() - 36000, holders: 42, top10: 22, dev_pct: 1.2, snipers: 2, insiders: 0.4, bundlers: 3, twitter: "https://x.com", source: "preview", chg_m5: 4.2, chg_h24: 11 },
+    { mint: "PREVIEW2", symbol: "FROG", name: "Paper Frog", mc_usd: 28400, liq_usd: 9000, vol_usd: 2100, buys: 40, sells: 38, bonding: 72, created_ms: Date.now() - 300000, holders: 180, top10: 54, dev_pct: 6.1, snipers: 9, insiders: 4, bundlers: 14, website: "https://example.com", source: "preview", chg_m5: -1.2, chg_h24: 8.4 },
     { mint: "PREVIEW3", symbol: "MINT", name: "Desk Cat", mc_usd: 120000, liq_usd: 40000, vol_usd: 18400, buys: 220, sells: 140, bonding: 100, complete: true, created_ms: Date.now() - 7200000, migrated_ms: Date.now() - 3600000, holders: 640, top10: 31, dev_pct: 0.4, telegram: "https://t.me", source: "preview", chg_m5: 1.1, chg_h24: 42.5 },
     { mint: "PREVIEW4", symbol: "PULP", name: "Pulp Note", mc_usd: 8100, liq_usd: 900, vol_usd: 90, buys: 3, sells: 1, bonding: 6, created_ms: Date.now() - 14000, holders: 9, top10: 18, dev_pct: 2.4, source: "preview", chg_m5: 0.4, chg_h24: -2 },
     { mint: "PREVIEW5", symbol: "LARK", name: "Lark Coin", mc_usd: 46000, liq_usd: 12000, vol_usd: 8300, buys: 90, sells: 40, bonding: 88, created_ms: Date.now() - 900000, holders: 260, top10: 41, dev_pct: 3.3, twitter: "https://x.com", website: "https://example.com", source: "preview", chg_m5: 6, chg_h24: 12.4 },
