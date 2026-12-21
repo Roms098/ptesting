@@ -42,7 +42,7 @@ HOLDER_ENRICH_S = int(os.environ.get("HOLDER_ENRICH_S", "6"))   # one holders lo
 ENRICH_EVERY_S = float(os.environ.get("ENRICH_EVERY_S", "6"))    # DexScreener stats sweep (was 25s)
 ENRICH_BATCH = int(os.environ.get("ENRICH_BATCH", "150"))   # tokens per sweep, fetched as parallel chunks of 30 (was 90)
 PORTAL_PRICE_FRESH_S = 8     # use PumpPortal trade/create prices younger than this for fills
-FINAL_STRETCH_MIN = 35.0     # bonding % to count as "final stretch"
+FINAL_STRETCH_MIN = float(os.environ.get("PULSE_STRETCH_MIN", "25"))     # bonding % to count as "final stretch"
 WHALE_SOL = float(os.environ.get("WHALE_SOL", "5"))   # a single buy of at least this many SOL counts as a whale buy
 WHALE_WINDOW_S = 900         # whale activity stays "fresh" for this long
 DS_TIMEOUT_S = float(os.environ.get("DS_TIMEOUT_S", "6"))    # DexScreener request timeout (a dead endpoint must not stall the feed)
@@ -58,13 +58,13 @@ USDT_MINT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
 QUOTE_MINTS = {SOL_MINT, USDC_MINT, USDT_MINT}     # quote/stable coins are never Pulse tokens
 # Pulse list sizes (was new 120 / stretch 80 / migrated 80 / trending 40)
 LIST_CAPS = {
-    "new": int(os.environ.get("PULSE_NEW_CAP", "250")),
-    "stretch": int(os.environ.get("PULSE_STRETCH_CAP", "150")),
-    "migrated": int(os.environ.get("PULSE_MIGRATED_CAP", "200")),
-    "trending": int(os.environ.get("PULSE_TRENDING_CAP", "120")),
+    "new": int(os.environ.get("PULSE_NEW_CAP", "400")),
+    "stretch": int(os.environ.get("PULSE_STRETCH_CAP", "250")),
+    "migrated": int(os.environ.get("PULSE_MIGRATED_CAP", "300")),
+    "trending": int(os.environ.get("PULSE_TRENDING_CAP", "200")),
 }
-NEW_WINDOW_MS = 60 * 60e3               # "new": created (or first pool) under 1 h ago
-PAIR_WINDOW_MS = 6 * 3600e3             # "migrated": graduated, or an active non-curve DEX pair, under 6 h ago
+NEW_WINDOW_MS = float(os.environ.get("PULSE_NEW_WINDOW_M", "180")) * 60e3               # "new": created (or first pool) under 3 h ago (PULSE_NEW_WINDOW_M)
+PAIR_WINDOW_MS = float(os.environ.get("PULSE_PAIR_WINDOW_H", "12")) * 3600e3             # "migrated": graduated, or an active non-curve DEX pair, under 12 h ago (PULSE_PAIR_WINDOW_H)
 DISCOVER_EVERY_S = float(os.environ.get("DISCOVER_EVERY_S", "60"))     # DexScreener + Jupiter discovery sweep
 GT_ROTATE_EVERY_S = float(os.environ.get("GT_ROTATE_EVERY_S", "60"))   # at most one background GT discovery call this often (was 20s)
 GT_SPARE_TOKENS = float(os.environ.get("GT_SPARE_TOKENS", "4"))        # skip GT discovery unless the bucket has this many spare (was 2; capped at bucket size)
@@ -74,7 +74,7 @@ GT_QUOTE_RETRY_S = float(os.environ.get("GT_QUOTE_RETRY_S", "60"))     # GT /tok
 GT_INFO_GAP_S = float(os.environ.get("GT_INFO_GAP_S", "20"))           # background GT /tokens/{mint}/info: at most one this often
 DISCOVER_FAIL_S = 120                   # a failed discovery endpoint is skipped this long
 TREND_MAX_MC = float(os.environ.get("PULSE_TREND_MAX_MC", "100000000"))  # Jupiter trending: skip majors above this MC
-GC_KEEP_S = float(os.environ.get("FEED_GC_KEEP_S", "7200"))           # unlisted tokens seen within this stay in memory
+GC_KEEP_S = float(os.environ.get("FEED_GC_KEEP_S", "14400"))           # unlisted tokens seen within this stay in memory
 _TX = {"sort": "h24_tx_count_desc"}
 # GeckoTerminal discovery rotation: network-wide pools cover every Solana DEX; the launchpad dexes add curve coins.
 GT_ROTATION: tuple[tuple[str, dict], ...] = (
@@ -655,9 +655,9 @@ class Feed:
 
     def _rebuild_lists(self):
         """Sort every live token into Pulse columns, any Solana DEX:
-        new      - curve coins and fresh DEX pairs (Raydium, Meteora, Orca, ...) created under 1 h ago
-        stretch  - bonding-curve coins at >= FINAL_STRETCH_MIN % that have not graduated
-        migrated - graduated coins, plus active non-curve DEX pairs 1-6 h old"""
+        new      - curve coins and fresh DEX pairs (Raydium, Meteora, Orca, ...) created under 3 h ago
+        stretch  - bonding-curve coins at >= FINAL_STRETCH_MIN % (25) that have not graduated
+        migrated - graduated coins, plus active non-curve DEX pairs 3-12 h old"""
         now = time.time() * 1000
         new, stretch, migrated = [], [], []
         for m, t in self.tokens.items():
