@@ -61,6 +61,13 @@ def seed_if_missing(path: str, seed: str = SEED) -> bool:
     return True
 
 
+def _meta(row) -> dict:
+    try:
+        return (json.loads(row["state"] or "{}") or {}).get("meta") or {}
+    except (ValueError, TypeError, KeyError, IndexError):
+        return {}
+
+
 class LabLive:
     def __init__(self, feed, smart=None, alerts=None, path: str | None = None, heat_since: dict | None = None,
                  on_step=None):
@@ -340,7 +347,8 @@ class LabLive:
                     move = (px / r["entry_mark"] - 1) * 100 if px and r["entry_mark"] else None
                     opens.append({"pid": pid, "role": role, "mint": r["mint"], "symbol": r["symbol"], "entry_ts": r["entry_ts"],
                                   "entry_mc": r["entry_mc"], "move_pct": round(move, 1) if move is not None else None,
-                                  "age_s": int(now - r["entry_ts"]), "suspect": bool(tok.get("suspect"))})
+                                  "age_s": int(now - r["entry_ts"]), "suspect": bool(tok.get("suspect")),
+                                  "trigger": _meta(r).get("trigger")})
             closed = q("SELECT pid, role, mint, symbol, entry_ts, exit_ts, entry_mc, exit_mc, pnl, pnl_pct, hold_s, reason "
                        "FROM trades WHERE trader=? ORDER BY exit_ts DESC, id DESC LIMIT ?", t, recent)
             out.append({

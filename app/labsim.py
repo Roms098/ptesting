@@ -440,6 +440,16 @@ def copy_wallets(c: dict, max_age_s: float) -> int:
     return int(c.get("copy_n") or 0) if age_s is not None and age_s <= max_age_s else 0
 
 
+def of_trigger(p: dict, c: dict) -> str | None:
+    """📊 Orderflow bots' buy trigger (after Bot #11's rules): 'buynow' = a fresh BUY NOW call, 'copy' = 👛 a smart wallet
+    (copy trade) bought within copy_max_age_s and copy_buy is on; None = no trigger."""
+    if c.get("of") == "buy" and c.get("of_age_s") is not None and c["of_age_s"] <= p["of_max_age_s"]:
+        return "buynow"
+    if p.get("copy_buy", 0) and copy_wallets(c, p.get("copy_max_age_s", 180)) >= 1:
+        return "copy"
+    return None
+
+
 def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
     """(ok, reason-if-not). Unknown holders/top10 pass (desk only enriches a few coins) and is flagged in trade meta."""
     if c["rug"] or c["dropped"]:
@@ -539,10 +549,8 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
         ok, why = of_prefilter(p, c, trader)
         if not ok:
             return False, why
-        if c.get("of") == "buy" and c.get("of_age_s") is not None and c["of_age_s"] <= p["of_max_age_s"]:
+        if of_trigger(p, c):
             return True, ""
-        if p.get("copy_buy", 0) and copy_wallets(c, p.get("copy_max_age_s", 180)) >= 1:
-            return True, ""                       # 👛 a fresh smart-wallet (copy trade) buy is the other trigger
         if c.get("of") == "buy":
             return False, "stale BUY NOW"
         return False, "no BUY NOW / copy buy" if p.get("copy_buy", 0) else "no BUY NOW"
@@ -1062,6 +1070,8 @@ class Engine:
                 "known_holders": c["holders"] is not None, "buy_ratio": c["buy_ratio"] and round(c["buy_ratio"], 3),
                 "vol_m5": c["vol_m5"], "chg_m5": c["chg_m5"], "alerts": c["alert_kinds"],
                 "age_m": c["age_s"] and round(c["age_s"] / 60, 1), "tags": c["tags"]}
+        if v.trader in OF_BANDS:
+            meta["trigger"] = of_trigger(v.params, c)
         st = {"peak": mark, "meta": meta, "tokens0": tokens, "role": v.role, "rg": rg_seed(c, now)}
         if v.trader == "copy":
             buys = c.get("smart_buys") or []
