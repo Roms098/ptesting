@@ -73,6 +73,53 @@
     saveAlert({ of_gate: on, of_exit: on }).then(function () { toast(on ? "📊 Orderflow on: entries and holds follow real swaps." : "📊 Orderflow off."); });
   });
 
+  // Report / Strategy race / Scam shield (DualDex-style cards; display only except "Use", which the user taps)
+  var raceD = null, raceAt = 0;
+  function loadRace() {
+    if (Date.now() - raceAt < 30000) return;
+    raceAt = Date.now();
+    api("/api/lab").then(function (d) { raceD = d; if (tab === "live") render(false); }).catch(function () {});
+  }
+  function reportCard() {
+    var s = data.stats || {};
+    var cell = function (k, v, c) { return '<div><span>' + k + '</span><b class="' + (c || "") + '">' + v + "</b></div>"; };
+    return '<div class="ag-card ag-rep"><h3>Report <small>paper</small></h3><div class="rep-big ' + cls(s.pnl_sol) + '">' + sol(s.pnl_sol) + " <i>SOL</i></div>" +
+      '<div class="rep-sub">realized ' + sol(s.realized_sol) + " · open " + sol(s.unrealized_sol) + "</div>" +
+      '<div class="rep-grid">' + cell("Trades", (s.closed || 0) + (s.open ? " +" + s.open : "")) + cell("Win rate", s.win_rate == null ? "—" : Math.round(s.win_rate) + "%") +
+      cell("Today", sol(s.day_pnl_sol), cls(s.day_pnl_sol)) + cell("In use", num(s.deployed_sol, 2) + "/" + num(s.budget_sol, 1)) + "</div></div>";
+  }
+  function raceCard() {
+    var tr = (raceD && raceD.traders) || [];
+    if (!tr.length) return "";
+    var rows = tr.map(function (x) { return { t: x.trader, l: x.label, s: x.stats || {} }; })
+      .sort(function (a, b) { return (b.s.pnl_sol || 0) - (a.s.pnl_sol || 0); });
+    var mx = rows.reduce(function (m, r) { return Math.max(m, Math.abs(r.s.pnl_sol || 0)); }, 0) || 1;
+    return '<div class="ag-card ag-race"><h3>Strategy race <small>Lab bots · same market · paper</small></h3>' + rows.map(function (r, i) {
+      var p = r.s.pnl_sol || 0;
+      return '<div class="race-row"><span class="race-n">' + (i ? i + 1 : "♛") + '</span><div class="race-nm"><b>' + esc(r.l) + "</b><small>" +
+        (r.s.trades || 0) + " trades · " + (r.s.win_rate == null ? "—" : Math.round(r.s.win_rate) + "% wins") + '</small><i class="race-bar ' + (p >= 0 ? "up" : "down") +
+        '" style="width:' + Math.max(4, Math.round(Math.abs(p) / mx * 100)) + '%"></i></div><b class="race-p ' + cls(p) + '">' + sol(p) + '</b>' +
+        '<button type="button" class="race-use" data-agrace="' + esc(r.t) + '" data-agracel="' + esc(r.l) + '">Use</button></div>';
+    }).join("") + '<small class="ag-muted">Use copies that bot\u2019s settings onto your paper Agent. Past results don\u2019t predict the next ones.</small></div>';
+  }
+  function shieldCard() {
+    var sh = data.shield || {}, dr = data.dev_record || {}, rg = (raceD && raceD.rug_guard) || {};
+    var cell = function (v, k) { return "<div><b>" + v + "</b><span>" + k + "</span></div>"; };
+    var rec = (sh.recent || []).slice(0, 3).map(function (r) { return '<span class="sh-tag">$' + esc(r.symbol) + "</span>"; }).join("");
+    return '<div class="ag-card ag-shield"><h3>Scam shield</h3><small class="ag-muted">Coins with rug signals are never bought. If one we skipped later rugs, it shows here.</small>' +
+      '<div class="sh-grid">' + cell(sh.later_rugged || 0, "skipped, then rugged") + cell("≈" + num(sh.sol_kept || 0, 2), "SOL not lost") +
+      cell(dr.rugs_seen || 0, "rugs seen") + cell((rg.dev_bans || 0) + (rg.fresh_bans || 0), "Lab dev bans") + "</div>" +
+      (rec ? '<div class="sh-rec">Dodged: ' + rec + "</div>" : "") + "</div>";
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-agrace]");
+    if (!b) return;
+    if (!window.confirm("Copy " + b.dataset.agracel + "'s settings onto your paper Agent?")) return;
+    api("/api/lab/apply", { method: "POST", body: JSON.stringify({ trader: b.dataset.agrace }) })
+      .then(function () { toast("Copied " + b.dataset.agracel + " to your paper Agent"); load(true); })
+      .catch(function (er) { toast("Couldn\u2019t copy: " + ((er && er.message) || "Lab not running")); });
+  });
+
   function grokLogHtml() {
     var body = "";
     if (grokLogOpen) {
@@ -139,25 +186,30 @@
   function render(full) {
     if (!data) return;
     var s = data.stats, run = data.running;
-    var head = '<div class="ag-head"><div class="ag-stats">' +
-      '<div><span>PnL</span><b class="' + cls(s.pnl_sol) + '">' + sol(s.pnl_sol) + "</b></div>" +
-      "<div><span>Win rate</span><b>" + (s.win_rate == null ? "—" : s.win_rate + "%") + "</b></div>" +
-      "<div><span>Trades</span><b>" + (s.closed == null ? "—" : s.closed) + "</b></div>" +
-      "<div><span>Open</span><b>" + s.open + "/" + s.max_open + "</b></div>" +
-      "<div><span>Status</span><b class=\"" + (run ? "up" : "") + "\">" + (run ? "Running" : "Stopped") + "</b></div></div>" +
+    var dayLim = s.day_limit_sol || 0, dayUsed = Math.max(0, -(s.day_pnl_sol || 0));
+    var head = '<div class="ag-head v2"><div class="agh-top"><div class="agh-name"><b>Agent</b><small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " · Solana · paper</small></div>" +
+      '<span class="agh-pill' + (run ? " on" : "") + '">' + (run ? "Running" : "Stopped") + "</span>" +
       '<button type="button" class="ag-go' + (run ? " stop" : "") + '" data-ag="toggle">' + (run ? "Stop" : "Start") + "</button></div>" +
+      '<div class="ag-stats">' +
+      '<div><span>PnL</span><b class="' + cls(s.pnl_sol) + '">' + sol(s.pnl_sol) + "<i>SOL</i></b></div>" +
+      "<div><span>Win rate</span><b>" + (s.win_rate == null ? "—" : Math.round(s.win_rate) + "%") + "<i>" + (s.closed || 0) + " closed</i></b></div>" +
+      '<div><span>Open</span><b class="' + (s.open >= s.max_open ? "full" : "") + '">' + s.open + "/" + s.max_open + "</b></div>" +
+      '<div><span>Day loss</span><b class="' + (dayLim && dayUsed >= dayLim * 0.8 ? "down" : "") + '">' + (dayLim ? Math.round(dayUsed / dayLim * 100) + "%" : "—") + "<i>of " + num(dayLim, 2) + "</i></b></div></div></div>" +
       '<div class="ag-tabs">' + ["live", "strategy", "log", "hitrate", "traders"].map(function (k) {
         return '<button type="button" data-agtab="' + k + '" class="' + (tab === k ? "on" : "") + '">' + (k === "traders" ? "🏆 Top" : k === "hitrate" ? "💎 Alerts" : k[0].toUpperCase() + k.slice(1)) + "</button>";
       }).join("") + "</div>";
     var body = tab === "live" ? renderLive() : tab === "log" ? renderLog() : tab === "hitrate" ? renderHitrate() : tab === "traders" ? '<details class="smartw tt-smart" id="smartTop"><summary>🧠 Smart wallets <span id="smartSum" class="smartw-sum"></span></summary><div id="smartBody"></div></details><div id="ldRoot"></div>' : renderStrategy();
     var html = head + '<div class="ag-body">' + body + "</div>";
     // FPS: the 4s refresh often brings the same page; rebuilding it re-decodes every image and drops frames
+    if (window.DDVision) window.DDVision.update(data);
     if (tab !== "traders" && html === lastHtml && root.firstChild) return;
     lastHtml = html;
     var keep = tab === "traders" ? document.getElementById("smartTop") : null;   // reuse the node: keep form text + open state
     if (keep) keep.remove();
     root.innerHTML = html;
     if (keep) { var fresh = document.getElementById("smartTop"); if (fresh) fresh.replaceWith(keep); }
+    var vslot = document.getElementById("agVisionSlot");
+    if (vslot && window.DDVision) vslot.replaceWith(window.DDVision.node());
     if (tab === "traders" && window.DDLeaders) window.DDLeaders.mount(document.getElementById("ldRoot"));
     if (tab === "traders" && window.DDSmart) window.DDSmart.refresh();
   }
@@ -271,8 +323,10 @@
         '<div class="rt"><b class="' + cls(x.trades ? x.pnl_sol : null) + '">' + (x.trades ? sol(x.pnl_sol) : "—") + "</b><br><small>" +
         x.trades + " trades · " + (x.win_rate == null ? "—" : x.win_rate + "% win") + "</small></div></div>";
     }).join("");
-    return scanCard() + lowBal + grokCard() + '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + ofSwitchHtml(data.cfg) + "</div>" +
+    loadRace();
+    return '<div id="agVisionSlot"></div>' + lowBal +
       '<div class="ag-card"><h3>Positions <small>' + data.positions.length + " · " + num(s.deployed_sol, 2) + " / " + num(s.budget_sol, 2) + " SOL</small></h3>" + pos + "</div>" +
+      reportCard() + raceCard() + shieldCard() + scanCard() + grokCard() + '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + ofSwitchHtml(data.cfg) + "</div>" +
       '<div class="ag-card"><h3>Watchlist <small>' + (data.cfg.prompt ? "best match for \u201c" + esc(data.cfg.prompt) + "\u201d" : "best scores") + "</small></h3>" + wl + "</div>" +
       '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>";
   }

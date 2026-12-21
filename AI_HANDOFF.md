@@ -55,7 +55,38 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 - `Store.write_off(..., drained=True)` books a drained pool at **0 proceeds** (full loss), because the last quote is stale and `simulate_impact` treats missing liquidity as only 0.5% impact. Never credit a stale quote for a rug.
 
 ## Latest updates (newest first)
-- 2026-12-22: **Portfolio → Routine tab + faster Pulse.** New `app/routine.py` (tables `routine_cfg`, `routine_checks`; `GET/POST /api/routine`) and `web/routine.js`: today's hand trades against the owner's own limits (max loss `loss_sol`=0.2, `max_coins`=5, `streak`=3; 0 = off), the Agent's result today, a daily checklist (resets at local midnight), last 7 days, top 3 costs by exit reason, and results by 4-hour block over 30 days (blocks need 10 sells). Display only: it never blocks or places a trade. `/api/pulse`: each coin's row is built once per request (`pub` memo) and the JSON is written directly (`pulse_json`) instead of through FastAPI's encoder; `main.pulse(cu)` still returns the dict. Same data; 111 → 24 ms for 1,110 rows in the sandbox, phone not measured. Tests: `tests/test_routine.py`, `tests/test_pulse_speed.py`. Full run 576 passed, 24 failed (the same 24 as before the change in this sandbox: the 20 known plus 4 that need an async pytest plugin). Screenshot: `screenshots/routine.png`.
+- 2026-12-22: **Portfolio → Routine tab + faster Pulse.** New `app/routine.py` (tables `routine_cfg`, `routine_checks`; `GET/POST /api/routine`) and `web/routine.js`: today's hand trades against the owner's own limits (max loss `loss_sol`=0.2, `max_coins`=5, `streak`=3; 0 = off), the Agent's result today, a daily checklist (resets at local midnight), last 7 days, top 3 costs by exit reason, and results by 4-hour block over 30 days (blocks need 10 sells). Display only: it never blocks or places a trade. `/api/pulse`: each coin's row is built once per request (`pub` memo) and the JSON is written directly (`pulse_json`) instead of through FastAPI's encoder; `main.pulse(cu)` still returns the dict. Same data; 111 → 24 ms for 1,110 rows in the sandbox, phone not measured. Tests: `tests/test_routine.py`, `tests/test_pulse_speed.py`. Full run 589 passed, 24 failed (the same 24 as before the change in this sandbox: the 20 known plus 4 that need an async pytest plugin). Screenshot: `screenshots/routine.png`.
+
+### 2026-12-22 · Paper wallet sheet — phone
+- Tapping the balance pill opens a bottom sheet (`openWallet` / `walletHtml` in web/app.js): total equity, open PnL,
+  Swap (Trade tab), Buy (Pulse), Get SOL (existing refill), Portfolio, and the SOL + open-position list.
+- The old USD/SOL switch on the pill moved into the sheet ("Show in SOL/USD"). No Send/Receive, no address or key input.
+- No backend change. Tests: tests/test_wallet_sheet.py. Screenshot: screenshots/wallet.png
+
+### 2026-12-22 · Portfolio v2 (DualDex-style look) — phone
+- Stat strip is one 4-cell panel: Unrealized, Realized (SOL + USD), Win rate (W/L), Closed trades.
+- Achievements bar (`pfAchHtml`): 15 milestones computed from your own record (trade counts, win streaks, realized SOL,
+  win rate, a 2x trade, green days). Current win streak on the left, "View all" expands the list.
+- Equity card (`pfChartHtml`): cumulative realized PnL over the last closed trades in /api/portfolio (SVG, no library).
+- Tabs row adds "Export CSV" (client-side download of the trades list).
+- Position rows: icon, name, cost/now, PnL %; buttons renamed "50%" / "Sell all" (same data-sell endpoints), Write off kept.
+- No backend change. Tests: tests/test_portfolio_v2_ui.py. Full suite: 581 passed, same 20 known failures.
+- Screenshot: screenshots/portfolio-before-after.png
+
+### 2026-12-22 · Agent tab v2 (DualDex-style look) — phone
+- New `web/vision.js` ("Agent vision"): canvas radar of the Agent's candidates. Passing coins orbit the core, near-misses
+  (score within 15 of min) the middle ring, rejected coins the outer ring. Tap a coin for score/MC/liq/✓✗ checks. Chips:
+  sources, scanned, pass, min score, entries, open; top rejection reasons; DEX counts; last 2 trade log lines.
+  One persistent node (survives Agent re-renders), 30 fps cap, pauses off-screen/hidden. Display only, no API calls.
+- Agent header: name + preset, Running pill, Start/Stop, 4-cell strip (PnL, win rate, open, day loss % of limit).
+- Live tab order: vision → positions → Report → Strategy race → Scam shield → scan → Grok → sources → watchlist → candidates.
+- Strategy race = Lab traders (`/api/lab`) sorted by PnL; "Use" confirms, then calls the existing `/api/lab/apply`.
+- Scam shield: new `app/shield.py` (table `shield_skips`). The Agent's pre-buy rug-check skip calls `shield.note_skip`;
+  `rugrisk` hard-rug detection calls `shield.note_rug`. Shows skipped-then-rugged count and SOL not lost (entry size).
+  Bookkeeping only: it never changes a trade decision.
+- `/api/agent` adds `shield`, `dev_record` (devhistory.report cached 30 s); candidates add `dex`, `liq_usd` (display).
+- Tests: tests/test_shield.py, tests/test_agent_v2_ui.py. Full suite: 579 passed, same 20 known failures.
+- Screenshot: screenshots/agent-before-after.png
 - 2026-12-22: **Holder wallet age + Lab ban on 5+ brand-new holders.** New `app/walletage.py`: one Helius `getSignaturesForAddress` (limit `LIMIT`=100) per wallet, cached 1 h; age exact when < 100 txs, else a lower bound ("≥40d"); brand-new = < 10 txs. `coin.check_fresh` now uses it (same "New" tag) and each holder row on the token page shows its age (`age` field, `.age-w`). `rugfilter._parse_rugcheck` keeps `top_owners` (RugCheck topHolders owners) on the token; `RugRisk._fresh_holders` (in `scan_once`) counts brand-new wallets among them, at most `RUG_WALLET_PER_MIN`=20 Helius calls a minute, setting `fresh_holders` / `fresh_checked`. `labsim.RugBook` bans a coin before any buy when `fresh_holders` ≥ `LAB_FRESH_BAN_N`=5 (counted as `fresh_bans`, card "New-wallet bans", persisted); pre-ban re-check every 2 min. Tests: `tests/test_wallet_age.py`. Full run 571 passed, same 20 known failures.
 - 2026-12-22: **Lab rug card survives restarts.** `RugBook.attach_db(conn)` (called in `lablive.open`) keeps guard exits, rug losses, dev bans, the recent rows and dev-ban timestamps (24 h) in lab DB table `rug_book` (`_save` after each event). Owner saw the counters go to 0 after an update; the dev record itself (`devhistory`) was already persistent. Test in `tests/test_lab_dev_ban.py`. Full run 567 passed, same 20 known failures.
 - 2026-12-22: **Trade tab redesign (phone, look only, tab 3).** Under 1024px `.chart-col` is `display: contents` so the trade grid can order: coin header → chart → Buy/Sell panel → risk rows (`#cdMetrics` as one panel of divided rows, sentence-case labels) → trades → token info → holders. Token info hides top 10 / dev / holders (shown elsewhere, `:has()`); Clusters section gets `is-empty` and is hidden on phones when there is no holder data (`coin.js renderClusters`). Desktop unchanged. Before/after: `screenshots/trade-before-after.png`. Test: `tests/test_trade_phone.py`. Full run 566 passed, same 20 known failures. Next tabs: Agent, Portfolio, Lab, Chat.

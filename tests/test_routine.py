@@ -128,3 +128,10 @@ def test_api_and_page(rt):
         main.app.dependency_overrides.clear()
     page = open(os.path.join(WEB, "index.html")).read()
     assert 'data-pftab="routine"' in page and 'id="pfRoutine"' in page and 'src="routine.js"' in page
+
+
+def test_routine_styles_do_not_touch_other_panels():
+    """.rt-row already belongs to another panel; the Routine tab uses its own rtn- classes."""
+    css = open(os.path.join(WEB, "app.css")).read()
+    js = open(os.path.join(WEB, "routine.js")).read()
+    assert css.count(".rt-row {") == 1 and 'class="rt-' not in js and ".rtn-row" in css

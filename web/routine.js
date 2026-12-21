@@ -12,11 +12,11 @@
   function hr(h) { h = h % 24; return (h % 12 || 12) + (h < 12 ? " AM" : " PM"); }
   function sells(n) { return n + (n === 1 ? " sell" : " sells"); }
   function row(name, sub, pnl) {
-    return '<div class="rt-row"><span><b>' + esc(name) + "</b><small>" + esc(sub) + '</small></span><b class="' + cls(pnl) + '">' + sol(pnl) + "</b></div>";
+    return '<div class="rtn-row"><span><b>' + esc(name) + "</b><small>" + esc(sub) + '</small></span><b class="' + cls(pnl) + '">' + sol(pnl) + "</b></div>";
   }
   function meter(name, used, max, text) {
     var p = max ? Math.max(0, Math.min(100, used / max * 100)) : 0;
-    return '<div class="rt-meter"><div><span>' + name + "</span><b>" + text + "</b></div>" +
+    return '<div class="rtn-meter"><div><span>' + name + "</span><b>" + text + "</b></div>" +
       (max ? '<i class="' + (p >= 100 ? "bad" : p >= 50 ? "warn" : "") + '"><u style="width:' + p.toFixed(0) + '%"></u></i>' : "") + "</div>";
   }
   function field(k, name, step) {
@@ -24,17 +24,17 @@
   }
   function checks(when) {
     return data.checks.filter(function (c) { return c.when === when; }).map(function (c) {
-      return '<label class="rt-check"><input type="checkbox" data-rtcheck="' + esc(c.id) + '"' + (c.done ? " checked" : "") + "><span>" + esc(c.text) + "</span></label>";
+      return '<label class="rtn-check"><input type="checkbox" data-rtcheck="' + esc(c.id) + '"' + (c.done ? " checked" : "") + "><span>" + esc(c.text) + "</span></label>";
     }).join("");
   }
   function html() {
     var d = data, h = d.hand, a = d.agent, L = d.limits, s = d.status, w = d.week;
     var title = { ok: "Within your limits", careful: "Close to a limit", stop: "Stop trading by hand today" }[s.level];
-    var out = '<div class="rt-status ' + s.level + '" role="status"><b>' + title + "</b><span>" +
+    var out = '<div class="rtn-status ' + s.level + '" role="status"><b>' + title + "</b><span>" +
       esc(s.why.length ? s.why.join(" · ") : "Hand trades today, " + d.day) + "</span></div>";
-    out += '<div class="rt-head"><h3>By hand today</h3><button type="button" class="btn" data-rtedit>' + (editing ? "Cancel" : "Edit limits") + "</button></div>";
+    out += '<div class="rtn-head"><h3>By hand today</h3><button type="button" class="btn" data-rtedit>' + (editing ? "Cancel" : "Edit limits") + "</button></div>";
     if (editing) {
-      out += '<form class="rt-form" id="rtForm">' + field("loss_sol", "Max loss (SOL)", "any") + field("max_coins", "Max coins", "1") +
+      out += '<form class="rtn-form" id="rtForm">' + field("loss_sol", "Max loss (SOL)", "any") + field("max_coins", "Max coins", "1") +
         field("streak", "Losses in a row", "1") + '<button type="submit" class="btn solid">Save limits</button><p class="hint">0 turns a limit off. Limits only warn you; they do not block trades.</p></form>';
     } else {
       out += meter("Loss", -h.pnl_sol, L.loss_sol, sol(h.pnl_sol) + (L.loss_sol ? " · limit " + L.loss_sol : "")) +

@@ -13,7 +13,7 @@ import logging
 import os
 import time
 
-from . import devhistory
+from . import devhistory, shield
 from . import walletage
 from . import socials as soc
 
@@ -450,6 +450,7 @@ def assess_tok(t: dict, now: float | None = None) -> dict:
         out = assess(t, now)
         if out.get("hard"):
             devhistory.note_rug(t, out["hard"])     # remember the dev wallet of a coin that actually rugged
+            shield.note_rug(t.get("mint"))          # Scam shield: was this a coin the Agent skipped?
     except Exception:  # noqa: BLE001  never break a feed over a badge
         log.exception("rug assess")
         out = {"level": "ok", "score": 0, "reasons": ["Not checked: assessment error"], "not_checked": ["all"], "partial": True,
