@@ -199,7 +199,7 @@ ALERT_RELAX = {"max_pump_m5": 0, "liq_floor": 0,   # ⚡ alerts keep their delib
                "mc_min": 0, "min_holders": 0, "min_vol_m5": 0, "min_buy_ratio": 0, "chg_m5_min": -100, "chg_m5_max": 1e9,
                "min_age_s": 0, "max_age_min": 0, "min_score": 0, "min_txns_m5": 0, "require_more_buys": False,
                "require_socials": False, "chg_h1_min": -100, "smart_only": False}
-COMMON = {"max_pump_m5": 100, "liq_floor": 10000,   # guard rails (0 = off), from the lab record
+COMMON = {"max_pump_m5": 100, "liq_floor": 10000, "slow_rug_drop": 8,   # guard rails (0 = off), from the lab record
           "rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "free_ride_pct": rugready.FREE_PCT,
           "require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "ai_note": "", "reentry": False, "reentry_cooldown_s": 120, "smart_only": False, "usd_scale": True,
           # Trade on alerts: buy right when a selected alert source fires (see alert_candidates).
@@ -277,7 +277,7 @@ NUM_KEYS = {"mirror_slot": (1, 16), "copy_min_wallets": (1, 20), "copy_max_age_s
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
             "cooldown_s": (0, 3600), "mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12),
             "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
-            "chg_h1_min": (-100, 1e6), "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "max_pump_m5": (0, 1e6), "liq_floor": (0, 1e7), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
+            "chg_h1_min": (-100, 1e6), "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "max_pump_m5": (0, 1e6), "liq_floor": (0, 1e7), "slow_rug_drop": (0, 100), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
             "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "scale_in_gain_pct": (5, 1000), "free_ride_pct": (1, 1000), "scale_in_max": (0, 5), "tp_again_step_pct": (10, 1000), "tp_again_sell_pct": (5, 90), "flat_min": (1, 240), "flat_band_pct": (0.5, 20), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400),
             "be_arm_pct": (0, 1000), "entry_confirm_s": (0, 600), "chase_m5_max": (0, 100000), "chase_low_x": (0, 100), "be_floor_pct": (-20, 20), "pause_resume_min": (0, 1440), "max_buy_ratio": (0, 100),
@@ -918,6 +918,7 @@ class AgentEngine:
         self._wl: dict[int, dict[str, dict]] = {}   # per-user watchlist: mint -> entry
         self.peaks = PeakTracker()                  # observed peak market cap per coin (watchlist "peaked" checks)
         self._wl_evicted: dict[int, dict[str, float]] = {}   # mints evicted from the watchlist, ignored for a while
+        self._top10_base: dict = {}                          # (uid, mint) -> (opened_at, top-10 % when first seen while held)
         self._scanned: dict[int, dict[str, float]] = {}      # 🔎 coins the user scanned and asked to watch: uid -> {mint: added}
         self._bn: dict[int, dict[str, dict]] = {}              # 🔔 auto-buy on BUY NOW: uid -> {mint: {added, last, call, why}}
         self._rug_mints: tuple[float, set] = (0.0, set())
@@ -1316,6 +1317,23 @@ class AgentEngine:
         self._grade(out, cfg)
         out.sort(key=lambda c: (not c["pass"], -c["alert_ts"]))
         return out
+
+    def _slow_rug(self, key, tok: dict, cfg: dict, pos: dict, net_pct) -> str | None:
+        """Slow rug (solanatradingbots.com 'secure' guide: top wallets selling off gradually): the top-10 holders' share
+        fell >= slow_rug_drop points since we bought AND the position is in the red. A healthy pump also spreads
+        holders, so winners are never sold by this. Needs holder data (refreshed every 5-10 min for held coins)."""
+        drop = cfg.get("slow_rug_drop") or 0
+        t10 = tok.get("top10")
+        if not drop or t10 is None:
+            return None
+        opened = pos.get("opened_at") or 0
+        base = self._top10_base.get(key)
+        if not base or base[0] != opened:
+            self._top10_base[key] = (opened, t10)
+            return None
+        if base[1] - t10 >= drop and net_pct is not None and net_pct < 0:
+            return f"top-10 holders went from {base[1]:.0f}% to {t10:.0f}% while price slid ({net_pct:+.0f}%)"
+        return None
 
     SCAN_WATCH_S = 7200     # a scanned coin stays an extra Agent source this long (2 h)
 
@@ -2054,6 +2072,11 @@ class AgentEngine:
                         self._pg.pop(key, None)
                         self._rug_post(uid, m, sym, "post_guard", why)
                         continue
+                why = self._slow_rug(key, tok, cfg, a, Store.estimate_net_pct(p["tokens"], p["cost_sol"], tok.get("price_sol"), tok.get("liq_usd"), sol_usd))
+                if why and await self._sell(uid, m, sym, 100, "rug_guard", f"SLOW RUG ({why})", reason="rug_guard", tok=tok):
+                    self._top10_base.pop(key, None)
+                    self._rug_post(uid, m, sym, "slow_rug", why)
+                    continue
                 if ecfg.get("rug_autosell"):
                     hit = rugrisk.early_exit(tok, a, now, rugrisk.assess_tok(tok, now))
                     if hit:
