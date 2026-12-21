@@ -125,6 +125,7 @@ def _sync_lab_autosync(lab=None) -> int:
 
 
 lab_live = lablive.LabLive(feed, smart, alerts, heat_since=HEAT_SINCE, on_step=_sync_lab_autosync)
+lab_live.of_src = coin                        # 📊 Orderflow lab trader: same footprint source as the Agent
 engine.mirror_source = lambda: lab_live.arena if lablive.enabled() else None
 
 
@@ -580,6 +581,8 @@ async def coin_overview(mint: str, cu=Depends(current_user)):
         d = {**d, "runner": alerts.coin_runner(mint)}
         if feed.tokens.get(mint):
             d["rug_risk"] = _rugrisk.badge(feed.tokens[mint])   # not cached with the overview: live score for coins that never alerted
+        from . import orderflow as _ofa
+        d["auto_tf"] = _ofa.tf_for_token(feed.tokens.get(_coin_mint(mint)))   # chart / footprint timeframe by coin age
     return d
 
 
@@ -651,6 +654,8 @@ async def coin_orderflow(mint: str, tf: str = "1", bars: int = 30, cu=Depends(cu
     """Footprint + orderflow overlays from real swaps, plus this user's open paper position lines (entry/SL/TP)."""
     from . import orderflow as _of
     m = _coin_mint(mint)
+    if tf == "auto":
+        tf = _of.tf_for_token(feed.tokens.get(m))
     d = await coin.orderflow(m, tf, bars)
     d["position"] = None
     try:

@@ -41,8 +41,8 @@
     if (s < 5400) return Math.round(s / 60) + "m";
     return (s / 3600).toFixed(1) + "h";
   }
-  var ICON = { quality: "🧪", momentum: "📈", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎" };
-  var REASON = { tp: "take profit", sl: "stop loss", time: "max hold", trail: "trailing stop", "copy-sell": "copy sell", stale: "no price (stale)", rug: "rug", drop: "dropped", retired: "variant retired" };
+  var ICON = { quality: "🧪", momentum: "📈", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎", of1m: "📊", of15m: "📊", of1h: "📊" };
+  var REASON = { "of-sell": "SELL NOW (orderflow)", tp: "take profit", sl: "stop loss", time: "max hold", trail: "trailing stop", "copy-sell": "copy sell", stale: "no price (stale)", rug: "rug", drop: "dropped", retired: "variant retired" };
   function reason(r) { return REASON[r] || String(r || "—").replace(/_/g, " "); }
 
   function pfStr(v) {
@@ -79,6 +79,13 @@
     h += '<p class="lab-note muted">Champion stats since it was promoted. All variants of this trader: ' + (all.trades || 0) +
       " trades · " + (all.win_rate == null ? "—" : all.win_rate.toFixed(0) + "%") + ' win · <span class="' + cls(all.pnl_sol) + '">' + sol(all.pnl_sol, true) + "</span></p>";
     var rs = t.exit_reasons || {}, rk = Object.keys(rs).sort(function (a, b) { return rs[b] - rs[a]; });
+    if (["of1m", "of15m", "of1h"].indexOf(t.trader) >= 0) {
+      var ofn = (data.status || {}).of_calls;
+      var BAND = { of1m: "Coins under 30 min old, 1m footprint bars.", of15m: "Coins 30 min to 6 h old, 15m footprint bars.", of1h: "Coins older than 6 h, 1h footprint bars." };
+      h += '<p class="lab-note muted">' + BAND[t.trader] + ' Buys only when the Trade screen shows ▲ BUY NOW (aggressive buying or buy absorption on the real swap footprint) and sells on ▼ SELL NOW, stop loss, take profit or max hold. 🔥 Trending coins are checked first' +
+        ((t.champion_params || {}).trending_only ? "; this champion buys trending coins only." : "; the tuner also tries a trending-only variant.") +
+        (ofn != null ? " Coins showing BUY NOW right now: <b>" + ofn + "</b>." : "") + "</p>";
+    }
     if (rk.length) h += '<p class="lab-note muted">Champion exits: ' + rk.map(function (k) { return esc(reason(k)) + " " + rs[k]; }).join(" · ") + "</p>";
     h += '<div class="lab-sub">' +
       '<button type="button" data-labsub="' + esc(t.trader) + ':open" class="' + (view === "open" ? "on" : "") + '">Open (' + (t.open || []).length + ")</button>" +
@@ -305,7 +312,7 @@
     var root = document.getElementById("labRoot");
     if (!root) return;
     var h = '<div class="lab-top"><h1>🧪 Lab</h1><span class="lab-pill">paper only</span></div>' +
-      '<p class="muted lab-intro">Quality, Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
+      '<p class="muted lab-intro">📊 Orderflow 1m / 15m / 1h (by coin age), Quality, Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
       "1 SOL each · 0.1 SOL per entry · 1% fee + 3% slippage. Tap Copy to Agent or enable Auto-sync on one trader for your paper agent.</p>";
     if (!data && err) { root.innerHTML = h + '<p class="muted">Lab unavailable: ' + esc(err) + "</p>"; return; }
     if (!data) { root.innerHTML = h + '<p class="muted">Loading…</p>'; return; }
@@ -313,12 +320,16 @@
     var s = data.status || {};
     h += '<p class="muted lab-status">' + (s.last_tick ? "Updated " + ago(s.last_tick) : "Starting…") + " · " + (s.candidates || 0) + " coins scanned" +
       (s.error ? ' · <span class="down">error: ' + esc(s.error) + "</span>" : "") + "</p>";
+    // 📊 Orderflow 1m / 15m / 1h first: the lab bots that buy on the Trade screen's BUY NOW call, one per coin-age band
+    var trs = data.traders || [];
+    var OFT = ["of1m", "of15m", "of1h"];
+    trs.filter(function (t) { return OFT.indexOf(t.trader) >= 0; }).forEach(function (t) { h += traderCard(t); });
     h += arenaCard();
     h += pinnedBotCard();
     h += pinCards();
     h += rugGuardCard();
     h += arenaRugCard();
-    (data.traders || []).forEach(function (t) { if (HIDE_TRADERS.indexOf(t.trader) < 0) h += traderCard(t); });
+    trs.forEach(function (t) { if (HIDE_TRADERS.indexOf(t.trader) < 0 && OFT.indexOf(t.trader) < 0) h += traderCard(t); });
     root.innerHTML = h;
   }
 

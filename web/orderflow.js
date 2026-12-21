@@ -25,7 +25,7 @@
   function signed(v) { return (v > 0 ? "+" : "") + k(v); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function inTrade() { return (location.hash || "").indexOf("#trade/") === 0; }
-  function ofTf(tf) { return tf === "1" || tf === "5" || tf === "15" ? tf : "15"; }
+  function ofTf(tf) { return tf === "1" || tf === "5" || tf === "15" || tf === "60" ? tf : "15"; }
 
   // ------------------------------------------------------------ UI scaffold
   function ensure() {

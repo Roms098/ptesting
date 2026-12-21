@@ -154,7 +154,7 @@ PRESETS["orderflow"] = {
     "max_run_pct": 40, "max_drop_pct": 15, "max_top10": 40, "max_dev": 10, "max_snipers": 18, "max_insiders": 20,
     "max_bundlers": 24, "require_socials": False, "watch_max": 8, "slippage": 10.0, "exit_slippage": 20.0,
     "tp_again": False, "flat_exit": False, "scale_in": False,
-    "of_gate": True, "of_exit": True, "of_exhaust": True, **_SAFE,
+    "of_gate": True, "of_exit": True, "of_exhaust": True, "of_tf": "auto", **_SAFE,
 }
 PRESETS["copy"] = {
     # 🪞 Copy Trade (paper): copies tracked smart wallets only. Buys a coin as soon as >= copy_min_wallets tracked wallets
@@ -564,7 +564,7 @@ def sanitize(cfg: dict) -> dict:
                     seats.append(s)
             out[k] = seats[:labarena.EXTRA_PINS + 1]     # the top 5 (bot #11 + the 4 extra pins)
         elif k == "of_tf":
-            out[k] = str(v) if str(v) in ("1", "5") else "1"
+            out[k] = str(v) if str(v) in ("1", "5", "15", "60", "auto") else "1"
         elif k == "no_socials_mode":
             out[k] = v if v in ("off", "skip", "cautious") else "off"
         elif k == "ind_mode":
@@ -1865,7 +1865,10 @@ class AgentEngine:
         if not src:
             return None
         try:
-            return await src(mint, str(cfg.get("of_tf") or "1"), int(cfg.get("of_bars") or 3))
+            tf = str(cfg.get("of_tf") or "1")
+            if tf == "auto":                   # timeframe by coin age (1m young, 15m hours old, 1h older)
+                tf = _of.tf_for_token(self.feed.tokens.get(mint))
+            return await src(mint, tf, int(cfg.get("of_bars") or 3))
         except Exception as e:  # noqa: BLE001
             log.warning("orderflow %s: %s", mint, e)
             return None

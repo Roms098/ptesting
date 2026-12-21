@@ -18,6 +18,7 @@ import sqlite3
 import time
 
 from . import labarena, labsim
+from . import orderflow as _of
 from .feeds import public_token
 
 log = logging.getLogger("lablive")
@@ -26,6 +27,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lab_seed.db")
 POLL_S = float(os.environ.get("LAB_POLL_S", "6"))
 ALERT_EVERY_S = 15
+# 📊 Orderflow lab trader: footprints for a few coins per lab tick. Live swap tape (PumpPortal) is free; a coin without
+# fresh live swaps costs one GeckoTerminal call, made only when the shared GT bucket has spare tokens (Agent first).
+OF_PER_STEP = int(os.environ.get("LAB_OF_PER_STEP", "3"))
+OF_TTL_S = 20              # do not rebuild one coin's footprint more often than this
+OF_KEEP_S = 180            # calls older than this are dropped
+OF_LIVE_MIN_SWAPS = 12     # same "fresh live tape" rule as CoinData.orderflow_fp
+OF_LIVE_MAX_AGE_S = 6
+OF_GT_SPARE = 4
 LABELS = labsim.LABELS
 
 
@@ -64,6 +73,9 @@ class LabLive:
         self._alerts: dict[str, dict] = {}
         self._alerts_ts = 0.0
         self._task = None
+        self.of_src = None                       # CoinData (orderflow_fp + tape), set by main; None = no orderflow trader data
+        self._of: dict[str, dict] = {}           # mint -> {"now": buy|sell|wait, "why", "ts"}
+        self._last_c: dict[str, dict] = {}       # candidates of the last step (picks which coins get a footprint)
         self.status = {"ticks": 0, "last_tick": 0, "candidates": 0, "error": None, "seeded_from_snapshot": self.seeded}
 
     def open(self):
@@ -149,14 +161,18 @@ class LabLive:
                     continue
                 toks[m] = public_token(t)
                 tags.setdefault(m, []).append(lst)
+        trending = set(self.feed.lists.get("trending") or [])
         for m in self._discover():
             toks.setdefault(m, public_token(self.feed.tokens[m]))
             tags.setdefault(m, []).append("disc")
+            if m in trending and "trending" not in tags[m]:
+                tags[m].append("trending")       # 🔥 Discover trending (boosted / profiled / takeover / trending pools)
         alerts = self._alert_rows(now)
         copy_since = self._copy_open_since()
         out = {}
         for m, t in toks.items():
             t.setdefault("mint", m)
+            self._attach_of(t, m, now)
             sells = self._smart_sells_for(m, copy_since.get(m))
             c = labsim.make_candidate(t, now, alerts.get(m), tags.get(m), smart_sells=sells)
             if c:
@@ -168,12 +184,80 @@ class LabLive:
         if not t:
             return None
         sells = self._smart_sells_for(mint, self._copy_open_since().get(mint))
-        return labsim.make_candidate(public_token(t), time.time(), self._alerts.get(mint), smart_sells=sells)
+        pt = public_token(t)
+        self._attach_of(pt, mint, time.time())
+        return labsim.make_candidate(pt, time.time(), self._alerts.get(mint), smart_sells=sells)
+
+    # ------------------------------------------------------------ 📊 orderflow calls for the Orderflow trader
+    def _attach_of(self, t: dict, mint: str, now: float) -> None:
+        o = self._of.get(mint)
+        if o and now - o["ts"] <= OF_KEEP_S:
+            t["of_now"], t["of_why"], t["of_ts"] = o["now"], o["why"], o["ts"]
+
+    def _of_wanted(self, now: float) -> list[str]:
+        """Coins that need a fresh call, most important first: held by an Orderflow variant (for SELL NOW), then
+        coins that pass an Orderflow variant's cheap filters (for BUY NOW), busiest first."""
+        if self.engine is None:
+            return []
+        vs = [v for v in self.engine.v.values() if v.trader in labsim.OF_BANDS]
+        held = [m for v in vs for m in v.positions]
+        entry = [v for v in vs if v.entries and v.role in ("champion", "challenger")]
+        pre = []
+        for m, c in self._last_c.items():
+            if m in held or self.engine.rugs.banned(m, now):
+                continue
+            if any(labsim.of_prefilter(v.params, c, v.trader)[0] for v in entry):
+                pre.append(c)
+        pre.sort(key=lambda c: ("trending" not in (c.get("tags") or []), -(c.get("vol_m5") or 0)))   # trending first
+        out = []
+        for m in list(dict.fromkeys(held)) + [c["mint"] for c in pre]:
+            o = self._of.get(m)
+            if o is None or now - o["ts"] >= OF_TTL_S:
+                out.append(m)
+        return out
+
+    def _live_tape(self, mint: str, now: float) -> bool:
+        try:
+            tape = self.of_src.tape(mint)
+        except Exception:  # noqa: BLE001
+            return False
+        recent = [x for x in tape if now - x["ts"] <= 240]
+        return len(recent) >= OF_LIVE_MIN_SWAPS and now - recent[-1]["ts"] <= OF_LIVE_MAX_AGE_S
+
+    async def of_refresh(self, now: float | None = None) -> int:
+        """Build up to OF_PER_STEP footprints and store the BUY NOW / SELL NOW / WAIT call. Returns how many were built."""
+        if self.of_src is None:
+            return 0
+        now = time.time() if now is None else now
+        from .agent import default_cfg
+        ocfg = {k: v for k, v in default_cfg("orderflow").items() if k.startswith("of_")}
+        lim = getattr(self.feed, "gt_limit", None)
+        done = 0
+        for m in self._of_wanted(now):
+            if done >= OF_PER_STEP:
+                break
+            if not self._live_tape(m, now) and lim is not None and not lim.background_ok(OF_GT_SPARE):
+                continue                         # would need GeckoTerminal and the Agent may need those calls
+            try:
+                tf = _of.tf_for_token(self.feed.tokens.get(m), now)       # 1m / 15m / 1h by coin age
+                fp = await self.of_src.orderflow_fp(m, tf, int(ocfg.get("of_bars") or 3))
+                call = _of.now_call(fp, ocfg)
+            except Exception as e:  # noqa: BLE001
+                log.warning("lab orderflow %s: %s", m, e)
+                call = None
+            done += 1
+            self._of[m] = {"now": call["action"] if call else "wait", "ts": time.time(),
+                           "why": (_of.TF_LABEL.get(tf, tf) + ": " + call["why"]) if call else "no swap data yet"}
+        for m in [m for m, o in self._of.items() if now - o["ts"] > OF_KEEP_S]:
+            self._of.pop(m, None)
+        self.status["of_calls"] = sum(1 for o in self._of.values() if o["now"] == "buy")
+        return done
 
     # ------------------------------------------------------------ loop
     def step(self, now: float | None = None) -> int:
         now = time.time() if now is None else now
         c = self.candidates(now)
+        self._last_c = c
         self.engine.tick(now, c)
         if self.arena is not None:
             try:
@@ -193,6 +277,10 @@ class LabLive:
         await asyncio.sleep(10)
         while True:
             try:
+                try:
+                    await self.of_refresh()          # 📊 footprints for the Orderflow trader (async, before the sync step)
+                except Exception:  # noqa: BLE001
+                    log.exception("lab orderflow refresh")
                 await asyncio.to_thread(self.step)
             except asyncio.CancelledError:
                 raise

@@ -1,6 +1,7 @@
 /* DualDesk Paper — coin detail (chart, metrics, clusters, activity, holders). Reads only our own /api/coin/* endpoints. */
 (function () {
   "use strict";
+  var tfPicked = false;   // false = timeframe follows the coin's age (server's auto_tf) until the user taps one
   var mint = "", tf = "15", ov = null, ch = null, tr = null, timers = [], busy = {};
   function DD() { return window.DD || {}; }
   function $(id) { return document.getElementById(id); }
@@ -424,7 +425,12 @@
     // candles failing for >15s (never loaded, or last good load >15s ago and the latest request failed)
     if (loadStart && now - Math.max(loadStart, lastOk) > 15000 && (!loaded || chErr)) return setSrc("gt", "stale");
   }
-  function loadOv() { load("ov", "/api/coin/" + mint, function (d) { ov = d; fillHeader(d); renderMetrics(); renderClusters(); renderHolders(); if (ch && !ch.alert) { ch.alert = d.alert; } alertChip(); }); }
+  function loadOv() { load("ov", "/api/coin/" + mint, function (d) {
+    ov = d;
+    if (!tfPicked && d && d.auto_tf && d.auto_tf !== tf) {   // 1m young coin, 15m a few hours old, 1h older
+      tf = d.auto_tf; ch = null; view.right = null; tfBar(); drawChart(); loadChart();
+    }
+    fillHeader(d); renderMetrics(); renderClusters(); renderHolders(); if (ch && !ch.alert) { ch.alert = d.alert; } alertChip(); }); }
   // Live trades feed: GT snapshot every 10s (pressure bar + older swaps) merged with live tape swaps every 2s.
   var liveTs = 0, clockOff = 0;
   function trKey(t) { return t.tx || (t.ts + ":" + t.side + ":" + t.usd); }
@@ -460,13 +466,15 @@
   function tfBar() {
     var el = $("cdTf"); if (!el) return;
     el.innerHTML = [["1", "1m"], ["5", "5m"], ["15", "15m"], ["60", "1h"]].map(function (o) {
-      return '<button type="button" data-cdtf="' + o[0] + '" class="' + (tf === o[0] ? "on" : "") + '">' + o[1] + "</button>";
+      var auto = !tfPicked && ov && ov.auto_tf === o[0];
+      return '<button type="button" data-cdtf="' + o[0] + '" class="' + (tf === o[0] ? "on" : "") + '"' +
+        (auto ? ' title="Picked by coin age (1m under 30 min, 15m under 6h, 1h older). Tap another to change."' : "") + ">" + o[1] + (auto ? " ·auto" : "") + "</button>";
     }).join("");
   }
   function show(m) {
     if (!m || String(m).indexOf("SAMPLE") === 0 || String(m).indexOf("PREVIEW") === 0) { $("tradeBody") && $("tradeBody").classList.remove("has-cd"); return; }
     if (m === mint) return;
-    stop(); mint = m; ov = ch = tr = null; busy = {}; liveTs = 0; view.right = null; view.count = 80; gestures = [];
+    stop(); mint = m; ov = ch = tr = null; tfPicked = false; busy = {}; liveTs = 0; view.right = null; view.count = 80; gestures = [];
     viewSrc = pref(); autoWhy = ""; autoOff = false; loadStart = Date.now(); lastOk = 0; chErr = false; loaded = false;
     tfBar(); applySrc(); drawChart(); renderVol(); renderMetrics(); renderClusters(); renderActivity(); renderHolders();
     loadChart(); loadOv(); loadTr(); loadLive();
@@ -482,7 +490,7 @@
     if (sb) { setSrc(sb.dataset.cdsrc, "", true); return; }
     var b = e.target.closest("[data-cdtf]");
     if (!b) return;
-    tf = b.dataset.cdtf; ch = null; view.right = null; gestures = []; tfBar(); drawChart(); loadChart();
+    tf = b.dataset.cdtf; tfPicked = true; ch = null; view.right = null; gestures = []; tfBar(); drawChart(); loadChart();
   });
   window.addEventListener("resize", function () { if (mint) { drawChart(); renderClusters(); } });
   window.DDCoin = { show: show, _fmt: usd, _redraw: drawChart, _signals: function () { return (ch && ch.signals) || []; }, state: function () { return { mint: mint, tf: tf, view: viewSrc }; } };
