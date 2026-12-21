@@ -670,7 +670,26 @@ async def coin_orderflow(mint: str, tf: str = "1", bars: int = 30, cu=Depends(cu
             d["position"] = _of.position_levels(pos, ap, ecfg, coin.supply(m), feed.sol_usd)
     except Exception as e:  # noqa: BLE001
         log.warning("orderflow position lines: %s", e)
+    d["now"] = _of_now(d)
     return d
+
+
+def _of_now(d: dict) -> dict | None:
+    """BUY NOW / SELL NOW / WAIT from the same rules the 📊 Orderflow preset trades on (entry_signal / exit_signal with
+    that preset's of_* settings), on the footprint just built. Informational: paper desk, nothing is traded here."""
+    from . import orderflow as _of
+    from .agent import default_cfg
+    try:
+        ocfg = {k: v for k, v in default_cfg("orderflow").items() if k.startswith("of_")}
+        fp = {"tick": d.get("tick"), "bars": d.get("bars") or []}
+        ex = _of.exit_signal(fp, ocfg)
+        if ex:
+            return {"action": "sell", "why": ex}
+        ok, why = _of.entry_signal(fp, ocfg)
+        return {"action": "buy" if ok else "wait", "why": why.replace("orderflow: ", "")}
+    except Exception as e:  # noqa: BLE001
+        log.warning("orderflow now: %s", e)
+        return None
 
 
 @app.get("/api/portfolio")

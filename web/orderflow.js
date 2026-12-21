@@ -38,6 +38,9 @@
       var foot = document.createElement("div"); foot.id = "ofFoot"; foot.className = "of-foot"; foot.hidden = true;
       foot.innerHTML = '<div class="of-scroll"><canvas></canvas></div><p class="of-legend">Cells: <b class="s">sold</b> × <b class="b">bought</b> swap $ per price level · <b class="i">blue</b> = aggressive imbalance (≥ 3× diagonal) · outlined = POC · <b style="color:#f5c451">amber</b> = exhaustion (◆ sellers out at a low = bullish, ◆ buyers out at a high = bearish) · Δ buy − sell · Σ total. A DEX pool has no order book: this is executed swap flow.</p>';
       chart.parentNode.insertBefore(foot, chart.nextSibling);
+      var now = document.createElement("div"); now.id = "ofNow"; now.className = "of-now"; now.hidden = true;
+      now.setAttribute("role", "status"); now.setAttribute("aria-live", "polite");
+      foot.parentNode.insertBefore(now, foot);
       var stats = document.createElement("p"); stats.id = "ofStats"; stats.className = "of-stats";
       foot.parentNode.insertBefore(stats, foot.nextSibling);
     }
@@ -56,7 +59,18 @@
     var foot = document.getElementById("ofFoot"); if (foot) foot.hidden = !pref.fp || gt;
     renderStats();
   }
+  // ▲ BUY NOW / ▼ SELL NOW / WAIT: the Orderflow preset's own entry/exit rules on this footprint (server: _of_now)
+  function renderNow() {
+    var el = document.getElementById("ofNow"); if (!el) return;
+    var s = st(), n = data && data.now;
+    if (s.view === "gt" || !pref.fp || !n) { el.hidden = true; return; }
+    var lab = n.action === "buy" ? "▲ BUY NOW" : n.action === "sell" ? "▼ SELL NOW" : "WAIT";
+    var held = data.position ? (n.action === "sell" ? " · you hold this coin" : "") : (n.action === "sell" ? " · don't buy now" : "");
+    el.hidden = false; el.className = "of-now " + n.action;
+    el.innerHTML = "<b>" + lab + "</b><span>" + esc(n.why || "") + esc(held) + "</span><small>Orderflow preset rules · paper signal, not advice</small>";
+  }
   function renderStats() {
+    renderNow();
     var el = document.getElementById("ofStats"); if (!el) return;
     var s = st();
     if (s.view === "gt" || (!pref.fp && !pref.ov)) { el.hidden = true; return; }
