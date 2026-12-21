@@ -142,6 +142,8 @@ a { color: var(--teal); }
   padding-bottom: 8px;
 }
 #view-pulse.on, #view-chat.on { overflow: hidden; }
+/* scrolling views: never squash a section to fit (it clipped Portfolio's Positions/History tabs in half) */
+.view.on:not(#view-pulse):not(#view-chat):not(#view-trade) > * { flex-shrink: 0; }
 
 h1 { margin: 0; font-size: 18px; letter-spacing: -0.02em; }
 #view-portfolio > h1, #view-chat > h1 { padding: 12px 14px 10px; }
@@ -612,7 +614,7 @@ h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 650; }
     z-index: 15;
   }
   .bottomnav { display: none; }
-  .subtabs { display: none; }
+  #view-pulse .subtabs { display: none; }   /* only Pulse: its columns are all shown side by side on desktop */
   .listmeta, .metarow { display: none; }
   .pulse-head { padding: 12px 12px 8px; }
   .pulse-cols {
@@ -1241,3 +1243,16 @@ body.real-mode #pfStats { display: none; }
 .ag-budget { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; font-weight: 600; }
 .ag-budget input { width: 84px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; font: inherit; font-variant-numeric: tabular-nums; }
 .ag-budget small { flex-basis: 100%; font-weight: 400; }
+
+/* Portfolio positions: no avatar column (the shared row grid squeezed name + PnL into the 44px icon slot) */
+#pfPositions .linkrow { grid-template-columns: minmax(0, 1fr) auto; }
+@media (max-width: 480px) {
+  #pfPositions .linkrow { grid-template-columns: 1fr; gap: 6px; }
+  #pfPositions .pos-actions { flex-wrap: wrap; }
+  #pfPositions .pos-actions .btn { flex: 1 1 auto; }
+}
+
+/* phones: room under the last item so the raised round Trade button never covers it */
+@media (max-width: 1023px) {
+  .view.on:not(#view-pulse):not(#view-chat) { padding-bottom: 44px; }
+}
