@@ -1698,3 +1698,39 @@ body.vz-lock { overflow: hidden; }
   .lab-card.top3 .top3-row { padding-bottom: 2px; }
   .top3-nm { font-size: 14px; }
 }
+
+/* ===== Chat v2: own messages on the right, grouped rows, vote result, quick questions ===== */
+.chat-card { position: relative; }
+.chat-row.you { justify-content: flex-end; }
+.chat-row.you .chat-body { flex: 0 1 auto; max-width: 82%; }
+.chat-row.you .chat-bub { background: rgba(46,230,193,.13); border-color: rgba(46,230,193,.3); border-radius: 14px 14px 4px 14px; }
+.chat-row.you time { display: block; text-align: right; margin-top: 3px; font-size: 10.5px; color: var(--faint); }
+.chat-row:not(.you) .chat-bub { border-radius: 4px 14px 14px 14px; }
+.chat-row.same { margin-top: -7px; }
+.chat-row.same:not(.you) .chat-av { visibility: hidden; height: 0; }
+.chat-row.same .chat-meta { display: none; }
+.chat-bub.verdict { display: flex; gap: 10px; align-items: flex-start; }
+.chat-bub.verdict > span { min-width: 0; flex: 1; }
+.chat-v { flex: none; font-size: 12px; padding: 2px 8px; border-radius: 6px; }
+.verdict.buy { border-color: rgba(34,197,94,.45); } .verdict.buy .chat-v { background: rgba(34,197,94,.16); color: var(--green); }
+.verdict.skip { border-color: rgba(240,86,86,.4); } .verdict.skip .chat-v { background: rgba(240,86,86,.14); color: #f6a3a3; }
+.chat-empty { margin: auto; max-width: 270px; }
+.chat-empty b { display: block; font-size: 15px; color: var(--text); margin-bottom: 4px; }
+.chat-empty p { margin: 0; color: var(--muted); line-height: 1.45; }
+.chat-wait { display: flex; gap: 4px; padding: 4px 0 2px 42px; }
+.chat-wait i { width: 6px; height: 6px; border-radius: 50%; background: var(--teal); animation: vzPulse 1.2s ease-in-out infinite; }
+.chat-wait i:nth-child(2) { animation-delay: .15s; } .chat-wait i:nth-child(3) { animation-delay: .3s; }
+.chat-new { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); min-height: 36px; padding: 0 14px; border: 0; border-radius: 99px; background: var(--teal); color: var(--teal-ink); font-weight: 700; font-size: 12.5px; }
+.chat-new[hidden] { display: none; }
+.chat-quick { display: flex; gap: 7px; overflow-x: auto; flex: none; scrollbar-width: none; margin: 0 -10px; padding: 0 10px; }
+.chat-quick::-webkit-scrollbar { display: none; }
+.chat-quick button { flex: none; min-height: 36px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-size: 12.5px; }
+.chat-quick button:active { background: rgba(46,230,193,.12); }
+@media (max-width: 1023px) {
+  .chat-wrap { gap: 8px; padding: 8px 10px 10px; }
+  .chat-ask input { font-size: 16px; min-height: 44px; }
+  .chat-send, .chat-gem { height: 44px; } .chat-send { width: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .chat-wait i { animation: none; } }
+/* Chat fills the screen, so the guide button would sit on its Send button and can't be scrolled clear. */
+body:has(#view-chat.on) :is(.gd-fab, .gd-tab, .gd-panel) { display: none; }
