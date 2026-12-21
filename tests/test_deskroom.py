@@ -36,14 +36,41 @@ def test_signal_thread_roles_and_verdict():
     kinds = dr.signal_kinds("M1", t, {"whale": {"M1"}}, NOW)
     lines = dr.signal_thread(t, kinds, NOW)
     who = [w for w, _ in lines]
-    assert who[0] == "bolt" and who[1] == "flux" and who[-1] == "mira" and len(lines) <= 3
-    assert "8.0 SOL" in lines[1][1] and lines[-1][1].startswith("Flux, ")       # Mira answers the last speaker
-    assert "no red flags" in lines[-1][1]
+    assert who[0] == "bolt" and who[1] == "flux" and who[2] == "mira" and len(lines) <= 4
+    assert "8.0 SOL" in lines[1][1]
+    assert "no red flags" in lines[2][1].lower() and "$ABC" in lines[2][1]          # verdict names the coin
     bad = tok(whale_sol=6.0, top10=48, liq_usd=3000)
-    last = dr.signal_thread(bad, ["whale"], NOW)[-1][1]
-    assert "top 10 holds 48%" in last and "Pass." in last
+    verdict = [x for w, x in dr.signal_thread(bad, ["whale"], NOW) if w == "mira"][0]
+    assert "top 10 holds 48%" in verdict and "Pass" in verdict
     unk = tok(top10=None)
-    assert "unchecked" in dr.signal_thread(unk, ["whale"], NOW)[-1][1]
+    assert "unchecked" in [x for w, x in dr.signal_thread(unk, ["whale"], NOW) if w == "mira"][0]
+
+
+def test_signal_thread_is_a_conversation():
+    """No one speaks twice in a row; after Mira's verdict an earlier speaker answers it (agrees / skips / watches)."""
+    for t, kinds, word in ((tok(whale_sol=8.0), ["new", "whale"], ("watch", "eye", "list")),
+                           (tok(whale_sol=6.0, top10=48), ["new", "whale"], ("skip", "pass", "drop")),
+                           (tok(whale_sol=6.0, twitter=None), ["new", "whale"], ("small", "light", "tiny"))):
+        lines = dr.signal_thread(t, kinds, NOW)
+        who = [w for w, _ in lines]
+        assert all(a != b for a, b in zip(who, who[1:])), who
+        assert who[-1] != "mira" and who[-2] == "mira", who
+        assert any(k in lines[-1][1].lower() for k in word), lines[-1]
+        assert not any(x.startswith(("Bolt, ", "Flux, ", "Mira, ")) for _, x in lines), lines   # no stuck-on names
+
+
+def test_signal_thread_wording_varies_between_coins():
+    openers = {dr.signal_thread(tok(mint=f"M{i}", symbol=f"S{i}", whale_sol=5.0), ["new", "whale"], NOW)[0][1].replace(f"S{i}", "X")
+               for i in range(12)}
+    assert len(openers) >= 3, openers
+
+
+def test_volume_pace_only_when_numbers_agree():
+    sane = dr.signal_thread(tok(vol_m5=5000, vol_h1=12000), ["volume"], NOW)
+    assert any("5.0x the hourly pace" in x for _, x in sane), sane
+    odd = dr.signal_thread(tok(vol_m5=68100, vol_h1=0.02), ["volume"], NOW)     # 1h from another feed, smaller than 5m
+    text = " ".join(x for _, x in odd)
+    assert "5m volume $68.1K" in text and "hourly pace" not in text, text
 
 
 def test_agent_thread_and_review():

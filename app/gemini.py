@@ -14,7 +14,9 @@ log = logging.getLogger("gemini")
 CACHE_S = 600
 MAX_PER_MIN = int(os.environ.get("GEMINI_PER_MIN", "3"))  # 3/min ~ 8h of 1500/day free quota
 TIMEOUT_S = 6.0
-DEFAULT_MODEL = "gemini-2.0-flash"
+DEFAULT_MODEL = "gemini-flash-latest"   # Google's alias for the current Flash model, so it does not go stale
+# Shut down by Google on 2026-06-01: an old .env that still names one of these gets the default instead.
+RETIRED = {"gemini-2.0-flash", "gemini-2.0-flash-001", "gemini-2.0-flash-lite", "gemini-2.0-flash-lite-001", "gemini-2.0-flash-exp"}
 API = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 _gate = None
@@ -25,7 +27,8 @@ def has_key() -> bool:
 
 
 def model_name() -> str:
-    return (os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    m = (os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    return DEFAULT_MODEL if m in RETIRED else m
 
 
 def gate() -> "GeminiGate":
@@ -45,6 +48,7 @@ class GeminiGate:
         self._calls: list[float] = []
         self.quota_until: float = 0.0
         self._quota_logged = False
+        self.last_error = ""        # last failure in plain words (never the key), shown in Chat
 
     @property
     def has_key(self) -> bool:
@@ -103,7 +107,11 @@ class GeminiGate:
         self.clear_quota_if_expired()
         if not self.has_key:
             return None, None
-        if self.quota_blocked() or not self._rate_ok():
+        if self.quota_blocked():
+            self.last_error = "daily free quota used up"
+            return None, None
+        if not self._rate_ok():
+            self.last_error = f"desk limit of {MAX_PER_MIN} Gemini calls a minute (GEMINI_PER_MIN)"
             return None, None
         key = (os.environ.get("GEMINI_API_KEY") or "").strip()
         body = {
@@ -120,8 +128,14 @@ class GeminiGate:
                 hh = self._mark_quota(r.headers.get("Retry-After") or r.headers.get("retry-after"), r.text or "")
                 return None, hh
             if r.status_code != 200:
-                log.warning("gemini http %s", r.status_code)
+                try:
+                    msg = str(((r.json() or {}).get("error") or {}).get("message") or "")
+                except ValueError:
+                    msg = ""
+                self.last_error = f"HTTP {r.status_code}: {msg[:150]}".strip(": ")
+                log.warning("gemini %s", self.last_error)
                 return None, None
+            self.last_error = ""
             data = r.json()
             err = (data.get("error") or {})
             if str(err.get("status") or "") == "RESOURCE_EXHAUSTED" or "quota" in str(err.get("message") or "").lower():
@@ -130,8 +144,9 @@ class GeminiGate:
             parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
             text = "".join(p.get("text") or "" for p in parts).strip()
             return text or None, None
-        except Exception:  # noqa: BLE001
-            log.warning("gemini failed")
+        except Exception as e:  # noqa: BLE001
+            self.last_error = f"{type(e).__name__} (network or timeout)"
+            log.warning("gemini failed: %s", self.last_error)
             return None, None
         finally:
             if own:

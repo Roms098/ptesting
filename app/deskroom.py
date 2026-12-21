@@ -9,6 +9,7 @@ Missing data is never filled in: an unknown metric is reported as unchecked or l
 """
 from __future__ import annotations
 
+import random
 import time
 
 from .agent import ZERO_HINT
@@ -106,44 +107,71 @@ def risk_flags(t: dict) -> tuple[list[str], list[str], bool]:
     return flags, unchecked, hard
 
 
+# Wording pools. A coin always gets the same pick (seeded by mint + signal kinds), different coins get different ones.
+_OPEN_NEW = ("${sym} just launched, {age}m old{at}.", "Fresh one: ${sym}, {age}m old{at}.",
+             "New pair on my radar: ${sym}, {age}m in{at}.", "${sym} is {age}m old{at}. Anyone seeing flow?")
+_FLOW_REPLY = ("Flow is real on it: {bits}.", "Not just a launch, {bits}.", "Yes, {bits}.", "I see it too, {bits}.")
+_FLOW_FIRST = ("${sym}: {bits}.", "Heads up on ${sym}, {bits}.", "${sym} is moving: {bits}.")
+_VERDICT_HARD = ("Careful. ${sym} has {flags}. Pass.", "Red flags on ${sym}: {flags}. Pass.", "${sym}: {flags}. Pass from me.")
+_VERDICT_SOFT = ("${sym} has {flags}. Watchable, size small.", "Only issue on ${sym}: {flags}. Small size if anything.")
+_VERDICT_OK = ("No red flags on ${sym} in the data we have{unk}.", "${sym} checks out, no red flags in our data{unk}.")
+_ANSWER = {"hard": ("Fair, skipping it.", "Agreed, pass.", "Ok, dropping it."),
+           "soft": ("Small size then.", "Light size only, got it.", "Tiny bag at most."),
+           "ok": ("On the watchlist then.", "Keeping an eye on it.", "Watching it.")}
+
+
+def _volume_bit(v5, v1) -> str | None:
+    """5m volume, plus its pace vs the hour only when the numbers agree (1h includes the 5m, so at most 12x)."""
+    if not v5:
+        return None
+    if v1 and v1 >= v5:
+        return f"5m volume {usd(v5)}, {v5 / (v1 / 12.0):.1f}x the hourly pace"
+    return f"5m volume {usd(v5)}"       # 1h figure from another feed, or missing: no ratio
+
+
 def signal_thread(t: dict, kinds: list[str], now: float | None = None) -> list[tuple[str, str]]:
-    """2-3 line thread: the roles that own the signal speak, then Mira gives a verdict addressed to the last speaker."""
+    """A short conversation about one real signal: the roles that own it speak and answer each other, Mira gives
+    the verdict on the coin, then the first speaker answers her. Only data the desk has; no one speaks twice in a row."""
     now = time.time() if now is None else now
+    rng = random.Random(f"{t.get('mint')}:{'+'.join(sorted(kinds))}")
     sym = t.get("symbol") or "?"
     mc = usd(t.get("mc_usd"))
     out: list[tuple[str, str]] = []
     age = _age_min(t, now)
     if "new" in kinds and age is not None:
-        out.append(("bolt", f"${sym} is {age:.0f}m old" + (f" at {mc}." if mc else ".")))
+        out.append(("bolt", rng.choice(_OPEN_NEW).format(sym=sym, age=f"{age:.0f}", at=f" at {mc}" if mc else "")))
     bits = []
     if "whale" in kinds and t.get("whale_sol"):
         n = t.get("whale_n") or 1
         bits.append(f"whale buy {t['whale_sol']:.1f} SOL" + (f" ({n}x)" if n > 1 else ""))
-    v5, v1 = t.get("vol_m5"), t.get("vol_h1")
-    if "volume" in kinds and v5 and v1:
-        bits.append(f"5m volume {usd(v5)}, {v5 / (v1 / 12.0):.0f}x the hourly pace")
+    if "volume" in kinds:
+        vb = _volume_bit(t.get("vol_m5"), t.get("vol_h1"))
+        if vb:
+            bits.append(vb)
     h = t.get("liq_hist") or []
     if "liquidity" in kinds and len(h) >= 2 and h[0][1] > 0:
         bits.append(f"liquidity +{(h[-1][1] / h[0][1] - 1) * 100:.0f}% to {usd(h[-1][1])}")
     if bits:
-        lead = f"{NAME[out[-1][0]]}, " if out else f"${sym}: "
-        out.append(("flux", lead + ", ".join(bits) + "."))
+        out.append(("flux", rng.choice(_FLOW_REPLY if out else _FLOW_FIRST).format(sym=sym, bits=", ".join(bits))))
     if "smart" in kinds:
         n = t.get("smart_n") or t.get("smart")
-        out.append(("vega", f"{n} tracked smart wallet(s) bought ${sym}." if isinstance(n, int) else f"Smart wallets bought ${sym}."))
+        txt = f"{n} tracked smart wallet(s) bought ${sym}." if isinstance(n, int) else f"Smart wallets bought ${sym}."
+        out.append(("vega", ("And " + txt[0].lower() + txt[1:]) if out else txt))
     if "social" in kinds and len(out) < 2:
         socs = [x for x, k in (("X", "twitter"), ("site", "website"), ("Telegram", "telegram")) if t.get(k)]
         out.append(("echo", f"${sym} has " + ", ".join(socs) + "."))
     out = out[:2]
     flags, unchecked, hard = risk_flags(t)
-    prev = NAME[out[-1][0]] if out else None
     shown = [f for f in flags if f != "no socials" or "social" not in kinds][:2]
     if shown:
-        verdict = ("Pass." if hard else "Watchable, size small.")
-        text = " and ".join(shown) + ". " + verdict
+        mood = "hard" if hard else "soft"
+        verdict = rng.choice(_VERDICT_HARD if hard else _VERDICT_SOFT).format(sym=sym, flags=" and ".join(shown))
     else:
-        text = "No red flags in the data we have" + (f" ({unchecked[0]})." if unchecked else ".")
-    out.append(("mira", (f"{prev}, " if prev else "") + (text[0].lower() + text[1:] if prev else text)))
+        mood = "ok"
+        verdict = rng.choice(_VERDICT_OK).format(sym=sym, unk=f" ({unchecked[0]})" if unchecked else "")
+    out.append(("mira", verdict))
+    if len(out) > 1:                     # the one who raised it answers the verdict
+        out.append((out[0][0], rng.choice(_ANSWER[mood])))
     return out
 
 

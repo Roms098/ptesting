@@ -636,7 +636,8 @@ class DeskChat:
         except Exception:  # noqa: BLE001
             log.warning("gemini advise failed")
         if not data or not str(data.get("text") or "").strip():
-            return [self.post(uid, "gemini", "Gemini didn't answer (rate limit or quota). Try again in a minute.")]
+            why = getattr(gemini_gate(), "last_error", "") or "no answer"
+            return [self.post(uid, "gemini", f"Gemini didn't answer: {why}. Try again in a minute; if it keeps failing, check GEMINI_API_KEY / GEMINI_MODEL in .env.")]
         sugg = self.clean_suggestions(data.get("suggestions"))
         reply = " ".join(str(data["text"]).split())[:480]
         return [self.post(uid, "gemini", reply, data={"suggestions": sugg} if sugg else None)]
