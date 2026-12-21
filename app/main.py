@@ -1095,6 +1095,11 @@ async def orderflow_js():
     return _web_file("orderflow.js", "text/javascript")
 
 
+@app.get("/vision.js")
+async def vision_js():
+    return _web_file("vision.js", "text/javascript")
+
+
 @app.get("/agent.js")
 async def agent_js():
     return _web_file("agent.js", "text/javascript")

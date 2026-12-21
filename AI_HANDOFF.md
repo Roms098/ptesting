@@ -56,6 +56,13 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-22 · Fix: Agent vision radar was missing on the real desk
+- `web/vision.js` had no route in app/main.py, so it returned 404 and the radar never mounted. Route added.
+- The radar also gets its data right after mounting (it used to wait for the next 4 s refresh).
+- RULE: a new file in web/ needs its own `@app.get("/<file>")` in app/main.py. tests/test_static_routes.py now checks
+  every script/stylesheet in index.html. Fixture screenshots bypass the server, so also check against real uvicorn.
+- Full suite: 585 passed, same 20 known failures.
+
 ### 2026-12-22 · Paper wallet sheet — phone
 - Tapping the balance pill opens a bottom sheet (`openWallet` / `walletHtml` in web/app.js): total equity, open PnL,
   Swap (Trade tab), Buy (Pulse), Get SOL (existing refill), Portfolio, and the SOL + open-position list.

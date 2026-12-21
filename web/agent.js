@@ -209,7 +209,7 @@
     root.innerHTML = html;
     if (keep) { var fresh = document.getElementById("smartTop"); if (fresh) fresh.replaceWith(keep); }
     var vslot = document.getElementById("agVisionSlot");
-    if (vslot && window.DDVision) vslot.replaceWith(window.DDVision.node());
+    if (vslot && window.DDVision) { vslot.replaceWith(window.DDVision.node()); window.DDVision.update(data); }
     if (tab === "traders" && window.DDLeaders) window.DDLeaders.mount(document.getElementById("ldRoot"));
     if (tab === "traders" && window.DDSmart) window.DDSmart.refresh();
   }
