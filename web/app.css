@@ -1383,3 +1383,33 @@ body.real-mode #pfStats { display: none; }
   .pr .right { min-width: 0; justify-content: space-between; }
   .pr .qbuy { margin: 0; height: 30px; padding: 0 6px; flex: none; }
 }
+
+/* ---------------- Discover v2 (phone, 2026-12-21) ----------------
+   Same row as Pulse (.trow.pr) so both lists read alike: name / age+holders+venue / MC Liq Vol with labels.
+   Right side: change for the chosen timeframe, sparkline, quick buy. Controls packed into 4 short rows. */
+#view-discover .dc-tools { gap: 8px; padding: 0 12px 10px; border-bottom: 1px solid #161b26; }
+#view-discover .dc-search { border-color: transparent; background: #121722; min-height: 40px; }
+#view-discover .dc-seg { border-color: transparent; background: #121722; }
+#view-discover .dc-seg button { padding: 8px 11px; font-size: 12px; min-height: 34px; }
+#view-discover .dc-seg button.on { background: rgba(46,230,193,.12); color: var(--teal); }
+#view-discover .dc-segrow { justify-content: space-between; }
+#view-discover .dc-sortrow select { flex: 1; min-width: 0; }
+#view-discover .dc-dir { border-color: transparent; background: #121722; min-height: 36px; }
+#view-discover .dc-dexes { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px; }
+#view-discover .dc-dexes::-webkit-scrollbar { display: none; }
+#view-discover .dc-dexes button { flex: none; border-color: transparent; background: #121722; color: var(--muted); padding: 7px 11px; font-size: 12px; min-height: 32px; }
+#view-discover .dc-dexes button.on { background: rgba(46,230,193,.12); color: var(--teal); }
+.dc-list { padding: 0; gap: 0; }
+.trow.pr.dr { grid-template-columns: 44px minmax(0, 1fr) 92px; align-items: center; }
+.dr .tile { width: 44px; height: 44px; }
+.dr .right { gap: 4px; align-items: stretch; }
+.dr .chg { font-family: var(--mono); font-size: 14px; font-weight: 700; line-height: 18px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dr .chg em { font-style: normal; font-family: var(--font); font-size: 10px; font-weight: 600; color: var(--faint); margin-right: 4px; }
+.dr .chg.up { color: var(--green); }
+.dr .chg.down { color: var(--red); }
+.dr .chg.flat { color: var(--muted); }
+.dr .dc-spark { display: block; width: 100%; height: 22px; }
+.dr .qbuy { margin-top: 2px; }
+.dr .l3 .st { color: var(--text); }
+/* off-screen Discover rows skip layout/paint, like Pulse */
+.dc-list > .trow.dr { content-visibility: auto; contain-intrinsic-size: auto 92px; }

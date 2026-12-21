@@ -752,7 +752,7 @@
     }
     if (flat && ys.length === 1) d = "M0 " + (h / 2) + "H" + w;
     var up = ys[ys.length - 1] >= ys[0];
-    return '<svg class="dc-spark" viewBox="0 0 ' + w + " " + h + '" width="' + w + '" height="' + h + '" aria-hidden="true"><path d="' + d + '" fill="none" stroke="' + (flat ? "var(--teal)" : up ? "var(--teal)" : "var(--red)") + '" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+    return '<svg class="dc-spark" viewBox="0 0 ' + w + " " + h + '" width="' + w + '" height="' + h + '" preserveAspectRatio="none" aria-hidden="true"><path d="' + d + '" vector-effect="non-scaling-stroke" fill="none" stroke="' + (flat ? "var(--teal)" : up ? "var(--teal)" : "var(--red)") + '" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>';
   }
   function discPool(ignoreDex) {
     var d = state.discover;
@@ -832,23 +832,26 @@
       box.innerHTML = '<p class="empty">No tokens in this filter yet.</p>';
       return;
     }
+    var tfLbl = { m5: "5m", h1: "1h", h6: "6h", h24: "24h" }[tf] || tf;
     box.innerHTML = rows.map(function (t) {
       var vol = t["vol_" + tf] != null ? t["vol_" + tf] : (tf === "h24" ? t.vol_usd : null);
-      var hold = t.holders != null ? t.holders : (t["tx_" + tf] != null ? t["tx_" + tf] : ((t.buys || 0) + (t.sells || 0) || null));
-      var holdKind = t.holders != null ? "holders" : "txns";
+      var txn = t["tx_" + tf] != null ? t["tx_" + tf] : ((t.buys || 0) + (t.sells || 0) || null);
+      var who = t.holders != null
+        ? '<span class="holders" title="Holders">' + ICONS.user + esc(discCount(t.holders)) + "</span>"
+        : (txn != null ? '<span class="holders" title="Transactions (' + esc(tfLbl) + ')">' + esc(discCount(txn)) + " tx</span>" : "");
       var chg = chgOf(t, ["chg_" + tf]);
-      var initials = String(t.symbol || "?").replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "?";
-      var img = '<span class="dc-logo">' + (t.image ? '<img src="' + esc(t.image) + '" alt="" onerror="this.remove()">' : "") + '<span class="dc-ph">' + esc(initials) + "</span></span>";
-      var spark = sparkSvg(t.spark);
-      return '<article class="dc-card" data-open="' + esc(t.mint) + '">' +
-        '<div class="dc-top">' + img +
-        '<div class="dc-id"><b>' + esc(t.symbol || "—") + "</b>" + dexBadge(t) + rugBadge(t) + "<span class=\"dc-name\">" + esc((t.name || "").toLowerCase()) + "</span><span class=\"dc-age\">" + esc(discAge(t.created_ms)) + "</span></div>" +
-        (spark || "<span class=\"dc-spark\"></span>") +
-        '<button type="button" class="qbuy dc-buy" data-buy="' + esc(t.mint) + '">⚡ ' + esc(fmtAmt(quickAmount())) + "</button></div>" +
-        '<div class="dc-metrics">' +
-        '<div><b>' + esc(fmtCompact(t.mc_usd)) + "</b>" + chgHtml(chg) + "</div>" +
-        "<div><b>" + (vol == null ? "—" : esc(fmtCompact(vol))) + "</b><span>—</span></div>" +
-        "<div><b>" + esc(discCount(hold)) + "</b><span>—</span></div></div></article>";
+      var chgCls = chg == null || !isFinite(chg) ? "flat" : chg > 0 ? "up" : chg < 0 ? "down" : "flat";
+      var chgTxt = chg == null || !isFinite(chg) ? "—" : (chg > 0 ? "+" : "") + chg.toFixed(1) + "%";
+      return '<article class="trow pr dr" data-open="' + esc(t.mint) + '" role="link" tabindex="0" aria-label="' + esc((t.symbol || "") + " " + (t.name || "")) + '">' +
+        '<div class="av"><div class="tile" style="background:' + tileColor(t.symbol) + '">' + letterOf(t) + imgHtml(t) + "</div></div>" +
+        '<div class="mid">' +
+        '<div class="l1"><span class="sym">' + esc(t.symbol || "—") + '</span><span class="name">' + esc(t.name || "") + "</span>" + rugBadge(t) + "</div>" +
+        '<div class="l2"><span class="age">' + esc(discAge(t.created_ms)) + "</span>" + who + dexBadge(t) + "</div>" +
+        '<div class="l3 stats"><span class="st"><i>MC</i>' + esc(fmtCompact(t.mc_usd)) + '</span><span class="st"><i>Liq</i>' + esc(fmtCompact(t.liq_usd)) +
+        '</span><span class="st"><i>Vol</i>' + (vol == null ? "—" : esc(fmtCompact(vol))) + "</span></div></div>" +
+        '<div class="right"><div class="chg ' + chgCls + '"><em>' + esc(tfLbl) + "</em>" + chgTxt + "</div>" +
+        (sparkSvg(t.spark) || '<span class="dc-spark"></span>') +
+        '<button type="button" class="qbuy dc-buy" data-buy="' + esc(t.mint) + '" aria-label="Quick buy ' + esc(t.symbol || "") + '">' + BOLT + '<span class="qamt">' + esc(fmtAmt(quickAmount())) + "</span></button></div></article>";
     }).join("");
   }
 
