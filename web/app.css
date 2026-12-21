@@ -1278,3 +1278,8 @@ body.real-mode #pfStats { display: none; }
 .lab-top .lab-notes-btn { margin-left: auto; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line, #2a3140);
   background: transparent; color: inherit; font: inherit; font-size: 13px; min-height: 36px; cursor: pointer; }
 .lab-top .lab-notes-btn[aria-pressed="true"] { border-color: var(--accent, #2ee6c0); color: var(--accent, #2ee6c0); }
+
+/* Lab: 🏁 Scalper top 3 */
+.lab-card.top3 .top3-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line, #2a3140); }
+.lab-card.top3 .top3-main { flex: 1 1 220px; min-width: 0; }
+.lab-card.top3 .top3-main .arena-diff { display: block; }
