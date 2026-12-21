@@ -49,9 +49,8 @@ def test_seeding_fresh_and_existing_3_trader_db():
     assert e2.champion("quality").pid == 1
     assert e2.champion("scalper").pid == 3
     assert e2.champion("quality").n_closed == 1
-    # old Alert momentum champion is retired (history kept), bot#11 + orderflow takes its place
-    assert not e2.variants("momentum", "champion") and e2.v[2].role == "retired" and not e2.v[2].entries
-    assert e2.champion("bot11of").pid > 3
+    # Alert momentum keeps its champion and history (the bot#11 + orderflow trader that once replaced it was dropped by the owner)
+    assert e2.champion("momentum").pid == 2 and e2.champion("momentum").n_closed == 1
     for tr in ("copy", "heaters", "early"):
         ch = e2.champion(tr)
         assert ch.pid > 3

@@ -62,6 +62,15 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 - New `web/guide.js`: floating helper answering "how do I…" from a local topic list (no API calls), Hide remembered per
   device, not shown on Chat (it would cover Send); unknown questions are handed to Chat. Update its `TOPICS` when a feature changes.
 
+### 2026-12-22 · Why the 20 known tests fail (now 19) — OWNER DECISION PENDING
+- Fixed: `test_seeding_fresh_and_existing_3_trader_db` expected the dropped `bot11of` trader; it now checks that Alert momentum keeps its champion.
+- 10 tests (`test_bot11of.py` x7, `test_footprint_agent.py` x3) cover the `bot11of` trader / lab fp_gate the owner dropped. Not removed yet.
+- 9 tests (`test_lab_arena.py`) cover the strict, pinned "Arena #1 + rug" bot. Commit 6349e17 ("Shadow live", 2026-12-20) removed that code from
+  labsim/lablive/store/main while adding an unrelated feature, most likely an older copy overwriting newer files. Last good version: 11862ac.
+- Effect today: that Lab bot buys coins with unknown holders/top-10, liquidity down 45%, or a desk rug badge of "rug" (checked by running it).
+  Do not restore without the owner's OK: it changes what the bot buys. Merge by hand; later rug guard / dev bans / Copy buys must stay.
+- Full suite: 593 passed, 19 known failures.
+
 ### 2026-12-22 · Chat tab v2 — phone (last tab of the redesign)
 - Your messages sit on the right; back-to-back messages from one bot (within 5 min) are grouped; Ori's vote shows a BUY/SKIP badge
   read from its own text (`TALLY` in web/chat.js must match the tally lines in app/deskroom.py; a test checks this).
