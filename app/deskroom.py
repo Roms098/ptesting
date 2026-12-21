@@ -16,7 +16,7 @@ from . import rugrisk
 
 from .agent import ZERO_HINT
 
-NAME = {"flux": "Flux", "mira": "Mira", "bolt": "Bolt", "vega": "Vega", "iris": "Iris",
+NAME = {"flow": "Flow", "flux": "Flux", "mira": "Mira", "bolt": "Bolt", "vega": "Vega", "iris": "Iris",
         "echo": "Echo", "atlas": "Atlas", "ori": "Ori"}
 
 # question keywords -> persona that owns the topic (first match wins)
@@ -174,7 +174,24 @@ def debate_kinds(t: dict, now: float | None = None) -> list[str]:
     return k
 
 
-def signal_thread(t: dict, kinds: list[str], now: float | None = None) -> list[tuple[str, str]]:
+def flow_read(fp: dict | None, sym: str, now: float | None = None, cfg: dict | None = None) -> tuple[str, bool]:
+    """Flow (orderflow expert) reads the footprint of real swaps: (line, buy vote). No / stale tape = no vote for buy."""
+    from . import orderflow as of
+    c = {**of.OF_DEFAULTS, **(cfg or {})}
+    if not fp or of.is_stale(fp, now):
+        return f"No fresh swaps on ${sym}, I can't read the tape right now. Skip until it trades.", False
+    call = of.now_call(fp, c) or {"action": "wait", "why": "no call"}
+    st = of.stats(fp)
+    nums = (f"cum delta {'+' if (st['cum_delta'] or 0) > 0 else ''}{of._compact(st['cum_delta'] or 0)}, "
+            f"{st['buy_imb']} buy vs {st['sell_imb']} sell imbalances")
+    if call["action"] == "buy":
+        return f"Tape on ${sym}: BUY. {call['why'][0].upper() + call['why'][1:]}; {nums}. Buy.", True
+    if call["action"] == "sell":
+        return f"Tape on ${sym}: SELL. {call['why'][0].upper() + call['why'][1:]}; {nums}. Skip.", False
+    return f"Tape on ${sym}: WAIT. {call['why'][0].upper() + call['why'][1:]}; {nums}. Skip for now.", False
+
+
+def signal_thread(t: dict, kinds: list[str], now: float | None = None, flow: tuple[str, bool] | None = None) -> list[tuple[str, str]]:
     """Desk debate on one coin, from real data only. Each speaker gives facts and votes buy or skip:
     Bolt (age), Flux (money flow), Vega (smart wallets), Echo (the dev), Mira (safety; a hard red flag is a veto).
     Ori counts the votes: safe to buy or not. Chat only: the Agent still trades on its own filters."""
@@ -210,6 +227,9 @@ def signal_thread(t: dict, kinds: list[str], now: float | None = None) -> list[t
         txt = f"{n} tracked smart wallet(s) bought ${sym}." if isinstance(n, int) else f"Smart wallets bought ${sym}."
         out.append(("vega", txt + " I follow them, buy."))
         votes.append(True)
+    if flow is not None:                 # owner-asked debate: Flow reads the real footprint and votes too
+        out.append(("flow", flow[0]))
+        votes.append(bool(flow[1]))
     rr = rugrisk.assess(t, now)
     dev_line, dev_ok = _dev_vote(rr)
     out.append(("echo", dev_line))

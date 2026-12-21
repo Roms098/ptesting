@@ -31,6 +31,7 @@ FALLBACK = "Ask about your balance, positions, the agent, scan sources, whale/vo
 
 # name, role, tint (css class)
 PERSONAS = {
+    "flow": {"name": "Flow", "role": "Orderflow", "tint": "cyan", "icon": "chart"},
     "flux": {"name": "Flux", "role": "Volume", "tint": "teal", "icon": "chart"},
     "mira": {"name": "Mira", "role": "Risk", "tint": "purple", "icon": "shield"},
     "bolt": {"name": "Bolt", "role": "Sniper", "tint": "gold", "icon": "bolt"},
@@ -48,6 +49,8 @@ PERSONAS = {
 # Questions that go to the Gemini filter advisor even without pressing the Gemini button.
 FILTER_RE = re.compile(r"\b(filters?|recommend\w*|suggest\w*|market ?cap|mc range|volume range|liquidity range|settings?)\b", re.I)
 # "should we buy $X" / "is $X safe" / "debate $X": the desk debates that coin on the rug filter data (chat only, no trade).
+# "flow $X" / "orderflow $X" / "footprint $X": Flow reads that coin's footprint of real swaps.
+FLOW_RE = re.compile(r"\b(?:flow|orderflow|footprint)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I)
 DEBATE_RES = (re.compile(r"\b(?:should (?:we|i) buy|debate|buy or (?:not|skip)|safe to buy)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I),
               re.compile(r"\bis\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+safe", re.I))
 # What Gemini may suggest, with hard limits. Anything else it returns is dropped.
@@ -374,7 +377,29 @@ class DeskChat:
             self.post_review(uid, now=now)
 
     # ---------------------------------------------------------------- Q&A
-    def _debate(self, uid: int, text: str) -> list[dict] | None:
+    async def _tape(self, t: dict, now: float, uid: int = 0) -> tuple[str, bool]:
+        """Flow's read of a coin from the engine's footprint source (live swap tape + pool trades)."""
+        fp = None
+        try:
+            cfg = {k: v for k, v in self.engine.cfg(uid)[0].items() if k.startswith("of_")}
+            fp = await self.engine._of_footprint(t.get("mint"), {**cfg, "of_tf": "auto"})
+        except Exception:  # noqa: BLE001
+            log.warning("flow footprint failed")
+        return deskroom.flow_read(fp, t.get("symbol") or "?", now)
+
+    async def _flow(self, uid: int, text: str) -> list[dict] | None:
+        m = FLOW_RE.search(text)
+        if not m:
+            return None
+        t = self._find(m.group("sym"))
+        if t is None:
+            if not m.group("cash"):
+                return None
+            return [self.post(uid, "flow", f"I can't find ${m.group('sym').upper()} on the desk feed right now.")]
+        line, _ = await self._tape(t, time.time(), uid)
+        return [self.post(uid, "flow", line, t.get("mint"), t.get("symbol"))]
+
+    async def _debate(self, uid: int, text: str) -> list[dict] | None:
         """Desk debate on the coin the owner named, or None when the text is not a debate question."""
         m = next((r.search(text) for r in DEBATE_RES if r.search(text)), None)
         if not m:
@@ -385,7 +410,7 @@ class DeskChat:
                 return None          # "should we buy more?": not a coin, answer normally
             return [self.post(uid, "vega", f"I can't find ${m.group('sym').upper()} on the desk feed right now.")]
         now = time.time()
-        lines = deskroom.signal_thread(t, deskroom.debate_kinds(t, now), now)
+        lines = deskroom.signal_thread(t, deskroom.debate_kinds(t, now), now, flow=await self._tape(t, now, uid))
         return [self.post(uid, who, x, t.get("mint"), t.get("symbol")) for who, x in lines]
 
     def _find(self, q: str) -> dict | None:
@@ -673,7 +698,10 @@ class DeskChat:
             if g is not None:
                 return [self.post(uid, who, msg) for who, msg in g]
         if not gemini:
-            deb = self._debate(uid, text)
+            fl = await self._flow(uid, text)
+            if fl is not None:
+                return fl
+            deb = await self._debate(uid, text)
             if deb is not None:
                 return deb
         if gemini or FILTER_RE.search(text):

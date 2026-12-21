@@ -9,6 +9,8 @@ liquidity. Nothing is estimated: a bar with no swaps on the tape is returned wit
 """
 from __future__ import annotations
 
+import time
+
 import math
 
 IMB_RATIO = 3.0        # buy >= 3x the sell one level below (diagonal) = aggressive buying, and vice versa
@@ -418,6 +420,37 @@ def exit_signal(fp: dict, cfg: dict, price: float | None = None) -> str | None:
     if poc and price and last["delta"] < 0 and price < poc * (1 - c["of_poc_break_pct"] / 100):
         return f"broke under POC support ({_compact(price)} < {_compact(poc)}) with negative delta"
     return None
+
+
+STALE_MIN_S = 120          # newest swap older than max(this, 2 bars) = stale footprint: no buy, no hold call
+
+
+def is_stale(fp: dict | None, now: float | None = None) -> bool:
+    """True when the footprint's newest bar ended long ago (old trades say nothing about now)."""
+    bars = [b for b in (fp or {}).get("bars") or [] if not b.get("no_ticks")]
+    if not bars:
+        return True
+    now = time.time() if now is None else now
+    step = float((fp or {}).get("step") or 60)
+    return now - (bars[-1]["t"] + step) > max(STALE_MIN_S, 2 * step)
+
+
+def hold_call(fp: dict | None, cfg: dict, now: float | None = None) -> dict:
+    """Sell or hold a HELD coin on real swaps: {"action": sell|hold|nodata, "why"}. No / stale / thin data = nodata
+    (the normal stops still run)."""
+    c = {**OF_DEFAULTS, **(cfg or {})}
+    if not fp or is_stale(fp, now):
+        return {"action": "nodata", "why": "no fresh swaps"}
+    bars = _window(fp, max(c["of_bars"], c["of_exit_flip_bars"]))
+    n = sum(b["n"] for b in bars)
+    if not bars or n < max(4, c["of_min_trades"] // 2):
+        return {"action": "nodata", "why": f"only {n} swaps, too thin to call"}
+    ex = exit_signal(fp, c, fp.get("price"))
+    if ex:
+        return {"action": "sell", "why": ex}
+    cum = sum(b["delta"] for b in bars)
+    side = "buyers in control" if cum > 0 else "no sell signal yet"
+    return {"action": "hold", "why": f"{side}: delta {'+' if cum > 0 else ''}{_compact(cum)} over {len(bars)} bars, {n} trades"}
 
 
 def now_call(fp: dict | None, cfg: dict) -> dict | None:

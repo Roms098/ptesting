@@ -967,6 +967,7 @@ class AgentEngine:
             store.db.commit()
         self._alert_scan_ts = 0.0
         self._of_last: dict[str, float] = {}
+        self.of_calls: dict[str, dict] = {}   # mint -> last 📊 sell/hold call on a held coin {action, why, ts}
         self.orderflow_fp = None     # set by main: async (mint, tf, bars) -> footprint of real swaps (CoinData.orderflow_fp)
         self._bal_log: dict[int, float] = {}
 
@@ -1755,7 +1756,9 @@ class AgentEngine:
             if val is not None:
                 unreal += val - p["cost_sol"]
             net = Store.estimate_net_pct(p["tokens"], p["cost_sol"], t.get("price_sol"), t.get("liq_usd"), self.feed.sol_usd)
-            pos.append({"mint": p["mint"], "symbol": p["symbol"], "image": p["image"], "cost_sol": p["cost_sol"],
+            oc = self.of_calls.get(p["mint"])
+            pos.append({"of_call": oc if oc and time.time() - oc["ts"] < 120 else None,
+                        "mint": p["mint"], "symbol": p["symbol"], "image": p["image"], "cost_sol": p["cost_sol"],
                         "value_sol": val, "pnl_pct": net, "suspect": bool(t.get("suspect")), "price_src": t.get("price_src"),
                         "price_age": round(time.time() - t["price_ts"], 1) if t.get("price_ts") else None,
                         "tp1_done": bool(a.get("tp1_done")), "opened_at": a.get("opened_at") or p["opened_at"],
@@ -2002,6 +2005,8 @@ class AgentEngine:
         fp = await self._of_footprint(mint, cfg)
         if not fp:
             return False, "orderflow: no swap data yet"
+        if _of.is_stale(fp):
+            return False, "orderflow: newest swaps are too old to judge now"
         return _of.entry_signal(fp, cfg, fp.get("price"))
 
     async def _of_exit(self, mint: str, ecfg: dict, now: float) -> str | None:
@@ -2010,7 +2015,14 @@ class AgentEngine:
             return None
         self._of_last[mint] = now
         fp = await self._of_footprint(mint, ecfg)
-        return _of.exit_signal(fp, ecfg, fp.get("price")) if fp else None
+        call = _of.hold_call(fp, ecfg, now)
+        self.of_calls[mint] = {**call, "ts": now}
+        return call["why"] if call["action"] == "sell" else None
+
+    @staticmethod
+    def of_exit_on(ecfg: dict, cfg: dict) -> bool:
+        """Orderflow sell checks run if the position was opened with them OR the owner switched 📊 Orderflow on since."""
+        return bool(ecfg.get("of_exit") or cfg.get("of_exit"))
 
     def _skip(self, uid, mint, sym, msg, secs=SKIP_COOLDOWN_S):
         self._skip_until[(uid, mint)] = time.time() + secs
@@ -2264,7 +2276,7 @@ class AgentEngine:
                         await sell(100, "trail", f"Trailing stop ({trail:g}% off peak{', strong runner' if strong else ''})")
                         continue
                 # 3b) 📊 orderflow exit (aggressive selling / delta flip / POC break), throttled per coin
-                if ecfg.get("of_exit") and now - (a.get("opened_at") or now) >= OF_EXIT_GRACE_S:
+                if self.of_exit_on(ecfg, cfg) and now - (a.get("opened_at") or now) >= OF_EXIT_GRACE_S:
                     why = await self._of_exit(m, ecfg, now)
                     if why:
                         self._pos_update(uid, m, upd)

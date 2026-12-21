@@ -1427,3 +1427,7 @@ body.real-mode #pfStats { display: none; }
 .ag-cwc button { border: 0; background: none; color: var(--muted); min-width: 32px; min-height: 32px; }
 /* watchlist: real score of a coin that fails a hard filter */
 .ag-blk { color: var(--red); }
+/* 📊 orderflow: Sources switch + sell/hold call under a held coin */
+.ag-ofsw .agb { min-width: 56px; min-height: 36px; border: 0; cursor: pointer; }
+.ag-ofc { font-size: 12px; color: var(--muted); padding: 0 0 10px 52px; margin-top: -4px; }
+.ag-ofc.sell b { color: var(--red); } .ag-ofc.hold b { color: var(--green); } .ag-ofc.nodata b { color: var(--faint); }

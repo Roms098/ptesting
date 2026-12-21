@@ -53,6 +53,25 @@
       if (grokLogOpen && el) loadGrokLog();
     }).catch(function () { /* Grok Core optional: the desk works without it */ });
   }
+  // 📊 last orderflow call on a held coin, from real swaps: SELL / HOLD / NO DATA (+ the reason)
+  function ofCallHtml(c) {
+    if (!c) return "";
+    var lab = { sell: "SELL", hold: "HOLD", nodata: "NO DATA" }[c.action] || c.action;
+    return '<div class="ag-ofc ' + esc(c.action) + '">📊 <b>' + lab + "</b> " + esc(c.why || "") + "</div>";
+  }
+  function ofSwitchHtml(c) {
+    var on = !!(c.of_gate && c.of_exit);
+    return '<div class="ag-row ag-ofsw"><div class="nm"><b>📊 Orderflow</b><small>' +
+      (on ? "On: buys only when real swaps show buyers in control, sells when sellers take over" : "Off: tap to check real swaps before each buy and while holding") +
+      '</small></div><div class="rt"><button type="button" class="agb ' + (on ? "pass" : "") + '" data-agof="' + (on ? "off" : "on") + '">' + (on ? "ON" : "OFF") + "</button></div></div>";
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-agof]");
+    if (!b || !draft) return;
+    var on = b.dataset.agof === "on";
+    saveAlert({ of_gate: on, of_exit: on }).then(function () { toast(on ? "📊 Orderflow on: entries and holds follow real swaps." : "📊 Orderflow off."); });
+  });
+
   function grokLogHtml() {
     var body = "";
     if (grokLogOpen) {
@@ -209,7 +228,8 @@
     var pos = data.positions.length ? data.positions.map(function (p) {
       return '<div class="ag-row"><img src="' + esc(p.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
         '<div class="nm"><b>' + esc(p.symbol || "?") + "</b><small>" + num(p.cost_sol) + " SOL in · " + age(p.opened_at * 1000) + (p.tp1_done ? " · TP1 done" : "") + (p.suspect ? ' · <span class="hr-rug" title="sources disagree: no stop/TP until confirmed">price?</span>' : "") + (p.alert ? " · ⚡ " + esc(ALERT_SRC[p.alert] || p.alert) + " alert" + (p.alert_mc ? " " + usd(p.alert_mc) : "") : "") + "</small></div>" +
-        '<div class="rt"><b class="' + cls(p.pnl_pct) + '">' + (p.pnl_pct == null ? "—" : (p.pnl_pct >= 0 ? "+" : "") + p.pnl_pct.toFixed(1) + "%") + "</b><br><small>" + num(p.value_sol) + " SOL</small></div></div>";
+        '<div class="rt"><b class="' + cls(p.pnl_pct) + '">' + (p.pnl_pct == null ? "—" : (p.pnl_pct >= 0 ? "+" : "") + p.pnl_pct.toFixed(1) + "%") + "</b><br><small>" + num(p.value_sol) + " SOL</small></div></div>" +
+        ofCallHtml(p.of_call);
     }).join("") : '<div class="ag-empty">' + (data.running ? "Watching for entries…" : "Press Start to run the agent") + "</div>";
     var allC = data.candidates || [];
     var hiddenN = allC.filter(function (c) { return c.hopeless && !c.pass; }).length;
@@ -246,7 +266,7 @@
         '<div class="rt"><b class="' + cls(x.trades ? x.pnl_sol : null) + '">' + (x.trades ? sol(x.pnl_sol) : "—") + "</b><br><small>" +
         x.trades + " trades · " + (x.win_rate == null ? "—" : x.win_rate + "% win") + "</small></div></div>";
     }).join("");
-    return scanCard() + lowBal + grokCard() + '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + "</div>" +
+    return scanCard() + lowBal + grokCard() + '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + ofSwitchHtml(data.cfg) + "</div>" +
       '<div class="ag-card"><h3>Positions <small>' + data.positions.length + " · " + num(s.deployed_sol, 2) + " / " + num(s.budget_sol, 2) + " SOL</small></h3>" + pos + "</div>" +
       '<div class="ag-card"><h3>Watchlist <small>' + (data.cfg.prompt ? "best match for \u201c" + esc(data.cfg.prompt) + "\u201d" : "best scores") + "</small></h3>" + wl + "</div>" +
       '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>";
