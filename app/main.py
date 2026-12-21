@@ -154,7 +154,7 @@ async def lifespan(app: FastAPI):
     async def _watch_held():
         while True:
             try:
-                feed.watch_mints = set(store.held_mints())
+                feed.watch_mints = set(store.held_mints()) | engine.scanned_mints()   # + 🔎 watched scans
             except Exception:  # noqa: BLE001
                 log.exception("watch_mints")
             await asyncio.sleep(10)
@@ -597,6 +597,44 @@ async def coin_chart(mint: str, tf: str = "15", cu=Depends(current_user)):
 @app.get("/api/coin/{mint}/trades")
 async def coin_trades(mint: str, cu=Depends(current_user)):
     return await coin.trades(_coin_mint(mint))
+
+
+@app.get("/api/agent/scan/{mint}")
+async def agent_scan(mint: str, cu=Depends(current_user)):
+    """Coin scanner: paste a CA and get the Agent's own verdict on it with the user's current settings (same
+    evaluate() the scanner uses on Pulse coins), plus the rug rating. Read-only: never buys."""
+    from .agent import evaluate, scaled_cfg
+    m = _coin_mint(mint.strip())
+    t = feed.tokens.get(m) or await feed.quote(m)
+    if not t:
+        raise HTTPException(404, "Token not found on DexScreener/GeckoTerminal")
+    if t.get("holders") is None and feed.helius.enabled:       # holder checks need data; fetch once if missing
+        info = await feed.helius.holders(m)
+        if info:
+            feed.apply_holder_info(m, info)
+            t = feed.tokens.get(m) or t
+    cfg, _ = engine.cfg(cu["id"])
+    ev = evaluate(t, scaled_cfg(cfg, feed.sol_usd))
+    rug = _rugrisk.assess_tok(t)
+    return {"token": public_token(t), "preset": cfg.get("preset"), "min_score": cfg.get("min_score"), **ev,
+            "rug": {k: rug.get(k) for k in ("level", "score", "reasons")}, "watching": m in engine.scanned(cu["id"]),
+            "running": bool(engine.cfg(cu["id"])[1])}
+
+
+class ScanWatch(BaseModel):
+    on: bool = True
+
+
+@app.post("/api/agent/scan/{mint}/watch")
+async def agent_scan_watch(mint: str, req: ScanWatch, cu=Depends(current_user)):
+    """Watch a scanned coin: the Agent adds it as an extra source for 2 h and buys it only if it passes."""
+    m = _coin_mint(mint.strip())
+    if req.on:
+        t = feed.tokens.get(m) or await feed.quote(m)
+        if not t:
+            raise HTTPException(404, "Token not found on DexScreener/GeckoTerminal")
+        feed.watch_mints = set(feed.watch_mints) | {m}       # start refreshing it now, not in 10 s
+    return {"scanned": engine.scan_watch(cu["id"], m, req.on)}
 
 
 @app.get("/api/coin/{mint}/live")

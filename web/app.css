@@ -1232,3 +1232,12 @@ body.real-mode #pfStats { display: none; }
 .brand-words { flex-wrap: wrap; row-gap: 0; }
 .speed { display: block; flex-basis: 100%; font-size: 10px; line-height: 1.2; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .speed.ok { color: var(--teal); } .speed.slow { color: #e6c32e; } .speed.bad { color: #f07178; }
+
+/* Agent: coin scanner (paste a CA) */
+.ag-scanin { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg, #0b0e13); color: inherit; font: 13px/1.3 ui-monospace, monospace; }
+.ag-scanin:focus { outline: 2px solid var(--teal); outline-offset: 1px; }
+.ag-scanres { margin-top: 8px; }
+.ag-scanres .ag-row { cursor: pointer; }
+.ag-budget { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; font-weight: 600; }
+.ag-budget input { width: 84px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: inherit; font: inherit; font-variant-numeric: tabular-nums; }
+.ag-budget small { flex-basis: 100%; font-weight: 400; }

@@ -876,6 +876,7 @@ class AgentEngine:
         self._wl: dict[int, dict[str, dict]] = {}   # per-user watchlist: mint -> entry
         self.peaks = PeakTracker()                  # observed peak market cap per coin (watchlist "peaked" checks)
         self._wl_evicted: dict[int, dict[str, float]] = {}   # mints evicted from the watchlist, ignored for a while
+        self._scanned: dict[int, dict[str, float]] = {}      # 🔎 coins the user scanned and asked to watch: uid -> {mint: added}
         self._rug_mints: tuple[float, set] = (0.0, set())
         self.book = TickBook()                      # price history for the optional momentum gate
         self._gate_why: dict[tuple, str] = {}
@@ -947,7 +948,10 @@ class AgentEngine:
             # Choosing a preset REPLACES the whole effective config with that preset's complete values: filters, exits,
             # every flag, size, max open. Nothing from the previous preset (or manual edits) carries over. Keys sent along
             # with a switch are the caller's explicit new values on top of the fresh preset.
+            budget = cur.get("budget_sol")
             cur = default_cfg(new_preset)
+            if budget is not None:
+                cur["budget_sol"] = budget       # the budget is the owner's money, not part of a strategy: keep it
         cfg = sanitize({**cur, **patch})
         if "prompt" in patch and cfg.get("prompt", "") != cur.get("prompt", ""):
             cfg = sanitize({**cfg, **parse_prompt(cfg["prompt"])})  # a new prompt picks the sources
@@ -1266,6 +1270,29 @@ class AgentEngine:
         out.sort(key=lambda c: (not c["pass"], -c["alert_ts"]))
         return out
 
+    SCAN_WATCH_S = 7200     # a scanned coin stays an extra Agent source this long (2 h)
+
+    def scan_watch(self, uid: int, mint: str, on: bool = True) -> list[str]:
+        """Add/remove a pasted CA as an extra source: it goes through the same filters, confirmation watch, watchlist,
+        rug checks and sizing as any scanned coin; nothing is bought that wouldn't pass. Returns the user's list."""
+        sc = self._scanned.setdefault(uid, {})
+        if on:
+            sc[mint] = time.time()
+        else:
+            sc.pop(mint, None)
+        return self.scanned(uid)
+
+    def scanned(self, uid: int) -> list[str]:
+        sc = self._scanned.get(uid) or {}
+        now = time.time()
+        for m in [m for m, ts in sc.items() if now - ts > self.SCAN_WATCH_S]:
+            del sc[m]
+        return list(sc)
+
+    def scanned_mints(self) -> set:
+        """Every user's watched scans, so the feed keeps their prices, holders and trade stream fresh."""
+        return {m for uid in list(self._scanned) for m in self.scanned(uid)}
+
     def candidates(self, uid: int, cfg: dict | None = None) -> list[dict]:
         cfg = cfg or self.cfg(uid)[0]
         seen, out = set(), []
@@ -1274,9 +1301,12 @@ class AgentEngine:
             cfg = {**cfg, "smart_bonus": bonus}
         tr = getattr(self, "smart_tracker", None)
         counts: dict[str, dict] = {}
-        for src in cfg["sources"]:
+        scan_list = self.scanned(uid)
+        for src in (["scan"] if scan_list else []) + list(cfg["sources"]):
             counts[src] = {"found": 0, "pass": 0}
-            if src == "smart":
+            if src == "scan":
+                mints = scan_list
+            elif src == "smart":
                 if cfg.get("copy_mode") and tr:
                     # Copy Trade looks back copy_max_age_s (independent of the Smart wallets "window" setting)
                     lim = float(cfg.get("copy_max_age_s") or 180)

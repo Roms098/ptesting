@@ -3,7 +3,7 @@
   "use strict";
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
   var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)", arena1: "🏁 Arena #1 (lab)", arena1rug: "🏁🛡 Arena #1 + rug", orderflow: "📊 Orderflow", copy: "🪞 Copy Trade" };
-  var SRC_NAMES = { "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
+  var SRC_NAMES = { scan: "🔎 Scanned", "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
   var SCAN_SRC = ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "liquidity", "social", "early"];   // chips (alert:* rows are not scan sources)
   var ALERT_SRC = { early: "💎 Early", heaters: "🔥 Heaters", smart: "🧠 Smart" };
   // Grok mark: a ring broken by the signature diagonal slash (inline, currentColor, like the chat persona icons)
@@ -120,6 +120,47 @@
     if (tab === "traders" && window.DDSmart) window.DDSmart.refresh();
   }
 
+  // 🔎 Coin scanner: paste a CA, get the Agent's own verdict with your current settings (/api/agent/scan, read-only)
+  var MINT_RX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/, scanRes = null, scanBusy = "", scanQ = "";
+  function checkChips(checks) {
+    return (checks || []).map(function (k) {
+      var v = k.value == null ? "—" : k.k === "mc" || k.k === "liq" || k.k === "vol" ? usd(k.value) :
+        k.k === "age" ? Math.round(k.value) + "m" : typeof k.value === "number" ? k.value.toFixed(k.k === "holders" ? 0 : 1) + (k.k === "holders" ? "" : "%") : k.value;
+      return '<span class="' + (k.ok === true ? "ok" : k.ok === false ? "bad" : "") + '">' + esc(k.label) + " " + esc(v) + "</span>";
+    }).join("");
+  }
+  function scanHtml() {
+    if (scanBusy) return '<div class="ag-scanres"><small class="ag-muted">Scanning ' + esc(scanBusy.slice(0, 4) + "…" + scanBusy.slice(-4)) + "…</small></div>";
+    if (!scanRes) return "";
+    if (scanRes.error) return '<div class="ag-scanres"><div class="ag-warn bad">' + esc(scanRes.error) + "</div></div>";
+    var d = scanRes, t = d.token || {}, rug = d.rug || {};
+    var rl = rug.level ? '<span class="agb ' + (rug.level === "ok" ? "pass" : "fail") + '">rug: ' + esc(rug.level) + "</span>" : "";
+    return '<div class="ag-scanres"><div class="ag-row" data-scanopen="' + esc(t.mint) + '"><img src="' + esc(t.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
+      '<div class="nm"><b>' + esc(t.symbol || "?") + "</b><small>" + usd(t.mc_usd) + " MC · " + esc(PRESET_NAMES[d.preset] || d.preset || "") + " settings</small></div>" +
+      '<div class="rt"><span class="agb ' + (d.pass ? "pass" : "fail") + '">' + (d.pass ? "PASS" : "FAIL") + "</span> " + rl + "<br><small>" + d.score + "/100 (needs " + d.min_score + ")</small></div></div>" +
+      '<div class="ag-chips">' + checkChips(d.checks) + "</div>" +
+      (d.fail_why && d.fail_why.length ? '<p class="ag-muted" style="margin:6px 0 0">Why not: ' + esc(d.fail_why.join(" · ")) + "</p>" : '<p class="ag-muted" style="margin:6px 0 0">The Agent would buy this coin with your current settings.</p>') +
+      (rug.reasons && rug.reasons.length ? '<p class="ag-muted" style="margin:4px 0 0">Rug signs: ' + esc(rug.reasons.slice(0, 4).join(" · ")) + "</p>" : "") +
+      '<div class="ag-actions"><button type="button" data-scanopen="' + esc(t.mint) + '">Open coin</button>' +
+      '<button type="button" class="' + (d.watching ? "" : "save") + '" data-scanwatch="' + esc(t.mint) + '" data-on="' + (d.watching ? "0" : "1") + '">' +
+      (d.watching ? "Stop watching" : "👀 Watch &amp; buy when it passes") + "</button></div>" +
+      '<p class="ag-muted" style="margin:4px 0 0">' + (d.watching ? "Watching for 2 h as a 🔎 Scanned source: same filters, watch timer and rug checks as any coin." +
+        (d.running ? "" : " Press Start so the Agent can buy it.") : "Watching adds it to the Agent's sources for 2 h. It only buys if every check passes.") + "</p></div>";
+  }
+  function scanCoin(mint) {
+    mint = (mint || "").trim();
+    if (!MINT_RX.test(mint) || scanBusy === mint) return;
+    scanBusy = mint; scanRes = null; paintScan();
+    api("/api/agent/scan/" + encodeURIComponent(mint)).then(function (d) { scanRes = d; })
+      .catch(function (e) { scanRes = { error: e.message || "Scan failed" }; })
+      .then(function () { scanBusy = ""; paintScan(); });
+  }
+  function paintScan() { if (!root) return; root.querySelectorAll("[data-scanbox]").forEach(function (el) { el.innerHTML = scanHtml(); }); }
+  function scanCard() {
+    return '<div class="ag-card"><h3>🔎 Scan a coin</h3><input type="text" class="ag-scanin" data-agscan="1" inputmode="text" autocomplete="off" spellcheck="false" ' +
+      'placeholder="Paste a token CA (mint address)" aria-label="Token contract address to scan" value="' + esc(scanQ) + '"><div data-scanbox="1">' + scanHtml() + "</div></div>";
+  }
+
   function renderLive() {
     var lb = data.low_balance;
     var lowBal = lb
@@ -172,7 +213,7 @@
         '<div class="rt"><b class="' + cls(x.trades ? x.pnl_sol : null) + '">' + (x.trades ? sol(x.pnl_sol) : "—") + "</b><br><small>" +
         x.trades + " trades · " + (x.win_rate == null ? "—" : x.win_rate + "% win") + "</small></div></div>";
     }).join("");
-    return lowBal + grokCard() + '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + "</div>" +
+    return scanCard() + lowBal + grokCard() + '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + "</div>" +
       '<div class="ag-card"><h3>Positions <small>' + data.positions.length + " · " + num(s.deployed_sol, 2) + " / " + num(s.budget_sol, 2) + " SOL</small></h3>" + pos + "</div>" +
       '<div class="ag-card"><h3>Watchlist <small>' + (data.cfg.prompt ? "best match for \u201c" + esc(data.cfg.prompt) + "\u201d" : "best scores") + "</small></h3>" + wl + "</div>" +
       '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>";
@@ -519,6 +560,8 @@
     return '<div class="ag-card ag-simple"><h3>Strategy profile' + (i < 0 ? ' <small class="ag-custom">Custom: ' + esc(PRESET_NAMES[c.preset] || c.preset) + "</small>" : "") + "</h3>" +
       '<input type="range" min="0" max="2" step="1" value="' + (i < 0 ? 1 : i) + '" data-agprofile="1" aria-label="Strategy profile: Calm, Balanced or Aggressive"' + (i < 0 ? ' class="off"' : "") + ">" +
       '<div class="ag-ticks"><span>Calm</span><span>Balanced</span><span>Aggressive</span></div>' +
+      '<label class="ag-budget">Budget <input type="number" inputmode="decimal" min="0.1" step="0.1" data-agbudget="1" value="' + esc(String(bud || "")) +
+      '" aria-label="Strategy budget in SOL"> SOL <small class="ag-muted">most the Agent puts into trades at once · kept when you switch presets</small></label>' +
       '<p class="ag-line">' + esc(line) + "</p>" +
       '<p class="ag-muted">Up to ' + num(sz * mo, 3) + " SOL in " + mo + " open trades · take profit +" + esc(String(c.tp1)) + "% · stop loss -" + esc(String(c.sl)) +
       "%" + (c.day_loss_pct ? " · daily loss limit " + esc(String(c.day_loss_pct)) + "%" : "") + "</p></div>";
@@ -553,7 +596,8 @@
     var c = draft;
     var prompt = '<div class="ag-card"><h3>Coin scanner</h3><textarea class="ag-prompt" data-p="prompt" rows="2" maxlength="200" ' +
       'placeholder="e.g. dog, pepe, socials, whale buys, volume breakout">' + esc(c.prompt || "") + '</textarea>' +
-      '<small class="ag-muted">Type what to scan for. Source words (trending, new, final, migrated, smart; whale or volume = Momentum) pick the scan sources, "socials" turns on Require socials, other words (like dog or pepe) match coin names. Applies when you press Save at the bottom.</small></div>';
+      '<div data-scanbox="1">' + scanHtml() + '</div>' +
+      '<small class="ag-muted">Paste a token CA here to scan that coin now. Or type what to scan for. Source words (trending, new, final, migrated, smart; whale or volume = Momentum) pick the scan sources, "socials" turns on Require socials, other words (like dog or pepe) match coin names. Applies when you press Save at the bottom.</small></div>';
     var presets = '<div class="ag-card"><h3>Preset</h3><div class="ag-chipsel">' + Object.keys(PRESET_NAMES).map(function (k) {
       return '<button type="button" data-agpreset="' + k + '" class="' + (c.preset === k ? "on" : "") + '">' + PRESET_NAMES[k] + "</button>";
     }).join("") + ARENA_CHIP + '</div><h3 style="margin-top:10px">Scan source</h3><div class="ag-chipsel">' + SCAN_SRC.map(function (k) {
@@ -644,6 +688,18 @@
       }).catch(function (er) { toast(er.message, "error"); });
       return;
     }
+    var sw = e.target.closest("[data-scanwatch]");
+    if (sw && root && root.contains(sw)) {
+      var on = sw.dataset.on === "1"; sw.disabled = true;
+      api("/api/agent/scan/" + encodeURIComponent(sw.dataset.scanwatch) + "/watch", { method: "POST", body: JSON.stringify({ on: on }) }).then(function () {
+        if (scanRes && !scanRes.error) scanRes.watching = on;
+        toast(on ? "Watching " + ((scanRes && scanRes.token && scanRes.token.symbol) || "coin") + " for 2 h." : "Stopped watching.");
+        paintScan(); load(true);
+      }).catch(function (er) { toast(er.message, "error"); sw.disabled = false; });
+      return;
+    }
+    var so = e.target.closest("[data-scanopen]");
+    if (so && root && root.contains(so)) { location.hash = "#trade/" + so.dataset.scanopen; return; }
     var b = e.target.closest("[data-ag],[data-agtab],[data-agpreset],[data-agsrc],[data-cand],[data-aalsrc],[data-agarena]");
     if (!b) return;
     if (b.dataset.agarena) {
@@ -724,6 +780,16 @@
   }
   document.addEventListener("change", function (e) {
     if (root && root.contains(e.target) && e.target.dataset && e.target.dataset.agprofile) { applyPreset(PROFILES[+e.target.value] || "balanced"); return; }
+    if (root && root.contains(e.target) && e.target.dataset && e.target.dataset.agbudget) {
+      var bv = parseFloat(e.target.value);
+      if (isNaN(bv) || bv < 0.1) { toast("Budget must be at least 0.1 SOL.", "error"); return; }
+      if (draft) draft.budget_sol = bv;     // advanced view: a later Save keeps it too
+      api("/api/agent/settings", { method: "POST", body: JSON.stringify({ budget_sol: bv }) }).then(function (r) {
+        if (r && r.cfg) draft = ADVANCED ? Object.assign(draft || {}, { budget_sol: r.cfg.budget_sol }) : r.cfg;
+        toast("Budget set to " + bv + " SOL."); return load(true);
+      }).catch(function (er) { toast(er.message, "error"); });
+      return;
+    }
     if (root && root.contains(e.target) && e.target.dataset && e.target.dataset.grokt) {
       var gp = {}; gp[e.target.dataset.grokt] = e.target.checked;
       api("/api/grok", { method: "POST", body: JSON.stringify(gp) }).then(function (g) { grok = g; loadGrok(); })
@@ -738,6 +804,8 @@
   document.addEventListener("input", function (e) {
     if (!root || !root.contains(e.target) || !draft) return;
     var el = e.target;
+    if (el.dataset.agscan) { scanQ = el.value.trim(); scanCoin(scanQ); return; }   // kept across the 4 s Live redraws
+    if (el.dataset.p === "prompt" && MINT_RX.test(el.value.trim())) { scanCoin(el.value); return; }   // a CA = scan it, not a keyword   // a CA = scan it, not a keyword
     if (el.dataset.p) { draft[el.dataset.p] = el.value; return; }
     if (el.dataset.m) { draft[el.dataset.m] = el.value; return; }
     if (el.dataset.f) { var v = parseFloat(el.value); if (!isNaN(v)) draft[el.dataset.f] = v; }
