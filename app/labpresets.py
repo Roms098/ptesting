@@ -126,11 +126,12 @@ def map_lab_trader(trader: str, p: dict) -> dict:
                 "liq_min": num("liq_min") if num("liq_min") is not None else 8000.0,
                 "min_vol_m5": num("vol_m5_min") if num("vol_m5_min") is not None else 1500.0,
                 "min_txns_m5": int(round(num("min_tx_m5") or 15)),
+                "min_buy_ratio": _pct(num("buy_ratio_min")) if num("buy_ratio_min") is not None else 55.0,
+                "chg_m5_min": num("chg_m5_min") if num("chg_m5_min") is not None else 0.0,
                 "min_age_s": int(lo * 60), "max_age_min": int(hi or 0), "of_tf": tf,
                 "tp1": tp, "tp2": tp, "tp1_sell": 100, "trail": 0,
                 "sl": num("sl_pct") if num("sl_pct") is not None else 12.0,
-                "max_hold_min": int(round(num("max_hold_m") or 15)),
-                **({"sources": ["trending"]} if p.get("trending_only") else {})}
+                "max_hold_min": int(round(num("max_hold_m") or 15))}
     out = {**PURE_LAB, "copy_mode": False, "copy_sell": False, "smart_only": False,
            "of_gate": False, "of_exit": False}
     if trader == "copy":

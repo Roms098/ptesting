@@ -640,6 +640,25 @@ async def agent_scan_watch(mint: str, req: ScanWatch, cu=Depends(current_user)):
     return {"scanned": engine.scan_watch(cu["id"], m, req.on)}
 
 
+@app.get("/api/agent/buynow")
+async def agent_buynow_list(cu=Depends(current_user)):
+    """🔔 Coins this user asked the Agent to auto-buy on the Trade screen's BUY NOW call (paper)."""
+    return {"buynow": engine.buynow_view(cu["id"]), "running": engine.cfg(cu["id"])[1]}
+
+
+@app.post("/api/agent/buynow/{mint}")
+async def agent_buynow_watch(mint: str, req: ScanWatch, cu=Depends(current_user)):
+    """Start / stop watching a coin for BUY NOW: the Agent buys it once (preset size, any preset) when the orderflow
+    call says BUY NOW and the rug checks pass, then its normal exits manage it. Watches last 2 h. PAPER only."""
+    m = _coin_mint(mint.strip())
+    if req.on:
+        t = feed.tokens.get(m) or await feed.quote(m)
+        if not t:
+            raise HTTPException(404, "Token not found on DexScreener/GeckoTerminal")
+        feed.watch_mints = set(feed.watch_mints) | {m}       # keep its price and swap tape fresh from now on
+    return {"buynow": engine.buynow_watch(cu["id"], m, req.on), "running": engine.cfg(cu["id"])[1]}
+
+
 @app.get("/api/coin/{mint}/live")
 async def coin_live(mint: str, since: float = 0, cu=Depends(current_user)):
     """Live trades feed: swaps newer than `since` from the in-memory tape (no outside API call). Polling it marks

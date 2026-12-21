@@ -16,8 +16,9 @@ M = "LabOrderflowMint1111111111111111111111pump"
 
 def cand(**kw):
     now = time.time()
-    t = {"mint": M, "symbol": "OFL", "price_usd": 0.0001, "mc_usd": 100000, "liq_usd": 20000, "source": "live",
-         "created_ms": (now - 600) * 1000, "vol_m5": 5000, "buys_m5": 40, "sells_m5": 20, "chg_m5": 3}
+    # busy enough for Bot #11's rules (the lab copies its live settings in: e.g. buy share >= 74%, >= 80 trades in 5m)
+    t = {"mint": M, "symbol": "OFL", "price_usd": 0.0001, "mc_usd": 40000, "liq_usd": 20000, "source": "live",
+         "created_ms": (now - 600) * 1000, "vol_m5": 8000, "buys_m5": 70, "sells_m5": 20, "chg_m5": 12}
     t.update(kw)
     return labsim.make_candidate(t, now)
 
@@ -28,7 +29,7 @@ P = labsim.default_params("of1m")
 def test_trader_is_registered_with_valid_defaults_and_tunes():
     rng = random.Random(1)
     for t in ("of1m", "of15m", "of1h"):
-        assert t in labsim.ORDER and labsim.LABELS[t].startswith("Orderflow")
+        assert t in labsim.ORDER and labsim.LABELS[t].startswith("Bot #11 + Orderflow")
         d = labsim.default_params(t)
         assert labsim._valid(t, d)
         for _ in range(20):
@@ -39,8 +40,8 @@ def test_trader_is_registered_with_valid_defaults_and_tunes():
 
 
 def test_buys_only_on_a_fresh_buy_now():
-    assert labsim.entry_check("of1m", P, cand()) == (False, "no BUY NOW")
-    assert labsim.entry_check("of1m", P, cand(of_now="wait", of_ts=time.time())) == (False, "no BUY NOW")
+    assert labsim.entry_check("of1m", P, cand()) == (False, "no BUY NOW / copy buy")
+    assert labsim.entry_check("of1m", P, cand(of_now="wait", of_ts=time.time())) == (False, "no BUY NOW / copy buy")
     assert labsim.entry_check("of1m", P, cand(of_now="buy", of_ts=time.time() - 300)) == (False, "stale BUY NOW")
     assert labsim.entry_check("of1m", P, cand(of_now="buy", of_ts=time.time())) == (True, "")
     # the coin filters still apply
@@ -54,8 +55,8 @@ def test_sells_on_fresh_sell_now_and_on_stops():
     assert labsim.exit_actions("of1m", P, pos, cand(of_now="sell", of_ts=now), now) == [(1.0, "of-sell")]
     assert labsim.exit_actions("of1m", P, pos, cand(of_now="sell", of_ts=now - 600), now) == []
     assert labsim.exit_actions("of1m", dict(P, of_exit=0), pos, cand(of_now="sell", of_ts=now), now) == []
-    assert labsim.exit_actions("of1m", P, pos, cand(price_usd=0.00008, mc_usd=80000), now) == [(1.0, "sl")]
-    assert labsim.exit_actions("of1m", P, pos, cand(price_usd=0.00013, mc_usd=130000), now) == [(1.0, "tp")]
+    assert labsim.exit_actions("of1m", P, pos, cand(price_usd=0.00008, mc_usd=32000), now) == [(1.0, "sl")]
+    assert labsim.exit_actions("of1m", P, pos, cand(price_usd=0.000135, mc_usd=54000), now) == [(1.0, "tp")]
 
 
 def test_engine_seeds_the_trader_and_buys_on_buy_now():
@@ -108,8 +109,9 @@ def _lab(feed, coin):
 
 def test_live_lab_builds_calls_and_the_trader_buys(monkeypatch):
     now = time.time()
-    t = {"mint": M, "symbol": "OFL", "price_usd": 0.0001, "mc_usd": 100000, "liq_usd": 20000, "source": "live",
-         "created_ms": (now - 600) * 1000, "vol_m5": 5000, "buys_m5": 40, "sells_m5": 20, "chg_m5": 3}
+    # busy enough for Bot #11's rules (the lab copies its live settings in: e.g. buy share >= 74%, >= 80 trades in 5m)
+    t = {"mint": M, "symbol": "OFL", "price_usd": 0.0001, "mc_usd": 40000, "liq_usd": 20000, "source": "live",
+         "created_ms": (now - 600) * 1000, "vol_m5": 8000, "buys_m5": 70, "sells_m5": 20, "chg_m5": 12}
     coin = FakeCoin(live=True)
     lab = _lab(FakeFeed({M: t}), coin)
     monkeypatch.setattr(orderflow, "now_call", lambda fp, cfg: {"action": "buy", "why": "aggressive buying"})
@@ -124,8 +126,9 @@ def test_live_lab_builds_calls_and_the_trader_buys(monkeypatch):
 
 def test_no_geckoterminal_call_without_spare_tokens_but_live_tape_still_works(monkeypatch):
     now = time.time()
-    t = {"mint": M, "symbol": "OFL", "price_usd": 0.0001, "mc_usd": 100000, "liq_usd": 20000, "source": "live",
-         "created_ms": (now - 600) * 1000, "vol_m5": 5000, "buys_m5": 40, "sells_m5": 20, "chg_m5": 3}
+    # busy enough for Bot #11's rules (the lab copies its live settings in: e.g. buy share >= 74%, >= 80 trades in 5m)
+    t = {"mint": M, "symbol": "OFL", "price_usd": 0.0001, "mc_usd": 40000, "liq_usd": 20000, "source": "live",
+         "created_ms": (now - 600) * 1000, "vol_m5": 8000, "buys_m5": 70, "sells_m5": 20, "chg_m5": 12}
     monkeypatch.setattr(orderflow, "now_call", lambda fp, cfg: {"action": "wait", "why": "x"})
     coin = FakeCoin(live=False)
     lab = _lab(FakeFeed({M: t}, gt_ok=False), coin)
@@ -138,7 +141,7 @@ def test_no_geckoterminal_call_without_spare_tokens_but_live_tape_still_works(mo
 def test_coins_failing_the_cheap_filters_get_no_footprint():
     now = time.time()
     t = {"mint": M, "symbol": "OFL", "price_usd": 0.0001, "mc_usd": 100000, "liq_usd": 500, "source": "live",
-         "created_ms": (now - 600) * 1000, "vol_m5": 5000, "buys_m5": 40, "sells_m5": 20, "chg_m5": 3}
+         "created_ms": (now - 600) * 1000, "vol_m5": 8000, "buys_m5": 70, "sells_m5": 20, "chg_m5": 3}
     coin = FakeCoin(live=True)
     lab = _lab(FakeFeed({M: t}), coin)
     lab.step(now)
@@ -164,32 +167,38 @@ def test_copy_to_agent_maps_to_the_orderflow_preset():
     assert c1h["of_tf"] == "60" and c1h["min_age_s"] == 6 * 3600 and c1h["max_age_min"] == 0
 
 
-def test_trending_only_variant_and_trending_coins_get_footprints_first():
-    tc = labsim.make_candidate({"mint": M, "symbol": "OFL", "price_usd": 0.0001, "mc_usd": 100000, "liq_usd": 20000,
-                                "source": "live", "created_ms": (time.time() - 600) * 1000, "vol_m5": 5000,
-                                "buys_m5": 40, "sells_m5": 20, "of_now": "buy", "of_ts": time.time()},
-                               time.time(), tags=["disc", "trending"])
-    p = dict(P, trending_only=1)
-    assert labsim.entry_check("of1m", p, tc) == (True, "")
-    assert labsim.entry_check("of1m", p, cand(of_now="buy", of_ts=time.time())) == (False, "not trending")
-    assert labsim.entry_check("of1m", P, cand(of_now="buy", of_ts=time.time())) == (True, "")   # default: any coin
-    # queue order: a quieter trending coin is checked before a busier non-trending one
+def test_picks_like_the_scalper_any_coin_strongest_5m_move_first():
     now = time.time()
-    base = {"price_usd": 0.0001, "mc_usd": 100000, "liq_usd": 20000, "source": "live",
-            "created_ms": (now - 600) * 1000, "buys_m5": 40, "sells_m5": 20}
-    T, B = "TrendMint11111111111111111111111111111pump", "BusyMint111111111111111111111111111111pump"
-    toks = {T: dict(base, mint=T, symbol="TRD", vol_m5=2000), B: dict(base, mint=B, symbol="BSY", vol_m5=9000)}
+    base = {"price_usd": 0.0001, "mc_usd": 40000, "liq_usd": 20000, "source": "live",
+            "created_ms": (now - 600) * 1000, "buys_m5": 70, "sells_m5": 20, "vol_m5": 8000}
+    T, B = "TrendMint11111111111111111111111111111pump", "MoveMint111111111111111111111111111111pump"
+    toks = {T: dict(base, mint=T, symbol="TRD", chg_m5=10), B: dict(base, mint=B, symbol="MOV", chg_m5=25)}
     feed = FakeFeed(toks)
     feed.lists = {"trending": [T], "migrated": [B]}
     lab = _lab(feed, FakeCoin(live=True))
     lab.step(now)
-    assert "trending" in lab._last_c[T]["tags"] and "trending" not in lab._last_c[B]["tags"]
-    assert lab._of_wanted(now)[:2] == [T, B]
+    assert lab._of_wanted(now)[:2] == [B, T]                    # trending is no priority; the bigger 5m move goes first
+    assert "trending_only" not in labsim.SPECS["of1m"]
+    hi, lo = cand(chg_m5=25), cand(chg_m5=10)
+    assert labsim.entry_score("of1m", hi) > labsim.entry_score("of1m", lo)
 
 
-def test_copy_to_agent_trending_only_scans_trending():
-    assert sanitize(labpresets.map_lab_trader("of1m", dict(P, trending_only=1)))["sources"] == ["trending"]
-    assert "sources" not in labpresets.map_lab_trader("of1m", P)
+def test_live_tape_coins_are_checked_in_bulk_but_only_one_geckoterminal_call_per_tick(monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(orderflow, "now_call", lambda fp, cfg: {"action": "wait", "why": "x"})
+    base = {"price_usd": 0.0001, "mc_usd": 40000, "liq_usd": 20000, "source": "live",
+            "created_ms": (now - 600) * 1000, "buys_m5": 70, "sells_m5": 20, "vol_m5": 8000, "chg_m5": 12}
+    toks = {f"Coin{i:02d}" + "1" * 34 + "pump": dict(base, symbol=f"C{i}") for i in range(20)}
+    for m, t in toks.items():
+        t["mint"] = m
+    coin = FakeCoin(live=True)
+    lab = _lab(FakeFeed(toks), coin)
+    lab.step(now)
+    assert asyncio.run(lab.of_refresh(now)) == lablive.OF_PER_STEP          # free live-tape checks
+    coin2 = FakeCoin(live=False)
+    lab2 = _lab(FakeFeed(toks, gt_ok=True), coin2)
+    lab2.step(now)
+    assert asyncio.run(lab2.of_refresh(now)) == lablive.OF_GT_PER_STEP == 1  # GeckoTerminal calls stay rare
 
 
 def test_timeframe_by_coin_age():
@@ -205,7 +214,7 @@ def test_timeframe_by_coin_age():
 def test_lab_uses_the_age_timeframe(monkeypatch):
     now = time.time()
     t = {"mint": M, "symbol": "OFL", "price_usd": 0.0001, "mc_usd": 100000, "liq_usd": 20000, "source": "live",
-         "created_ms": (now - 8 * 3600) * 1000, "vol_m5": 5000, "buys_m5": 40, "sells_m5": 20, "chg_m5": 3}
+         "created_ms": (now - 8 * 3600) * 1000, "vol_m5": 8000, "buys_m5": 70, "sells_m5": 20, "chg_m5": 12}
     monkeypatch.setattr(orderflow, "now_call", lambda fp, cfg: {"action": "buy", "why": "aggressive buying"})
     coin = FakeCoin(live=True)
     lab = _lab(FakeFeed({M: t}), coin)
@@ -238,9 +247,67 @@ def test_agent_orderflow_preset_picks_timeframe_by_age():
 def test_each_bot_only_takes_its_own_age_band():
     now = time.time()
     def c_at(age_m):
-        return labsim.make_candidate({"mint": M, "symbol": "OFL", "price_usd": 0.0001, "mc_usd": 100000, "liq_usd": 30000,
-                                      "source": "live", "created_ms": (now - age_m * 60) * 1000, "vol_m5": 5000,
-                                      "buys_m5": 40, "sells_m5": 20, "of_now": "buy", "of_ts": now}, now)
+        return labsim.make_candidate({"mint": M, "symbol": "OFL", "price_usd": 0.0001, "mc_usd": 40000 if age_m < 30 else 100000,
+                                      "liq_usd": 30000, "source": "live", "created_ms": (now - age_m * 60) * 1000,
+                                      "vol_m5": 8000, "buys_m5": 70, "sells_m5": 20, "chg_m5": 12,
+                                      "of_now": "buy", "of_ts": now}, now)
     take = {t: [a for a in (10, 120, 600) if labsim.entry_check(t, labsim.default_params(t), c_at(a))[0]]
             for t in ("of1m", "of15m", "of1h")}
     assert take == {"of1m": [10], "of15m": [120], "of1h": [600]}
+
+
+def test_bot11_rules_come_first():
+    now = time.time()
+    ok = dict(of_now="buy", of_ts=now)
+    assert labsim.entry_check("of1m", P, cand(**ok)) == (True, "")
+    assert labsim.entry_check("of1m", P, cand(buys_m5=20, sells_m5=40, **ok))[1] == "buy ratio"
+    assert labsim.entry_check("of1m", P, cand(chg_m5=1, **ok))[1] == "no momentum"
+    assert labsim.entry_check("of1m", P, cand(mc_usd=200000, **ok))[1] == "mc"
+
+
+def test_copy_buy_is_the_other_trigger():
+    now = time.time()
+    fresh = [{"wallet": "W1", "ts": now - 30}]
+    assert labsim.entry_check("of1m", P, cand(smart_buys=fresh)) == (True, "")
+    assert labsim.entry_check("of1m", P, cand(smart_buys=[{"wallet": "W1", "ts": now - 3000}]))[1] == "no BUY NOW / copy buy"
+    assert labsim.entry_check("of1m", dict(P, copy_buy=0), cand(smart_buys=fresh))[1] == "no BUY NOW"
+    # Bot #11's rules still apply to a copy buy
+    assert labsim.entry_check("of1m", P, cand(smart_buys=fresh, chg_m5=1))[1] == "no momentum"
+    assert labsim.copy_wallets({"copy_n": 2, "copy_age_s": 20}, 180) == 2
+    assert labsim.copy_wallets({"copy_n": 2, "copy_age_s": 900}, 180) == 0
+
+
+def test_seeded_from_bot11_once_per_band():
+    st = labsim.Store(sqlite3.connect(os.path.join(tempfile.mkdtemp(), "lab.db")))
+    eng = labsim.Engine(st, random.Random(3))
+    b11 = dict(labsim.default_params("scalper"), buy_ratio_min=0.74, min_tx_m5=80, vol_m5_min=6500, chg_m5_min=4,
+               mc_min=5000, mc_max=60000, liq_min=6000, tp_pct=30, sl_pct=14, max_hold_m=15, age_min_m=4, age_max_m=90)
+    assert eng.seed_of_from_bot11(b11, 77) == ["of1m", "of15m", "of1h"]
+    p1, p15 = eng.champion("of1m").params, eng.champion("of15m").params
+    assert p1["buy_ratio_min"] == 0.74 and p1["min_tx_m5"] == 80 and p1["mc_max"] == 60000 and p1["max_hold_m"] == 15
+    assert "age_min_m" not in p1 and p1["copy_buy"] == 1
+    # older bands: Bot #11's flow + exits, their own coin size and hold time
+    assert p15["buy_ratio_min"] == 0.74 and p15["sl_pct"] == 14 and p15["mc_max"] == labsim.default_params("of15m")["mc_max"]
+    assert p15["max_hold_m"] == labsim.default_params("of15m")["max_hold_m"]
+    assert labsim.pkey(p1) == st.q("SELECT params FROM param_sets WHERE pid=?", eng.champion("of1m").pid)[0]["params"]
+    # only once: a later Bot #11 change does not overwrite what the tuner does
+    assert eng.seed_of_from_bot11(dict(b11, buy_ratio_min=0.52)) == []
+    assert eng.champion("of1m").params["buy_ratio_min"] == 0.74
+    assert labsim.Engine(st, random.Random(3)).champion("of1m").params["buy_ratio_min"] == 0.74
+    for t in ("of1m", "of15m", "of1h"):
+        d = eng.champion(t).params
+        assert labsim._valid(t, d) and set(d) == set(labsim.SPECS[t])
+        labsim.mutate(t, d, random.Random(1))
+
+
+def test_old_param_sets_are_topped_up_and_without_bot11_use_defaults():
+    st = labsim.Store(sqlite3.connect(os.path.join(tempfile.mkdtemp(), "lab.db")))
+    eng = labsim.Engine(st, random.Random(3))
+    v = eng.champion("of1h")
+    eng._set_params(v, {"mc_min": 50000, "mc_max": 20000000, "liq_min": 20000, "vol_m5_min": 3000, "min_tx_m5": 10,
+                        "of_max_age_s": 300, "of_exit": 1, "tp_pct": 40, "sl_pct": 18, "max_hold_m": 240})
+    assert eng.seed_of_from_bot11(None) == ["of1m", "of15m", "of1h"]
+    assert eng.champion("of1h").params == labsim.default_params("of1h")
+    eng._set_params(v, {k: x for k, x in v.params.items() if k != "copy_buy"})
+    eng.seed_of_from_bot11(None)
+    assert set(eng.champion("of1h").params) == set(labsim.SPECS["of1h"])

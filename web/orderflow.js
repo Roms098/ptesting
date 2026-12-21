@@ -9,6 +9,7 @@
   if (pref.sig == null) pref.sig = true;   // BUY / SELL chart signals, on by default
   function save() { try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch (e) {} }
   var data = null, key = "", busy = false, timer = null, scrolled = "";
+  var bn = null, bnAt = 0, bnRun = true;   // 🔔 Agent auto-buy-on-BUY-NOW watches ({mint: entry}) and whether the Agent runs
   var C = { buy: "#2ee6c1", sell: "#f07178", imb: "#4ea1ff", txt: "#c9d3e0", mute: "#6b7686", poc: "#e8edf5", amber: "#f5c451" };
 
   function DC() { return window.DDCoin || null; }
@@ -67,7 +68,25 @@
     var lab = n.action === "buy" ? "▲ BUY NOW" : n.action === "sell" ? "▼ SELL NOW" : "WAIT";
     var held = data.position ? (n.action === "sell" ? " · you hold this coin" : "") : (n.action === "sell" ? " · don't buy now" : "");
     el.hidden = false; el.className = "of-now " + n.action;
-    el.innerHTML = "<b>" + lab + "</b><span>" + esc(n.why || "") + esc(held) + "</span><small>Orderflow preset rules · paper signal, not advice</small>";
+    el.innerHTML = "<b>" + lab + "</b><span>" + esc(n.why || "") + esc(held) + "</span><small>Orderflow preset rules · paper signal, not advice</small>" + bnButton(s.mint);
+  }
+  // 🔔 Agent auto-buy: watch this coin and let the Paper Agent buy it the first time this strip says BUY NOW
+  function bnButton(mint) {
+    if (!mint || data && data.position) return "";
+    var w = bn && bn[mint];
+    if (!w) return '<button type="button" class="of-bn" data-ofbn="1">🔔 Agent: buy when BUY NOW shows</button>';
+    var note = !bnRun ? " · start the Agent for this to work" : w.call === "blocked" ? " · " + w.why : "";
+    return '<button type="button" class="of-bn on" data-ofbn="0">🔔 Agent watching for BUY NOW (' + Math.ceil((w.left_s || 0) / 60) + " min left) · tap to stop" + esc(note) + "</button>";
+  }
+  function loadBn(force) {
+    var api = (window.DD || {}).api;
+    if (!api || (!force && Date.now() - bnAt < 10000)) return;
+    bnAt = Date.now();
+    api("/api/agent/buynow").then(function (d) { setBn(d); }).catch(function () {});
+  }
+  function setBn(d) {
+    bn = {}; (d.buynow || []).forEach(function (x) { bn[x.mint] = x; });
+    bnRun = d.running !== false; renderNow();
   }
   function renderStats() {
     renderNow();
@@ -101,6 +120,7 @@
     busy = true;
     var api = (window.DD || {}).api;
     if (!api) { busy = false; return; }
+    loadBn(false);
     api("/api/coin/" + s.mint + "/orderflow?tf=" + tf + "&bars=30").then(function (d) {
       if (key !== kk) return;
       data = d; draw();
@@ -295,6 +315,18 @@
 
   // ------------------------------------------------------------ wiring
   document.addEventListener("click", function (e) {
+    var bb = e.target.closest("[data-ofbn]");
+    if (bb) {
+      var api = (window.DD || {}).api, m = st().mint, on = bb.dataset.ofbn === "1";
+      if (!api || !m) return;
+      bb.disabled = true;
+      api("/api/agent/buynow/" + m, { method: "POST", body: JSON.stringify({ on: on }) }).then(function (d) {
+        setBn(d);
+        var t = (window.DD || {}).toast;
+        if (t) t(on ? (d.running ? "Agent will buy this coin when BUY NOW shows (2 h watch)." : "Watching, but the Agent is stopped: start it in the Agent tab.") : "Stopped watching for BUY NOW.");
+      }).catch(function (er) { bb.disabled = false; var t = (window.DD || {}).toast; if (t) t(er.message, "error"); });
+      return;
+    }
     var b = e.target.closest("[data-of]");
     if (b) {
       var a = b.dataset.of;

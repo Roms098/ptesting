@@ -581,7 +581,21 @@
       '<label>Runner trail %<input type="number" inputmode="decimal" step="any" min="5" data-aaln="hold_trail_pct" value="' + esc(c.hold_trail_pct) + '"><em>off the peak</em></label>' +
       '<label>Runner max hours<input type="number" inputmode="decimal" step="any" min="1" data-aaln="hold_max_h" value="' + esc(c.hold_max_h) + '"><em>hard limit</em></label>' +
       '<label>Runner keep %<input type="number" inputmode="decimal" step="any" min="5" max="90" data-aaln="hold_keep_pct" value="' + esc(c.hold_keep_pct) + '"><em>not sold at the last TP</em></label></div>' +
+      bnList() +
       '<small class="ag-muted">Saves as you change it. Applies to new positions; open ones keep the rules they were bought with.</small></div>';
+  }
+  // 🔔 coins the Agent buys the first time the Trade screen says BUY NOW (added from the coin's footprint strip)
+  function bnList() {
+    var L = (data && data.buynow) || [];
+    var rows = L.map(function (x) {
+      var st = x.call === "buy" ? "BUY NOW" : x.call === "blocked" ? "blocked" : x.call === "held" ? "held" : "waiting";
+      return '<div class="ag-toggle" style="margin-top:6px"><span>' + esc(x.symbol) + ' <small class="ag-muted">' + esc(st) + " · " + Math.ceil(x.left_s / 60) + " min left</small>" +
+        '<small class="ag-muted" style="display:block">' + esc(x.why || "") + "</small></span>" +
+        '<button type="button" data-agbn="' + esc(x.mint) + '">Stop</button></div>';
+    }).join("");
+    return '<div style="margin-top:10px"><b>🔔 Buy when BUY NOW shows</b><small class="ag-muted" style="display:block">Open a coin, turn on Footprint and tap "🔔 Agent: buy when BUY NOW shows". ' +
+      "The Agent (while running, any preset) buys it once with your size when the orderflow call says BUY NOW and the rug checks pass; then stop loss, take profit and the rug guard manage it. Watches last 2 h.</small>" +
+      (rows || '<small class="ag-muted">No coins watched.</small>') + "</div>";
   }
 
   // 🏁 Arena Top 1: copies the settings of the Lab scalper arena's current #1 bot (live, paper) onto the Agent
@@ -738,6 +752,12 @@
     }
     var so = e.target.closest("[data-scanopen]");
     if (so && root && root.contains(so)) { location.hash = "#trade/" + so.dataset.scanopen; return; }
+    var bnb = e.target.closest && e.target.closest("[data-agbn]");
+    if (bnb && root && root.contains(bnb)) {
+      api("/api/agent/buynow/" + bnb.dataset.agbn, { method: "POST", body: JSON.stringify({ on: false }) })
+        .then(function () { return load(true); }).catch(function (er) { toast(er.message, "error"); });
+      return;
+    }
     var b = e.target.closest("[data-ag],[data-agtab],[data-agpreset],[data-agsrc],[data-cand],[data-aalsrc],[data-agarena]");
     if (!b) return;
     if (b.dataset.agarena) {
