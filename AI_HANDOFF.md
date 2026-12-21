@@ -55,6 +55,7 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 - `Store.write_off(..., drained=True)` books a drained pool at **0 proceeds** (full loss), because the last quote is stale and `simulate_impact` treats missing liquidity as only 0.5% impact. Never credit a stale quote for a rug.
 
 ## Latest updates (newest first)
+- 2026-12-22: **Portfolio → Routine tab + faster Pulse.** New `app/routine.py` (tables `routine_cfg`, `routine_checks`; `GET/POST /api/routine`) and `web/routine.js`: today's hand trades against the owner's own limits (max loss `loss_sol`=0.2, `max_coins`=5, `streak`=3; 0 = off), the Agent's result today, a daily checklist (resets at local midnight), last 7 days, top 3 costs by exit reason, and results by 4-hour block over 30 days (blocks need 10 sells). Display only: it never blocks or places a trade. `/api/pulse`: each coin's row is built once per request (`pub` memo) and the JSON is written directly (`pulse_json`) instead of through FastAPI's encoder; `main.pulse(cu)` still returns the dict. Same data; 111 → 24 ms for 1,110 rows in the sandbox, phone not measured. Tests: `tests/test_routine.py`, `tests/test_pulse_speed.py`. Full run 601 passed, 23 failed (none new; the 19 known plus 4 that need an async pytest plugin). Screenshot: `screenshots/routine.png`.
 
 ### 2026-12-22 · Agent vision polish, floating site guide
 - Radar: PumpPortal/DexScreener source nodes, wireframe core, DEX badges with count and new-per-minute, coin card

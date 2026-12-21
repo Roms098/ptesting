@@ -368,10 +368,12 @@
         <div class="subtabs pf-tabs" role="tablist">
           <button type="button" class="sub on" data-pftab="positions">Positions</button>
           <button type="button" class="sub" data-pftab="history">History</button>
+          <button type="button" class="sub" data-pftab="routine">Routine</button>
           <button type="button" class="sub pf-export" id="pfExport">Export CSV</button>
         </div>
         <div class="panel" id="pfPositions"></div>
         <div class="panel" id="pfHistory" hidden></div>
+        <div class="panel" id="pfRoutine" hidden><p class="muted">Loading your routine…</p></div>
         <div class="pad">
           <button type="button" class="btn danger" id="resetBtn">Reset paper account</button>
           <p class="hint">Reset clears positions and history and puts the paper balance back to 10 SOL. Nothing on a chain is touched.</p>
@@ -456,6 +458,7 @@
   <script src="real.js" defer></script>
   <script src="smart.js" defer></script>
   <script src="leaders.js" defer></script>
+  <script src="routine.js" defer></script>
   <script src="lab.js" defer></script>
   <script src="guide.js" defer></script>
 </body>

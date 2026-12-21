@@ -1223,6 +1223,33 @@ body.real-mode #pfStats { display: none; }
 .pf-split { display: flex; gap: 24px; }
 .pf-split b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
 
+/* Portfolio → Routine */
+#pfRoutine h3 { margin: 20px 0 6px; font-size: 14px; }
+.rtn-status { padding: 12px; border-radius: 10px; border: 1px solid var(--green); }
+.rtn-status.careful { border-color: var(--yellow); }
+.rtn-status.stop { border-color: var(--red); }
+.rtn-status b, .rtn-status span { display: block; }
+.rtn-status span { margin-top: 2px; font-size: 13px; color: var(--muted); }
+.rtn-head { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+#pfRoutine .rtn-head h3 { margin: 0; }
+.rtn-meter { padding: 8px 0; }
+.rtn-meter div, .rtn-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.rtn-meter div { font-size: 13px; }
+.rtn-meter b, .rtn-row > b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rtn-meter i { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.rtn-meter u { display: block; height: 100%; background: var(--teal); }
+.rtn-meter .warn u { background: var(--yellow); }
+.rtn-meter .bad u { background: var(--red); }
+.rtn-row { padding: 9px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.rtn-row small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.rtn-check { display: flex; align-items: center; gap: 12px; min-height: 44px; border-top: 1px solid var(--line); font-size: 14px; }
+.rtn-check input { flex: none; width: 20px; height: 20px; accent-color: var(--teal); }
+.rtn-check input:checked + span { color: var(--muted); text-decoration: line-through; }
+.rtn-form { display: grid; gap: 10px; margin-top: 10px; }
+.rtn-form label { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+.rtn-form input { width: 110px; min-height: 44px; padding: 0 12px; font: 16px var(--mono); color: var(--text); background: var(--ink); border: 1px solid var(--line); border-radius: 10px; }
+
+
 /* Agent: simple setup card (Calm-Balanced-Aggressive slider + size line) */
 .ag-simple input[type=range] { width: 100%; margin: 8px 0 2px; accent-color: var(--teal); height: 28px; }
 .ag-simple input[type=range].off { opacity: .45; }

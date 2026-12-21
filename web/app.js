@@ -1244,7 +1244,9 @@
         (pnl ? "<br>" + esc(pnl) : "") + "</span></div>";
     }).join("");
     $("pfPositions").hidden = state.pfTab !== "positions";
-    $("pfHistory").hidden = state.pfTab === "positions";
+    $("pfHistory").hidden = state.pfTab !== "history";
+    $("pfRoutine").hidden = state.pfTab !== "routine";
+    if (state.pfTab === "routine" && window.DDRoutine) window.DDRoutine.load();
     document.querySelectorAll("[data-pftab]").forEach(function (b) {
       b.classList.toggle("on", b.dataset.pftab === state.pfTab);
     });
