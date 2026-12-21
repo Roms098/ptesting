@@ -8,9 +8,21 @@
   var NEAR_GAP = 15;                 // score within this of the minimum = "near"
   var DEXES = [["pumpswap", "PumpSwap"], ["pumpfun", "Pump.fun"], ["raydium", "Raydium"], ["meteora", "Meteora"],
     ["letsbonk", "LetsBonk"], ["orca", "Orca"], ["moonshot", "Moonshot"], ["other", "Other"]];
-  var FEEDS = [["PumpPortal", "PP", 0.08], ["DexScreener", "DS", 0.92]];   // the desk's live feeds: [name, initials, x position]
+  var FEEDS = [   // the desk's live feeds: [name, 24px icon path, x position]
+    ["PumpPortal", "M12 12v8M8.5 15.5a5 5 0 1 1 7 0M5.6 18.4a9 9 0 1 1 12.8 0", 0.08],
+    ["DexScreener", "M7 4v16M4.8 8h4.4v7H4.8zM17 4v16M14.8 6.5h4.4v6h-4.4z", 0.92]];
   var DEX_COL = { pumpswap: "#2ee6c1", pumpfun: "#22c55e", raydium: "#7c6cf2", meteora: "#f0663c", letsbonk: "#f5a524", orca: "#f3d34a", moonshot: "#a3e635", other: "#5c6778" };
-  var DEX_INI = { pumpswap: "PS", pumpfun: "PF", raydium: "RY", meteora: "MT", letsbonk: "LB", orca: "OR", moonshot: "MS", other: "··" };
+  // Our own drawings, not the platforms' logos. 24px, one stroke weight.
+  var DEX_ICO = {
+    pumpswap: '<g transform="rotate(45 12 12)"><rect x="9" y="5" width="6" height="14" rx="3"/><path d="M9 12h6"/></g><path d="M3.5 11A8.6 8.6 0 0 1 9 3.9M6.4 2.8l2.8 1-1 2.8M20.5 13a8.6 8.6 0 0 1-5.5 7.1M17.6 21.2l-2.8-1 1-2.8"/>',
+    pumpfun: '<g transform="rotate(45 12 12)"><rect x="8" y="3" width="8" height="18" rx="4"/><path d="M8 12h8v5a4 4 0 0 1-8 0z" fill="currentColor"/></g>',
+    raydium: '<path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><path d="M13 7.5l-3.4 4.7h4.8L11 16.5"/>',
+    meteora: '<circle cx="8.5" cy="15.5" r="4.5" fill="currentColor"/><path d="M12.8 11.2L20 4M9.5 8L13.5 4M16 14.5l4-4"/>',
+    letsbonk: '<path transform="rotate(-45 12 12)" d="M7 10.2a2.3 2.3 0 1 0-2.6 1.8A2.3 2.3 0 1 0 7 13.8h10a2.3 2.3 0 1 0 2.6-1.8 2.3 2.3 0 1 0-2.6-1.8z"/>',
+    orca: '<path d="M12 20c0-5-1-7-3-8.5C6.5 10 4 9 3 5c3.5 0 7 1 9 4 2-3 5.5-4 9-4-1 4-3.5 5-6 6.5-2 1.5-3 3.5-3 8.5z" fill="currentColor"/>',
+    moonshot: '<path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z" fill="currentColor"/>',
+    other: '<circle cx="6" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18" cy="12" r="1.4" fill="currentColor"/>'
+  };
   var AUTO_MS = 5000;                // auto-focus moves to the next top coin this often until the user taps one
   var RATE_MS = 60000;
   var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -107,7 +119,7 @@
     Object.keys(firstSeen).forEach(function (m) { if (firstSeen[m] && now - firstSeen[m] > RATE_MS * 30) delete firstSeen[m]; });
     el.querySelector(".vz-dex").innerHTML = DEXES.filter(function (x) { return dc[x[0]] || x[0] === "pumpfun" || x[0] === "pumpswap"; }).map(function (x) {
       var k2 = x[0];
-      return '<span class="vz-src' + (dc[k2] ? " on" : "") + '" style="--dc:' + DEX_COL[k2] + '"><i class="vz-badge" aria-hidden="true">' + DEX_INI[k2] + "</i>" +
+      return '<span class="vz-src' + (dc[k2] ? " on" : "") + '" style="--dc:' + DEX_COL[k2] + '"><i class="vz-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + DEX_ICO[k2] + "</svg></i>" +
         '<span class="vz-sn">' + x[1] + "</span><b>" + (dc[k2] || 0) + "</b>" + (rate[k2] ? '<small class="vz-rate">+' + rate[k2] + "/min</small>" : "") + "</span>";
     }).join("");
     var logs = (d.log || []).filter(function (l) { return /enter|tp|sl|trail|stop|rug|skip|sell/.test(l.kind || ""); }).slice(0, 2);
@@ -181,8 +193,7 @@
     });
     autoFocus(now);
     ctx.textAlign = "center"; ctx.font = "600 11px ui-monospace, monospace";
-    var ty = cy + R * 0.3 * 0.82 + 16;
-    ctx.fillStyle = "rgba(11,14,20,0.86)"; ctx.fillRect(cx - 68, ty - 12, 136, 31);
+    var ty = H - 22;                                                          // below the outer ring, clear of the coins
     ctx.fillStyle = C.muted;
     ctx.fillText("SCORE " + (best == null ? "—" : best) + " / MIN " + min, cx, ty);
     var s = (data && data.stats) || {};
@@ -204,10 +215,12 @@
         ctx.fillStyle = C.teal; ctx.beginPath(); ctx.arc(x + (cx - x) * p, y + (cy - y) * p, 2, 0, 6.283); ctx.fill();
       }
       ctx.fillStyle = "#0e1a1c"; ctx.strokeStyle = on ? C.teal : C.line; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(x, y, 11, 0, 6.283); ctx.fill(); ctx.stroke(); ctx.lineWidth = 1;
-      ctx.fillStyle = on ? C.text : C.muted; ctx.font = "700 8px system-ui"; ctx.textAlign = "center"; ctx.fillText(f[1], x, y + 3);
+      ctx.beginPath(); ctx.arc(x, y, 14, 0, 6.283); ctx.fill(); ctx.stroke(); ctx.lineWidth = 1;
+      ctx.save(); ctx.translate(x - 8, y - 8); ctx.scale(16 / 24, 16 / 24);
+      ctx.strokeStyle = on ? C.teal : C.muted; ctx.lineWidth = 2; ctx.lineCap = ctx.lineJoin = "round"; ctx.stroke(new Path2D(f[1])); ctx.restore();
+      ctx.fillStyle = on ? C.text : C.muted;
       ctx.font = "600 9.5px system-ui"; ctx.textAlign = i ? "right" : "left";
-      ctx.fillText(f[0], i ? x + 11 : x - 11, y + 24);
+      ctx.fillText(f[0], i ? x + 14 : x - 14, y + 27);
     });
   }
 
@@ -279,7 +292,8 @@
       '<div class="vz-verdict ' + n.band + '">' + (n.band === "pass" ? "Entry candidate" : (n.band === "near" ? "Near · " : "") + "Fails " +
         esc(((c.fails && c.fails.length ? c.fails : (c.checks || []).filter(function (k) { return k.ok === false; }).map(function (k) { return k.label; })).slice(0, 2).join(", ") || "score").toLowerCase())) + "</div>";
     tip.hidden = false;
-    var px = n.x + 16 <= W - 180 ? n.x + 16 : Math.max(8, n.x - 188), py = Math.min(Math.max(n.y - 20, 8), H - 150);
+    var tr = ringR(n.band), tx = W / 2 + Math.cos(n.a) * tr, ty = H / 2 + Math.sin(n.a) * tr * 0.82;   // where the coin settles
+    var px = W < 500 ? (tx > W / 2 ? 8 : W - 180) : Math.min(tx + 28, W - 180), py = Math.max(8, Math.min(ty - 20, H - 36 - tip.offsetHeight));
     tip.style.left = px + "px"; tip.style.top = py + "px";
   }
 

@@ -102,7 +102,7 @@
     panel.hidden = true;
     panel.innerHTML = '<div class="gd-head"><h2>Guide<small>How this desk works</small></h2>' +
       '<button type="button" class="gd-btn" data-act="hide">Hide</button>' +
-      '<button type="button" class="gd-btn" data-act="close" aria-label="Close guide">✕</button></div>' +
+      '<button type="button" class="gd-btn" data-act="close" aria-label="Close guide"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button></div>' +
       '<div class="gd-log" role="log" aria-live="polite"></div>' +
       '<div class="gd-chips">' + CHIPS.map(function (c) { return '<button type="button" class="gd-chip">' + esc(c) + "</button>"; }).join("") + "</div>" +
       '<form class="gd-form"><input type="text" maxlength="200" placeholder="Ask how to do something…" aria-label="Ask the guide" autocomplete="off">' +
