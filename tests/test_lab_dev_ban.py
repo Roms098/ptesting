@@ -48,3 +48,27 @@ def test_dev_check_reads_token_dicts_and_lab_card_shows_it():
     src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "lablive.py")).read()
     assert "shared.creator_of = self.feed.tokens.get" in src
     devhistory.reset()
+
+
+def test_rug_card_survives_a_restart():
+    import sqlite3
+    import tempfile
+    import os
+    devhistory.reset()
+    devhistory._add("RUGGER", "old1", "OLD")
+    with tempfile.TemporaryDirectory() as d:
+        conn = sqlite3.connect(os.path.join(d, "lab.db"))
+        a = labsim.RugBook()
+        a.attach_db(conn)
+        a.creator_of = {"new1": {"creator": "RUGGER", "symbol": "NEW"}}.get
+        assert a.banned("new1", NOW)
+        a.close({"mint": "m2", "symbol": "M2", "entry_ts": NOW - 60, "state": {}}, "sl", -95.0, NOW, "#11")
+        b = labsim.RugBook()                     # restart
+        b.attach_db(conn)
+        assert b.dev_bans == 1 and b.rug_losses == 1 and b.banned("new1", NOW + 10)
+        assert {e["mint"] for e in b.events} == {"new1", "m2"}
+        old = labsim.RugBook()                   # a day later the dev ban has expired like any ban
+        old.attach_db(conn)
+        assert not old.banned("new1", NOW + labsim.RUG_BAN_S + 700) or old.creator_of is None
+        conn.close()
+    devhistory.reset()

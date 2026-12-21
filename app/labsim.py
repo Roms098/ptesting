@@ -17,8 +17,11 @@ import math
 import os
 import random
 import sqlite3
+import logging
 import time
 from collections import deque
+
+log = logging.getLogger("labsim")
 
 START_SOL = 1.0
 SIZE_SOL = 0.1
@@ -720,6 +723,49 @@ class RugBook:
         self.dev_bans = 0
         self.creator_of = None          # mint -> dev wallet (set by lablive); None = no dev check
         self._dev_seen: dict[str, float] = {}   # mint -> when its dev was checked (once per coin per 10 min)
+        self._dev_ban_ts: dict[str, float] = {}  # dev bans (kept across restarts with the card)
+        self._conn = None
+
+    # --- the card's counters, recent rows and dev bans live in the lab DB so a restart keeps them
+    def attach_db(self, conn) -> None:
+        import json
+        self._conn = conn
+        try:
+            conn.execute("CREATE TABLE IF NOT EXISTS rug_book (k TEXT PRIMARY KEY, v TEXT)")
+            conn.commit()
+            row = conn.execute("SELECT v FROM rug_book WHERE k='state'").fetchone()
+        except Exception:  # noqa: BLE001
+            return
+        if not row:
+            return
+        try:
+            st = json.loads(row[0])
+        except ValueError:
+            return
+        self.guard_exits = max(self.guard_exits, int(st.get("guard_exits") or 0))
+        self.rug_losses = max(self.rug_losses, int(st.get("rug_losses") or 0))
+        self.dev_bans = max(self.dev_bans, int(st.get("dev_bans") or 0))
+        for m, ts in (st.get("dev_ban_ts") or {}).items():
+            self._dev_ban_ts[m] = float(ts)
+            self.ban[m] = max(self.ban.get(m, 0.0), float(ts))
+            self._dev_seen[m] = float(ts)
+        have = {(e["mint"], e["ts"]) for e in self.events}
+        for e in reversed(st.get("events") or []):
+            if (e.get("mint"), e.get("ts")) not in have:
+                self.events.appendleft(e)
+
+    def _save(self, now: float) -> None:
+        if self._conn is None:
+            return
+        import json
+        self._dev_ban_ts = {m: t for m, t in self._dev_ban_ts.items() if now - t < RUG_BAN_S}
+        st = {"guard_exits": self.guard_exits, "rug_losses": self.rug_losses, "dev_bans": self.dev_bans,
+              "dev_ban_ts": self._dev_ban_ts, "events": list(self.events)}
+        try:
+            self._conn.execute("INSERT INTO rug_book (k, v) VALUES ('state', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (json.dumps(st),))
+            self._conn.commit()
+        except Exception:  # noqa: BLE001
+            log.warning("rug book save failed")
 
     def banned(self, mint: str, now: float) -> bool:
         ts = self.ban.get(mint)
@@ -744,9 +790,11 @@ class RugBook:
         if not why:
             return False
         self.ban[mint] = now
+        self._dev_ban_ts[mint] = now
         self.dev_bans += 1
         self.events.appendleft({"ts": now, "mint": mint, "who": "dev check", "reason": "dev", "why": why,
                                 "symbol": sym, "pnl_pct": 0.0, "worst_pct": 0.0, "held_s": 0, "rebuy": False, "bots": 0, "trace": []})
+        self._save(now)
         return True
 
     def load(self, rows) -> None:
@@ -770,10 +818,12 @@ class RugBook:
             if ev["mint"] == mint and now - ev["ts"] < 300:
                 ev["bots"] += 1
                 ev["worst_pct"] = min(ev["worst_pct"], round(pnl_pct, 1))
+                self._save(now)
                 return
         self.events.appendleft({"ts": now, "mint": mint, "symbol": pos.get("symbol"), "who": who, "reason": reason,
                                 "pnl_pct": round(pnl_pct, 1), "worst_pct": round(pnl_pct, 1), "held_s": int(now - pos["entry_ts"]),
                                 "rebuy": bool((pos.get("state") or {}).get("rebuy")), "bots": 1, "trace": trace})
+        self._save(now)
 
     def view(self, now: float) -> dict:
         return {"enabled": RUG_GUARD, "rules": dict(RG), "loss_pct": RUG_LOSS_PCT, "banned": sum(1 for t in self.ban.values() if now - t < RUG_BAN_S),
