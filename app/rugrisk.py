@@ -14,6 +14,7 @@ import os
 import time
 
 from . import devhistory
+from . import walletage
 from . import socials as soc
 
 log = logging.getLogger("rugrisk")
@@ -73,6 +74,7 @@ DEV_SELL_FRAC = _env("RUG_DEV_SELL_FRAC", 50)            # dev holding fell this
 DEV_SELL_MIN_PTS = _env("RUG_DEV_SELL_MIN_PTS", 1.0)     # ... and by at least this many percentage points
 DEV_SELL_PTS = _env("RUG_DEV_SELL_PTS", 30)
 DEV_HIST_PTS = _env("RUG_DEV_HIST_PTS", 40)
+WALLET_PER_MIN = int(_env("RUG_WALLET_PER_MIN", 20))  # Helius wallet-age lookups a minute (top holders of scanned coins)
 DEV_SERIAL_PTS = _env("RUG_DEV_SERIAL_PTS", 40)        # pump.fun: 5+ past coins, none graduated, 90%+ dead (hard)
 DEV_WEAK_PTS = _env("RUG_DEV_WEAK_PTS", 12)            # pump.fun: 3+ past coins, none graduated, 70%+ dead            # dev wallet rugged a coin the desk saw before (hard)
 DEV_SELL_HARD_FRAC = _env("RUG_DEV_SELL_HARD_FRAC", 80)  # dev dumped this much of a >= 3% bag = rug
@@ -591,12 +593,29 @@ class RugRisk:
                     seen_m.add(m)
                     toks.append(self.feed.tokens[m])
             self.status["dev_lookups"] = self.status.get("dev_lookups", 0) + await devhistory.lookup_some(toks[:60], now)
+            await self._fresh_holders(toks[:60], now)
             if now - getattr(self, "_dev_rec_at", 0) >= 60:       # the desk's own launch record per dev, once a minute
                 self._dev_rec_at = now
                 self.status["dev_coins"] = devhistory.record_tokens(list(self.feed.tokens.values()), getattr(self.feed, "sol_usd", None), now)
         except Exception:  # noqa: BLE001
             log.exception("dev past coins")
         return done
+
+    async def _fresh_holders(self, toks: list[dict], now: float) -> None:
+        """Count brand-new wallets among each coin's top holders (RugCheck owners), WALLET_PER_MIN Helius calls a minute."""
+        self._wa_calls = [x for x in getattr(self, "_wa_calls", []) if now - x < 60]
+        room = WALLET_PER_MIN - len(self._wa_calls)
+        for t in toks:
+            owners = t.get("top_owners") or []
+            if not owners:
+                continue
+            if room > 0:
+                n = await walletage.look(owners, getattr(self.feed, "helius", None), room, now)
+                self._wa_calls += [now] * n
+                room -= n
+            fresh, checked = walletage.fresh_count(owners, now)
+            if checked:
+                t["fresh_holders"], t["fresh_checked"] = fresh, checked
 
     # --- warnings (Chat + Telegram)
     def _msg(self, sym: str, a: dict, prev: tuple | None, held: bool) -> str:

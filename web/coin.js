@@ -343,7 +343,8 @@
       '<div class="cd-stackt"><span class="a">Top 3 ' + pct(s.top3, 0) + '</span><span class="b">4-10 ' + pct(s.mid, 0) + '</span><span class="c">Rest ' + pct(s.rest, 0) + "</span></div>";
     var max = Math.max.apply(null, ov.holders.map(function (x) { return x.pct; })) || 1;
     h += ov.holders.map(function (x, i) {
-      return '<div class="cd-h"><span class="rk">' + (i + 1) + '</span><span class="w">' + esc(x.w) + "</span>" +
+      return '<div class="cd-h"><span class="rk">' + (i + 1) + '</span><span class="w">' + esc(x.w) +
+        (x.age && x.age !== "—" ? ' <small class="age-w" title="Wallet age">' + esc(x.age) + "</small>" : "") + "</span>" +
         '<span class="tgs">' + x.tags.map(function (t) { return '<em class="tg ' + t.toLowerCase() + '">' + esc(t) + "</em>"; }).join("") + "</span>" +
         '<span class="bar"><i style="width:' + (x.pct / max * 100).toFixed(0) + '%"></i></span><b>' + x.pct.toFixed(2) + "%</b></div>";
     }).join("");

@@ -1458,3 +1458,5 @@ body.real-mode #pfStats { display: none; }
   .infogrid > div:has(#infoTop), .infogrid > div:has(#infoDev), .infogrid > div:has(#infoHolders) { display: none; }
   .cd-sec.is-empty { display: none; }
 }
+/* token page: holder wallet age */
+.cd-h .age-w { color: var(--faint); font-family: var(--mono); font-size: 10px; margin-left: 4px; }

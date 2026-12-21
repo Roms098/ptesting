@@ -711,6 +711,9 @@ def rug_guard(p: dict, pos: dict, c: dict, now: float) -> str | None:
     return None
 
 
+FRESH_BAN_N = int(os.environ.get("LAB_FRESH_BAN_N", "5"))   # this many brand-new wallets in the top 10 = banned
+
+
 class RugBook:
     """Coins that rugged (a rug-guard exit or a loss of RUG_LOSS_PCT or worse) are banned for every bot for 24 h, and
     the last events are kept for the Lab's Rug guard card. Many bots hit the same coin at once, so same-coin events are grouped."""
@@ -721,6 +724,7 @@ class RugBook:
         self.guard_exits = 0
         self.rug_losses = 0
         self.dev_bans = 0
+        self.fresh_bans = 0
         self.creator_of = None          # mint -> dev wallet (set by lablive); None = no dev check
         self._dev_seen: dict[str, float] = {}   # mint -> when its dev was checked (once per coin per 10 min)
         self._dev_ban_ts: dict[str, float] = {}  # dev bans (kept across restarts with the card)
@@ -745,6 +749,7 @@ class RugBook:
         self.guard_exits = max(self.guard_exits, int(st.get("guard_exits") or 0))
         self.rug_losses = max(self.rug_losses, int(st.get("rug_losses") or 0))
         self.dev_bans = max(self.dev_bans, int(st.get("dev_bans") or 0))
+        self.fresh_bans = max(self.fresh_bans, int(st.get("fresh_bans") or 0))
         for m, ts in (st.get("dev_ban_ts") or {}).items():
             self._dev_ban_ts[m] = float(ts)
             self.ban[m] = max(self.ban.get(m, 0.0), float(ts))
@@ -759,7 +764,7 @@ class RugBook:
             return
         import json
         self._dev_ban_ts = {m: t for m, t in self._dev_ban_ts.items() if now - t < RUG_BAN_S}
-        st = {"guard_exits": self.guard_exits, "rug_losses": self.rug_losses, "dev_bans": self.dev_bans,
+        st = {"guard_exits": self.guard_exits, "rug_losses": self.rug_losses, "dev_bans": self.dev_bans, "fresh_bans": self.fresh_bans,
               "dev_ban_ts": self._dev_ban_ts, "events": list(self.events)}
         try:
             self._conn.execute("INSERT INTO rug_book (k, v) VALUES ('state', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (json.dumps(st),))
@@ -775,23 +780,30 @@ class RugBook:
 
     def _dev_ban(self, mint: str, now: float) -> bool:
         """Ban a coin before any bot buys it when its dev rugged before / is a serial launcher (devhistory)."""
-        if self.creator_of is None or now - self._dev_seen.get(mint, 0) < 600:
+        if self.creator_of is None or now - self._dev_seen.get(mint, 0) < 120:
             return False
         self._dev_seen[mint] = now
         if len(self._dev_seen) > 5000:
-            self._dev_seen = {m: t for m, t in self._dev_seen.items() if now - t < 600}
+            self._dev_seen = {m: t for m, t in self._dev_seen.items() if now - t < 120}
         try:
             from . import devhistory
             info = self.creator_of(mint)
             creator, sym = (info.get("creator"), info.get("symbol")) if isinstance(info, dict) else (info, None)
             why = devhistory.dev_flag(creator, mint, now)
+            fresh = None
+            if not why and isinstance(info, dict) and (info.get("fresh_holders") or 0) >= FRESH_BAN_N:
+                fresh = info["fresh_holders"]
+                why = f"{fresh} of the top {info.get('fresh_checked') or 10} holders are brand-new wallets"
         except Exception:  # noqa: BLE001
             return False
         if not why:
             return False
         self.ban[mint] = now
         self._dev_ban_ts[mint] = now
-        self.dev_bans += 1
+        if fresh is not None:
+            self.fresh_bans += 1
+        else:
+            self.dev_bans += 1
         self.events.appendleft({"ts": now, "mint": mint, "who": "dev check", "reason": "dev", "why": why,
                                 "symbol": sym, "pnl_pct": 0.0, "worst_pct": 0.0, "held_s": 0, "rebuy": False, "bots": 0, "trace": []})
         self._save(now)
@@ -828,7 +840,7 @@ class RugBook:
     def view(self, now: float) -> dict:
         return {"enabled": RUG_GUARD, "rules": dict(RG), "loss_pct": RUG_LOSS_PCT, "banned": sum(1 for t in self.ban.values() if now - t < RUG_BAN_S),
                 "guard_exits": self.guard_exits, "rug_losses": self.rug_losses, "dev_bans": self.dev_bans,
-                "events": list(self.events)[:10]}
+                "fresh_bans": self.fresh_bans, "events": list(self.events)[:10]}
 
 
 def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) -> list[tuple[float, str]]:

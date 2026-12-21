@@ -11,6 +11,8 @@ import logging
 import os
 import time
 
+from . import walletage
+
 log = logging.getLogger("coin")
 
 HOLDERS_TTL = 60          # holders/metrics cache (s)
@@ -313,16 +315,9 @@ class CoinData:
 
     # -- Helius: wallet age (cached per wallet, budgeted per refresh)
     async def check_fresh(self, owners: list[str]) -> set:
-        h = self.feed.helius
-        now = time.time()
-        todo = [o for o in owners if o and not (self._fresh.get(o) and now - self._fresh[o][0] < FRESH_TTL)]
-        if h.enabled:
-            for o in todo[:FRESH_BATCH]:
-                res = await h._rpc("getSignaturesForAddress", [o, {"limit": FRESH_TX}])
-                if res is None:
-                    break
-                self._fresh[o] = (now, len(res) < FRESH_TX)
-        return {o for o in owners if o in self._fresh and self._fresh[o][1]}
+        """Brand-new wallets among these owners (walletage: one cached Helius call per wallet, FRESH_BATCH per refresh)."""
+        await walletage.look(owners, self.feed.helius, FRESH_BATCH)
+        return {o for o in owners if (walletage.info(o) or {}).get("fresh")}
 
     async def helius_holders(self, mint: str) -> list[dict]:
         """Fallback when RugCheck has no report: largest token accounts + their owners."""
@@ -397,7 +392,8 @@ class CoinData:
             "rug": rug_status(rep, tok), "safety": safety(rep, tok), "top": top_n_pct(raw), "stack": stack_bar(raw),
             "supply_held": supply_held(raw, creator_pct, tok, checked), "clusters": cluster_view(raw),
             "holders": [{"w": short(h.get("owner") or h.get("address")), "owner": h.get("owner") or h.get("address"),
-                         "pct": round(h.get("pct") or 0, 2), "tags": h["tags"]} for h in real[:MAX_HOLDERS]],
+                         "pct": round(h.get("pct") or 0, 2), "tags": h["tags"],
+                         "age": walletage.age_label(walletage.info(h.get("owner")))} for h in real[:MAX_HOLDERS]],
             "holder_count": (rep or {}).get("totalHolders") or tok.get("holders"),
             "liq_usd": _f(tok.get("liq_usd")) or _f((rep or {}).get("totalMarketLiquidity")),
             "fees_sol": None, "track_record": None, "fresh_checked": checked,
