@@ -717,10 +717,37 @@ class RugBook:
         self.events: deque = deque(maxlen=40)
         self.guard_exits = 0
         self.rug_losses = 0
+        self.dev_bans = 0
+        self.creator_of = None          # mint -> dev wallet (set by lablive); None = no dev check
+        self._dev_seen: dict[str, float] = {}   # mint -> when its dev was checked (once per coin per 10 min)
 
     def banned(self, mint: str, now: float) -> bool:
         ts = self.ban.get(mint)
-        return ts is not None and now - ts < RUG_BAN_S
+        if ts is not None and now - ts < RUG_BAN_S:
+            return True
+        return self._dev_ban(mint, now)
+
+    def _dev_ban(self, mint: str, now: float) -> bool:
+        """Ban a coin before any bot buys it when its dev rugged before / is a serial launcher (devhistory)."""
+        if self.creator_of is None or now - self._dev_seen.get(mint, 0) < 600:
+            return False
+        self._dev_seen[mint] = now
+        if len(self._dev_seen) > 5000:
+            self._dev_seen = {m: t for m, t in self._dev_seen.items() if now - t < 600}
+        try:
+            from . import devhistory
+            info = self.creator_of(mint)
+            creator, sym = (info.get("creator"), info.get("symbol")) if isinstance(info, dict) else (info, None)
+            why = devhistory.dev_flag(creator, mint, now)
+        except Exception:  # noqa: BLE001
+            return False
+        if not why:
+            return False
+        self.ban[mint] = now
+        self.dev_bans += 1
+        self.events.appendleft({"ts": now, "mint": mint, "who": "dev check", "reason": "dev", "why": why,
+                                "symbol": sym, "pnl_pct": 0.0, "worst_pct": 0.0, "held_s": 0, "rebuy": False, "bots": 0, "trace": []})
+        return True
 
     def load(self, rows) -> None:
         """rows: dicts with mint + exit_ts of recent trades that lost RUG_LOSS_PCT or more (restart keeps the bans)."""
@@ -750,7 +777,8 @@ class RugBook:
 
     def view(self, now: float) -> dict:
         return {"enabled": RUG_GUARD, "rules": dict(RG), "loss_pct": RUG_LOSS_PCT, "banned": sum(1 for t in self.ban.values() if now - t < RUG_BAN_S),
-                "guard_exits": self.guard_exits, "rug_losses": self.rug_losses, "events": list(self.events)[:10]}
+                "guard_exits": self.guard_exits, "rug_losses": self.rug_losses, "dev_bans": self.dev_bans,
+                "events": list(self.events)[:10]}
 
 
 def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) -> list[tuple[float, str]]:

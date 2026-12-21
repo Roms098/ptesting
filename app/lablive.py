@@ -103,6 +103,7 @@ class LabLive:
         self.engine = labsim.Engine(self.store, lookup=self.lookup, seed_arena_challenger=True)
         self.arena = labarena.Arena(self.store, lookup=self.lookup)
         shared = self.engine.rugs                 # one rug book: a coin that rugged one bot is banned for all of them
+        shared.creator_of = self.feed.tokens.get   # dev check: a coin whose dev rugged before is banned before any buy
         shared.load([{"mint": m, "exit_ts": t} for m, t in self.arena.rugs.ban.items()])
         self.arena.rugs = shared
         if ofarena_on():        # closed by default: 20 more bots per tick slowed the desk on the phone

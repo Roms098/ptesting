@@ -102,6 +102,20 @@ def prior_rugs(creator: str | None, mint: str | None) -> list[tuple[str, str]]:
     return [x for x in _book.get(creator, []) if x[0] != mint]
 
 
+def dev_flag(creator: str | None, mint: str | None, now: float | None = None) -> str | None:
+    """Why this coin's dev should not be bought from (rugged before / serial launcher), or None."""
+    if not creator:
+        return None
+    prior = prior_rugs(creator, mint)
+    if prior:
+        n = len(prior)
+        return f"dev rugged {n} coin{'s' if n != 1 else ''} before ({', '.join('$' + s_ for _, s_ in prior[:3])})"
+    pf = pf_summary(creator, mint, now)
+    if pf and pf.get("verdict") == "serial":
+        return f"dev serial launcher: {pf['line']}"
+    return None
+
+
 def parse_coins(payload) -> list[dict] | None:
     """pump.fun returns a list, or {"coins": [...]} / {"data": [...]}; anything else = no answer."""
     if isinstance(payload, list):
