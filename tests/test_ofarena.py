@@ -74,6 +74,7 @@ def test_each_bot_uses_its_own_filters():
 
 
 def test_live_lab_runs_it_and_asks_footprints_for_its_coins(monkeypatch):
+    monkeypatch.setenv("LAB_OFARENA", "1")   # the arena is closed unless switched on
     now = time.time()
     t = {"mint": M, "symbol": "OFA", "price_usd": 0.0001, "mc_usd": 100000, "liq_usd": 30000, "source": "live",
          "created_ms": (now - 120 * 60) * 1000, "vol_m5": 8000, "buys_m5": 70, "sells_m5": 20, "chg_m5": 5}

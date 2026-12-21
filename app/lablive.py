@@ -39,6 +39,11 @@ OF_GT_SPARE = 4
 LABELS = labsim.LABELS
 
 
+def ofarena_on() -> bool:
+    """📊 20-bot Orderflow arena: off unless LAB_OFARENA=1. Its saved bots stay in the lab DB for when it is turned back on."""
+    return os.environ.get("LAB_OFARENA", "0").strip().lower() in ("1", "true", "on", "yes")
+
+
 def enabled() -> bool:
     return os.environ.get("LAB_IN_DESK", "1").strip().lower() not in ("0", "false", "off", "no")
 
@@ -100,9 +105,10 @@ class LabLive:
         shared = self.engine.rugs                 # one rug book: a coin that rugged one bot is banned for all of them
         shared.load([{"mint": m, "exit_ts": t} for m, t in self.arena.rugs.ban.items()])
         self.arena.rugs = shared
-        self.ofarena = labarena.OfArena(self.store, lookup=self.lookup)
-        shared.load([{"mint": m, "exit_ts": t} for m, t in self.ofarena.rugs.ban.items()])
-        self.ofarena.rugs = shared
+        if ofarena_on():        # closed by default: 20 more bots per tick slowed the desk on the phone
+            self.ofarena = labarena.OfArena(self.store, lookup=self.lookup)
+            shared.load([{"mint": m, "exit_ts": t} for m, t in self.ofarena.rugs.ban.items()])
+            self.ofarena.rugs = shared
         self.status["seeded_from_snapshot"] = self.seeded
         try:          # 📊 Orderflow x3 = Bot #11's rules + BUY NOW: copy Bot #11's current settings in (once per band)
             b = self.arena.bots.get(labarena.PINNED_SLOT)
