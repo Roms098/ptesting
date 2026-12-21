@@ -57,8 +57,10 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 ## Latest updates (newest first)
 
 ### 2026-12-22 · Agent vision polish, floating site guide
-- Radar: PumpPortal/DexScreener source nodes, wireframe core, DEX badges with count and new-per-minute, auto-focus card
-  on the top 3 coins (tap pins one), full-screen button, reduced-motion support.
+- Radar: PumpPortal/DexScreener source nodes, wireframe core, DEX badges with count and new-per-minute, coin card
+  opens only on tap (owner's request; do not auto-open), full-screen button, reduced-motion support.
+- Radar folds copycats into one coin (`collapse` in vision.js): same avatar (link or picture) or same symbol + name; oldest
+  shown, passing coins never hidden, card says "+N copies hidden". Display only; the Agent still scans every coin.
 - New `web/guide.js`: floating helper answering "how do I…" from a local topic list (no API calls), Hide remembered per
   device, not shown on Chat (it would cover Send); unknown questions are handed to Chat. Update its `TOPICS` when a feature changes.
 

@@ -1495,6 +1495,7 @@ body.real-mode #pfStats { display: none; }
 .vz-stage canvas { display: block; width: 100%; height: 280px; touch-action: manipulation; }
 .vz-tip { position: absolute; width: 172px; background: rgba(8,12,18,.96); border: 1px solid rgba(46,230,193,.4); border-radius: 9px; padding: 8px 9px; font: 11px/1.45 var(--mono); color: var(--text); box-shadow: 0 6px 24px rgba(0,0,0,.5); }
 .vz-tip .vz-tm { color: var(--muted); margin-bottom: 3px; }
+.vz-copies { color: var(--yellow); }
 .vz-tip .ok { color: var(--green); }
 .vz-tip .bad { color: var(--red); }
 .vz-verdict { margin-top: 4px; font-weight: 700; }
