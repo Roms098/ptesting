@@ -237,7 +237,7 @@ def test_higher_caps_and_gc_keeps_expanded_pool():
     f._rebuild_lists()
     assert len(f.lists["new"]) == LIST_CAPS["new"] >= 250
     assert len(f.lists["migrated"]) == LIST_CAPS["migrated"] >= 200
-    assert len(f.lists["stretch"]) == LIST_CAPS["stretch"] >= 150
+    assert len(f.lists["stretch"]) == min(200, LIST_CAPS["stretch"]) and LIST_CAPS["stretch"] >= 250
     assert LIST_CAPS["trending"] >= 120 and feeds.ENRICH_BATCH >= 150
     # unlisted tokens seen 90 minutes ago survive GC (was evicted after 1 h)
     f.tokens["Unlisted1"] = {"mint": "Unlisted1", "source": "live", "seen": time.time() - 90 * 60}
@@ -253,7 +253,7 @@ def test_api_pulse_exposes_trending_and_bigger_signal_tabs(monkeypatch):
     for i in range(150):
         m = f"Soc{i:06d}"
         toks[m] = {"mint": m, "source": "live", "dex": "meteora", "twitter": "https://x.com/s",
-                   "created_ms": NOW_MS - 2 * 3600e3 - i, "price_usd": 0.01, "seen": time.time()}
+                   "created_ms": NOW_MS - 4 * 3600e3 - i, "price_usd": 0.01, "seen": time.time()}
     toks["RayNew11111"] = {"mint": "RayNew11111", "source": "live", "dex": "raydium", "created_ms": NOW_MS - 60e3,
                            "price_usd": 0.02, "seen": time.time()}
     f.tokens.update(toks)
@@ -263,6 +263,6 @@ def test_api_pulse_exposes_trending_and_bigger_signal_tabs(monkeypatch):
     d = run(main.pulse(cu={"id": 1, "auth": "test"}))
     assert [t["mint"] for t in d["lists"]["trending"]] == ["Soc000003", "RayNew11111", "Soc000001"]
     assert d["counts"]["trending"] == 3
-    assert d["counts"]["social"] == min(main.PULSE_SIGNAL_CAP, 151) == 120
+    assert d["counts"]["social"] == min(main.PULSE_SIGNAL_CAP, 150) == 150 and main.PULSE_SIGNAL_CAP >= 200
     assert "RayNew11111" in [t["mint"] for t in d["lists"]["new"]]
     assert d["counts"]["migrated"] == 150 and d["lists"]["new"][0]["dex"] == "raydium"

@@ -577,7 +577,7 @@
   var NODE_LISTS = ["smart", "whale", "volume", "liquidity", "social", "heaters"];
   // Pulse lists hold 120-250 coins from every Solana DEX (feeds.LIST_CAPS). Only visible columns are painted now
   // (one on a phone), so show the whole list; the cap is the largest server list.
-  var PULSE_RENDER_MAX = 250;
+  var PULSE_RENDER_MAX = 400;
   var heatSort = "hot";
   var ALL_LISTS = ["new", "stretch", "migrated"].concat(NODE_LISTS);
   var NODE_EMPTY = {

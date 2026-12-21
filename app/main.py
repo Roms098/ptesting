@@ -392,7 +392,7 @@ async def reset(cu=Depends(current_user)):
     return {"balance_sol": store.user(cu["id"])["balance_sol"]}
 
 
-PULSE_SIGNAL_CAP = int(os.environ.get("PULSE_SIGNAL_CAP", "120"))   # whale/volume/liquidity/social/heaters tabs (was 60)
+PULSE_SIGNAL_CAP = int(os.environ.get("PULSE_SIGNAL_CAP", "200"))   # whale/volume/liquidity/social/heaters tabs (was 60)
 
 
 @app.get("/api/pulse")
