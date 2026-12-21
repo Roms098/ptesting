@@ -77,12 +77,39 @@ SPECS = {
         "mc_max": (60000, 20000, 200000, 10000), "max_alert_mult": (1.5, 1.1, 3.0, 0.1),
         "tp_pct": (40, 20, 100, 5), "sl_pct": (20, 10, 35, 2), "max_hold_m": (15, 5, 60, 5),
     },
+    # 📊 Orderflow x3, one per coin-age band (OF_BANDS): each buys only on the desk's BUY NOW call (📊 Orderflow preset
+    # rules on the real swap footprint at the band's timeframe: aggressive buying / buy absorption) and sells on SELL NOW
+    # (aggressive selling, delta flip, POC break) or SL / TP / time. The call is fixed (same as the Trade screen); the
+    # tuner moves the coin filters and exits.
+    "of1m": {
+        "mc_min": (5000, 3000, 20000, 1000), "mc_max": (300000, 60000, 1000000, 20000),
+        "liq_min": (5000, 3000, 15000, 1000), "vol_m5_min": (1500, 500, 10000, 500), "min_tx_m5": (15, 8, 80, 4),
+        "of_max_age_s": (30, 10, 90, 10), "of_exit": (1, 0, 1, 1), "trending_only": (0, 0, 1, 1),
+        "tp_pct": (25, 15, 60, 5), "sl_pct": (12, 6, 25, 2), "max_hold_m": (15, 5, 60, 5),
+    },
+    "of15m": {
+        "mc_min": (15000, 5000, 60000, 5000), "mc_max": (2000000, 300000, 5000000, 100000),
+        "liq_min": (10000, 5000, 40000, 2500), "vol_m5_min": (2000, 500, 15000, 500), "min_tx_m5": (15, 5, 80, 5),
+        "of_max_age_s": (120, 30, 300, 30), "of_exit": (1, 0, 1, 1), "trending_only": (0, 0, 1, 1),
+        "tp_pct": (30, 15, 80, 5), "sl_pct": (15, 8, 30, 2), "max_hold_m": (60, 20, 180, 10),
+    },
+    "of1h": {
+        "mc_min": (50000, 20000, 300000, 10000), "mc_max": (20000000, 2000000, 100000000, 2000000),
+        "liq_min": (20000, 10000, 100000, 5000), "vol_m5_min": (3000, 500, 20000, 500), "min_tx_m5": (10, 5, 60, 5),
+        "of_max_age_s": (300, 60, 900, 60), "of_exit": (1, 0, 1, 1), "trending_only": (0, 0, 1, 1),
+        "tp_pct": (40, 20, 120, 10), "sl_pct": (18, 10, 35, 2), "max_hold_m": (240, 60, 720, 30),
+    },
 }
+# coin age band (minutes, max None = no limit) and footprint timeframe of each Orderflow trader; the bands match
+# orderflow.TF_AGE_RULES, so the call lablive attaches to a coin is always on its band's timeframe.
+OF_BANDS = {"of1m": (1, 30, "1"), "of15m": (30, 360, "15"), "of1h": (360, None, "60")}
 LABELS = {
     "quality": "Quality", "momentum": "Alert momentum", "scalper": "Scalper",
     "copy": "Copy Trade", "heaters": "Heaters", "early": "Early",
+    "of1m": "Orderflow 1m (new, < 30 min)", "of15m": "Orderflow 15m (30 min - 6 h)", "of1h": "Orderflow 1h (older than 6 h)",
 }
-ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early")
+ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h")
+OF_FRESH_EXIT_S = 60      # a SELL NOW call older than this is not acted on
 
 
 def default_params(trader: str) -> dict:
@@ -98,7 +125,7 @@ def _clip(trader, k, v, p=None):
 def _valid(trader, p) -> bool:
     if "mc_min" in p and p["mc_min"] >= p["mc_max"]:
         return False
-    if "age_min_m" in p and p["age_min_m"] >= p["age_max_m"]:
+    if "age_min_m" in p and "age_max_m" in p and p["age_min_m"] >= p["age_max_m"]:
         return False
     if trader == "quality" and p["tp1_pct"] >= p["tp2_pct"]:
         return False
@@ -361,6 +388,9 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         "tags": tags or [], "suspect": bool(tok.get("suspect")),
         "smart_buys": norm_buys, "smart_sells": norm_sells,
         "copy_wallets": copy_wallets, "copy_n": copy_n, "copy_age_s": copy_age_s,
+        # 📊 the desk's live BUY NOW / SELL NOW / WAIT call on this coin's footprint (lablive fills it for a few coins)
+        "of": tok.get("of_now"), "of_why": tok.get("of_why"),
+        "of_age_s": (max(0.0, now - float(tok["of_ts"])) if tok.get("of_ts") else None),
     }
     if not quote_plausible(out):          # suspect or price/market-cap unit mismatch: not usable by the lab
         return None
@@ -368,6 +398,23 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
 
 
 # ---------------------------------------------------------------- entry filters
+def of_prefilter(p: dict, c: dict, trader: str = "of1m") -> tuple[bool, str]:
+    """📊 Orderflow coin filters checked BEFORE asking for a footprint (cheap, no network): age band, then the rest."""
+    if c.get("rug") or c.get("dropped"):
+        return False, "rug/dropped"
+    lo, hi, _ = OF_BANDS[trader]
+    age_m = c["age_s"] / 60 if c.get("age_s") is not None else None
+    if age_m is None or age_m < lo or (hi is not None and age_m >= hi):
+        return False, "age"
+    if not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
+        return False, "mc"
+    if c.get("liq") is None or c["liq"] < p["liq_min"]:
+        return False, "liq"
+    if (c.get("vol_m5") or 0) < p["vol_m5_min"] or (c.get("tx_m5") or 0) < p["min_tx_m5"]:
+        return False, "traction"
+    return True, ""
+
+
 def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
     """(ok, reason-if-not). Unknown holders/top10 pass (desk only enriches a few coins) and is flagged in trade meta."""
     if c["rug"] or c["dropped"]:
@@ -471,6 +518,17 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
         rise = c.get("ret60")
         if (rise if rise is not None else (c["chg_m5"] or 0)) < p["rise_min_pct"]:
             return False, "not rising"
+        return True, ""
+    if trader in OF_BANDS:
+        ok, why = of_prefilter(p, c, trader)
+        if not ok:
+            return False, why
+        if p.get("trending_only") and "trending" not in (c.get("tags") or []):
+            return False, "not trending"
+        if c.get("of") != "buy":
+            return False, "no BUY NOW"
+        if c.get("of_age_s") is None or c["of_age_s"] > p["of_max_age_s"]:
+            return False, "stale BUY NOW"
         return True, ""
     if trader == "early":
         if "early" not in c["alert_kinds"]:
@@ -643,6 +701,15 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
                 if ts is not None and ts > pos["entry_ts"]:
                     if not copied or s.get("wallet") in copied or s.get("label") in copied:
                         return [(1.0, "copy-sell")]
+        if held_m >= p["max_hold_m"]:
+            return [(1.0, "time")]
+    elif trader in OF_BANDS:
+        if gain <= -p["sl_pct"]:
+            return [(1.0, "sl")]
+        if gain >= p["tp_pct"]:
+            return [(1.0, "tp")]
+        if p.get("of_exit", 1) and c.get("of") == "sell" and c.get("of_age_s") is not None and c["of_age_s"] <= OF_FRESH_EXIT_S:
+            return [(1.0, "of-sell")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
     elif trader in ("scalper", "heaters", "early"):
@@ -1105,6 +1172,8 @@ STRICT_DIR = {
                 "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
     "early": {"alert_max_age_s": -1, "vol_m5_min": 1, "buys_m5_min": 1, "buy_ratio_min": 1, "rise_min_pct": 1,
               "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
+    **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "min_tx_m5": 1,
+           "of_max_age_s": -1, "of_exit": 0, "trending_only": 0, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0} for t in ("of1m", "of15m", "of1h")},
 }
 
 

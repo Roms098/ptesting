@@ -418,3 +418,40 @@ def exit_signal(fp: dict, cfg: dict, price: float | None = None) -> str | None:
     if poc and price and last["delta"] < 0 and price < poc * (1 - c["of_poc_break_pct"] / 100):
         return f"broke under POC support ({_compact(price)} < {_compact(poc)}) with negative delta"
     return None
+
+
+def now_call(fp: dict | None, cfg: dict) -> dict | None:
+    """The desk's BUY NOW / SELL NOW / WAIT call on a footprint with the given of_* settings (the Trade screen strip,
+    the 📊 Orderflow lab trader). SELL wins over BUY. None without a footprint."""
+    if not fp:
+        return None
+    ex = exit_signal(fp, cfg, fp.get("price"))
+    if ex:
+        return {"action": "sell", "why": ex}
+    ok, why = entry_signal(fp, cfg, fp.get("price"))
+    return {"action": "buy" if ok else "wait", "why": str(why).replace("orderflow: ", "")}
+
+
+# Footprint timeframe by coin age: a young coin trades in seconds (1m bars), an older one needs wider bars to show
+# who is in control (15m, then 1h). Unknown age = 1m.
+TF_AGE_RULES = ((30 * 60, "1"), (6 * 3600, "15"))
+TF_LABEL = {"1": "1m", "5": "5m", "15": "15m", "60": "1h"}
+
+
+def tf_for_age(age_s: float | None) -> str:
+    if age_s is None:
+        return "1"
+    for limit, tf in TF_AGE_RULES:
+        if age_s < limit:
+            return tf
+    return "60"
+
+
+def tf_for_token(t: dict | None, now: float | None = None) -> str:
+    import time as _t
+    c = (t or {}).get("created_ms")
+    try:
+        age = ((now or _t.time()) - float(c) / 1000.0) if c else None
+    except (TypeError, ValueError):
+        age = None
+    return tf_for_age(age)

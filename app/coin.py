@@ -476,7 +476,7 @@ class CoinData:
         """Footprint bars, volume profile, large trades and imbalance zones built only from real swaps on the tape.
         Bars with candles but no swaps on the tape come back with no_ticks=True (shown as such, never filled in)."""
         from . import orderflow as of
-        tf = tf if tf in ("1", "5", "15") else "1"
+        tf = tf if tf in ("1", "5", "15", "60") else "1"
         step = int(tf) * 60
         bars = max(4, min(of.MAX_BARS, int(bars or 30)))
         await self.trades(mint)
@@ -512,7 +512,7 @@ class CoinData:
         swap's MC. Uses fresh live swaps already on the tape (e.g. PumpPortal) before calling GeckoTerminal. None when
         the tape is empty."""
         from . import orderflow as of
-        step = int(tf if tf in ("1", "5", "15") else "1") * 60
+        step = int(tf if tf in ("1", "5", "15", "60") else "1") * 60
         now = time.time()
         start = (int(now) // step - max(1, int(bars)) - 1) * step
         tape = self.tape(mint)

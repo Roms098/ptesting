@@ -113,6 +113,24 @@ def map_lab_trader(trader: str, p: dict) -> dict:
         out.update(preset="balanced", copy_mode=False, copy_sell=False, smart_only=False,
                    alert_mode=False, of_gate=bool(p.get("fp_gate")), of_exit=bool(p.get("fp_exit")))
         return out
+    if trader in ("of1m", "of15m", "of1h"):
+        from .labsim import OF_BANDS
+        lo, hi, tf = OF_BANDS[trader]
+        # 📊 the Agent's Orderflow preset (rug filter, entry checks and its other safety filters stay on) with the lab
+        # champion's coin filters and exits; the Agent then buys on the same BUY NOW call (of_gate) and sells on SELL NOW.
+        tp = num("tp_pct") if num("tp_pct") is not None else 25.0
+        return {"preset": "orderflow", "of_gate": True, "of_exit": bool(p.get("of_exit", 1)),
+                "copy_mode": False, "copy_sell": False, "smart_only": False, "alert_mode": False, "mirror_arena": False,
+                "mc_min": num("mc_min") if num("mc_min") is not None else 8000.0,
+                "mc_max": num("mc_max") if num("mc_max") is not None else 500000.0,
+                "liq_min": num("liq_min") if num("liq_min") is not None else 8000.0,
+                "min_vol_m5": num("vol_m5_min") if num("vol_m5_min") is not None else 1500.0,
+                "min_txns_m5": int(round(num("min_tx_m5") or 15)),
+                "min_age_s": int(lo * 60), "max_age_min": int(hi or 0), "of_tf": tf,
+                "tp1": tp, "tp2": tp, "tp1_sell": 100, "trail": 0,
+                "sl": num("sl_pct") if num("sl_pct") is not None else 12.0,
+                "max_hold_min": int(round(num("max_hold_m") or 15)),
+                **({"sources": ["trending"]} if p.get("trending_only") else {})}
     out = {**PURE_LAB, "copy_mode": False, "copy_sell": False, "smart_only": False,
            "of_gate": False, "of_exit": False}
     if trader == "copy":
