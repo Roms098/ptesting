@@ -9,8 +9,8 @@ from tests.test_agent import FakeFeed
 def test_slow_rug_only_on_falling_top10_while_losing():
     with tempfile.TemporaryDirectory() as d:
         eng = AgentEngine(Store(os.path.join(d, "t.db")), FakeFeed())
-        cfg, pos, key = default_cfg("balanced"), {"opened_at": 100}, (1, "M")
-        assert cfg["slow_rug_drop"] == 8
+        cfg, pos, key = {**default_cfg("balanced"), "slow_rug_drop": 8}, {"opened_at": 100}, (1, "M")
+        assert default_cfg("balanced")["slow_rug_drop"] == 0          # off by default (owner choice)
         assert eng._slow_rug(key, {"top10": 40}, cfg, pos, -2) is None              # first sample = baseline
         assert eng._slow_rug(key, {"top10": 35}, cfg, pos, -5) is None              # only 5 points
         assert eng._slow_rug(key, {"top10": 30}, cfg, pos, +20) is None             # healthy pump spreads holders

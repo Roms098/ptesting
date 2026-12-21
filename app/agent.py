@@ -199,7 +199,7 @@ ALERT_RELAX = {"max_pump_m5": 0, "liq_floor": 0,   # ⚡ alerts keep their delib
                "mc_min": 0, "min_holders": 0, "min_vol_m5": 0, "min_buy_ratio": 0, "chg_m5_min": -100, "chg_m5_max": 1e9,
                "min_age_s": 0, "max_age_min": 0, "min_score": 0, "min_txns_m5": 0, "require_more_buys": False,
                "require_socials": False, "chg_h1_min": -100, "smart_only": False}
-COMMON = {"max_pump_m5": 100, "liq_floor": 10000, "slow_rug_drop": 8,   # guard rails (0 = off), from the lab record
+COMMON = {"max_pump_m5": 100, "liq_floor": 10000, "slow_rug_drop": 0,   # slow rug off by default (owner choice); 8 = on   # guard rails (0 = off), from the lab record
           "rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "free_ride_pct": rugready.FREE_PCT,
           "require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "ai_note": "", "reentry": False, "reentry_cooldown_s": 120, "smart_only": False, "usd_scale": True,
           # Trade on alerts: buy right when a selected alert source fires (see alert_candidates).
