@@ -38,6 +38,7 @@ SOL_MINT = "So11111111111111111111111111111111111111112"
 UA = {"User-Agent": "DualDeskPaper/1.0 (paper-trading demo)", "Accept": "application/json"}
 
 FEED_REFRESH_S = int(os.environ.get("GT_REFRESH_S", "180"))  # GeckoTerminal fallback sweep
+JUP_AUDIT_S = int(os.environ.get("JUP_AUDIT_S", "90"))      # refresh each coin's Jupiter holders/top10 this often
 HOLDER_ENRICH_S = int(os.environ.get("HOLDER_ENRICH_S", "6"))   # one holders lookup every N seconds
 ENRICH_EVERY_S = float(os.environ.get("ENRICH_EVERY_S", "6"))    # DexScreener stats sweep (was 25s)
 ENRICH_BATCH = int(os.environ.get("ENRICH_BATCH", "150"))   # tokens per sweep, fetched as parallel chunks of 30 (was 90)
@@ -359,6 +360,8 @@ class Feed:
         self.sol_src = "none"
         self.status: dict[str, Any] = {"source": "starting", "updated": 0, "errors": []}
         self.holders_checked: dict[str, float] = {}
+        self._jup_ts: dict[str, float] = {}   # mint -> last Jupiter audit ask
+        self._jup_last = 0.0
         self.ds_stats = {"fail": 0, "fallback_ok": 0}
         self.ds_ok_ts = 0.0                  # last successful DexScreener tokens response (0 = none yet)
         self.ds_fail_ts = 0.0                # last DexScreener failure
@@ -1103,7 +1106,7 @@ class Feed:
                 del self.tokens[m]
         # per-mint side tables grew forever (one entry per coin ever seen): drop coins that left memory and aren't held
         alive = set(self.tokens) | set(self.watch_mints)
-        for d in (self.holders_checked, self._gt_win_ts, self.info_ts, self._gt_quote_ts, self.quote_cache,
+        for d in (self.holders_checked, self._jup_ts, self._gt_win_ts, self.info_ts, self._gt_quote_ts, self.quote_cache,
                   self.gt_px, self.supply, self.xflag, self.xchecked):
             for m in [m for m in d if m not in alive]:
                 del d[m]
@@ -1127,6 +1130,42 @@ class Feed:
             t["holders"] = info["holders"]
         if info.get("top10") is not None:
             t["top10"] = info["top10"]
+
+    def apply_jup_audit(self, rows: list[dict]) -> int:
+        """Jupiter tokens v2 search rows -> holders, top-10 %, dev %, mint/freeze authority, picture. Returns coins filled."""
+        n = 0
+        for x in rows or []:
+            t = self.tokens.get(x.get("id") or "")
+            if t is None:
+                continue
+            a = x.get("audit") or {}
+            if x.get("holderCount") is not None:
+                t["holders"] = x["holderCount"]
+            if a.get("topHoldersPercentage") is not None:
+                t["top10"] = round(float(a["topHoldersPercentage"]), 1)
+            if a.get("devBalancePercentage") is not None and t.get("dev_pct") is None:
+                t["dev_pct"] = round(float(a["devBalancePercentage"]), 2)
+            if a.get("mintAuthorityDisabled") is not None and t.get("mint_auth") is None:
+                t["mint_auth"] = not a["mintAuthorityDisabled"]
+            if a.get("freezeAuthorityDisabled") is not None and t.get("freeze_auth") is None:
+                t["freeze_auth"] = not a["freezeAuthorityDisabled"]
+            if x.get("icon") and not t.get("image"):
+                t["image"] = x["icon"]
+            n += 1
+        return n
+
+    async def enrich_jup_once(self) -> int:
+        """One keyless Jupiter call fills up to 100 Pulse coins (vs one coin per GeckoTerminal/Helius call)."""
+        ids = list(dict.fromkeys(self.lists.get("new", []) + self.lists.get("stretch", [])
+                                 + self.lists.get("migrated", []) + list(self.watch_mints)))
+        now = time.time()
+        due = [m for m in ids if now - self._jup_ts.get(m, 0) >= JUP_AUDIT_S][:100]
+        if not due:
+            return 0
+        for m in due:
+            self._jup_ts[m] = now
+        j = await self._get_json("Jupiter audit", f"{JUP_TOKENS}/search", {"query": ",".join(due)})
+        return self.apply_jup_audit(j if isinstance(j, list) else [])
 
     async def enrich_holders_once(self):
         now = time.time()
@@ -1347,6 +1386,9 @@ class Feed:
         while True:
             try:
                 if self.status.get("source") == "live":
+                    if time.time() - self._jup_last >= 4:
+                        self._jup_last = time.time()
+                        await self.enrich_jup_once()
                     await self.enrich_holders_once()
             except Exception as e:  # noqa: BLE001
                 self._err(f"holders: {e}")

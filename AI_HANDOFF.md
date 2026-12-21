@@ -56,6 +56,8 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+- **Pulse data fill via Jupiter batch** (app/feeds.py `enrich_jup_once`/`apply_jup_audit`). Pulse rows showed holders/top10/dev "—" because holders were looked up one coin per 6–10 s. Now one keyless Jupiter tokens/v2/search call fills up to 100 coins (holders, top10, dev %, mint/freeze authority, picture); each coin re-asked every JUP_AUDIT_S (90 s). Old Helius/GT per-coin lookup still runs as backup. Test: tests/test_jup_audit.py.
+
 - **Wallet activity time chips (GMGN Monitor style)** (web/smart.js). Agent → Traders → Smart wallets → Wallet activity now has 1m/5m/15m/1h/6h/24h chips plus a buys·sells count for the window; `smart.activity()` history raised 80 → 300 rows so 24h stays full.
 
 - **Pulse: snipers / insiders / bundlers pills** (web/app.js `holdPills`). Each Pulse row shows `Snp`, `Ins`, `Bnd` as % of supply (GMGN Trenches style) when RugCheck supplied the number; yellow at 5%+, red at 10%+. Hidden when unknown.
