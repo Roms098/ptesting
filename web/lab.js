@@ -4,6 +4,7 @@
   "use strict";
   var data = null, err = null, timer = null, sub = {};
   var arena = null, showAll = false, showBest = false;
+  var ofarena = null, ofShowAll = false, ofShowBest = false;    // 📊 20-bot Orderflow arena
   var REFRESH_MS = 8000;
   function DD() { return window.DD || {}; }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -321,6 +322,64 @@
     return h + "</section>";
   }
 
+  // 📊 Orderflow arena: 20 bots, different filters, all buying only on BUY NOW (or a copy buy); ranked like the scalper arena
+  function ofArenaCard() {
+    var a = ofarena;
+    if (!a || a.enabled === false) return "";
+    var rows = a.leaderboard || [], best = a.best, ru = a.rules || {};
+    var h = '<section class="lab-card arena ofarena"><header class="lab-head"><div class="lab-head-left"><h2>📊 Orderflow arena</h2>' +
+      '<span class="lab-pill">paper only</span></div><div class="lab-head-right"><span class="lab-champ">' + (a.active || 0) +
+      " bots · " + (a.start_sol || 1) + " SOL each · eliminated " + (a.eliminated_total || 0) + "</span></div></header>";
+    h += '<p class="lab-note muted">' + (a.size || 20) + " bots with different filters (coin age, market cap, liquidity, 5m volume, trades, buy share, 5m move, take profit, stop loss, hold time). " +
+      "Every bot buys only when its coin shows ▲ BUY NOW on the real swap footprint (timeframe by coin age), or a smart wallet just bought when its copy buy is on, and sells on ▼ SELL NOW, stop loss, take profit or max hold. " +
+      "Ranked by realized PnL. After each 100 trades the losers (≤" + (ru.elim_max_wr || 40) + "% win rate with " + (ru.elim_min_trades || 10) + "+ trades, or losing money in the bottom " + (ru.elim_bottom_n || 5) +
+      ") are replaced by mutated copies of the top 3.</p>";
+    var ld = a.leader, lr = a.last_round;
+    h += '<div class="arena-round"><b>Round ' + esc(a.round || 1) + "</b> · Trades this round: " + (a.round_trades || 0) + "/" + (a.round_size || 100) +
+      (ld ? " · Leader: bot #" + esc(ld.slot) + ' <span class="' + cls(ld.pnl_sol) + '">' + sol(ld.pnl_sol, true) + "</span>" : " · Leader: —") + "</div>";
+    if (lr && lr.winner) h += '<div class="arena-round">Last round ' + esc(lr.round) + " winner: 🏆 bot #" + esc(lr.winner.slot) + ' · <span class="' + cls(lr.winner.pnl_sol) + '">' + sol(lr.winner.pnl_sol, true) + "</span></div>";
+    if (best) {
+      h += '<div class="arena-best"><b>🏆 Best: bot #' + esc(best.bot) + (best.gen > 1 ? " <small>gen " + esc(best.gen) + "</small>" : "") + "</b> · " +
+        '<span class="' + cls(best.pnl_sol) + '">' + sol(best.pnl_sol, true) + "</span> · " + (best.trades || 0) + " trades · " +
+        (best.win_rate == null ? "—" : best.win_rate.toFixed(0) + "%") + " win" +
+        '<div class="arena-acts"><button type="button" class="lab-sync" data-ofabest="1">' + (ofShowBest ? "Hide settings" : "Best bot settings") + "</button>" +
+        '<button type="button" class="lab-apply" data-ofaapply="1">Copy best to Agent</button></div></div>';
+      if (ofShowBest) {
+        var bp = best.params || {}, d = a.defaults || {};
+        h += '<table class="lab-tbl arena-params"><thead><tr><th>Setting</th><th>Best #' + esc(best.bot) + "</th><th>Start</th></tr></thead><tbody>";
+        Object.keys(d).forEach(function (k) {
+          h += "<tr" + (bp[k] !== d[k] ? ' class="arena-chg"' : "") + "><td>" + esc(k) + "</td><td>" + esc(bp[k]) + "</td><td>" + esc(d[k]) + "</td></tr>";
+        });
+        h += "</tbody></table>";
+      }
+    }
+    if (!rows.length) return h + '<p class="muted lab-empty">Orderflow arena starting…</p></section>';
+    var list = ofShowAll ? rows : rows.slice(0, 10);
+    h += '<div class="arena-scroll"><table class="lab-tbl arena-tbl"><thead><tr><th>#</th><th>Bot</th><th>Trades</th><th>Win</th><th>PnL</th><th>Open</th></tr></thead><tbody>';
+    list.forEach(function (r) {
+      h += '<tr' + (r.rank === 1 ? ' class="arena-top"' : "") + "><td>" + r.rank + "</td><td><b>#" + esc(r.bot) + "</b>" +
+        (r.gen > 1 ? ' <small>g' + esc(r.gen) + "</small>" : "") + '<small class="arena-diff">' + esc(r.diff) + "</small></td><td>" + (r.trades || 0) +
+        (r.rebuys ? ' <small>↻' + r.rebuys + "</small>" : "") + "</td><td>" + (r.win_rate == null ? "—" : r.win_rate.toFixed(0) + "%") +
+        '</td><td class="' + cls(r.pnl_sol) + '">' + sol(r.pnl_sol, true) + "</td><td>" + (r.open || 0) + "</td></tr>";
+    });
+    h += "</tbody></table></div>";
+    if (rows.length > 10) h += '<button type="button" class="lab-sync arena-more" data-ofaall="1">' + (ofShowAll ? "Show top 10" : "Show all " + rows.length) + "</button>";
+    var lg = a.log || [];
+    if (lg.length) {
+      h += '<details class="arena-log"><summary>Orderflow arena log <small>(' + (a.eliminated_total || 0) + ')</small></summary><ul>';
+      lg.forEach(function (e) { h += "<li><i>" + ago(e.ts) + "</i> " + esc(e.msg) + "</li>"; });
+      h += "</ul></details>";
+    }
+    return h + "</section>";
+  }
+  // the scalper arena (and Bot #11) keeps running in the background; its cards are hidden unless the user taps to show them
+  function scalperOn() { try { return localStorage.getItem("ddp_lab_scalper") === "1"; } catch (e) { return false; } }
+  function scalperToggle() {
+    var copying = data && data.mirror_arena;
+    return '<button type="button" class="lab-sync arena-more lab-scalper-btn" data-labscalper="1">' +
+      (scalperOn() ? "Hide scalper arena & Bot #11" : "🏁 Show scalper arena & Bot #11 (running in background" + (copying ? ", Agent is copying it" : "") + ")") + "</button>";
+  }
+
   // long explanations (intro and each card's notes) are hidden until the user taps "Show info"; remembered on this phone
   function notesOn() { try { return localStorage.getItem("ddp_lab_notes") === "1"; } catch (e) { return false; } }
   function render() {
@@ -342,9 +401,13 @@
     var trs = data.traders || [];
     var OFT = ["of1m", "of15m", "of1h"];
     trs.filter(function (t) { return OFT.indexOf(t.trader) >= 0; }).forEach(function (t) { h += traderCard(t); });
-    h += arenaCard();
-    h += pinnedBotCard();
-    h += pinCards();
+    h += ofArenaCard();
+    h += scalperToggle();
+    if (scalperOn()) {
+      h += arenaCard();
+      h += pinnedBotCard();
+      h += pinCards();
+    }
     h += rugGuardCard();
     h += arenaRugCard();
     trs.forEach(function (t) { if (HIDE_TRADERS.indexOf(t.trader) < 0 && OFT.indexOf(t.trader) < 0) h += traderCard(t); });
@@ -356,6 +419,7 @@
     if (!api) return;
     api("/api/lab").then(function (d) { data = d; err = null; render(); }).catch(function (e) { err = e.message || "error"; render(); });
     api("/api/lab/arena").then(function (d) { arena = d; render(); }).catch(function () { arena = null; });
+    api("/api/lab/ofarena").then(function (d) { ofarena = d; render(); }).catch(function () { ofarena = null; });
   }
   function onLab() { return location.hash.replace(/^#/, "") === "lab"; }
   function startTimer() {
@@ -365,6 +429,27 @@
   window.addEventListener("hashchange", function () { if (onLab()) { render(); load(); startTimer(); } });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && onLab()) load(); });
   document.addEventListener("click", function (e) {
+    if (e.target.closest && e.target.closest("[data-labscalper]")) {
+      try { localStorage.setItem("ddp_lab_scalper", scalperOn() ? "0" : "1"); } catch (ex) {}
+      render();
+      return;
+    }
+    if (e.target.closest && e.target.closest("[data-ofabest]")) { ofShowBest = !ofShowBest; render(); return; }
+    if (e.target.closest && e.target.closest("[data-ofaall]")) { ofShowAll = !ofShowAll; render(); return; }
+    var oc = e.target.closest && e.target.closest("[data-ofaapply]");
+    if (oc) {
+      var apiO = DD().api;
+      if (!apiO || oc.disabled) return;
+      oc.disabled = true; oc.textContent = "Copying…";
+      apiO("/api/lab/ofarena/apply", { method: "POST", body: JSON.stringify({}) })
+        .then(function (r) {
+          oc.textContent = "Copied ✓";
+          if (DD().toast) DD().toast("Copied Orderflow arena bot #" + r.bot + " to Paper Agent (📊 Orderflow preset, buys on BUY NOW)");
+          setTimeout(function () { oc.disabled = false; oc.textContent = "Copy best to Agent"; }, 2500);
+        })
+        .catch(function (ex) { oc.disabled = false; oc.textContent = "Copy best to Agent"; if (DD().toast) DD().toast("Copy failed: " + (ex.message || "error")); });
+      return;
+    }
     var bb = e.target.closest && e.target.closest("[data-arenabest]");
     if (bb) { showBest = !showBest; render(); return; }
     var ba = e.target.closest && e.target.closest("[data-arenaall]");

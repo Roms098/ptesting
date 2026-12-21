@@ -78,6 +78,7 @@ class LabLive:
         self.seeded = False
         self.conn = self.store = self.engine = None
         self.arena = None
+        self.ofarena = None          # 📊 20-bot Orderflow arena (labarena.OfArena)
         self._alerts: dict[str, dict] = {}
         self._alerts_ts = 0.0
         self._task = None
@@ -99,6 +100,9 @@ class LabLive:
         shared = self.engine.rugs                 # one rug book: a coin that rugged one bot is banned for all of them
         shared.load([{"mint": m, "exit_ts": t} for m, t in self.arena.rugs.ban.items()])
         self.arena.rugs = shared
+        self.ofarena = labarena.OfArena(self.store, lookup=self.lookup)
+        shared.load([{"mint": m, "exit_ts": t} for m, t in self.ofarena.rugs.ban.items()])
+        self.ofarena.rugs = shared
         self.status["seeded_from_snapshot"] = self.seeded
         try:          # 📊 Orderflow x3 = Bot #11's rules + BUY NOW: copy Bot #11's current settings in (once per band)
             b = self.arena.bots.get(labarena.PINNED_SLOT)
@@ -214,12 +218,15 @@ class LabLive:
             return []
         vs = [v for v in self.engine.v.values() if v.trader in labsim.OF_BANDS]
         held = [m for v in vs for m in v.positions]
+        oa = list(self.ofarena.bots.values()) if self.ofarena is not None else []
+        held += [m for b in oa for m in b.positions]
         entry = [v for v in vs if v.entries and v.role in ("champion", "challenger")]
         pre = []
         for m, c in self._last_c.items():
             if m in held or self.engine.rugs.banned(m, now):
                 continue
-            if any(labsim.of_prefilter(v.params, c, v.trader)[0] for v in entry):
+            if any(labsim.of_prefilter(v.params, c, v.trader)[0] for v in entry) or \
+                    any(labsim.ofa_prefilter(b.params, c)[0] for b in oa):
                 pre.append(c)
         pre.sort(key=lambda c: (-(c.get("chg_m5") or 0), -(c.get("vol_m5") or 0)))   # like the scalper: strongest 5m move first
         out = []
@@ -284,6 +291,12 @@ class LabLive:
             except Exception as e:  # noqa: BLE001
                 self.status["arena_error"] = f"{type(e).__name__}: {e}"[:200]
                 log.exception("arena step")
+        if self.ofarena is not None:
+            try:
+                self.ofarena.tick(now, c)    # 📊 20-bot Orderflow arena: buys only on the BUY NOW calls of_refresh attached
+            except Exception as e:  # noqa: BLE001
+                self.status["ofarena_error"] = f"{type(e).__name__}: {e}"[:200]
+                log.exception("orderflow arena step")
         self.status.update(ticks=self.status["ticks"] + 1, last_tick=int(now), candidates=len(c), error=None)
         if self.on_step is not None:
             try:
