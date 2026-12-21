@@ -520,21 +520,12 @@ def of_trigger(p: dict, c: dict) -> str | None:
     return None
 
 
-PUMP_CHASE_MAX = 100     # every lab trader: skip coins already up this much in 5 min
-LIQ_FLOOR = 10000        # every lab trader: skip pools thinner than this (USD)
-
-
 def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
     """(ok, reason-if-not). Unknown holders/top10 pass (desk only enriches a few coins) and is flagged in trade meta."""
     if c["rug"] or c["dropped"]:
         return False, "rug/dropped"
     if c["dev_pct"] is not None and c["dev_pct"] > 15:
         return False, "dev"
-    # guard rails from the lab's own record (143 trades): 5m pumps >= 100% won 5% (1/21), liquidity < $10k won 12% (2/16)
-    if c["chg_m5"] is not None and c["chg_m5"] >= PUMP_CHASE_MAX:
-        return False, "chasing a 100%+ 5m pump"
-    if c.get("liq") is not None and c["liq"] < LIQ_FLOOR:
-        return False, "liq"
     br = c["buy_ratio"]
     # optional caps (only present in sets that asked for them): don't chase vertical pumps / fake 95%+ buy share
     if p.get("chg_m5_max") is not None and c["chg_m5"] is not None and c["chg_m5"] > p["chg_m5_max"]:

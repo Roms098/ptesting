@@ -31,7 +31,8 @@ def test_floor_follows_sol_price_and_alerts_are_exempt():
     assert not {"chasing a pump", "liquidity under the floor"} & set(reasons(t, {**c, **ALERT_RELAX}))
 
 
-def test_lab_traders_skip_pumps_and_thin_pools():
-    base = {"rug": False, "dropped": False, "dev_pct": 1, "buy_ratio": 0.7, "chg_m5": 20, "liq": 25000}
-    assert labsim.entry_check("scalper", {"liq_min": 2000}, {**base, "chg_m5": 120}) == (False, "chasing a 100%+ 5m pump")
-    assert labsim.entry_check("scalper", {"liq_min": 2000}, {**base, "liq": 6000}) == (False, "liq")
+def test_lab_traders_use_only_their_own_settings():
+    """Owner choice: the guard rails are Agent-only; lab bots (e.g. #11, liq>=6k) trade on their own evolved settings."""
+    import inspect
+    src = inspect.getsource(labsim.entry_check)
+    assert not hasattr(labsim, "PUMP_CHASE_MAX") and not hasattr(labsim, "LIQ_FLOOR") and "chasing a 100%" not in src
