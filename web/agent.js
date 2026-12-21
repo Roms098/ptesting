@@ -90,8 +90,10 @@
     if (b) { e.preventDefault(); loadGrokLog(); }
   });
 
+  // Claude / Grok Core card removed from the Agent tab (owner asked, 2026-12-22). Typed "grok ..." chat commands still work.
+  var SHOW_CORE_CARD = false;
   function grokCard() {
-    if (!grok) return '<div id="grokCard"></div>';
+    if (!grok || !SHOW_CORE_CARD) return '<div id="grokCard"></div>';
     var st = grok.has_key ? grok.state : "nokey";
     var nm = grok.name || "Grok Core", kn = grok.key_name || "XAI_API_KEY", claude = grok.provider === "claude";
     var pill = { running: "Running", paused: "Paused", stopped: "Stopped", nokey: "No " + kn }[st];
@@ -235,7 +237,8 @@
         (w.match ? " · matches scanner" : "") + " · on list " + mins + "m" + (w.why ? " · " + esc(w.why) : "") +
         (w.peak_mc && w.off_peak_pct >= 20 ? " · peak " + usd(w.peak_mc) : "") + "</small></div>" +
         '<div class="rt"><span class="agb ' + cl + '">' + lab + "</span>" + (w.running ? ' <span class="agb pass" title="Keeps making new highs">Running ↗</span>' : "") +
-        "<br><small" + (w.blocked ? ' title="Raw score ' + w.raw_score + ', capped: fails a hard filter or already peaked"' : "") + ">" + w.score + "/100</small></div></div>";
+        "<br><small" + (w.blocked ? ' class="ag-blk" title="Real score ' + w.raw_score + ', blocked: fails a hard filter or already peaked"' : "") + ">" +
+        (w.blocked ? w.raw_score + "/100 · blocked" : w.score + "/100") + "</small></div></div>";
     }).join("") || '<div class="ag-empty">' + (data.cfg.watch_max ? (data.running ? "No candidates worth waiting on yet" : "Press Start to build the watchlist") : "Watchlist is off (size 0)") + "</div>";
     var ss = (data.src_stats || []).map(function (x) {
       return '<div class="ag-row"><div class="nm"><b>' + esc(SRC_NAMES[x.src] || x.src) + (x.active ? "" : " (off)") + "</b><small>" +

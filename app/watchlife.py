@@ -13,6 +13,7 @@ import time
 from .alerts import ALERT_MIN_MC, drop_defaults
 
 SCORE_CAP = 50            # a coin that fails a hard filter is shown at most this
+HARD_FAIL_PTS = 15        # watchlist rank: each failed hard filter costs this (blocked coins rank by real score - fails)
 PEAK_PENALTY_PCT = 40     # 40%+ under the observed peak (and not making new highs): score penalty
 PEAK_EVICT_PCT = 50       # 50%+ under the observed peak: peaked/dying, evict unless recovering
 RUNNING_NEAR_PCT = 10     # within 10% of its peak...
@@ -115,6 +116,7 @@ def tradeability(c: dict, t: dict, cfg: dict, e: dict | None, floor_mc: float, n
     running = is_running(e, mc, now)
     off = off_peak_pct(e, mc)
     notes = []
+    pen = 0.0                 # volume / off-peak penalties, also applied to the real score for ranking blocked coins
     min_score = int(cfg.get("min_score") or 0)
     cap = min(SCORE_CAP, min_score - 1) if min_score > 0 else SCORE_CAP
 
@@ -131,9 +133,11 @@ def tradeability(c: dict, t: dict, cfg: dict, e: dict | None, floor_mc: float, n
     min_vol = cfg.get("min_vol_m5") or 0
     if vol5 is not None and ((min_vol and vol5 < 0.5 * min_vol) or (not min_vol and vol5 < DEAD_VOL_USD)):
         score -= 10
+        pen += 10
         notes.append("5m volume low")
     if off >= PEAK_PENALTY_PCT and not running:
         score -= 10 + min(15, (off - PEAK_PENALTY_PCT) * 0.5)
+        pen += 10 + min(15, (off - PEAK_PENALTY_PCT) * 0.5)
         notes.append(f"{off:.0f}% off peak")
     if rug:
         score = 0
@@ -145,7 +149,9 @@ def tradeability(c: dict, t: dict, cfg: dict, e: dict | None, floor_mc: float, n
     peaked = off >= PEAK_EVICT_PCT and not running
     blocked = bool(hard) or rug or bool(notes)
     # "can still pass": passing coins first, then running coins, then near misses by adjusted score
-    can_pass = score + (20 if c.get("pass") else 0) + (15 if running else 0) - (40 if unfixable or peaked else 0)
+    # Blocked coins all sit at the cap, so rank them by their real score minus HARD_FAIL_PTS per failed hard filter.
+    base = score if not hard or rug else round(raw - pen - HARD_FAIL_PTS * len(hard))
+    can_pass = base + (20 if c.get("pass") else 0) + (15 if running else 0) - (40 if unfixable or peaked else 0)
     return {"raw_score": raw, "score": score, "blocked": blocked and score < raw, "running": running,
             "off_peak_pct": round(off, 1), "peak_mc": (e or {}).get("peak"), "unfixable": bool(unfixable),
             "peaked": bool(peaked), "rug": bool(rug), "notes": notes, "can_pass": can_pass, "age_min": age}

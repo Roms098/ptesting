@@ -1425,3 +1425,5 @@ body.real-mode #pfStats { display: none; }
 .ag-cwc { display: inline-flex; align-items: center; gap: 4px; background: #121722; border-radius: 99px; padding: 2px 4px 2px 10px; }
 .ag-cwc code { font-size: 12px; }
 .ag-cwc button { border: 0; background: none; color: var(--muted); min-width: 32px; min-height: 32px; }
+/* watchlist: real score of a coin that fails a hard filter */
+.ag-blk { color: var(--red); }
