@@ -16,7 +16,7 @@ from datetime import datetime
 
 from .store import Store, TradeError
 from . import entrygate as eg
-from . import rugrisk, rugready
+from . import rugrisk, rugready, shield
 from . import socials as soc
 from . import labpresets, labarena
 from . import orderflow as _of
@@ -903,6 +903,22 @@ def watch_update(w: dict | None, px: float | None, has_stats: bool, cfg: dict, n
     return w, "ok", "confirmed"
 
 
+
+_DEV_REC = {"ts": 0.0, "v": None}
+DEV_REC_TTL_S = 30
+
+
+def _dev_record() -> dict | None:
+    """devhistory.report() cached for 30 s (it walks every dev; the Agent tab polls often)."""
+    now = time.time()
+    if _DEV_REC["v"] is None or now - _DEV_REC["ts"] > DEV_REC_TTL_S:
+        try:
+            from . import devhistory
+            _DEV_REC["v"], _DEV_REC["ts"] = devhistory.report(now), now
+        except Exception:  # noqa: BLE001 — display only
+            log.exception("dev record failed")
+    return _DEV_REC["v"]
+
 class AgentEngine:
     def __init__(self, store: Store, feed):
         self.store, self.feed = store, feed
@@ -1522,7 +1538,8 @@ class AgentEngine:
                 counts[src]["found"] += 1
                 counts[src]["pass"] += 1 if ev["pass"] else 0
                 out.append({"mint": m, "symbol": t.get("symbol"), "name": t.get("name"), "image": t.get("image"),
-                            "mc_usd": t.get("mc_usd"), "created_ms": t.get("created_ms"), "source": src, **ev})
+                            "mc_usd": t.get("mc_usd"), "created_ms": t.get("created_ms"), "source": src,
+                            "dex": t.get("dex") or "", "liq_usd": t.get("liq_usd"), **ev})
         self._grade(cands=out, cfg=cfg)
         out.sort(key=lambda c: (not c["pass"], -c["can_pass"]))
         self._src_counts[uid] = counts
@@ -1746,6 +1763,7 @@ class AgentEngine:
                 self._skip_until[key] = now + RUG_SKIP_COOLDOWN_S
                 self._vg.pop(key, None)
                 self.log(uid, "skip", f"⛔ skipped {sym}: rug check ({why})")
+                shield.note_skip(uid, m, sym, cfg.get("size") or 0, now)   # Scam shield bookkeeping only
                 return "skip"
         self._vg.pop(key, None)
         self.log(uid, "verify", f"✅ verified {sym}: {pdet}; {wdet}" + ("; rug check ok" if cfg.get("rug_filter", True) else ""))
@@ -1794,7 +1812,7 @@ class AgentEngine:
         cs = self.closed_stats(uid)
         cands = self._cands.get(uid) or self.candidates(uid, scaled_cfg(cfg, self.feed.sol_usd))
         return {"cfg": cfg, "running": running, "presets": {k: default_cfg(k) for k in PRESETS}, "positions": pos,
-                "candidates": cands[:25], "watchlist": self.watchlist(uid), "log": self.logs(uid), "src_stats": self.src_stats(uid, list(cfg["sources"]) + (["alert:" + x for x in cfg.get("alert_sources") or []] if cfg.get("alert_mode") else [])),
+                "candidates": cands[:25], "shield": shield.view(uid), "dev_record": _dev_record(), "watchlist": self.watchlist(uid), "log": self.logs(uid), "src_stats": self.src_stats(uid, list(cfg["sources"]) + (["alert:" + x for x in cfg.get("alert_sources") or []] if cfg.get("alert_mode") else [])),
                 "stats": {"pnl_sol": cs["realized_sol"] + unreal, "realized_sol": cs["realized_sol"], "unrealized_sol": unreal,
                           "win_rate": cs["win_rate"], "closed": cs["closed"], "open": len(pos), "max_open": cfg["max_open"],
                           "deployed_sol": sum(p["cost_sol"] for p in pos), "budget_sol": cfg["budget_sol"],
