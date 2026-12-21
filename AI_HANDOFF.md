@@ -62,6 +62,14 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 - New `web/guide.js`: floating helper answering "how do I…" from a local topic list (no API calls), Hide remembered per
   device; unknown questions are handed to Chat. Update its `TOPICS` when a feature changes.
 
+### 2026-12-22 · Lab tab v2 — phone
+- New "Ranking" card first: every bot shown on the tab, best paper PnL first (no-trade bots last). Tap a row to jump to its card.
+- Cards: PnL in the header, one 4-cell strip (win rate, profit factor, trades, balance), 40px buttons, underline tabs.
+- The cut-off "Variant" column is gone; champion/challenger and the buy trigger now sit under the coin name.
+- All controls kept (Copy to Agent, Auto-sync, Copy buys, Open/Recent closed, Show info). No backend or bot-rule change.
+- Tests: tests/test_lab_v2_ui.py. Full suite: 588 passed, same 20 known failures. Also clicked through on real uvicorn.
+- Screenshot: screenshots/lab-before-after.png
+
 ### 2026-12-22 · Fix: Agent vision radar was missing on the real desk
 - `web/vision.js` had no route in app/main.py, so it returned 404 and the radar never mounted. Route added.
 - The radar also gets its data right after mounting (it used to wait for the next 4 s refresh).
