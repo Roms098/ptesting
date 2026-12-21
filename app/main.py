@@ -13,7 +13,7 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -23,6 +23,7 @@ secretslog.install()
 from .auth import BOT_TOKEN, DEV_AUTH, current_user
 from .feeds import Feed, dedupe_pulse, public_token
 from .store import MAX_BALANCE, REFILL_SOL, Store, TradeError
+from .routine import Routine
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("desk")
@@ -35,6 +36,7 @@ MINT_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
 
 feed = Feed()
 store = Store()
+routine = Routine(store)     # Portfolio → Routine (display only)
 devhistory.attach(store)     # dev wallets that rugged coins before (rug filter flags their next coins)
 agent_log: dict[int, list[dict]] = {}
 
@@ -357,6 +359,12 @@ class NoteReq(BaseModel):
     text: str
 
 
+class RoutineReq(BaseModel):
+    limits: dict | None = None
+    check: str | None = None
+    done: bool = True
+
+
 def _slip(u: dict, s: float | None) -> float:
     return float(s) if s else float(u["settings"]["presets"][u["settings"]["preset"]]["slippage"])
 
@@ -399,7 +407,13 @@ PULSE_SIGNAL_CAP = int(os.environ.get("PULSE_SIGNAL_CAP", "200"))   # whale/volu
 
 
 @app.get("/api/pulse")
-async def pulse(cu=Depends(current_user)):
+async def pulse_json(cu=Depends(current_user)):
+    """Rows are plain JSON already. FastAPI's own encoder walks every field first, which took most of this request's time."""
+    return Response(json.dumps(await pulse(cu), ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=list),
+                    media_type="application/json")
+
+
+async def pulse(cu: dict) -> dict:
     lists = {k: [m for m in feed.lists.get(k, []) if m in feed.tokens] for k in ("new", "stretch", "migrated", "trending")}
     smart_list = smart.recent_buys(hours=24)
     lists["smart"] = [x["mint"] for x in smart_list if x["mint"] in feed.tokens]
@@ -417,10 +431,12 @@ async def pulse(cu=Depends(current_user)):
     lists["social"] = social_mints(live)[:PULSE_SIGNAL_CAP]
     lists["heaters"] = rank_heaters(live, HEAT_SINCE)[:PULSE_SIGNAL_CAP]
 
-    def pub(m):
-        d = public_token(feed.tokens[m])
-        d["sig"] = sig.get(m, {})
-        return d
+    done: dict[str, dict] = {}
+
+    def pub(m):                      # a coin sits in several lists: build its row once per request
+        if m not in done:
+            done[m] = {**public_token(feed.tokens[m]), "sig": sig.get(m, {})}
+        return done[m]
     out = {}
     for k, v in lists.items():
         if k in ("smart", "whale", "volume", "liquidity", "social", "heaters", "trending"):
@@ -769,6 +785,23 @@ async def portfolio(cu=Depends(current_user)):
     return await portfolio_data(cu["id"])
 
 
+@app.get("/api/routine")
+async def routine_get(cu=Depends(current_user)):
+    return routine.view(cu["id"])
+
+
+@app.post("/api/routine")
+async def routine_set(body: RoutineReq, cu=Depends(current_user)):
+    try:
+        if body.limits is not None:
+            routine.save_limits(cu["id"], body.limits)
+        if body.check is not None:
+            routine.check(cu["id"], body.check, body.done)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return routine.view(cu["id"])
+
+
 from .real import make_router  # noqa: E402
 
 app.include_router(make_router(current_user, store))
@@ -1057,6 +1090,11 @@ async def leaders_add(body: dict, cu=Depends(current_user)):
 async def smart_replace_weak(cu=Depends(current_user)):
     r = leaders.replace_weak()
     return {**r, "status": smart.status()}
+
+
+@app.get("/routine.js")
+async def routine_js():
+    return _web_file("routine.js", "text/javascript")
 
 
 @app.get("/lab.js")

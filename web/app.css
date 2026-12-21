@@ -1460,3 +1460,29 @@ body.real-mode #pfStats { display: none; }
 }
 /* token page: holder wallet age */
 .cd-h .age-w { color: var(--faint); font-family: var(--mono); font-size: 10px; margin-left: 4px; }
+
+/* Portfolio → Routine */
+#pfRoutine h3 { margin: 20px 0 6px; font-size: 14px; }
+.rt-status { padding: 12px; border-radius: 10px; border: 1px solid var(--green); }
+.rt-status.careful { border-color: var(--yellow); }
+.rt-status.stop { border-color: var(--red); }
+.rt-status b, .rt-status span { display: block; }
+.rt-status span { margin-top: 2px; font-size: 13px; color: var(--muted); }
+.rt-head { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+#pfRoutine .rt-head h3 { margin: 0; }
+.rt-meter { padding: 8px 0; }
+.rt-meter div, .rt-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.rt-meter div { font-size: 13px; }
+.rt-meter b, .rt-row > b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rt-meter i { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.rt-meter u { display: block; height: 100%; background: var(--teal); }
+.rt-meter .warn u { background: var(--yellow); }
+.rt-meter .bad u { background: var(--red); }
+.rt-row { padding: 9px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.rt-row small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.rt-check { display: flex; align-items: center; gap: 12px; min-height: 44px; border-top: 1px solid var(--line); font-size: 14px; }
+.rt-check input { flex: none; width: 20px; height: 20px; accent-color: var(--teal); }
+.rt-check input:checked + span { color: var(--muted); text-decoration: line-through; }
+.rt-form { display: grid; gap: 10px; margin-top: 10px; }
+.rt-form label { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+.rt-form input { width: 110px; min-height: 44px; padding: 0 12px; font: 16px var(--mono); color: var(--text); background: var(--ink); border: 1px solid var(--line); border-radius: 10px; }
