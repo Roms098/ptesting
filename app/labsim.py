@@ -116,6 +116,17 @@ OF1H_LOOSE = {"vol_h1_min": (10000, 2000, 100000, 1000), "tx_h1_min": (100, 30, 
               "reentry_m": (10, 5, 60, 5)}
 SPECS["of1h"].update(OF1H_LOOSE)
 OF1H_MAX_LOSSES = 2       # the 1h bot re-buys a coin after reentry_m minutes, but not after 2 losing trades on it
+# 📊 Orderflow arena ("ofa", app/labarena.OfArena): 20 PAPER bots, each with different coin filters spread over these
+# ranges (any coin age), all buying only on a fresh BUY NOW (or a copy buy when copy_buy is on) and selling on SELL NOW
+# (of_exit), SL, TP or max hold. Not a champion/challenger trader (not in ORDER).
+SPECS["ofa"] = {
+    "age_min_m": (1, 0, 360, 30), "age_max_m": (1440, 30, 2880, 90),
+    "mc_min": (8000, 3000, 100000, 5000), "mc_max": (1000000, 50000, 5000000, 50000),
+    "liq_min": (6000, 2000, 50000, 2000), "vol_m5_min": (1000, 0, 10000, 500), "min_tx_m5": (10, 0, 80, 5),
+    "buy_ratio_min": (0.55, 0.45, 0.78, 0.02), "chg_m5_min": (0, -10, 20, 2),
+    "of_max_age_s": (60, 20, 300, 20), "of_exit": (1, 0, 1, 1), "copy_buy": (1, 0, 1, 1), "copy_max_age_s": (180, 60, 600, 60),
+    "tp_pct": (30, 10, 80, 5), "sl_pct": (15, 6, 30, 2), "max_hold_m": (30, 5, 240, 5),
+}
 OF_COPY_KEYS = {"of1m": OF_B11_FLOW + OF_B11_SIZE, "of15m": OF_B11_FLOW, "of1h": ("tp_pct", "sl_pct")}
 OF_SEED_TAG = "SEEDED from Bot #11"
 OF1H_LOOSE_TAG = "1h band: filters on the last hour"
@@ -452,6 +463,29 @@ def of_prefilter(p: dict, c: dict, trader: str = "of1m") -> tuple[bool, str]:
     return True, ""
 
 
+def ofa_prefilter(p: dict, c: dict) -> tuple[bool, str]:
+    """📊 Orderflow arena bot's coin filters, checked BEFORE asking for a footprint (cheap, no network)."""
+    if c.get("rug") or c.get("dropped"):
+        return False, "rug/dropped"
+    if c.get("dev_pct") is not None and c["dev_pct"] > 15:
+        return False, "dev"
+    age_m = c["age_s"] / 60 if c.get("age_s") is not None else None
+    if age_m is None or not (p["age_min_m"] <= age_m < p["age_max_m"]):
+        return False, "age"
+    if not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
+        return False, "mc"
+    if c.get("liq") is None or c["liq"] < p["liq_min"]:
+        return False, "liq"
+    if (c.get("vol_m5") or 0) < p["vol_m5_min"] or (c.get("tx_m5") or 0) < p["min_tx_m5"]:
+        return False, "traction"
+    br = c.get("buy_ratio")
+    if br is None or br < p["buy_ratio_min"]:
+        return False, "buy ratio"
+    if c.get("chg_m5") is not None and c["chg_m5"] < p["chg_m5_min"]:
+        return False, "falling"
+    return True, ""
+
+
 def copy_wallets(c: dict, max_age_s: float) -> int:
     """How many different smart wallets bought this coin within max_age_s (the Copy Trade signal)."""
     buys = c.get("smart_buys") or []
@@ -567,6 +601,13 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
         if (rise if rise is not None else (c["chg_m5"] or 0)) < p["rise_min_pct"]:
             return False, "not rising"
         return True, ""
+    if trader == "ofa":
+        ok, why = ofa_prefilter(p, c)
+        if not ok:
+            return False, why
+        if of_trigger(p, c):
+            return True, ""
+        return False, "stale BUY NOW" if c.get("of") == "buy" else "no BUY NOW"
     if trader in OF_BANDS:
         ok, why = of_prefilter(p, c, trader)
         if not ok:
@@ -598,7 +639,7 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
 
 
 def entry_score(trader: str, c: dict) -> float:
-    if trader == "scalper" or trader in OF_BANDS:      # 📊 Orderflow picks like the scalper: strongest 5m move first
+    if trader in ("scalper", "ofa") or trader in OF_BANDS:      # 📊 Orderflow picks like the scalper: strongest 5m move first
         return c["chg_m5"] or 0
     if trader == "copy":
         return (c.get("copy_n") or 0) * 100000.0 - (c.get("copy_age_s") or 0.0)
@@ -749,7 +790,7 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
                         return [(1.0, "copy-sell")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
-    elif trader in OF_BANDS:
+    elif trader in OF_BANDS or trader == "ofa":
         if gain <= -p["sl_pct"]:
             return [(1.0, "sl")]
         if gain >= p["tp_pct"]:

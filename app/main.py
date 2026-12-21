@@ -227,6 +227,16 @@ async def lab_arena_view(cu=Depends(current_user)):
     return v
 
 
+@app.get("/api/lab/ofarena")
+async def lab_ofarena_view(cu=Depends(current_user)):
+    """Read-only leaderboard of the 20-bot PAPER 📊 Orderflow arena in the Lab."""
+    if not lablive.enabled() or lab_live.engine is None or getattr(lab_live, "ofarena", None) is None:
+        return {"paper_only": True, "enabled": False, "leaderboard": []}
+    v = await asyncio.to_thread(lab_live.ofarena.view)
+    v["enabled"] = True
+    return v
+
+
 class ArenaApplyReq(BaseModel):
     slot: int | None = None
 
@@ -244,6 +254,21 @@ async def lab_arena_apply(body: ArenaApplyReq | None = None, cu=Depends(current_
     saved = engine.save_cfg(cu["id"], labpresets.map_lab_trader("scalper", params))
     engine.log(cu["id"], "preset", f"Copied Lab arena scalper bot #{slot} to Paper Agent")
     return {"ok": True, "paper_only": True, "bot": slot, "label": "Arena best scalper", "config": saved}
+
+
+@app.post("/api/lab/ofarena/apply")
+async def lab_ofarena_apply(body: ArenaApplyReq | None = None, cu=Depends(current_user)):
+    """Copy the best Orderflow arena bot's settings (or one seat's) onto this user's PAPER Agent 📊 Orderflow preset."""
+    if not lablive.enabled() or getattr(lab_live, "ofarena", None) is None:
+        raise HTTPException(400, "Lab is not running")
+    from . import labpresets
+    best = lab_live.ofarena.best_params(body.slot if body else None)
+    if not best:
+        raise HTTPException(400, "Orderflow arena has no bots")
+    slot, params = best
+    saved = engine.save_cfg(cu["id"], labpresets.map_lab_trader("ofa", params))
+    engine.log(cu["id"], "preset", f"Copied Lab Orderflow arena bot #{slot} to Paper Agent")
+    return {"ok": True, "paper_only": True, "bot": slot, "label": "Orderflow arena bot", "config": saved}
 
 
 class LabApplyReq(BaseModel):
