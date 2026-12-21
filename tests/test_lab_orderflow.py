@@ -214,7 +214,8 @@ def test_timeframe_by_coin_age():
 def test_lab_uses_the_age_timeframe(monkeypatch):
     now = time.time()
     t = {"mint": M, "symbol": "OFL", "price_usd": 0.0001, "mc_usd": 100000, "liq_usd": 20000, "source": "live",
-         "created_ms": (now - 8 * 3600) * 1000, "vol_m5": 8000, "buys_m5": 70, "sells_m5": 20, "chg_m5": 12}
+         "created_ms": (now - 8 * 3600) * 1000, "vol_m5": 8000, "buys_m5": 70, "sells_m5": 20, "chg_m5": 12,
+         "vol_h1": 50000, "tx_h1": 600, "chg_h1": 10}
     monkeypatch.setattr(orderflow, "now_call", lambda fp, cfg: {"action": "buy", "why": "aggressive buying"})
     coin = FakeCoin(live=True)
     lab = _lab(FakeFeed({M: t}), coin)
@@ -250,6 +251,7 @@ def test_each_bot_only_takes_its_own_age_band():
         return labsim.make_candidate({"mint": M, "symbol": "OFL", "price_usd": 0.0001, "mc_usd": 40000 if age_m < 30 else 100000,
                                       "liq_usd": 30000, "source": "live", "created_ms": (now - age_m * 60) * 1000,
                                       "vol_m5": 8000, "buys_m5": 70, "sells_m5": 20, "chg_m5": 12,
+                                      "vol_h1": 50000, "tx_h1": 600, "chg_h1": 10,
                                       "of_now": "buy", "of_ts": now}, now)
     take = {t: [a for a in (10, 120, 600) if labsim.entry_check(t, labsim.default_params(t), c_at(a))[0]]
             for t in ("of1m", "of15m", "of1h")}
@@ -326,3 +328,71 @@ def test_buy_trigger_is_recorded_and_shown():
     row = next(x for x in lab.view()["traders"] if x["trader"] == "of1m")
     assert row["champion_params"]["copy_buy"] == 1
     assert [o["trigger"] for o in row["open"]] == ["copy"]
+
+
+def test_1h_band_filters_on_the_last_hour_and_old_dbs_switch_once():
+    now = time.time()
+    st = labsim.Store(sqlite3.connect(os.path.join(tempfile.mkdtemp(), "lab.db")))
+    eng = labsim.Engine(st, random.Random(3))
+    v = eng.champion("of1h")
+    # what an earlier seed copied in from Bot #11 (new-coin 5m filters) + the tag that marks it seeded
+    strict = {k: x for k, x in labsim.default_params("of1h").items() if k not in labsim.OF1H_LOOSE}
+    strict.update(buy_ratio_min=0.74, min_tx_m5=80, vol_m5_min=6500, chg_m5_min=4, mc_min=50000, liq_min=20000,
+                  tp_pct=30, sl_pct=14)
+    eng._set_params(v, strict)
+    st.event(now, "of1h", v.pid, labsim.OF_SEED_TAG + ": old")
+    old_coin = labsim.make_candidate({"mint": M, "symbol": "OLD", "price_usd": 0.001, "mc_usd": 400000, "liq_usd": 40000,
+                                      "source": "live", "created_ms": (now - 10 * 3600) * 1000, "vol_m5": 300,
+                                      "buys_m5": 3, "sells_m5": 2, "chg_m5": -0.5, "vol_h1": 25000, "tx_h1": 180,
+                                      "chg_h1": 4, "of_now": "buy", "of_ts": now}, now)
+    eng.seed_of_from_bot11({"buy_ratio_min": 0.74, "tp_pct": 35})
+    p = eng.champion("of1h").params
+    assert set(p) == set(labsim.SPECS["of1h"]) and "min_tx_m5" not in p
+    assert p["vol_h1_min"] == 10000 and p["tx_h1_min"] == 100 and p["buy_ratio_min"] == 0.52 and p["mc_min"] == 30000
+    assert p["tp_pct"] == 30 and p["sl_pct"] == 14          # exits kept
+    # a quiet 5 minutes is fine: the last hour decides
+    assert labsim.entry_check("of1h", p, old_coin) == (True, "")
+    assert labsim.entry_check("of1h", p, dict(old_coin, ret60=-1.0)) == (True, "")     # 1-min dip is noise on 1h
+    assert labsim.entry_check("of1h", p, dict(old_coin, vol_h1=3000))[1] == "1h traction"
+    assert labsim.entry_check("of1h", p, dict(old_coin, chg_h1=-12))[1] == "1h falling"
+    assert labsim.entry_check("of1h", p, dict(old_coin, vol_h1=None))[1] == "no 1h data"
+    eng._set_params(eng.champion("of1h"), dict(p, tx_h1_min=200))                      # the tuner moves it later
+    eng.seed_of_from_bot11(None)
+    assert eng.champion("of1h").params["tx_h1_min"] == 200                             # only once
+    fresh = labsim.Engine(labsim.Store(sqlite3.connect(os.path.join(tempfile.mkdtemp(), "l2.db"))), random.Random(1))
+    fresh.seed_of_from_bot11({"buy_ratio_min": 0.74, "min_tx_m5": 80, "tp_pct": 35})
+    f1h = fresh.champion("of1h").params
+    assert f1h["tx_h1_min"] == 100 and f1h["buy_ratio_min"] == 0.52 and f1h["tp_pct"] == 35
+
+
+def test_1h_bot_trades_the_same_coin_again_but_stops_after_two_losses():
+    now = time.time()
+    st = labsim.Store(sqlite3.connect(os.path.join(tempfile.mkdtemp(), "lab.db")))
+    eng = labsim.Engine(st, random.Random(3))
+    v = eng.champion("of1h")
+    def c(price, t):
+        return labsim.make_candidate({"mint": M, "symbol": "OLD", "price_usd": price, "mc_usd": price * 1e9, "liq_usd": 60000,
+                                      "source": "live", "created_ms": (t - 10 * 3600) * 1000, "vol_m5": 300, "buys_m5": 3,
+                                      "sells_m5": 2, "chg_m5": 1, "vol_h1": 30000, "tx_h1": 300, "chg_h1": 5,
+                                      "of_now": "buy", "of_ts": t}, t)
+    t = now
+    eng.tick(t, {M: c(0.0001, t)})
+    assert M in v.positions
+    t += 60
+    eng.tick(t, {M: c(0.0002, t)})                     # take profit: a winner
+    assert M not in v.positions
+    t += 5 * 60
+    eng.tick(t, {M: c(0.0002, t)})
+    assert M not in v.positions                        # within reentry_m (10 min)
+    for _ in range(2):                                 # re-buys, then two stop losses on it
+        t += 11 * 60
+        eng.tick(t, {M: c(0.0002, t)})
+        assert M in v.positions
+        t += 60
+        eng.tick(t, {M: c(0.0001, t)})
+        assert M not in v.positions
+    t += 11 * 60
+    eng.tick(t, {M: c(0.0002, t)})
+    assert M not in v.positions and v.loss_n[M] == 2   # stops after 2 losses on this coin
+    # other bots still never re-buy a loser
+    assert eng.champion("of1m").loss_n == {}

@@ -104,7 +104,21 @@ for _t in ("of1m", "of15m", "of1h"):
     SPECS[_t].update({k: SPECS["scalper"][k] for k in OF_B11_FLOW})
     # 👛 copy buy: also buy (after Bot #11's rules) when a smart wallet bought within copy_max_age_s
     SPECS[_t].update({"copy_buy": (1, 0, 1, 1), "copy_max_age_s": (180, 60, 600, 30)})
+# 1h band (coins older than 6 h): Bot #11's 5m filters are tuned for brand-new coins (80+ trades, a 4%+ move in 5 min)
+# and older coins almost never pass them. This band filters on the coin's last HOUR instead (volume, trades, 1h move),
+# keeps a loose 5m buy share, takes only Bot #11's TP/SL, and may trade the same coin again (OF1H re-entry below).
+# BUY NOW (or copy buy) stays the real gate.
+for _k in ("vol_m5_min", "min_tx_m5", "chg_m5_min"):
+    SPECS["of1h"].pop(_k, None)
+OF1H_LOOSE = {"vol_h1_min": (10000, 2000, 100000, 1000), "tx_h1_min": (100, 30, 1000, 10),
+              "chg_h1_min": (-5, -30, 50, 5), "buy_ratio_min": (0.52, 0.45, 0.75, 0.01),
+              "mc_min": (30000, 10000, 300000, 5000), "liq_min": (10000, 5000, 100000, 2500),
+              "reentry_m": (10, 5, 60, 5)}
+SPECS["of1h"].update(OF1H_LOOSE)
+OF1H_MAX_LOSSES = 2       # the 1h bot re-buys a coin after reentry_m minutes, but not after 2 losing trades on it
+OF_COPY_KEYS = {"of1m": OF_B11_FLOW + OF_B11_SIZE, "of15m": OF_B11_FLOW, "of1h": ("tp_pct", "sl_pct")}
 OF_SEED_TAG = "SEEDED from Bot #11"
+OF1H_LOOSE_TAG = "1h band: filters on the last hour"
 # coin age band (minutes, max None = no limit) and footprint timeframe of each Orderflow trader; the bands match
 # orderflow.TF_AGE_RULES, so the call lablive attaches to a coin is always on its band's timeframe.
 OF_BANDS = {"of1m": (1, 30, "1"), "of15m": (30, 360, "15"), "of1h": (360, None, "60")}
@@ -389,6 +403,7 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         "age_s": (now - created / 1000.0) if created else None, "vol_m5": _f(tok.get("vol_m5")),
         "buys_m5": b, "sells_m5": s, "tx_m5": tx or _f(tok.get("tx_m5")),
         "buy_ratio": (b / tx) if tx and b is not None else None, "chg_m5": _f(tok.get("chg_m5")),
+        "vol_h1": _f(tok.get("vol_h1")), "tx_h1": _f(tok.get("tx_h1")), "chg_h1": _f(tok.get("chg_h1")),
         "heat": _f(heat.get("score")) if isinstance(heat, dict) else None,
         "alert_kinds": kinds, "alert_ages": alert_ages, "alert_age_s": a_age, "alert_mult": a_mult, "rug": rug, "dropped": dropped,
         "tags": tags or [], "suspect": bool(tok.get("suspect")),
@@ -417,7 +432,14 @@ def of_prefilter(p: dict, c: dict, trader: str = "of1m") -> tuple[bool, str]:
         return False, "mc"
     if c.get("liq") is None or c["liq"] < p["liq_min"]:
         return False, "liq"
-    if (c.get("vol_m5") or 0) < p["vol_m5_min"] or (c.get("tx_m5") or 0) < p["min_tx_m5"]:
+    if trader == "of1h":          # older coins: the last hour, not the last 5 minutes
+        if c.get("vol_h1") is None or c.get("tx_h1") is None:
+            return False, "no 1h data"
+        if c["vol_h1"] < p["vol_h1_min"] or c["tx_h1"] < p["tx_h1_min"]:
+            return False, "1h traction"
+        if c.get("chg_h1") is not None and c["chg_h1"] < p["chg_h1_min"]:
+            return False, "1h falling"
+    elif (c.get("vol_m5") or 0) < p["vol_m5_min"] or (c.get("tx_m5") or 0) < p["min_tx_m5"]:
         return False, "traction"
     br = c.get("buy_ratio")       # Bot #11's scalper rules (keys missing in an older param set: no check)
     if p.get("buy_ratio_min") is not None and (br is None or br < p["buy_ratio_min"]):
@@ -425,7 +447,7 @@ def of_prefilter(p: dict, c: dict, trader: str = "of1m") -> tuple[bool, str]:
     if p.get("chg_m5_min") is not None and (c.get("chg_m5") is None or c["chg_m5"] < p["chg_m5_min"]):
         return False, "no momentum"
     r60 = c.get("ret60")
-    if r60 is not None and r60 < 0:
+    if trader != "of1h" and r60 is not None and r60 < 0:     # a 1-minute dip is noise on 1h bars
         return False, "turning down"
     return True, ""
 
@@ -828,6 +850,7 @@ class Variant:
         self.created_ts = row["created_ts"]
         self.positions: dict[str, dict] = {}   # mint -> pos
         self.losers: set[str] = set()
+        self.loss_n: dict[str, int] = {}       # losing trades per coin (the 1h Orderflow bot may re-buy)
         self.last_exit: dict[str, float] = {}
         self.n_closed = 0
 
@@ -865,6 +888,7 @@ class Engine:
                 v.last_exit[r["mint"]] = r["exit_ts"]
                 if r["pnl"] < 0:
                     v.losers.add(r["mint"])
+                    v.loss_n[r["mint"]] = v.loss_n.get(r["mint"], 0) + 1
         if self.seed_arena:
             self._seed_arena_challenger()
 
@@ -900,6 +924,19 @@ class Engine:
         seeded = []
         for t in OF_BANDS:
             vs = [v for v in self.variants(t) if v.role in ("champion", "challenger", "retiring")]
+            if t == "of1h" and not self.store.q("SELECT 1 FROM events WHERE trader=? AND msg LIKE ? LIMIT 1", t, OF1H_LOOSE_TAG + "%"):
+                d = default_params(t)
+                for v in vs:      # once: the 1h band drops Bot #11's new-coin 5m filters for its own looser ones
+                    p = {k: v.params.get(k, d[k]) for k in SPECS[t]}
+                    p.update({k: d[k] for k in OF1H_LOOSE})
+                    if not _valid(t, p):
+                        p.update(mc_min=d["mc_min"], mc_max=d["mc_max"])
+                    self._set_params(v, p if v.role == "champion" else mutate(t, p, self.rng, {pkey(p)})[0])
+                self.store.event(now, t, vs[0].pid if vs else None,
+                                 f"{OF1H_LOOSE_TAG}: 1h volume >= {d['vol_h1_min']}, 1h trades >= {d['tx_h1_min']}, 1h move >= "
+                                 f"{d['chg_h1_min']}%, buy share >= {d['buy_ratio_min']}, MC >= {d['mc_min']}, liq >= {d['liq_min']}, "
+                                 f"re-buy after {d['reentry_m']} min")
+                self.log("[of1h] filters on the last hour, can re-buy")
             if self.store.q("SELECT 1 FROM events WHERE trader=? AND msg LIKE ? LIMIT 1", t, OF_SEED_TAG + "%"):
                 for v in vs:
                     if any(k not in v.params for k in SPECS[t]):
@@ -907,7 +944,7 @@ class Engine:
                 continue
             p = default_params(t)
             src = bot or {}
-            for k in OF_B11_FLOW + (OF_B11_SIZE if t == "of1m" else ()):
+            for k in OF_COPY_KEYS[t]:
                 if src.get(k) is not None:
                     p[k] = _clip(t, k, float(src[k]))
             if not _valid(t, p):
@@ -1039,6 +1076,7 @@ class Engine:
         v.last_exit[pos["mint"]] = now
         if pnl < 0:
             v.losers.add(pos["mint"])
+            v.loss_n[pos["mint"]] = v.loss_n.get(pos["mint"], 0) + 1
         self.store.event(now, v.trader, v.pid, f"CLOSE {pos['symbol']} {reason} pnl {pnl:+.4f} SOL ({pnl / pos['cost'] * 100:+.1f}%)")
         self.log(f"[{v.trader}#{v.pid}] CLOSE {pos['symbol']} {reason} {pnl:+.4f} SOL")
 
@@ -1047,7 +1085,12 @@ class Engine:
             return
         ok = []
         for m, c in cands.items():
-            if m in v.positions or m in v.losers or now - v.last_exit.get(m, 0) < REENTRY_COOLDOWN_S or self.rugs.banned(m, now):
+            if m in v.positions or self.rugs.banned(m, now):
+                continue
+            if v.trader == "of1h":      # trades the same coin again: own cooldown, stops after OF1H_MAX_LOSSES losses on it
+                if v.loss_n.get(m, 0) >= OF1H_MAX_LOSSES or now - v.last_exit.get(m, 0) < v.params.get("reentry_m", 10) * 60:
+                    continue
+            elif m in v.losers or now - v.last_exit.get(m, 0) < REENTRY_COOLDOWN_S:
                 continue
             if not quote_plausible(c):
                 continue
@@ -1236,7 +1279,7 @@ STRICT_DIR = {
     "early": {"alert_max_age_s": -1, "vol_m5_min": 1, "buys_m5_min": 1, "buy_ratio_min": 1, "rise_min_pct": 1,
               "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
     **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1,
-           "copy_buy": 0, "copy_max_age_s": -1, "of_max_age_s": -1, "of_exit": 0, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0} for t in ("of1m", "of15m", "of1h")},
+           "vol_h1_min": 1, "tx_h1_min": 1, "chg_h1_min": 1, "reentry_m": 1, "copy_buy": 0, "copy_max_age_s": -1, "of_max_age_s": -1, "of_exit": 0, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0} for t in ("of1m", "of15m", "of1h")},
 }
 
 
