@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from . import devhistory
 from . import auth, secretslog
 secretslog.install()
 from .auth import BOT_TOKEN, DEV_AUTH, current_user
@@ -34,6 +35,7 @@ MINT_RE = re.compile(r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")
 
 feed = Feed()
 store = Store()
+devhistory.attach(store)     # dev wallets that rugged coins before (rug filter flags their next coins)
 agent_log: dict[int, list[dict]] = {}
 
 

@@ -13,6 +13,7 @@ import logging
 import os
 import time
 
+from . import devhistory
 from . import socials as soc
 
 log = logging.getLogger("rugrisk")
@@ -71,6 +72,7 @@ LIQ_TINY_PTS = _env("RUG_LIQ_TINY_PTS", 10)
 DEV_SELL_FRAC = _env("RUG_DEV_SELL_FRAC", 50)            # dev holding fell this % from its recent peak ...
 DEV_SELL_MIN_PTS = _env("RUG_DEV_SELL_MIN_PTS", 1.0)     # ... and by at least this many percentage points
 DEV_SELL_PTS = _env("RUG_DEV_SELL_PTS", 30)
+DEV_HIST_PTS = _env("RUG_DEV_HIST_PTS", 40)            # dev wallet rugged a coin the desk saw before (hard)
 DEV_SELL_HARD_FRAC = _env("RUG_DEV_SELL_HARD_FRAC", 80)  # dev dumped this much of a >= 3% bag = rug
 HONEYPOT_MIN_TX = _env("RUG_HONEYPOT_MIN_TX", 30)        # 5m trades before one-sided flow means anything
 HONEYPOT_MAX_SELL_PCT = _env("RUG_HONEYPOT_MAX_SELL_PCT", 2)
@@ -331,6 +333,20 @@ def assess(t: dict, now: float | None = None) -> dict:
     else:
         add("dev_sell", "Dev selling", "ok", "no sell seen")
 
+    # --- dev history: this dev wallet rugged coins the desk saw before (devhistory.py)
+    if t.get("creator"):
+        prior = devhistory.prior_rugs(t.get("creator"), t.get("mint"))
+        if prior:
+            n = len(prior)
+            names = ", ".join("$" + s_ for _, s_ in prior[:3])
+            hard.append(f"dev {devhistory.HISTORY_REASON} {n} coin{'s' if n != 1 else ''} before")
+            add("dev_history", "Dev history", "bad", f"{n} rug{'s' if n != 1 else ''}", DEV_HIST_PTS,
+                f"This dev wallet already rugged {n} coin{'s' if n != 1 else ''} the desk saw ({names})")
+        else:
+            add("dev_history", "Dev history", "ok", "no rugs seen")
+    else:
+        add("dev_history", "Dev history", "unknown", None)
+
     # --- buy-only flow (possible honeypot)
     b, s = _f(t.get("buys_m5")), _f(t.get("sells_m5"))
     if b is None or s is None or t.get("suspect"):
@@ -415,6 +431,8 @@ def assess_tok(t: dict, now: float | None = None) -> dict:
     try:
         track(t, now)
         out = assess(t, now)
+        if out.get("hard"):
+            devhistory.note_rug(t, out["hard"])     # remember the dev wallet of a coin that actually rugged
     except Exception:  # noqa: BLE001  never break a feed over a badge
         log.exception("rug assess")
         out = {"level": "ok", "score": 0, "reasons": ["Not checked: assessment error"], "not_checked": ["all"], "partial": True,

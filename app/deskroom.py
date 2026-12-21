@@ -128,7 +128,7 @@ _VERDICT_HARD = ("Careful. ${sym} has {flags}. Pass.", "Red flags on ${sym}: {fl
 _VERDICT_SOFT = ("${sym} has {flags}. Watchable, size small.", "Only issue on ${sym}: {flags}. Small size if anything.")
 _VERDICT_OK = ("No red flags on ${sym} in the data we have{unk}.", "${sym} checks out, no red flags in our data{unk}.")
 BOLT_FRESH_MIN = 120     # Bolt votes buy only while the coin is this young
-DEV_KEYS = ("dev_pct", "dev_sell")
+DEV_KEYS = ("dev_history", "dev_pct", "dev_sell")
 
 
 def _dev_vote(rr: dict) -> tuple[str, bool]:
@@ -235,7 +235,7 @@ def signal_thread(t: dict, kinds: list[str], now: float | None = None, flow: tup
     out.append(("echo", dev_line))
     votes.append(dev_ok)
     level, score = rr.get("level"), rr.get("score")
-    why = [r for r in rr.get("reasons") or [] if "dev/creator" not in r.lower() and not r.startswith(("Not checked", "No red flags", "Socials look"))][:2]
+    why = [r for r in rr.get("reasons") or [] if "dev/creator" not in r.lower() and "dev wallet" not in r.lower() and not r.startswith(("Not checked", "No red flags", "Socials look"))][:2]
     unk = rr.get("not_checked") or []
     if level == "rug":
         verdict = (f"Rug filter says RUG on ${sym} (score {score}): " + ("; ".join(why) if why else "see Echo's dev check")
