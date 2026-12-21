@@ -80,6 +80,7 @@
     save({ check: id, done: e.target.checked }).then(function () { render(); }).catch(function (er) {
       e.target.checked = !e.target.checked;
       DD().toast(er.message, "bad");
+      load();       // an earlier save's answer may have been skipped for this one: read the saved state again
     });
   });
   document.addEventListener("submit", function (e) {

@@ -65,6 +65,26 @@ def test_limits_are_saved_clamped_validated_and_zero_turns_off(rt):
             rt.save_limits(1, bad)
 
 
+def test_overlapping_limit_saves_keep_both_changes(rt, monkeypatch):
+    """A second save that arrives while the first one is reading must wait for it, not be overwritten by it."""
+    import threading
+    real, started, second = rt.limits, threading.Event(), []
+
+    def slow_limits(uid):
+        out = real(uid)
+        if not started.is_set():
+            started.set()
+            t = threading.Thread(target=lambda: rt.save_limits(1, {"streak": 8}))
+            second.append(t)
+            t.start()
+            t.join(0.3)
+        return out
+    monkeypatch.setattr(rt, "limits", slow_limits)
+    rt.save_limits(1, {"max_coins": 9})
+    second[0].join()
+    assert real(1) == {**LIMITS, "max_coins": 9, "streak": 8}
+
+
 def test_checklist_is_per_day_and_per_user(rt):
     rt.check(1, "plan", True, NOW); rt.check(1, "plan", True, NOW)
     on = lambda uid, now: [c["id"] for c in rt.view(uid, now)["checks"] if c["done"]]  # noqa: E731
@@ -100,6 +120,8 @@ def test_api_and_page(rt):
         assert c.post("/api/routine", json={"limits": {"streak": 7}}).json()["limits"]["streak"] == 7
         assert any(x["done"] for x in c.post("/api/routine", json={"check": "news"}).json()["checks"])
         assert c.post("/api/routine", json={"check": "nope"}).status_code == 400
+        r = c.post("/api/routine", json={"limits": {"streak": 9}, "check": "nope"})
+        assert r.status_code == 400 and rt.limits(1)["streak"] == 7        # refused as a whole, nothing half saved
         assert "javascript" in c.get("/routine.js").headers["content-type"]
     finally:
         main.routine = old

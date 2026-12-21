@@ -23,7 +23,7 @@ secretslog.install()
 from .auth import BOT_TOKEN, DEV_AUTH, current_user
 from .feeds import Feed, dedupe_pulse, public_token
 from .store import MAX_BALANCE, REFILL_SOL, Store, TradeError
-from .routine import Routine
+from .routine import CHECK_IDS, Routine
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("desk")
@@ -792,6 +792,8 @@ async def routine_get(cu=Depends(current_user)):
 
 @app.post("/api/routine")
 async def routine_set(body: RoutineReq, cu=Depends(current_user)):
+    if body.check is not None and body.check not in CHECK_IDS:      # refuse the whole request before saving any of it
+        raise HTTPException(400, "Unknown checklist item")
     try:
         if body.limits is not None:
             routine.save_limits(cu["id"], body.limits)

@@ -89,7 +89,7 @@ class Routine:
         return {**LIMITS, **(json.loads(r["limits"]) if r else {})}
 
     def save_limits(self, uid: int, patch: dict) -> dict:
-        out = self.limits(uid)
+        clean = {}
         for k, v in patch.items():
             if k not in RANGES:
                 raise ValueError(f"Unknown limit: {k}")
@@ -101,8 +101,9 @@ class Routine:
                 raise ValueError("Limits must be numbers")
             lo, hi = RANGES[k]
             v = max(lo, min(hi, v))
-            out[k] = round(v, 4) if k == "loss_sol" else int(v)
-        with self.store.lock:
+            clean[k] = round(v, 4) if k == "loss_sol" else int(v)
+        with self.store.lock:            # read and write under one lock, so two saves can't undo each other
+            out = {**self.limits(uid), **clean}
             self.store.db.execute("INSERT INTO routine_cfg(user_id, limits) VALUES(?,?) "
                                   "ON CONFLICT(user_id) DO UPDATE SET limits=excluded.limits", (uid, json.dumps(out)))
             self.store.db.commit()
