@@ -195,10 +195,12 @@ ALERT_SRCS = ("early", "heaters", "smart")
 ALERT_SCAN_S = 5           # how often the agent asks the alert tracker to look for new signals while Trade on alerts is on
 # Alert candidates skip the preset's entry-quality filters (age, holders, volume, buy ratio, score...): the alert already
 # says "now". They still obey the preset's Max MC, Min liquidity, safety caps (top10, dev, snipers...), and the rug filter.
-ALERT_RELAX = {"mc_min": 0, "min_holders": 0, "min_vol_m5": 0, "min_buy_ratio": 0, "chg_m5_min": -100, "chg_m5_max": 1e9,
+ALERT_RELAX = {"max_pump_m5": 0, "liq_floor": 0,   # ⚡ alerts keep their deliberately loose entry (owner choice)
+               "mc_min": 0, "min_holders": 0, "min_vol_m5": 0, "min_buy_ratio": 0, "chg_m5_min": -100, "chg_m5_max": 1e9,
                "min_age_s": 0, "max_age_min": 0, "min_score": 0, "min_txns_m5": 0, "require_more_buys": False,
                "require_socials": False, "chg_h1_min": -100, "smart_only": False}
-COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "free_ride_pct": rugready.FREE_PCT,
+COMMON = {"max_pump_m5": 100, "liq_floor": 10000,   # guard rails (0 = off), from the lab record
+          "rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "free_ride_pct": rugready.FREE_PCT,
           "require_more_buys": True, "min_txns_m5": 8, "take_profit_usd": 0, "prompt": "", "ask_before": False, "rug_filter": True, "ai_gate": False, "ai_note": "", "reentry": False, "reentry_cooldown_s": 120, "smart_only": False, "usd_scale": True,
           # Trade on alerts: buy right when a selected alert source fires (see alert_candidates).
           "alert_mode": False, "alert_sources": ["early", "heaters", "smart"], "alert_min_score": 60, "alert_window_s": 60,
@@ -275,7 +277,7 @@ NUM_KEYS = {"mirror_slot": (1, 16), "copy_min_wallets": (1, 20), "copy_max_age_s
             "sl": (1, 99), "trail": (0, 99), "max_hold_min": (0, 10080), "min_score": (0, 100),
             "cooldown_s": (0, 3600), "mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12),
             "min_holders": (0, 1e9), "min_vol_m5": (0, 1e12), "min_buy_ratio": (0, 100),
-            "chg_h1_min": (-100, 1e6), "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
+            "chg_h1_min": (-100, 1e6), "chg_m5_min": (-100, 1e6), "chg_m5_max": (-100, 1e6), "max_pump_m5": (0, 1e6), "liq_floor": (0, 1e7), "min_age_s": (0, 1e7), "max_age_min": (0, 10080),
             "max_top10": (0, 100), "max_dev": (0, 100), "max_snipers": (0, 100), "max_insiders": (0, 100),
             "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "scale_in_gain_pct": (5, 1000), "free_ride_pct": (1, 1000), "scale_in_max": (0, 5), "tp_again_step_pct": (10, 1000), "tp_again_sell_pct": (5, 90), "flat_min": (1, 240), "flat_band_pct": (0.5, 20), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400),
             "be_arm_pct": (0, 1000), "entry_confirm_s": (0, 600), "chase_m5_max": (0, 100000), "chase_low_x": (0, 100), "be_floor_pct": (-20, 20), "pause_resume_min": (0, 1440), "max_buy_ratio": (0, 100),
@@ -455,7 +457,7 @@ def compute_signals(tokens: dict, now: float | None = None) -> dict[str, dict[st
 
 
 SOL_REF_USD = 150.0   # preset USD limits (market cap, liquidity, volume) were tuned at this SOL price
-SCALED_KEYS = ("mc_min", "mc_max", "liq_min", "min_vol_m5")
+SCALED_KEYS = ("mc_min", "mc_max", "liq_min", "min_vol_m5", "liq_floor")
 
 
 def usd_scale(sol_usd) -> float:
@@ -732,6 +734,11 @@ def evaluate(t: dict, cfg: dict) -> dict:
         chk("chg5", "Change 5m", c5, ok)
         if not ok:
             hard_fail.append("5m change out of range", f"5m change {c5:+.0f}% not in {lo}..{hi}%")
+        elif cfg.get("max_pump_m5") and c5 >= cfg["max_pump_m5"]:   # guard rail: 100%+ 5m pumps won 5% in the lab
+            hard_fail.append("chasing a pump", f"already {c5:+.0f}% in 5m (guard rail {cfg['max_pump_m5']:.0f}%)")
+    floor = cfg.get("liq_floor") or 0
+    if floor and (t.get("liq_usd") or 0) < floor:                    # guard rail: < $10k liquidity won 12% in the lab
+        hard_fail.append("liquidity under the floor", f"liquidity ${(t.get('liq_usd') or 0):,.0f} < ${floor:,.0f} guard rail")
     lo1 = cfg.get("chg_h1_min")
     if lo1 is not None and lo1 > -100:
         c1 = t.get("chg_h1")

@@ -48,10 +48,10 @@ def test_other_presets_keep_desk_extras():
 def test_scalper_entry_filters_do_not_reject_lab_ok_coin():
     c = sanitize(default_cfg("scalper"))
     now = time.time()
-    tok = {"mint": "X", "mc_usd": 20000, "liq_usd": 5000, "vol_m5": 20000, "buys_m5": 40, "sells_m5": 15,
-           "chg_m5": 150, "top10": 60, "dev_pct": 12, "snipers": 40, "created_ms": now * 1000 - 5 * 60000}
+    tok = {"mint": "X", "mc_usd": 20000, "liq_usd": 12000, "vol_m5": 20000, "buys_m5": 40, "sells_m5": 15,
+           "chg_m5": 90, "top10": 60, "dev_pct": 12, "snipers": 40, "created_ms": now * 1000 - 5 * 60000}
     ev = evaluate(tok, c)
-    assert ev["pass"], ev["fails"]          # +150% 5m, top10 60%, snipers 40%: lab has no cap on these
+    assert ev["pass"], ev["fails"]          # +90% 5m, top10 60%, snipers 40%: lab has no cap on these (100%+ pumps and <$10k liquidity are guard rails now)
     ev2 = evaluate(dict(tok, dev_pct=16), c)
     assert not ev2["pass"]                  # lab: dev > 15% fails
 
