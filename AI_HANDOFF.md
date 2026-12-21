@@ -55,7 +55,50 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 - `Store.write_off(..., drained=True)` books a drained pool at **0 proceeds** (full loss), because the last quote is stale and `simulate_impact` treats missing liquidity as only 0.5% impact. Never credit a stale quote for a rug.
 
 ## Latest updates (newest first)
-- 2026-12-22: **Portfolio → Routine tab + faster Pulse.** New `app/routine.py` (tables `routine_cfg`, `routine_checks`; `GET/POST /api/routine`) and `web/routine.js`: today's hand trades against the owner's own limits (max loss `loss_sol`=0.2, `max_coins`=5, `streak`=3; 0 = off), the Agent's result today, a daily checklist (resets at local midnight), last 7 days, top 3 costs by exit reason, and results by 4-hour block over 30 days (blocks need 10 sells). Display only: it never blocks or places a trade. `/api/pulse`: each coin's row is built once per request (`pub` memo) and the JSON is written directly (`pulse_json`) instead of through FastAPI's encoder; `main.pulse(cu)` still returns the dict. Same data; 111 → 24 ms for 1,110 rows in the sandbox, phone not measured. Tests: `tests/test_routine.py`, `tests/test_pulse_speed.py`. Full run 589 passed, 24 failed (the same 24 as before the change in this sandbox: the 20 known plus 4 that need an async pytest plugin). Screenshot: `screenshots/routine.png`.
+- 2026-12-22: **Portfolio → Routine tab + faster Pulse.** New `app/routine.py` (tables `routine_cfg`, `routine_checks`; `GET/POST /api/routine`) and `web/routine.js`: today's hand trades against the owner's own limits (max loss `loss_sol`=0.2, `max_coins`=5, `streak`=3; 0 = off), the Agent's result today, a daily checklist (resets at local midnight), last 7 days, top 3 costs by exit reason, and results by 4-hour block over 30 days (blocks need 10 sells). Display only: it never blocks or places a trade. `/api/pulse`: each coin's row is built once per request (`pub` memo) and the JSON is written directly (`pulse_json`) instead of through FastAPI's encoder; `main.pulse(cu)` still returns the dict. Same data; 111 → 24 ms for 1,110 rows in the sandbox, phone not measured. Tests: `tests/test_routine.py`, `tests/test_pulse_speed.py`. Full run 601 passed, 23 failed (none new; the 19 known plus 4 that need an async pytest plugin). Screenshot: `screenshots/routine.png`.
+
+### 2026-12-22 · Agent vision polish, floating site guide
+- Radar: PumpPortal/DexScreener source nodes, wireframe core, DEX badges with count and new-per-minute, coin card
+  opens only on tap (owner's request; do not auto-open), full-screen button, reduced-motion support.
+- Radar folds copycats into one coin (`collapse` in vision.js): same avatar (link or picture) or same symbol + name; oldest
+  shown, passing coins never hidden, card says "+N copies hidden". Display only; the Agent still scans every coin.
+- New `web/guide.js`: floating helper answering "how do I…" from a local topic list (no API calls), Hide remembered per
+  device, not shown on Chat (it would cover Send); unknown questions are handed to Chat. Update its `TOPICS` when a feature changes.
+
+### 2026-12-22 · Why the 20 known tests fail (now 19) — OWNER DECISION PENDING
+- Fixed: `test_seeding_fresh_and_existing_3_trader_db` expected the dropped `bot11of` trader; it now checks that Alert momentum keeps its champion.
+- 10 tests (`test_bot11of.py` x7, `test_footprint_agent.py` x3) cover the `bot11of` trader / lab fp_gate the owner dropped. Not removed yet.
+- 9 tests (`test_lab_arena.py`) cover the strict, pinned "Arena #1 + rug" bot. Commit 6349e17 ("Shadow live", 2026-12-20) removed that code from
+  labsim/lablive/store/main while adding an unrelated feature, most likely an older copy overwriting newer files. Last good version: 11862ac.
+- Effect today: that Lab bot buys coins with unknown holders/top-10, liquidity down 45%, or a desk rug badge of "rug" (checked by running it).
+  Do not restore without the owner's OK: it changes what the bot buys. Merge by hand; later rug guard / dev bans / Copy buys must stay.
+- Full suite: 593 passed, 19 known failures.
+
+### 2026-12-22 · Chat tab v2 — phone (last tab of the redesign)
+- Your messages sit on the right; back-to-back messages from one bot (within 5 min) are grouped; Ori's vote shows a BUY/SKIP badge
+  read from its own text (`TALLY` in web/chat.js must match the tally lines in app/deskroom.py; a test checks this).
+- Quick questions above the box: "Buy or skip…" and "Orderflow…" fill the box so you add the coin; balance, positions and agent
+  status send at once. No Grok chips.
+- Fixes: refreshes no longer pull you to the bottom while reading older messages ("New messages" button instead); waiting dots
+  while a bot answers; if sending fails, the question stays in the box; identical refreshes skip the redraw.
+- No server change. Tests: tests/test_chat_v2_ui.py. Full suite: 592 passed, same 20 known failures. Clicked through on real uvicorn.
+- For a throwaway test server set `DB_PATH=/tmp/x/paper.db` (DESK_DATA_DIR is not read by the app).
+- Screenshot: screenshots/chat-before-after.png
+
+### 2026-12-22 · Lab tab v2 — phone
+- New "Ranking" card first: every bot shown on the tab, best paper PnL first (no-trade bots last). Tap a row to jump to its card.
+- Cards: PnL in the header, one 4-cell strip (win rate, profit factor, trades, balance), 40px buttons, underline tabs.
+- The cut-off "Variant" column is gone; champion/challenger and the buy trigger now sit under the coin name.
+- All controls kept (Copy to Agent, Auto-sync, Copy buys, Open/Recent closed, Show info). No backend or bot-rule change.
+- Tests: tests/test_lab_v2_ui.py. Full suite: 588 passed, same 20 known failures. Also clicked through on real uvicorn.
+- Screenshot: screenshots/lab-before-after.png
+
+### 2026-12-22 · Fix: Agent vision radar was missing on the real desk
+- `web/vision.js` had no route in app/main.py, so it returned 404 and the radar never mounted. Route added.
+- The radar also gets its data right after mounting (it used to wait for the next 4 s refresh).
+- RULE: a new file in web/ needs its own `@app.get("/<file>")` in app/main.py. tests/test_static_routes.py now checks
+  every script/stylesheet in index.html. Fixture screenshots bypass the server, so also check against real uvicorn.
+- Full suite: 585 passed, same 20 known failures.
 
 ### 2026-12-22 · Paper wallet sheet — phone
 - Tapping the balance pill opens a bottom sheet (`openWallet` / `walletHtml` in web/app.js): total equity, open PnL,

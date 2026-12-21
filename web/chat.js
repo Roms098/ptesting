@@ -1,7 +1,7 @@
 /* DualDesk — Agent chat. Messages come from the server (feed + paper agent + answers). */
 (function () {
   "use strict";
-  var P = {}, logEl, msgs = [], seenKey = "ddp_chat_seen";
+  var stick = true, P = {}, logEl, msgs = [], seenKey = "ddp_chat_seen";
   function DD() { return window.DD || {}; }
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -69,24 +69,46 @@
         .catch(function (err) { if (DD().toast) DD().toast(err.message, "bad"); });
     }
   }
+  var TALLY = /\b(BUY|SKIP)(?: \(paper[^)]*\))?\.$/;     // Ori's closing vote line (app/deskroom.py)
+  var GROUP_S = 300, pending = "", lastHtml = "";
+  // Quick questions: data-chatq sends as is, data-chatfill puts the start in the box so the coin can be typed
+  var QUICK = [["My balance", "what is my balance?"], ["My positions", "my open positions"], ["Agent status", "is the agent running?"]];
+  var FILL = [["Buy or skip…", "should I buy $"], ["Orderflow…", "flow $"]];
+  function quickHtml() {
+    return FILL.map(function (q) { return '<button type="button" data-chatfill="' + esc(q[1]) + '">' + esc(q[0]) + "</button>"; }).join("") +
+      QUICK.map(function (q) { return '<button type="button" data-chatq="' + esc(q[1]) + '">' + esc(q[0]) + "</button>"; }).join("");
+  }
+  function rowHtml(m, prev) {
+    var p = P[m.who] || { name: m.who, role: "", tint: "teal" };
+    var same = prev && prev.who === m.who && m.ts - prev.ts < GROUP_S;
+    if (m.who === "you") {
+      return '<div class="chat-row you' + (same ? " same" : "") + '"><div class="chat-body"><div class="chat-bub">' + bubbleText(m) + "</div>" +
+        '<time>' + hhmm(m.ts) + "</time></div></div>";
+    }
+    var v = m.who === "ori" && TALLY.exec(m.text || "");
+    return '<div class="chat-row' + (same ? " same" : "") + '">' +
+      '<span class="chat-av ' + esc(p.tint) + '" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18">' + ICONS(p) + "</svg></span>" +
+      '<div class="chat-body"><div class="chat-meta"><b>' + esc(p.name) + "</b>" +
+      (p.role ? '<span class="chat-role ' + esc(p.tint) + '">' + esc(p.role) + "</span>" : "") +
+      "<time>" + hhmm(m.ts) + "</time></div>" +
+      '<div class="chat-bub' + (v ? " verdict " + v[1].toLowerCase() : "") + '">' + (v ? '<b class="chat-v">' + v[1] + "</b>" : "") + "<span>" + bubbleText(m) + "</span></div>" +
+      suggHtml(m) + "</div></div>";
+  }
+  function atEnd() { return logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 80; }
+  function toEnd() { logEl.scrollTop = logEl.scrollHeight; showNew(false); }
+  function showNew(on) { var b = $("chatNew"); if (b) b.hidden = !on; }
   function render(scroll) {
     logEl = $("chatLog"); if (!logEl) return;
-    if (!msgs.length) {
-      logEl.innerHTML = '<p class="chat-empty">Feed events and the paper agent will show up here. Ask a question below.</p>';
-      renderBadge(); return;
-    }
-    var near = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 80;
-    logEl.innerHTML = msgs.map(function (m) {
-      var p = P[m.who] || { name: m.who, role: "", tint: "teal" };
-      var you = m.who === "you";
-      return '<div class="chat-row' + (you ? " you" : "") + '">' +
-        '<span class="chat-av ' + esc(p.tint) + '" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18">' + ICONS(p) + "</svg></span>" +
-        '<div class="chat-body"><div class="chat-meta"><b>' + esc(p.name) + "</b>" +
-        (p.role ? '<span class="chat-role ' + esc(p.tint) + '">' + esc(p.role) + "</span>" : "") +
-        "<time>" + hhmm(m.ts) + "</time></div>" +
-        '<div class="chat-bub">' + bubbleText(m) + "</div>" + suggHtml(m) + "</div></div>";
-    }).join("");
-    if (scroll || near || onChat()) logEl.scrollTop = logEl.scrollHeight;
+    var html = msgs.map(function (m, i) { return rowHtml(m, msgs[i - 1]); }).join("");
+    if (pending) html += rowHtml({ who: "you", text: pending, ts: Date.now() / 1000 }) +
+      '<div class="chat-wait" role="status"><i></i><i></i><i></i><span class="sr">Waiting for an answer</span></div>';
+    if (!html) html = '<div class="chat-empty"><b>Ask your desk</b><p>Your bots post here when coins move or the paper agent trades. Tap a question below, or type your own.</p></div>';
+    if (html !== lastHtml) {
+      var near = !lastHtml || (onChat() ? atEnd() : stick);     // a hidden log has no size to measure
+      lastHtml = html;
+      logEl.innerHTML = html;
+      if (scroll || near) toEnd(); else showNew(true);     // reading older messages: stay put, offer a button
+    } else if (scroll) toEnd();
     renderBadge();
   }
   function load() {
@@ -103,10 +125,16 @@
     if (e) e.preventDefault();
     var inp = $("chatText"); if (!inp) return;
     var text = inp.value.trim(); if (!text) return;
+    if (pending) return;                                   // one question at a time
     inp.value = "";
+    pending = text; render(true);
     DD().api("/api/chat", { method: "POST", body: JSON.stringify({ text: text, gemini: !!gem }) }).then(function (d) {
-      msgs = d.messages || msgs; render(true); markSeen();
-    }).catch(function (err) { if (DD().toast) DD().toast(err.message, "bad"); });
+      pending = ""; msgs = d.messages || msgs; render(true); markSeen();
+    }).catch(function (err) {
+      pending = ""; render(true);
+      if (!inp.value) inp.value = text;                    // keep the question so it can be sent again
+      if (DD().toast) DD().toast(err.message, "bad");
+    });
   }
   function boot() {
     logEl = $("chatLog");
@@ -116,6 +144,21 @@
       var b = e.target.closest && e.target.closest("[data-apply]"); if (b && !b.disabled) applySugg(b);
     });
     // Grok command chips removed (owner asked, 2026-12-22); typed "grok ..." commands still work.
+    var qk = $("chatQuick"), inp = $("chatText");
+    if (qk) {
+      qk.innerHTML = quickHtml();
+      qk.addEventListener("click", function (e) {
+        var b = e.target.closest && e.target.closest("button"); if (!b || !inp) return;
+        if (b.dataset.chatq) { inp.value = b.dataset.chatq; send(null, false); return; }
+        inp.value = b.dataset.chatfill; inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
+      });
+    }
+    var nb = $("chatNew"); if (nb) nb.addEventListener("click", toEnd);
+    if (logEl) logEl.addEventListener("scroll", function () {
+      if (!onChat()) return;
+      stick = atEnd(); if (stick) showNew(false);
+    }, { passive: true });
+    window.addEventListener("hashchange", function () { setTimeout(function () { if (onChat() && stick) toEnd(); }, 0); });
     var box = $("chatBanter");
     if (box) box.addEventListener("change", function () {
       DD().api("/api/chat/banter", { method: "POST", body: JSON.stringify({ banter: box.checked }) })
