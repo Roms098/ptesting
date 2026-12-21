@@ -30,9 +30,17 @@
     if (!root) return;
     loadGrok();
     return api("/api/agent").then(function (d) {
+      var prev = data && data.cfg;
       data = d;
       var first = !draft;
       if (!draft) draft = JSON.parse(JSON.stringify(d.cfg));
+      else if (prev) {
+        // keep the draft in step with the server for every key you haven't edited here: settings changed elsewhere
+        // (Lab "Copy buys" off, budget, presets) must not come back when Start saves the draft
+        Object.keys(d.cfg).forEach(function (k) {
+          if (JSON.stringify(draft[k]) === JSON.stringify(prev[k])) draft[k] = JSON.parse(JSON.stringify(d.cfg[k]));
+        });
+      }
       if (force || first || (tab !== "strategy" && tab !== "traders")) render();
     }).catch(function (e) { root.innerHTML = '<div class="ag-empty">' + esc(e.message || "Could not load agent") + "</div>"; });
   }
