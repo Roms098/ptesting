@@ -533,6 +533,8 @@ def default_cfg(preset: str = DEFAULT_PRESET) -> dict:
     return cfg
 
 
+LAB_MIRROR_KEYS = ("of1m", "of15m", "of1h", "arenarug", "quality", "momentum", "scalper", "copy", "heaters", "early")
+
 def sanitize(cfg: dict) -> dict:
     if cfg.get("preset") in REMOVED_PRESETS:   # saved config on a removed preset: back to the default preset's settings
         cfg = {"preset": DEFAULT_PRESET}
@@ -555,7 +557,7 @@ def sanitize(cfg: dict) -> dict:
         elif k == "tp_ladder":
             out[k] = wr.parse_ladder(v)
         elif k == "mirror_lab":
-            out[k] = [t for t in ("of1m", "of15m", "of1h") if t in (v if isinstance(v, (list, tuple)) else [])]
+            out[k] = [t for t in LAB_MIRROR_KEYS if t in (v if isinstance(v, (list, tuple)) else [])]
         elif k == "mirror_slots":
             seats = []
             for x in (v if isinstance(v, (list, tuple)) else []):
@@ -2511,7 +2513,9 @@ class AgentEngine:
             except TradeError as e:
                 self.log(uid, "skip", f"Mirror: {ev['kind']} {sym} not done: {e}")
 
-    LAB_NAMES = {"of1m": "Orderflow 1m", "of15m": "Orderflow 15m", "of1h": "Orderflow 1h"}
+    LAB_NAMES = {"of1m": "Orderflow 1m", "of15m": "Orderflow 15m", "of1h": "Orderflow 1h", "arenarug": "Arena #1 + rug",
+                 "quality": "Quality", "momentum": "Alert momentum", "scalper": "Scalper", "copy": "Copy Trade",
+                 "heaters": "Heaters", "early": "Early"}
 
     async def _mirror_lab(self, uid: int, cfg: dict) -> None:
         """Paper-copy the Lab's 📊 Bot #11 + Orderflow champions (mirror_lab): buy when one buys, sell when it sells. Same
