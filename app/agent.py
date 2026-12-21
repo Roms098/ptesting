@@ -20,6 +20,7 @@ from . import rugrisk, rugready
 from . import socials as soc
 from . import labpresets, labarena
 from . import orderflow as _of
+from . import winrate as wr
 from .rugfilter import RugFilter
 from .heaters import rank_heaters
 from .early import early_mints
@@ -189,7 +190,7 @@ SNAP_KEYS = ("preset", "tp1", "tp1_sell", "tp2", "sl", "trail", "max_hold_min", 
              "tp_again_sell_pct", "flat_exit", "flat_min", "flat_band_pct", "be_arm_pct", "be_floor_pct", "exit_gross", "rug_autosell",
              "rug_ready", "free_ride_pct", "scale_in", "scale_in_gain_pct", "scale_in_max", "exit_slippage",
              "of_exit", "of_exhaust", "of_tf", "of_bars", "of_min_trades", "of_exit_sell_imb", "of_exit_delta_pct", "of_exit_flip_bars", "of_poc_break_pct",
-             "copy_sell")
+             "copy_sell", "tp_ladder", "ladder_lock", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct")
 ALERT_SRCS = ("early", "heaters", "smart")
 ALERT_SCAN_S = 5           # how often the agent asks the alert tracker to look for new signals while Trade on alerts is on
 # Alert candidates skip the preset's entry-quality filters (age, holders, volume, buy ratio, score...): the alert already
@@ -249,7 +250,22 @@ COMMON = {"rug_autosell": True, "rug_ready": True, "no_socials_mode": "off", "fr
           # Scalper bots often re-buy the same dying coin; copying that buy again loses twice.
           "mirror_rug_ban_h": 24,
           # 🕶 Shadow live: quote the same trade as a real Jupiter swap and log the gap (sends nothing, needs no wallet)
-          "shadow_live": False}
+          "shadow_live": False,
+          # 🪜 Take-profit ladder (winrate.py): up to 6 "gain%:sell%" steps, each sells that share of the ORIGINAL bag.
+          # Empty = the TP1/TP2/Take-profit-again rules above. ladder_lock: after step 2+ the rest sells if profit falls
+          # back to the step before (the stop climbs behind the price).
+          "tp_ladder": [], "ladder_lock": True,
+          # 🛡 Rug guard on EVERY position (not only copies): the liquidity-drop and vanished-liquidity rules of post_guard
+          # (price dumps stay with the stop loss, trail and rug_autosell).
+          "guard_all": True,
+          # Entry filter: liquidity must be at least this % of market cap (thin pools rug and slip). 0 = off.
+          "min_liq_mc_pct": 0,
+          # 🚀 Hold strong coins: a held coin up hold_min_net % with a clean rug badge and 4+ demand signs (trending,
+          # socials, buyers ahead, volume rising, uptrend, deep liquidity, many holders, near its high) skips the
+          # max-hold / flat / stale / fade exits and trails hold_trail_pct % off the peak, for at most hold_max_h hours.
+          "hold_strong": False, "hold_min_net": 30, "hold_trail_pct": 35, "hold_max_h": 24, "hold_keep_pct": 25}
+# Win-rate shield settings the owner picks once: a preset switch keeps them (like the budget).
+KEEP_ON_PRESET = ("tp_ladder", "ladder_lock", "guard_all", "min_liq_mc_pct", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct")
 INT_KEYS = {"mirror_slot", "mirror_rug_ban_h", "copy_min_wallets", "copy_max_age_s", "of_bars", "of_min_trades", "of_min_buy_imb", "of_exit_sell_imb", "of_exit_flip_bars", "pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
 NUM_KEYS = {"mirror_slot": (1, 16), "copy_min_wallets": (1, 20), "copy_max_age_s": (15, 86400), "of_bars": (1, 10), "of_min_trades": (1, 1000), "of_min_delta_pct": (0, 100), "of_min_buy_imb": (0, 50), "of_exit_sell_imb": (1, 50), "of_exit_delta_pct": (0, 100), "of_exit_flip_bars": (1, 5), "of_poc_break_pct": (0, 50),
             "alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
@@ -263,7 +279,8 @@ NUM_KEYS = {"mirror_slot": (1, 16), "copy_min_wallets": (1, 20), "copy_max_age_s
             "max_bundlers": (0, 100), "take_profit_usd": (0, 1e6), "min_txns_m5": (0, 100000), "confirm_s": (0, 600), "max_run_pct": (0, 1000), "max_drop_pct": (0, 99), "budget_sol": (0.01, 1000), "slippage": (0.1, 100), "exit_slippage": (0.1, 100), "watch_max": (0, 30), "day_loss_pct": (1, 100), "scale_in_gain_pct": (5, 1000), "free_ride_pct": (1, 1000), "scale_in_max": (0, 5), "tp_again_step_pct": (10, 1000), "tp_again_sell_pct": (5, 90), "flat_min": (1, 240), "flat_band_pct": (0.5, 20), "pause_losses": (0, 100), "reentry_cooldown_s": (0, 86400),
             "be_arm_pct": (0, 1000), "entry_confirm_s": (0, 600), "chase_m5_max": (0, 100000), "chase_low_x": (0, 100), "be_floor_pct": (-20, 20), "pause_resume_min": (0, 1440), "max_buy_ratio": (0, 100),
             "mirror_risky_x": (0.1, 1), "mirror_rug_ban_h": (0, 168), "pg_liq_drop_pct": (5, 99), "pg_dump_pct": (5, 99),
-            "pg_profit_pct": (0, 1000), "pg_liq_drop_profit_pct": (3, 99), "pg_dump_profit_pct": (3, 99)}
+            "pg_profit_pct": (0, 1000), "pg_liq_drop_profit_pct": (3, 99), "pg_dump_profit_pct": (3, 99),
+            "min_liq_mc_pct": (0, 100), "hold_min_net": (5, 10000), "hold_trail_pct": (5, 90), "hold_max_h": (1, 168), "hold_keep_pct": (5, 90)}
 
 
 # Scan sources shown as chips. "momentum" = big buys (whale) + 5m volume breakouts, which overlapped almost completely.
@@ -531,8 +548,11 @@ def sanitize(cfg: dict) -> dict:
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
                    "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
                    "of_gate", "of_exit", "of_absorb", "of_exhaust",
-                   "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard", "pg_warn", "mirror_gate"):
+                   "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard", "pg_warn", "mirror_gate",
+                   "ladder_lock", "guard_all", "hold_strong"):
             out[k] = bool(v)
+        elif k == "tp_ladder":
+            out[k] = wr.parse_ladder(v)
         elif k == "mirror_slots":
             seats = []
             for x in (v if isinstance(v, (list, tuple)) else []):
@@ -606,6 +626,12 @@ def evaluate(t: dict, cfg: dict) -> dict:
         chk("liq", "Liquidity", liq, ok)
         if not ok:
             hard_fail.append("liquidity low", f"liquidity {fmt_usd(liq)} < {fmt_usd(cfg['liq_min'])}")
+    lmc_min = float(cfg.get("min_liq_mc_pct") or 0)
+    if lmc_min:
+        lmc = wr.liq_mc_pct(t)
+        chk("liq_mc", "Liq / MC", None if lmc is None else round(lmc, 1), None if lmc is None else lmc >= lmc_min)
+        if lmc is not None and lmc < lmc_min:
+            hard_fail.append("thin liquidity", f"liquidity only {lmc:.1f}% of MC (needs ≥ {lmc_min:g}%)")
     h = t.get("holders")
     if h is None:
         chk("holders", "Holders", None, None)
@@ -869,6 +895,7 @@ class AgentEngine:
         self._mirror_seq: dict[int, int] = {}
         self._mirror_cur: dict[int, tuple] = {}    # uid -> arena seats being copied (a change restarts from now)
         self._mirror_from: dict[tuple, int] = {}   # (uid, mint) -> arena seat we copied that coin from (its sell closes ours)
+        self._strong: dict[tuple, float] = {}     # (uid, mint) -> opened_at of the round held as a 🚀 strong runner
         self._pg: dict[tuple, dict] = {}           # (uid, mint) -> post-buy guard samples (liquidity high, recent prices)
         self._skip_until: dict[tuple, float] = {}
         self._price_miss: dict[tuple, int] = {}
@@ -949,9 +976,11 @@ class AgentEngine:
             # every flag, size, max open. Nothing from the previous preset (or manual edits) carries over. Keys sent along
             # with a switch are the caller's explicit new values on top of the fresh preset.
             budget = cur.get("budget_sol")
+            keep = {k: cur[k] for k in KEEP_ON_PRESET if k in cur}
             cur = default_cfg(new_preset)
             if budget is not None:
                 cur["budget_sol"] = budget       # the budget is the owner's money, not part of a strategy: keep it
+            cur.update(keep)                     # the owner's win-rate shield choices (ladder, rug guard, runner hold)
         cfg = sanitize({**cur, **patch})
         if "prompt" in patch and cfg.get("prompt", "") != cur.get("prompt", ""):
             cfg = sanitize({**cfg, **parse_prompt(cfg["prompt"])})  # a new prompt picks the sources
@@ -1004,6 +1033,8 @@ class AgentEngine:
             self._pos_update(uid, mint, {"snap": a["snap"]})
         # a snapshot taken before the orderflow keys existed keeps orderflow exits off (a preset switch never adds them)
         old = {k: v for k, v in _of.OF_DEFAULTS.items() if k in SNAP_KEYS and k not in snap}
+        if "tp_ladder" not in snap:          # opened before the ladder existed: keep its TP1/TP2 rules
+            old["tp_ladder"] = []
         return {**cfg, **old, **snap}
 
     def reset_cfg(self, uid: int) -> dict:
@@ -1708,9 +1739,10 @@ class AgentEngine:
     def _pg_seed(self, key, tok: dict | None, now: float) -> None:
         """First post-buy sample, taken at the buy itself, so a drain on the very next tick is already visible."""
         t = tok or {}
-        self._pg[key] = {"liq_hi": t.get("liq_usd") or None, "px": [(now, t.get("price_usd"))], "unk": 0}
+        self._pg[key] = {"liq_hi": t.get("liq_usd") or None, "px": [(now, t.get("price_usd"))], "unk": 0, "at": now}
 
-    def _post_guard(self, key, tok: dict, cfg: dict, now: float, net: float | None = None, a: dict | None = None) -> str | None:
+    def _post_guard(self, key, tok: dict, cfg: dict, now: float, net: float | None = None, a: dict | None = None,
+                    liq_only: bool = False) -> str | None:
         """Plain-English reason to sell a copied position NOW because it looks like a rug in progress (or is about to be),
         else None. Once the position is in profit (net >= pg_profit_pct) the limits tighten and the early-warning signs
         count too, so a winner is ridden but its profit is locked before the rug. Unknown data is never a reason by itself
@@ -1738,6 +1770,8 @@ class AgentEngine:
             return pre + f"liquidity fell {100 * (1 - liq / st['liq_hi']):.0f}% since the buy (${st['liq_hi']:,.0f} to ${liq:,.0f})"
         if st["unk"] >= PG_UNKNOWN_TICKS:
             return pre + "liquidity disappeared from every feed"
+        if liq_only:        # own positions (guard_all): price dumps are the stop loss / trail / early rug auto-sell's job
+            return None
         dump = float(cfg.get("pg_dump_profit_pct") or 12) if won else float(cfg.get("pg_dump_pct") or 25)
         hi = max((v for _, v in st["px"]), default=None)
         if px and hi and not tok.get("suspect") and px <= hi * (1 - dump / 100):
@@ -1885,6 +1919,7 @@ class AgentEngine:
             await self.feed.prices([p["mint"] for p in positions])     # one batched refresh per tick
             now = time.time()
             sol_usd = self.feed.sol_usd or 0
+            trending = set((getattr(self.feed, "lists", None) or {}).get("trending") or [])
             for p in positions:
                 m, sym = p["mint"], p["symbol"] or "?"
                 a = apos.get(m)
@@ -1911,9 +1946,13 @@ class AgentEngine:
                     continue
                 self._fail.pop(key, None)
                 ecfg = self._exit_cfg(uid, m, a, cfg)     # exit rules this position was opened with
-                if cfg.get("post_guard", True) and self._src_of(uid, m) == "mirror":
+                is_copy = self._src_of(uid, m) == "mirror"
+                if (cfg.get("post_guard", True) if is_copy else cfg.get("guard_all", True)):
+                    st_pg = self._pg.get(key)
+                    if st_pg and st_pg.get("at", 0) < (a.get("opened_at") or 0) - 5:
+                        self._pg.pop(key, None)       # samples from an earlier round on this coin: start fresh
                     g_net = Store.estimate_net_pct(p["tokens"], p["cost_sol"], tok.get("price_sol"), tok.get("liq_usd"), sol_usd)
-                    why = self._post_guard(key, tok, cfg, now, g_net, a)
+                    why = self._post_guard(key, tok, cfg, now, g_net, a, liq_only=not is_copy)
                     if why and await self._sell(uid, m, sym, 100, "rug_guard", f"RUG GUARD ({why})", reason="rug_guard", tok=tok, slip=95.0):
                         self._pg.pop(key, None)
                         self._rug_post(uid, m, sym, "post_guard", why)
@@ -1959,14 +1998,46 @@ class AgentEngine:
                 sell = lambda pct, kind, why, reason=None: self._sell(uid, m, sym, pct, kind, why, reason=reason, tok=tok, slip=ecfg.get("exit_slippage"))  # noqa: E731
                 # 1) protective stops first
                 sold = False
+                ladder = wr.parse_ladder(ecfg.get("tp_ladder") or [])
+                lfloor = wr.ladder_floor(ladder, int(a.get("tp_steps") or 0)) if ecfg.get("ladder_lock", True) else None
                 if armed and net <= be_floor:
                     sold = await sell(100, "sl", "Breakeven stop", "breakeven")
+                elif lfloor is not None and basis <= lfloor:
+                    sold = await sell(100, "sl", f"Ladder lock: profit fell back to +{lfloor:g}% ({unit}), sold the rest", "ladder_lock")
                 elif basis <= -ecfg["sl"]:
                     sold = await sell(100, "sl", f"Stop loss ({unit} ≤ -{ecfg['sl']:g}%)")
                 elif ecfg.get("take_profit_usd") and usd_gain >= ecfg["take_profit_usd"]:
                     sold = await sell(100, "tpusd", f"Take profit ${ecfg['take_profit_usd']:g}")
                 if sold:
                     continue
+                # 2a) 🚀 strong coin: hold the runner longer (protective stops and rug exits above still apply)
+                strong = False
+                if ecfg.get("hold_strong"):
+                    lvl_now = rugrisk.assess_tok(tok, now)["level"]
+                    has_soc = None
+                    try:
+                        has_soc = bool(soc.summary(tok, now)["has_any"])
+                    except Exception:  # noqa: BLE001
+                        pass
+                    opened = a.get("opened_at") or now
+                    was = self._strong.get(key) == opened
+                    min_net = float(ecfg.get("hold_min_net") or 30)
+                    strong, signs = wr.strength({**t, **tok}, trending=m in trending, has_socials=has_soc, rug_level=lvl_now,
+                                                net=net, peak=peak, min_net=min_net / 2 if was else min_net,
+                                                min_signs=wr.KEEP_MIN_SIGNS if was else wr.STRONG_MIN_SIGNS)
+                    if now - opened > float(ecfg.get("hold_max_h") or 24) * 3600:
+                        strong = False
+                    if strong and not was:
+                        self._strong[key] = opened
+                        self.log(uid, "hold", f"🚀 Holding {sym} as a strong runner (net {net:+.0f}%: {', '.join(signs)}); "
+                                              f"trailing {float(ecfg.get('hold_trail_pct') or 35):g}% off the peak")
+                    elif was and not strong:
+                        self._strong.pop(key, None)
+                        self.log(uid, "hold", f"{sym} is no longer a strong runner (net {net:+.0f}%); normal exits are back")
+                hold_trail = float(ecfg.get("hold_trail_pct") or 35)
+                # a strong coin never sells its last share on a TP: hold_keep_pct % rides on the runner trail
+                close = 100 - float(ecfg.get("hold_keep_pct") or 25) if strong else 100
+                runner = f", {100 - close:g}% kept as a 🚀 runner" if strong else ""
                 # 1b) copy sell: a tracked smart wallet sold this coin after our entry -> paper sell (SL/TP above still win)
                 if ecfg.get("copy_sell"):
                     tr = getattr(self, "smart_tracker", None)
@@ -1977,14 +2048,28 @@ class AgentEngine:
                         self._pos_update(uid, m, upd)
                         await sell(100, "copy_sell", f"Copy sell: {who} sold", "copy_sell")
                         continue
-                # 2) take profit (net)
-                if not tp_again:
-                    if basis >= ecfg["tp2"] and not (unit == "price" and ecfg["tp2"] == ecfg["tp1"]):
-                        await sell(100, "tp2", f"TP2 ({unit} ≥ +{ecfg['tp2']:g}%)")
+                # 2) take profit (net). A TP ladder replaces TP1 / TP2 / take-profit-again.
+                if ladder:
+                    hit = wr.ladder_step(ladder, int(a.get("tp_steps") or 0), basis)
+                    if hit:
+                        lvl, pct, label = hit
+                        if pct >= 100 and strong:
+                            pct, label = close, label + runner
+                        if await sell(pct, "tp1" if lvl == 1 else "tp2", label, f"ladder_tp{lvl}"):
+                            upd.update(tp_steps=lvl, last_tp_px=px, tp1_done=1, be_armed=1)
+                            self._pos_update(uid, m, upd)
+                            continue
+                elif not tp_again:
+                    took_all = int(a.get("tp_steps") or 0) >= 2       # a strong coin's runner after its last TP: no more TPs
+                    if (not took_all and basis >= ecfg["tp2"] and not (unit == "price" and ecfg["tp2"] == ecfg["tp1"])):
+                        if await sell(close, "tp2", f"TP2 ({unit} ≥ +{ecfg['tp2']:g}%){runner}") and close < 100:
+                            upd.update(tp_steps=2, tp1_done=1, be_armed=1, last_tp_px=px)
+                            self._pos_update(uid, m, upd)
                         continue
-                    if not a["tp1_done"] and basis >= ecfg["tp1"]:
+                    if not took_all and not a["tp1_done"] and basis >= ecfg["tp1"]:
                         if ecfg["tp1_sell"] >= 99.999:
-                            await sell(100, "tp1", f"TP1 ({unit} ≥ +{ecfg['tp1']:g}%)")
+                            if await sell(close, "tp1", f"TP1 ({unit} ≥ +{ecfg['tp1']:g}%){runner}") and close < 100:
+                                upd.update(tp_steps=2, tp1_done=1, be_armed=1, last_tp_px=px)
                         elif await sell(ecfg["tp1_sell"], "tp1", f"TP1 (net ≥ +{ecfg['tp1']:g}%)"):
                             upd.update(tp1_done=1, be_armed=1)
                         self._pos_update(uid, m, upd)
@@ -2023,26 +2108,28 @@ class AgentEngine:
                                 upd.update(free_ride_done=1, be_armed=1)
                                 if not a["tp1_done"] and net >= ecfg["tp1"]:
                                     upd["tp1_done"] = 1               # the free ride took this level's profit: no second TP1 sell
-                                    if tp_again and not int(a.get("tp_steps") or 0):
+                                    if tp_again and not ladder and not int(a.get("tp_steps") or 0):
                                         upd.update(tp_steps=1, last_tp_px=px)
                                 self._pos_update(uid, m, upd)
                                 continue
-                    if a.get("free_ride_done") and px <= peak * (1 - rugready.trail_pct(rugrisk.assess_tok(tok, now)["level"]) / 100):
+                    rr_trail = hold_trail if strong else rugready.trail_pct(rugrisk.assess_tok(tok, now)["level"])
+                    if a.get("free_ride_done") and px <= peak * (1 - rr_trail / 100):
                         lvl = rugrisk.assess_tok(tok, now)["level"]
-                        tp_ = rugready.trail_pct(lvl)
+                        tp_ = rr_trail
                         await sell(100, "trail", f"Trailing stop on the free ride ({tp_:g}% off the peak"
                                                  f"{', rug badge ' + lvl if lvl != 'ok' else ''})", "trail")
                         continue
                     fade = None
-                    if net >= rugready.FADE_MIN_PROFIT and now - (a.get("opened_at") or now) >= rugready.FADE_MIN_HOLD_S:
+                    if not strong and net >= rugready.FADE_MIN_PROFIT and now - (a.get("opened_at") or now) >= rugready.FADE_MIN_HOLD_S:
                         fade = rugready.fade_reason(tok, now)
                     if fade:
                         await sell(100, "fade", f"Momentum fade at net {net:+.0f}% ({fade})", "fade")
                         continue
                 # 3) trailing stop (runner) after a TP
-                if (a["tp1_done"] or int(upd.get("tp_steps") or a.get("tp_steps") or 0) > 0) and ecfg["trail"]:
-                    if px <= peak * (1 - ecfg["trail"] / 100):
-                        await sell(100, "trail", f"Trailing stop ({ecfg['trail']:g}% off peak)")
+                trail = (max(float(ecfg["trail"] or 0), hold_trail) if strong else float(ecfg["trail"] or 0))
+                if (strong or a["tp1_done"] or int(upd.get("tp_steps") or a.get("tp_steps") or 0) > 0) and trail:
+                    if px <= peak * (1 - trail / 100):
+                        await sell(100, "trail", f"Trailing stop ({trail:g}% off peak{', strong runner' if strong else ''})")
                         continue
                 # 3b) 📊 orderflow exit (aggressive selling / delta flip / POC break), throttled per coin
                 if ecfg.get("of_exit") and now - (a.get("opened_at") or now) >= OF_EXIT_GRACE_S:
@@ -2052,7 +2139,7 @@ class AgentEngine:
                         await sell(100, "of_exit", f"Orderflow exit ({why})", "orderflow")
                         continue
                 # 4) flat / stale exit
-                if ecfg.get("flat_exit"):
+                if ecfg.get("flat_exit") and not strong:
                     fref, fsince = a.get("flat_ref"), a.get("flat_since")
                     band = float(ecfg.get("flat_band_pct") or 3) / 100
                     if not fref or abs(px / fref - 1) > band or not self._quiet(t):
@@ -2064,13 +2151,13 @@ class AgentEngine:
                             await sell(100, "flat", f"Flat {mins:g}m: price within ±{band * 100:g}% and little trading",
                                        f"Flat {mins:g}m")
                             continue
-                if rr_on:
+                if rr_on and not strong:
                     st = rugready.stale_reason(tok, a.get("opened_at") or now, now)
                     if st:
                         await sell(100, "stale", f"Stale exit ({st})", "stale")
                         continue
                 # 5) max hold
-                if ecfg["max_hold_min"] and now - (a.get("opened_at") or now) > ecfg["max_hold_min"] * 60:
+                if ecfg["max_hold_min"] and not strong and now - (a.get("opened_at") or now) > ecfg["max_hold_min"] * 60:
                     await sell(100, "timeout", f"Max hold {ecfg['max_hold_min']}m")
                     continue
                 self._pos_update(uid, m, upd)

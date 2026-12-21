@@ -366,7 +366,7 @@
   }
   function renderLog() {
     if (!data.log.length) return '<div class="ag-card"><div class="ag-empty">No decisions yet. Press Start.</div></div>';
-    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down", pause: "down", resume: "up", balance: "down", rug_early: "down", rug_guard: "down", free_ride: "up", fade: "", stale: "", preset: "", of_exit: "down", copy_sell: "" };
+    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down", pause: "down", resume: "up", balance: "down", rug_early: "down", rug_guard: "down", free_ride: "up", hold: "up", fade: "", stale: "", preset: "", of_exit: "down", copy_sell: "" };
     return '<div class="ag-card ag-log">' + data.log.map(function (l) {
       var parts = String(l.msg || "").split("\n"), body = esc(parts[0]);
       if (parts.length > 1)   // compact SCAN line: tap to expand per-source counts, top rejects, near misses
@@ -375,7 +375,11 @@
     }).join("") + "</div>";
   }
 
+  function ladderText(l) { return (l || []).map(function (x) { return x[0] + ":" + x[1]; }).join(", "); }
   function tpSummary(c) {
+    if ((c.tp_ladder || []).length) {
+      return c.tp_ladder.map(function (x) { return "+" + x[0] + "% (sell " + x[1] + "%)"; }).join(", ") + " (ladder)";
+    }
     if (c.tp_again) {   // the engine sells tp_again_sell_pct at each TP level; TP1 sell % is not used
       var p = Math.round(c.tp_again_sell_pct);
       return "+" + c.tp1 + "% (sell " + p + "%), +" + c.tp2 + "% (sell " + p + "%), then " + p + "% every +" + c.tp_again_step_pct + "% (take profit again)";
@@ -392,10 +396,16 @@
     var part = (c.tp_again ? c.tp_again_sell_pct : c.tp1_sell) / 100;
     var win = (part >= 1 && !c.tp_again) ? c.size * c.tp1 / 100 - fees
       : c.size * part * c.tp1 / 100 + c.size * (1 - part) * c.tp2 / 100 - fees;
+    if ((c.tp_ladder || []).length) {   // every ladder step filled; whatever the steps leave rides at the last level
+      var left = 1;
+      win = -fees;
+      c.tp_ladder.forEach(function (x) { win += c.size * (x[1] / 100) * x[0] / 100; left -= x[1] / 100; });
+      if (left > 0) win += c.size * left * c.tp_ladder[c.tp_ladder.length - 1][0] / 100;
+    }
     var rr = loss > 0 ? win / loss : 0;
     var day = c.budget_sol * c.day_loss_pct / 100;
     var warn = [];
-    if (c.tp2 <= c.tp1 && !tp2Unused(c)) warn.push("TP2 should be above TP1");   // TP1 sells the whole bag: TP2 unused
+    if (c.tp2 <= c.tp1 && !tp2Unused(c) && !(c.tp_ladder || []).length) warn.push("TP2 should be above TP1");   // TP1 sells the whole bag: TP2 unused
     if (c.size * c.max_open > c.budget_sol) warn.push("size × max positions exceeds budget");
     if (c.trail && c.trail >= c.tp1) warn.push("trail is wider than TP1 gain");
     if (rr < 1) warn.push("reward:risk below 1");
@@ -548,6 +558,32 @@
       '<small class="ag-muted">Saves as you change it.</small></div>';
   }
 
+  // 🪜 Take-profit ladder, 🛡 rug guard on every trade, thin-liquidity filter and 🚀 hold strong coins
+  var LADDERS = [["Off", ""], ["Scalp", "10:40, 20:30, 35:30"], ["Safe 4-step", "20:25, 40:25, 80:25, 150:25"],
+    ["Moon", "50:25, 100:25, 200:25, 500:25"]];
+  function winCard(c) {
+    var cur = ladderText(c.tp_ladder);
+    var chips = LADDERS.map(function (l) {
+      return '<button type="button" data-ag="pmv" data-k="tp_ladder" data-v="' + esc(l[1]) + '" class="' + (cur === l[1] ? "on" : "") + '">' + esc(l[0]) + "</button>";
+    }).join("");
+    return '<div class="ag-card"><h3>🪜 Win rate &amp; rug shield <small>paper</small></h3>' +
+      '<div class="ag-toggle"><span>Take-profit ladder<small class="ag-muted" style="display:block">Sell in steps: each "gain:sell" sells that % of the bag at that net gain. ' +
+      'Replaces TP1 / TP2 while on. Off = TP1 / TP2 rules.</small></span></div>' +
+      '<div class="ag-chipsel" style="margin-top:8px">' + chips + "</div>" +
+      '<div class="ag-fields" style="margin-top:8px"><label style="grid-column:1/-1">Ladder steps<input type="text" data-aalt="tp_ladder" value="' + esc(cur) +
+      '" placeholder="20:25, 40:25, 80:25, 150:25"><em>up to 6 steps, gain%:sell%</em></label></div>' +
+      pmToggle(c, "ladder_lock", "Ladder lock (stop climbs)", "After step 2 the rest is sold if profit falls back to the step before, so a winner can't turn into a loss.") +
+      pmToggle(c, "guard_all", "🛡 Rug guard on every trade", "Sell at once when the pool's liquidity falls " + c.pg_liq_drop_pct + "% from its high since the buy (" + c.pg_liq_drop_profit_pct + "% once in profit) or vanishes from every feed: the money is leaving the pool.") +
+      pmToggle(c, "hold_strong", "🚀 Hold strong coins longer", "A coin up +" + c.hold_min_net + "% net with a clean rug badge and 4+ signs (trending, socials, buyers ahead, volume rising, uptrend, deep liquidity, many holders, near its high) keeps " + c.hold_keep_pct + "% at its last take profit, skips max hold / flat / stale exits and trails " + c.hold_trail_pct + "% off the peak (max " + c.hold_max_h + "h). Stop loss and rug exits stay on.") +
+      '<div class="ag-fields" style="margin-top:8px">' +
+      '<label>Min liq / MC %<input type="number" inputmode="decimal" step="any" min="0" data-aaln="min_liq_mc_pct" value="' + esc(c.min_liq_mc_pct) + '"><em>skip thin pools (0 = off, try 8)</em></label>' +
+      '<label>Runner from net %<input type="number" inputmode="decimal" step="any" min="5" data-aaln="hold_min_net" value="' + esc(c.hold_min_net) + '"><em>profit before holding long</em></label>' +
+      '<label>Runner trail %<input type="number" inputmode="decimal" step="any" min="5" data-aaln="hold_trail_pct" value="' + esc(c.hold_trail_pct) + '"><em>off the peak</em></label>' +
+      '<label>Runner max hours<input type="number" inputmode="decimal" step="any" min="1" data-aaln="hold_max_h" value="' + esc(c.hold_max_h) + '"><em>hard limit</em></label>' +
+      '<label>Runner keep %<input type="number" inputmode="decimal" step="any" min="5" max="90" data-aaln="hold_keep_pct" value="' + esc(c.hold_keep_pct) + '"><em>not sold at the last TP</em></label></div>' +
+      '<small class="ag-muted">Saves as you change it. Applies to new positions; open ones keep the rules they were bought with.</small></div>';
+  }
+
   // 🏁 Arena Top 1: copies the settings of the Lab scalper arena's current #1 bot (live, paper) onto the Agent
   var ARENA_CHIP = '<button type="button" data-agarena="1">🏁 Arena Top 1 (live)</button>';
 
@@ -590,7 +626,7 @@
       '<h3 style="margin-top:12px">Scan source</h3><div class="ag-chipsel">' + SCAN_SRC.map(function (k) {
         return '<button type="button" data-agsrc="' + k + '" class="' + ((c.sources || []).indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
       }).join("") + '</div><small class="ag-muted">Tap to add or remove. Choosing a preset again resets these.</small></div>' + alertCard(c) + copyCard(c) + shadowCard(c) +
-      positionCard(c) +
+      positionCard(c) + winCard(c) +
       '<div class="ag-card"><div class="ag-sum" style="grid-template-columns:1fr">' + rows + "</div></div>" +
       '<div class="ag-actions"><button type="button" data-ag="adv">Edit settings (stop loss, take profit, slippage...)</button></div>';
   }
@@ -644,7 +680,7 @@
       field("budget_sol", "Strategy budget (SOL)", "max deployed") + field("day_loss_pct", "Daily loss limit (%)", "of budget, then Stop") + field("pause_losses", "Pause after N losses", "in a row (net); Resume button", "1") + field("pause_resume_min", "Auto-resume after (min)", "0 = only Resume", "1") +
       field("be_arm_pct", "Breakeven stop after net %", "stop moves to breakeven, 0 = only after a TP") + "</div></details>";
     if (!ADVANCED) return simpleCard(c) + presetOnly(c);
-    return simpleCard(c) + prompt + presets + summary(c) + entries + copyCard(c) + positionCard(c) + mf + sf + mg + rl +
+    return simpleCard(c) + prompt + presets + summary(c) + entries + copyCard(c) + positionCard(c) + winCard(c) + mf + sf + mg + rl +
       '<p class="ag-muted" style="margin:6px 2px">Everything here applies when you press Save. Preset-only view and the Trade on alerts card save instantly.</p><div class="ag-actions"><button type="button" data-ag="adv">Presets only</button><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div>';
   }
 
@@ -802,6 +838,7 @@
     var el = e.target;
     if (el.dataset.aal) { draft[el.dataset.aal] = el.checked; var p = {}; p[el.dataset.aal] = el.checked; saveAlert(p); }
     else if (el.dataset.aaln) { var v = parseFloat(el.value); if (isNaN(v)) return; var q = {}; q[el.dataset.aaln] = v; saveAlert(q); }
+    else if (el.dataset.aalt) { var tq = {}; tq[el.dataset.aalt] = el.value; saveAlert(tq); }
   });
   document.addEventListener("input", function (e) {
     if (!root || !root.contains(e.target) || !draft) return;
