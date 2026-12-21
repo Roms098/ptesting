@@ -77,36 +77,42 @@ SPECS = {
         "mc_max": (60000, 20000, 200000, 10000), "max_alert_mult": (1.5, 1.1, 3.0, 0.1),
         "tp_pct": (40, 20, 100, 5), "sl_pct": (20, 10, 35, 2), "max_hold_m": (15, 5, 60, 5),
     },
-    # 📊 Orderflow x3, one per coin-age band (OF_BANDS): each buys only on the desk's BUY NOW call (📊 Orderflow preset
-    # rules on the real swap footprint at the band's timeframe: aggressive buying / buy absorption) and sells on SELL NOW
-    # (aggressive selling, delta flip, POC break) or SL / TP / time. The call is fixed (same as the Trade screen); the
-    # tuner moves the coin filters and exits.
+    # 📊 Orderflow x3 = arena Bot #11 (the long-running rank-1 scalper) + the desk's BUY NOW call, one per coin-age band
+    # (OF_BANDS). A coin must first pass Bot #11's scalper rules (5m volume, trades, buy share, 5m move, not turning down;
+    # the 1m band also uses Bot #11's MC / liquidity, the older bands their own size filters), then the 📊 Orderflow BUY
+    # NOW call on the real swap footprint at the band's timeframe. Sells on SELL NOW or SL / TP / time. On start the lab
+    # copies Bot #11's current settings into all three once (Engine.seed_of_from_bot11); the tuner moves them from there.
     "of1m": {
-        "mc_min": (5000, 3000, 20000, 1000), "mc_max": (300000, 60000, 1000000, 20000),
-        "liq_min": (5000, 3000, 15000, 1000), "vol_m5_min": (1500, 500, 10000, 500), "min_tx_m5": (15, 8, 80, 4),
-        "of_max_age_s": (30, 10, 90, 10), "of_exit": (1, 0, 1, 1), "trending_only": (0, 0, 1, 1),
-        "tp_pct": (25, 15, 60, 5), "sl_pct": (12, 6, 25, 2), "max_hold_m": (15, 5, 60, 5),
+        "mc_min": (6000, 3000, 20000, 1000), "mc_max": (60000, 25000, 150000, 5000), "liq_min": (4000, 2000, 10000, 1000),
+        "of_max_age_s": (30, 10, 90, 10), "of_exit": (1, 0, 1, 1), "max_hold_m": (10, 4, 20, 1),
     },
     "of15m": {
         "mc_min": (15000, 5000, 60000, 5000), "mc_max": (2000000, 300000, 5000000, 100000),
-        "liq_min": (10000, 5000, 40000, 2500), "vol_m5_min": (2000, 500, 15000, 500), "min_tx_m5": (15, 5, 80, 5),
-        "of_max_age_s": (120, 30, 300, 30), "of_exit": (1, 0, 1, 1), "trending_only": (0, 0, 1, 1),
-        "tp_pct": (30, 15, 80, 5), "sl_pct": (15, 8, 30, 2), "max_hold_m": (60, 20, 180, 10),
+        "liq_min": (10000, 5000, 40000, 2500),
+        "of_max_age_s": (120, 30, 300, 30), "of_exit": (1, 0, 1, 1), "max_hold_m": (60, 20, 180, 10),
     },
     "of1h": {
         "mc_min": (50000, 20000, 300000, 10000), "mc_max": (20000000, 2000000, 100000000, 2000000),
-        "liq_min": (20000, 10000, 100000, 5000), "vol_m5_min": (3000, 500, 20000, 500), "min_tx_m5": (10, 5, 60, 5),
-        "of_max_age_s": (300, 60, 900, 60), "of_exit": (1, 0, 1, 1), "trending_only": (0, 0, 1, 1),
-        "tp_pct": (40, 20, 120, 10), "sl_pct": (18, 10, 35, 2), "max_hold_m": (240, 60, 720, 30),
+        "liq_min": (20000, 10000, 100000, 5000),
+        "of_max_age_s": (300, 60, 900, 60), "of_exit": (1, 0, 1, 1), "max_hold_m": (240, 60, 720, 30),
     },
 }
+# Bot #11's flow + exit rules, same names and ranges as the scalper (so its values copy over unchanged)
+OF_B11_FLOW = ("vol_m5_min", "buy_ratio_min", "min_tx_m5", "chg_m5_min", "tp_pct", "sl_pct")
+OF_B11_SIZE = ("mc_min", "mc_max", "liq_min", "max_hold_m")      # copied into the 1m band only
+for _t in ("of1m", "of15m", "of1h"):
+    SPECS[_t].update({k: SPECS["scalper"][k] for k in OF_B11_FLOW})
+    # 👛 copy buy: also buy (after Bot #11's rules) when a smart wallet bought within copy_max_age_s
+    SPECS[_t].update({"copy_buy": (1, 0, 1, 1), "copy_max_age_s": (180, 60, 600, 30)})
+OF_SEED_TAG = "SEEDED from Bot #11"
 # coin age band (minutes, max None = no limit) and footprint timeframe of each Orderflow trader; the bands match
 # orderflow.TF_AGE_RULES, so the call lablive attaches to a coin is always on its band's timeframe.
 OF_BANDS = {"of1m": (1, 30, "1"), "of15m": (30, 360, "15"), "of1h": (360, None, "60")}
 LABELS = {
     "quality": "Quality", "momentum": "Alert momentum", "scalper": "Scalper",
     "copy": "Copy Trade", "heaters": "Heaters", "early": "Early",
-    "of1m": "Orderflow 1m (new, < 30 min)", "of15m": "Orderflow 15m (30 min - 6 h)", "of1h": "Orderflow 1h (older than 6 h)",
+    "of1m": "Bot #11 + Orderflow 1m (< 30 min)", "of15m": "Bot #11 + Orderflow 15m (30 min - 6 h)",
+    "of1h": "Bot #11 + Orderflow 1h (older than 6 h)",
 }
 ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h")
 OF_FRESH_EXIT_S = 60      # a SELL NOW call older than this is not acted on
@@ -399,7 +405,8 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
 
 # ---------------------------------------------------------------- entry filters
 def of_prefilter(p: dict, c: dict, trader: str = "of1m") -> tuple[bool, str]:
-    """📊 Orderflow coin filters checked BEFORE asking for a footprint (cheap, no network): age band, then the rest."""
+    """📊 Orderflow coin filters checked BEFORE asking for a footprint (cheap, no network): age band, size, then Bot #11's
+    scalper rules. Only coins that pass get a footprint, so the BUY NOW call is the last gate."""
     if c.get("rug") or c.get("dropped"):
         return False, "rug/dropped"
     lo, hi, _ = OF_BANDS[trader]
@@ -412,7 +419,25 @@ def of_prefilter(p: dict, c: dict, trader: str = "of1m") -> tuple[bool, str]:
         return False, "liq"
     if (c.get("vol_m5") or 0) < p["vol_m5_min"] or (c.get("tx_m5") or 0) < p["min_tx_m5"]:
         return False, "traction"
+    br = c.get("buy_ratio")       # Bot #11's scalper rules (keys missing in an older param set: no check)
+    if p.get("buy_ratio_min") is not None and (br is None or br < p["buy_ratio_min"]):
+        return False, "buy ratio"
+    if p.get("chg_m5_min") is not None and (c.get("chg_m5") is None or c["chg_m5"] < p["chg_m5_min"]):
+        return False, "no momentum"
+    r60 = c.get("ret60")
+    if r60 is not None and r60 < 0:
+        return False, "turning down"
     return True, ""
+
+
+def copy_wallets(c: dict, max_age_s: float) -> int:
+    """How many different smart wallets bought this coin within max_age_s (the Copy Trade signal)."""
+    buys = c.get("smart_buys") or []
+    if buys:
+        return len({x.get("wallet") or x.get("label") for x in buys
+                    if x.get("age_s") is not None and x["age_s"] <= max_age_s and (x.get("wallet") or x.get("label"))})
+    age_s = c.get("copy_age_s")
+    return int(c.get("copy_n") or 0) if age_s is not None and age_s <= max_age_s else 0
 
 
 def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
@@ -479,16 +504,7 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
             return False, "turning down"
         return True, ""
     if trader == "copy":
-        buys = c.get("smart_buys") or []
-        if buys:
-            fresh = {x.get("wallet") or x.get("label") for x in buys
-                     if x.get("age_s") is not None and x["age_s"] <= p["copy_max_age_s"] and (x.get("wallet") or x.get("label"))}
-            n_w = len(fresh)
-        else:
-            n_w = int(c.get("copy_n") or 0)
-            age_s = c.get("copy_age_s")
-            if age_s is None or age_s > p["copy_max_age_s"]:
-                n_w = 0
+        n_w = copy_wallets(c, p["copy_max_age_s"])
         if n_w < p["copy_min_wallets"]:
             return False, "no fresh copy buy"
         if not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
@@ -523,13 +539,13 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
         ok, why = of_prefilter(p, c, trader)
         if not ok:
             return False, why
-        if p.get("trending_only") and "trending" not in (c.get("tags") or []):
-            return False, "not trending"
-        if c.get("of") != "buy":
-            return False, "no BUY NOW"
-        if c.get("of_age_s") is None or c["of_age_s"] > p["of_max_age_s"]:
+        if c.get("of") == "buy" and c.get("of_age_s") is not None and c["of_age_s"] <= p["of_max_age_s"]:
+            return True, ""
+        if p.get("copy_buy", 0) and copy_wallets(c, p.get("copy_max_age_s", 180)) >= 1:
+            return True, ""                       # 👛 a fresh smart-wallet (copy trade) buy is the other trigger
+        if c.get("of") == "buy":
             return False, "stale BUY NOW"
-        return True, ""
+        return False, "no BUY NOW / copy buy" if p.get("copy_buy", 0) else "no BUY NOW"
     if trader == "early":
         if "early" not in c["alert_kinds"]:
             return False, "no early alert"
@@ -552,7 +568,7 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
 
 
 def entry_score(trader: str, c: dict) -> float:
-    if trader == "scalper":
+    if trader == "scalper" or trader in OF_BANDS:      # 📊 Orderflow picks like the scalper: strongest 5m move first
         return c["chg_m5"] or 0
     if trader == "copy":
         return (c.get("copy_n") or 0) * 100000.0 - (c.get("copy_age_s") or 0.0)
@@ -861,6 +877,43 @@ class Engine:
                               {"seed": ["-", "arena bot #11 + rug checks"]}, now)
         self.store.event(now, "quality", v.pid, f"CHALLENGER #{v.pid}: arena top-1 bot #11 entries + rug checks (holders>=50, top10<=35%)")
         self.log(f"[quality] seeded challenger #{v.pid}: arena bot #11 + rug checks")
+
+    def _set_params(self, v: Variant, params: dict):
+        v.params = dict(params)
+        self.store.x("UPDATE param_sets SET params=? WHERE pid=?", pkey(params), v.pid)
+
+    def seed_of_from_bot11(self, bot: dict | None, bot_id=None, now: float | None = None) -> list[str]:
+        """Once per database and band: switch the 📊 Orderflow traders to arena Bot #11's scalper rules + BUY NOW. The
+        champion gets Bot #11's flow / exit settings (the 1m band also its MC, liquidity and hold time); a challenger gets
+        a small mutation of that so the tuner keeps comparing. Open positions are left alone. Without Bot #11 the scalper
+        defaults are used. Every active Orderflow param set is also topped up with any missing key (older databases).
+        Returns the traders seeded this call."""
+        now = now or time.time()
+        seeded = []
+        for t in OF_BANDS:
+            vs = [v for v in self.variants(t) if v.role in ("champion", "challenger", "retiring")]
+            if self.store.q("SELECT 1 FROM events WHERE trader=? AND msg LIKE ? LIMIT 1", t, OF_SEED_TAG + "%"):
+                for v in vs:
+                    if any(k not in v.params for k in SPECS[t]):
+                        self._set_params(v, {**default_params(t), **v.params})
+                continue
+            p = default_params(t)
+            src = bot or {}
+            for k in OF_B11_FLOW + (OF_B11_SIZE if t == "of1m" else ()):
+                if src.get(k) is not None:
+                    p[k] = _clip(t, k, float(src[k]))
+            if not _valid(t, p):
+                p.update({k: default_params(t)[k] for k in ("mc_min", "mc_max")})
+            for v in vs:
+                if v.role == "champion":
+                    self._set_params(v, p)
+                else:
+                    self._set_params(v, mutate(t, p, self.rng, {pkey(p)})[0])
+            who = f"Bot #11 (id {bot_id})" if bot else "scalper defaults (Bot #11 not found)"
+            self.store.event(now, t, vs[0].pid if vs else None, f"{OF_SEED_TAG}: {who} rules + BUY NOW")
+            self.log(f"[{t}] switched to Bot #11 rules + BUY NOW")
+            seeded.append(t)
+        return seeded
 
     def _new_variant(self, trader, params, role, parent, changes, now, marker=0):
         pid = self.store.x("INSERT INTO param_sets(trader,params,role,parent_pid,created_ts,status,changes,balance,entries,marker)"
@@ -1172,8 +1225,8 @@ STRICT_DIR = {
                 "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
     "early": {"alert_max_age_s": -1, "vol_m5_min": 1, "buys_m5_min": 1, "buy_ratio_min": 1, "rise_min_pct": 1,
               "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
-    **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "min_tx_m5": 1,
-           "of_max_age_s": -1, "of_exit": 0, "trending_only": 0, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0} for t in ("of1m", "of15m", "of1h")},
+    **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1,
+           "copy_buy": 0, "copy_max_age_s": -1, "of_max_age_s": -1, "of_exit": 0, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0} for t in ("of1m", "of15m", "of1h")},
 }
 
 

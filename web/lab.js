@@ -80,11 +80,10 @@
       " trades · " + (all.win_rate == null ? "—" : all.win_rate.toFixed(0) + "%") + ' win · <span class="' + cls(all.pnl_sol) + '">' + sol(all.pnl_sol, true) + "</span></p>";
     var rs = t.exit_reasons || {}, rk = Object.keys(rs).sort(function (a, b) { return rs[b] - rs[a]; });
     if (["of1m", "of15m", "of1h"].indexOf(t.trader) >= 0) {
-      var ofn = (data.status || {}).of_calls;
+      var ofn = (data.status || {}).of_calls, ofc = (data.status || {}).of_checked;
       var BAND = { of1m: "Coins under 30 min old, 1m footprint bars.", of15m: "Coins 30 min to 6 h old, 15m footprint bars.", of1h: "Coins older than 6 h, 1h footprint bars." };
-      h += '<p class="lab-note muted">' + BAND[t.trader] + ' Buys only when the Trade screen shows ▲ BUY NOW (aggressive buying or buy absorption on the real swap footprint) and sells on ▼ SELL NOW, stop loss, take profit or max hold. 🔥 Trending coins are checked first' +
-        ((t.champion_params || {}).trending_only ? "; this champion buys trending coins only." : "; the tuner also tries a trending-only variant.") +
-        (ofn != null ? " Coins showing BUY NOW right now: <b>" + ofn + "</b>." : "") + "</p>";
+      h += '<p class="lab-note muted">' + BAND[t.trader] + ' Bot #11 rules + BUY NOW: a coin must first pass arena Bot #11\'s scalper rules (5m volume, trades, buy share, 5m move), then it buys when the Trade screen shows ▲ BUY NOW on the real swap footprint or a smart wallet just bought (👛 copy buy). Sells on ▼ SELL NOW, stop loss, take profit or max hold. Strongest 5m move first.' +
+        (ofn != null ? " Footprints checked (last 3 min): <b>" + (ofc || 0) + "</b> · showing BUY NOW: <b>" + ofn + "</b>." : "") + "</p>";
     }
     if (rk.length) h += '<p class="lab-note muted">Champion exits: ' + rk.map(function (k) { return esc(reason(k)) + " " + rs[k]; }).join(" · ") + "</p>";
     h += '<div class="lab-sub">' +
@@ -312,7 +311,7 @@
     var root = document.getElementById("labRoot");
     if (!root) return;
     var h = '<div class="lab-top"><h1>🧪 Lab</h1><span class="lab-pill">paper only</span></div>' +
-      '<p class="muted lab-intro">📊 Orderflow 1m / 15m / 1h (by coin age), Quality, Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
+      '<p class="muted lab-intro">📊 Orderflow 1m / 15m / 1h (Bot #11 rules + BUY NOW or copy buy, by coin age), Quality, Alert momentum, Scalper, Copy Trade, Heaters &amp; Early traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
       "1 SOL each · 0.1 SOL per entry · 1% fee + 3% slippage. Tap Copy to Agent or enable Auto-sync on one trader for your paper agent.</p>";
     if (!data && err) { root.innerHTML = h + '<p class="muted">Lab unavailable: ' + esc(err) + "</p>"; return; }
     if (!data) { root.innerHTML = h + '<p class="muted">Loading…</p>'; return; }

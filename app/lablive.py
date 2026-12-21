@@ -29,7 +29,8 @@ POLL_S = float(os.environ.get("LAB_POLL_S", "6"))
 ALERT_EVERY_S = 15
 # 📊 Orderflow lab trader: footprints for a few coins per lab tick. Live swap tape (PumpPortal) is free; a coin without
 # fresh live swaps costs one GeckoTerminal call, made only when the shared GT bucket has spare tokens (Agent first).
-OF_PER_STEP = int(os.environ.get("LAB_OF_PER_STEP", "3"))
+OF_PER_STEP = int(os.environ.get("LAB_OF_PER_STEP", "12"))     # coins with live swaps (free, no API call)
+OF_GT_PER_STEP = int(os.environ.get("LAB_OF_GT_PER_STEP", "1"))  # coins that need a GeckoTerminal call
 OF_TTL_S = 20              # do not rebuild one coin's footprint more often than this
 OF_KEEP_S = 180            # calls older than this are dropped
 OF_LIVE_MIN_SWAPS = 12     # same "fresh live tape" rule as CoinData.orderflow_fp
@@ -92,6 +93,11 @@ class LabLive:
         shared.load([{"mint": m, "exit_ts": t} for m, t in self.arena.rugs.ban.items()])
         self.arena.rugs = shared
         self.status["seeded_from_snapshot"] = self.seeded
+        try:          # 📊 Orderflow x3 = Bot #11's rules + BUY NOW: copy Bot #11's current settings in (once per band)
+            b = self.arena.bots.get(labarena.PINNED_SLOT)
+            self.engine.seed_of_from_bot11(dict(b.params) if b else None, b.id if b else None)
+        except Exception:
+            log.exception("orderflow seed from bot #11")
 
     # ------------------------------------------------------------ candidate feed (same sources as lab/feed.py)
     def _pulse_lists(self) -> dict[str, list[str]]:
@@ -208,7 +214,7 @@ class LabLive:
                 continue
             if any(labsim.of_prefilter(v.params, c, v.trader)[0] for v in entry):
                 pre.append(c)
-        pre.sort(key=lambda c: ("trending" not in (c.get("tags") or []), -(c.get("vol_m5") or 0)))   # trending first
+        pre.sort(key=lambda c: (-(c.get("chg_m5") or 0), -(c.get("vol_m5") or 0)))   # like the scalper: strongest 5m move first
         out = []
         for m in list(dict.fromkeys(held)) + [c["mint"] for c in pre]:
             o = self._of.get(m)
@@ -232,12 +238,17 @@ class LabLive:
         from .agent import default_cfg
         ocfg = {k: v for k, v in default_cfg("orderflow").items() if k.startswith("of_")}
         lim = getattr(self.feed, "gt_limit", None)
-        done = 0
+        done = gt_done = 0
         for m in self._of_wanted(now):
-            if done >= OF_PER_STEP:
+            if done >= OF_PER_STEP + OF_GT_PER_STEP:
                 break
-            if not self._live_tape(m, now) and lim is not None and not lim.background_ok(OF_GT_SPARE):
-                continue                         # would need GeckoTerminal and the Agent may need those calls
+            if self._live_tape(m, now):
+                if done - gt_done >= OF_PER_STEP:
+                    continue
+            else:                                # needs GeckoTerminal: only with spare tokens, the Agent goes first
+                if gt_done >= OF_GT_PER_STEP or (lim is not None and not lim.background_ok(OF_GT_SPARE)):
+                    continue
+                gt_done += 1
             try:
                 tf = _of.tf_for_token(self.feed.tokens.get(m), now)       # 1m / 15m / 1h by coin age
                 fp = await self.of_src.orderflow_fp(m, tf, int(ocfg.get("of_bars") or 3))
@@ -251,6 +262,7 @@ class LabLive:
         for m in [m for m, o in self._of.items() if now - o["ts"] > OF_KEEP_S]:
             self._of.pop(m, None)
         self.status["of_calls"] = sum(1 for o in self._of.values() if o["now"] == "buy")
+        self.status["of_checked"] = len(self._of)            # coins with a footprint call in the last OF_KEEP_S
         return done
 
     # ------------------------------------------------------------ loop

@@ -904,6 +904,7 @@ class AgentEngine:
         self.peaks = PeakTracker()                  # observed peak market cap per coin (watchlist "peaked" checks)
         self._wl_evicted: dict[int, dict[str, float]] = {}   # mints evicted from the watchlist, ignored for a while
         self._scanned: dict[int, dict[str, float]] = {}      # 🔎 coins the user scanned and asked to watch: uid -> {mint: added}
+        self._bn: dict[int, dict[str, dict]] = {}              # 🔔 auto-buy on BUY NOW: uid -> {mint: {added, last, call, why}}
         self._rug_mints: tuple[float, set] = (0.0, set())
         self.book = TickBook()                      # price history for the optional momentum gate
         self._gate_why: dict[tuple, str] = {}
@@ -1321,8 +1322,86 @@ class AgentEngine:
         return list(sc)
 
     def scanned_mints(self) -> set:
-        """Every user's watched scans, so the feed keeps their prices, holders and trade stream fresh."""
-        return {m for uid in list(self._scanned) for m in self.scanned(uid)}
+        """Every user's watched scans and 🔔 BUY NOW watches, so the feed keeps their prices, holders and trade stream fresh."""
+        return ({m for uid in list(self._scanned) for m in self.scanned(uid)}
+                | {m for uid in list(self._bn) for m in self.buynow_list(uid)})
+
+    # ---- 🔔 Auto-buy on BUY NOW (paper): the user picks coins; the Agent buys one (preset size, any preset) the first
+    # time the Trade screen's orderflow call for it says BUY NOW, then normal exits (SL / TP / ladder / rug guard) run.
+    BN_WATCH_S = 7200        # a watch lasts 2 h
+    BN_EVERY_S = 10          # footprint call per watched coin at most this often
+
+    def buynow_watch(self, uid: int, mint: str, on: bool = True) -> list[dict]:
+        w = self._bn.setdefault(uid, {})
+        if on:
+            w.setdefault(mint, {"added": time.time(), "last": 0.0, "call": None, "why": "waiting for the first footprint"})
+        else:
+            w.pop(mint, None)
+        return self.buynow_view(uid)
+
+    def buynow_list(self, uid: int) -> list[str]:
+        w = self._bn.get(uid) or {}
+        now = time.time()
+        for m in [m for m, e in w.items() if now - e["added"] > self.BN_WATCH_S]:
+            del w[m]
+        return list(w)
+
+    def buynow_view(self, uid: int) -> list[dict]:
+        w = self._bn.get(uid) or {}
+        out = []
+        for m in self.buynow_list(uid):
+            e, t = w[m], self.feed.tokens.get(m) or {}
+            out.append({"mint": m, "symbol": t.get("symbol") or m[:5], "call": e["call"], "why": e["why"],
+                        "left_s": max(0, int(self.BN_WATCH_S - (time.time() - e["added"])))})
+        return out
+
+    async def _buynow(self, uid: int, cfg: dict, now: float) -> None:
+        w = self._bn.get(uid) or {}
+        if not w:
+            return
+        ocfg = {k: v for k, v in default_cfg("orderflow").items() if k.startswith("of_")}   # the Trade screen's rules
+        for m in self.buynow_list(uid):
+            e = w[m]
+            if now - e["last"] < self.BN_EVERY_S:
+                continue
+            e["last"] = now
+            if self.store.position(uid, m):
+                e.update(call="held", why="already holding it")
+                continue
+            tok = self.feed.tokens.get(m) or {}
+            sym = tok.get("symbol") or m[:5]
+            if m in self.rugged_mints():
+                w.pop(m, None)
+                self.log(uid, "skip", f"🔔 Stopped watching {sym} for BUY NOW: it was sold as a rug")
+                continue
+            lvl = rugrisk.assess_tok(dict(tok, mint=m), now)["level"] if tok else "ok"
+            if lvl == "rug":
+                e.update(call="blocked", why="rug badge is red")
+                continue
+            fp = await self._of_footprint(m, {**ocfg, "of_tf": "auto"})
+            call = _of.now_call(fp, ocfg)
+            tf = _of.TF_LABEL.get(_of.tf_for_token(tok, now), "1m")
+            e.update(call=(call or {}).get("action") or "wait", why=f"{tf}: " + ((call or {}).get("why") or "no swap data yet"))
+            if e["call"] != "buy":
+                continue
+            if len(self._apos(uid)) >= int(cfg.get("max_open") or 1):
+                e["why"] += f" (BUY NOW, but max open {cfg.get('max_open')} reached)"
+                continue
+            if cfg.get("rug_filter", True):
+                try:
+                    bad = self.rugs.verdict(await self.rugs.inspect(m, tok), cfg)
+                except Exception:  # noqa: BLE001
+                    bad = None
+                if bad:
+                    e.update(call="blocked", why=f"BUY NOW, but the rug filter says no ({bad})")
+                    continue
+            try:
+                await self._direct_buy(uid, m, cfg, src="buynow", reason="buynow",
+                                       why=f"🔔 BUY NOW on {sym} ({e['why']})")
+            except TradeError as er:
+                e["why"] += f" (BUY NOW, but could not buy: {er})"
+                continue
+            w.pop(m, None)                               # one buy per watch
 
     def candidates(self, uid: int, cfg: dict | None = None) -> list[dict]:
         cfg = cfg or self.cfg(uid)[0]
@@ -1647,7 +1726,7 @@ class AgentEngine:
                 "sol_usd": self.feed.sol_usd, "feed": self.feed.status.get("source"), "balance_sol": self.store.user(uid).get("balance_sol"),
                 "ai": self.gemini.status(bool(cfg.get("ai_gate"))),
                 "paused": self.pause_state(uid, cfg), "low_balance": self.low_balance(uid, cfg),
-                "smart": self.copy_status(), "copy_note": self.copy_note(cfg),
+                "smart": self.copy_status(), "copy_note": self.copy_note(cfg), "buynow": self.buynow_view(uid),
                 "limits": effective_limits(cfg, self.feed.sol_usd)}
 
     # ------------------------------------------------------------ loop
@@ -2169,6 +2248,11 @@ class AgentEngine:
         if self.day_pnl(uid) <= -day_limit:
             self.set_running(uid, False, f"day loss limit {day_limit:.3f} SOL reached")
             return
+        # ---- 🔔 coins the user asked to auto-buy on BUY NOW (any preset, mirror mode included)
+        try:
+            await self._buynow(uid, cfg, time.time())
+        except Exception:  # noqa: BLE001  (never let a watch break the tick)
+            log.exception("buynow watch")
         # ---- mirror mode: copy the arena's pinned bot instead of scanning (exits above keep running as the safety net)
         if cfg.get("mirror_arena"):
             await self._mirror(uid, cfg)
@@ -2506,6 +2590,12 @@ class AgentEngine:
         """Paper buy asked for through Grok Core (owner chat command). Same sizing, slippage and exit snapshot as an
         agent entry, so the normal SL/TP/trail manage it. Raises TradeError when it can't buy. PAPER only."""
         cfg, _ = self.cfg(uid)
+        return await self._direct_buy(uid, mint, cfg, src="grok", reason="grok", why=None, grok_why=why)
+
+    async def _direct_buy(self, uid: int, mint: str, cfg: dict, src: str, reason: str, why: str | None,
+                          grok_why: str | None = None) -> dict:
+        """Agent entry outside the scan (Grok command, 🔔 BUY NOW watch): preset size and slippage, exit snapshot of the
+        current config, so the normal exits manage it. Raises TradeError when it can't buy. PAPER only."""
         if self.store.position(uid, mint):
             raise TradeError("already holding this coin")
         if len(self._apos(uid)) >= int(cfg.get("max_open") or 1):
@@ -2518,7 +2608,7 @@ class AgentEngine:
         tok = dict(tok)
         tok.setdefault("mint", mint)
         r = self.store.buy(uid, tok, float(cfg["size"]), float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd,
-                           source="agent", reason="grok")
+                           source="agent", reason=reason)
         entry_usd = r["fill_price_usd"]
         now = time.time()
         with self.store.lock:
@@ -2529,10 +2619,13 @@ class AgentEngine:
             self.store.db.execute("UPDATE agent_pos SET snap=? WHERE user_id=? AND mint=?",
                                   (json.dumps(self.snap_for(cfg)), uid, mint))
             self.store.db.execute("INSERT OR REPLACE INTO agent_src(user_id, mint, src, opened_at, alert_src, alert_mc, alert_ts) "
-                                  "VALUES(?,?,?,?,NULL,NULL,NULL)", (uid, mint, "grok", now))
+                                  "VALUES(?,?,?,?,NULL,NULL,NULL)", (uid, mint, src, now))
             self.store.db.commit()
         self.store.agent_seen(uid, mint)
-        self.log(uid, "enter", f"Grok bought {r.get('symbol') or '?'} with {r['sol']:.4f} SOL ({why})")
+        if grok_why is not None:
+            self.log(uid, "enter", f"Grok bought {r.get('symbol') or '?'} with {r['sol']:.4f} SOL ({grok_why})")
+        else:
+            self.log(uid, "enter", f"{why}: bought with {r['sol']:.4f} SOL")
         return r
 
     async def _scale_in(self, uid: int, cfg: dict, positions: list, now: float) -> None:
