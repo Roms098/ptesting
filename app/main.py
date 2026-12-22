@@ -22,6 +22,7 @@ from . import auth, secretslog
 secretslog.install()
 from .auth import BOT_TOKEN, DEV_AUTH, current_user
 from .feeds import Feed, dedupe_pulse, public_token
+from .skillgate import SkillGate
 from .store import MAX_BALANCE, REFILL_SOL, Store, TradeError, price_problem
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -82,6 +83,7 @@ from .leaders import Leaders  # noqa: E402
 leaders = Leaders(store, feed, smart, alerts, coin)
 smart.leaders = leaders
 chat.leaders = leaders      # 🔨 Dev Score
+skill_gate = engine.skill_gate = SkillGate(chat, engine, smart)      # 🧠 Agent Skills check before paper buys
 from .brackets import Brackets  # noqa: E402
 brackets = chat.brackets = Brackets(store, feed, chat)   # 🦺 paper take profit / stop loss for your own buys
 coin.leaders = leaders      # holder "Top" tags on the token page
@@ -154,6 +156,7 @@ async def lifespan(app: FastAPI):
     rugrisk_svc.start()
     smart.start()
     brackets.start()
+    skill_gate.start()
     tasks = []
     bot_obj = None
     if BOT_TOKEN and not auth.BOT_USERNAME:
@@ -195,6 +198,7 @@ async def lifespan(app: FastAPI):
     await rugrisk_svc.stop()
     await smart.stop()
     await brackets.stop()
+    await skill_gate.stop()
     await leaders.stop()
     for t in tasks:
         t.cancel()

@@ -283,7 +283,7 @@ class DeskChat:
                 tr = getattr(self.engine, "smart_tracker", None)
                 sells = len({x["wallet"] for x in tr.recent_sells(m, h["pos"]["opened_at"])}) if tr else 0
                 lines, result = deskroom.hold_thread(t, h["pos"], time.time(), flow=flow, trending=self._trending(m), smart_sells=sells,
-                                                     add_block=self.engine.chat_add_block(uid, m), exits=h["exits"], chart=await self._chart(t))
+                                                     add_block=self.engine.chat_add_block(uid, m), exits=h["exits"], chart=await self._chart(t), group=h.get("group", 0))
                 if not self.engine.chat_hold_vote(uid, m, result):
                     return                                   # sold while the swaps were read
                 last = self._hold_said.get((uid, m))
