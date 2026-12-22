@@ -65,10 +65,10 @@ def test_card_lists_coins_without_changing_the_lab():
     c = {m: cand(m) for m in ("good", "lost", "sold", "banned", "own")}
     c["near"] = cand("near", vol_m5=P["vol_m5_min"] * 0.8)
     before = dict(a.rugs.ban)
-    v = shown(a, c, mine=["own"], tokens={"good": {"mint": "good", "image": "x.png"}})
+    v = shown(a, c, mine=["own"], tokens={"good": {"mint": "good", "image": "x.png", "dex": "raydium"}})
     assert [(x["mint"], x["ready"]) for x in v["next"]] == [("good", True), ("near", False)]
     assert v["next"][0]["image"] == "x.png" and v["next"][0]["rug"]["partial"] is True      # nothing checked yet: never "clean"
-    assert v["next"][1]["rug"] is None
+    assert v["next"][1]["rug"] is None and v["next"][0]["dex"] == "raydium"
     assert a.rugs.ban == before and not a.rugs._dev_seen
     a.tick(NOW, {"good": cand("good")})
     v = shown(a, {"near": c["near"]}, mine=["good"])

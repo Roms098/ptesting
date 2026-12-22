@@ -389,8 +389,9 @@
         x.trades + " trades · " + (x.win_rate == null ? "—" : x.win_rate + "% win") + "</small></div></div>";
     }).join("");
     loadRace();
-    var onlyCopy = data.cfg.mirror_only;           // 🪞 Copy Lab: the picture, sources, watchlist and candidates mean nothing here
-    return (onlyCopy ? copyNowCard() : '<div id="agVisionSlot"></div>') + lowBal +
+    var onlyCopy = data.cfg.mirror_only, noBots = onlyCopy && !(data.copylab && data.copylab.bots.length);
+    // 🪞 Copy Lab: the picture shows the bots' coins (vision.js); sources, watchlist and candidates mean nothing here
+    return (noBots ? "" : '<div id="agVisionSlot"></div>') + (onlyCopy ? copyNowCard() : "") + lowBal +
       '<div class="ag-card"><h3>Positions <small>' + data.positions.length + " · " + num(s.deployed_sol, 2) + " / " + num(s.budget_sol, 2) + " SOL</small></h3>" + pos +
       (!data.running && data.positions.length ? '<small class="ag-muted">Agent stopped: no new buys. These still sell by your stop loss and take profit.</small>' : "") + "</div>" +
       shieldCard() + scanCard() + grokCard() + (onlyCopy ? "" : '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + ofSwitchHtml(data.cfg) + "</div>" +
@@ -926,7 +927,7 @@
     h += '<div class="ag-card"><h3>Bot holds now <small>' + d.holds.length + "</small></h3>" + (d.holds.map(function (x) {
       return row(x, (one ? "" : esc(x.bots.join(", ")) + " · ") + (x.since ? age(x.since * 1000) : ""), '<span class="agb ' + (x.mine ? "pass" : "") + '">' + (x.mine ? "YOU TOO" : "BOT ONLY") + '</span><br><b class="' + cls(x.pnl_pct) + '">' + (x.pnl_pct == null ? "—" : (x.pnl_pct >= 0 ? "+" : "") + x.pnl_pct.toFixed(1) + "%") + "</b>");
     }).join("") || '<div class="ag-empty">No coins right now</div>') + "</div>";
-    h += '<div class="ag-card"><h3>Might buy next <small>' + d.next_total + " of " + d.scanned + ' coins</small></h3><p class="ag-copyline">Coins that pass the bot’s rules or miss only one. Not a promise: your Agent buys only if the bot buys. The rug check is for you to read, it does not stop a copy.</p>' + (d.next.map(function (x) {
+    h += '<div class="ag-card"><h3>Might buy next <small>' + d.next_total + " of " + d.scanned + ' coins</small></h3><p class="ag-copyline">Coins that pass the bot’s rules or miss only one. Not a promise: your Agent buys only if the bot buys. The rug check is for you to read, it does not stop a copy.</p>' + (d.next.slice(0, 8).map(function (x) {
       return row(x, (x.ready ? "passes every rule" : esc(x.why)) + (one ? "" : " · " + esc(x.bot)), '<span class="agb ' + (x.ready && !off[x.bot] ? "pass" : "") + '">' + (off[x.bot] ? "BOT CAN’T BUY" : x.ready ? "READY" : "1 RULE LEFT") + "</span><br><small>" + usd(x.mc) + "</small>");
     }).join("") || '<div class="ag-empty">' + (d.scanned ? "No coin is close to the bot’s rules right now" : "Waiting for the Lab’s first look") + "</div>") + "</div>";
     var last = (data.log || []).filter(function (l) { return ["skip", "start", "scan", "error"].indexOf(l.kind) < 0 && COPY_MSG.test(l.msg); }).slice(0, 5);
