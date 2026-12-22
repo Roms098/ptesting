@@ -37,6 +37,9 @@ DEFAULT_CACHE_S = 600          # 10 minutes
 DEFAULT_DAILY_CAP = 20_000
 MAX_PER_MIN = 10               # well under the free plan's 10 rps
 COOLDOWN_429_S = 300
+# A lane has its own per-minute limit, so a burst cannot starve other lookups, and leaves a share of the day's credits to them.
+LANES = {"snipers": 150}
+LANE_RESERVE = 0.25
 
 
 def _usage_path() -> str:
@@ -58,6 +61,7 @@ class Helius:
         self.use_das = os.environ.get("HELIUS_DAS", "0") == "1"
         self._cache: dict[str, tuple[float, dict]] = {}
         self._window: list[float] = []
+        self._lanes: dict[str, list[float]] = {}
         self._cooldown_until = 0.0
         self._usage_file = _usage_path()
         self._day, self._used = self._load_usage()
@@ -133,17 +137,21 @@ class Helius:
         self._used += cost
         self._save_usage()
 
-    async def _rpc(self, method: str, params) -> dict | None:
+    async def _rpc(self, method: str, params, lane: str | None = None) -> dict | None:
         if not self.enabled or not self.client:
             return None
         cost = CREDIT_COST.get(method, 1)
-        if not self.can_spend(cost):
+        if not self.can_spend(cost + (int(self.daily_cap * LANE_RESERVE) if lane else 0)):
             return None
         now = time.monotonic()
-        self._window = [t for t in self._window if now - t < 60]
-        if len(self._window) >= MAX_PER_MIN:
+        window = [t for t in (self._lanes.get(lane, []) if lane else self._window) if now - t < 60]
+        if lane:
+            self._lanes[lane] = window
+        else:
+            self._window = window
+        if len(window) >= (LANES[lane] if lane else MAX_PER_MIN):
             return None
-        self._window.append(now)
+        window.append(now)
         try:
             r = await self.client.post(self._url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
             if r.status_code == 429:

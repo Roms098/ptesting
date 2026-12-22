@@ -14,6 +14,7 @@ LP_MIN = 90.0             # % of the liquidity locked or burned
 TAX_MAX = 5.0             # sell tax %
 TOP_WALLET_MAX = 15.0     # biggest holder, pools left out
 SMART_N = 3               # tracked wallets still holding = bonus
+SNIPER_WAIT_S = 120        # longest wait for the sniper estimate (snipers.py), then it stays "not known"
 RETRY_S = 120             # ask again for missing data
 REFRESH_S = 600           # refresh known data
 TITLES = {1: "Find", 2: "Safety", 3: "Crowd", 4: "Smart money", 5: "Desk checks"}
@@ -70,8 +71,16 @@ def walk(t: dict, cfg: dict, sol_usd: float | None, now: float | None = None) ->
     add(3, "holders", "Holders", h, h is not None and h < need, f"only {h or 0:.0f} holders, needs {need:.0f}")
     b, cap = _num(t.get("bundlers")), float(cfg.get("max_bundlers") or 30)
     add(3, "bundlers", "Bundlers", b, b is not None and b >= cap, f"bundlers hold {b or 0:.0f}%, must be under {cap:g}%", optional=True)
-    s, cap = _num(t.get("snipers")), float(cfg.get("max_snipers") or 20)
-    add(3, "snipers", "Snipers", s, s is not None and s > cap, f"snipers hold {s or 0:.0f}%, limit {cap:g}%", optional=True)
+    s, cap, est = _num(t.get("snipers")), float(cfg.get("max_snipers") or 20), t.get("snipers_est") or {}
+    e = _num(est.get("snipers"))
+    if e is not None and (s is None or e > s):         # the riskier number wins
+        add(3, "snipers", "Snipers", f"~{e:g}% ({est['read']} of {est['total']} wallets checked)", e > cap,
+            f"snipers hold about {e:.0f}%, limit {cap:g}%")
+    else:
+        add(3, "snipers", "Snipers", s, s is not None and s > cap, f"snipers hold {s or 0:.0f}%, limit {cap:g}%",
+            optional=now >= (t.get("sniper_until") or 0))
+    if est.get("same_block"):                          # shown, never a block: on a busy launch it can be chance
+        rules[3].append({"k": "same_block", "label": "Same-block buyers", "value": est["same_block"], "status": "unknown", "why": ""})
 
     # 4 Smart money (bonus only)
     n = int(t.get("smart_hold") or 0)

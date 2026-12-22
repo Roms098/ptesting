@@ -18,8 +18,8 @@ from .store import Store, TradeError, price_problem
 from . import entrygate as eg
 from . import rugrisk, rugready, shield
 from . import socials as soc
-from . import guide, labpresets, labarena
-from .coin import report_facts
+from . import guide, labpresets, labarena, snipers
+from .coin import report_facts, report_pools
 from .journal import Journal
 from . import orderflow as _of
 from . import winrate as wr
@@ -1645,12 +1645,16 @@ class AgentEngine:
             self._hold_n = (now, self.smart_tracker.holding_counts(now))
         return self._hold_n[1]
 
-    async def guide_fetch(self, mint: str) -> None:
+    async def guide_fetch(self, mint: str, cfg: dict | None = None, early_s: float = 60) -> None:
         """Fill in the safety data guide.py needs. A source that is down leaves the field unknown: the coin keeps waiting."""
         t = self.feed.tokens.get(mint)
         if t is None:
             return
         t["guide_at"] = time.time()
+        helius = getattr(self.feed, "helius", None)
+        snipe = bool(cfg and helius is not None and helius.enabled)
+        if snipe and not t.get("sniper_tried"):          # hold the coin until its first sniper check is done (2 minutes at most)
+            t["sniper_until"] = time.time() + guide.SNIPER_WAIT_S
         try:
             await self.rugs.inspect(mint, t, max_age=guide.RETRY_S - 10)
         except Exception as e:  # noqa: BLE001
@@ -1667,6 +1671,26 @@ class AgentEngine:
                     t[k] = v
             if t.get("holders") is None and rep.get("totalHolders"):
                 t["holders"] = rep["totalHolders"]
+        if snipe and rep:
+            await self._guide_snipers(t, rep, cfg, helius, early_s)
+
+    async def _guide_snipers(self, t: dict, rep: dict, cfg: dict, helius, early_s: float) -> None:
+        """Estimate what launch snipers still hold, only for a coin that passes every other step (about 20 Helius credits)."""
+        stop = guide.walk(t, cfg, cfg.get("_sol_usd", SOL_REF_USD))["stop"]
+        if stop and stop["k"] != "snipers":
+            return
+        accs = snipers.accounts(rep, report_pools(rep, t))
+        try:
+            await asyncio.wait_for(snipers.look(accs, helius), early_s)
+        except asyncio.TimeoutError:
+            pass                                         # accounts already read are kept for the next try
+        except Exception as e:  # noqa: BLE001
+            log.warning("guide snipers: %s", type(e).__name__)
+        est = snipers.summarize(accs, t["created_ms"] / 1000 if t.get("created_ms") else None)
+        if est:
+            t["snipers_est"] = est
+        if est or early_s >= 60:
+            t["sniper_tried"], t["sniper_until"] = True, 0
 
     def _guide_next(self, cfg: dict, cands: list, now: float) -> None:
         """Look up one coin at a time in the background, so a slow answer never delays a sell."""
@@ -1675,7 +1699,7 @@ class AgentEngine:
         for c in cands:
             t = self.feed.tokens.get(c["mint"])
             if t and guide.wants_data(t, {"stop": c.get("stop")}, now):
-                self._guide_task = asyncio.create_task(self.guide_fetch(c["mint"]))
+                self._guide_task = asyncio.create_task(self.guide_fetch(c["mint"], cfg))
                 return
 
     def _journal_scan(self, uid: int, cands: list, held: set, now: float) -> None:
