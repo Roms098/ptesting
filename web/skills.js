@@ -40,7 +40,7 @@
     ["📝", "Wallet Trade History", "Data", "part", "Recent trades of the wallets you track.", "agent"],
     ["🪙", "Wallet Token Balance", "Data", "key", NOKEY],
     ["⚖️", "Wallet Copy Trade Assessment", "Data", "check", "Win rate, money back, trading style and holdings, then copy or not."],
-    ["🧮", "Wallet Address Score", "Data", "desk", "Score 0 to 100 on every tracked wallet.", "agent"],
+    ["🧮", "Wallet Address Score", "Data", "check", "Two scores, 0 to 100: is the trader good, and can you copy it. Plus what you might keep."],
     ["⚡", "Market Buy", "Trading", "desk", "On paper, with play money.", "trade"],
     ["💸", "Market Sell", "Trading", "desk", "On paper, with play money.", "trade"],
     ["🔱", "Multi-Wallet Buy", "Trading", "real", "Buys from many real wallets. Never on this desk."],
@@ -86,6 +86,7 @@
   var T = " --chain sol --address <token_address>", W = " --chain sol --wallet <wallet_address>", G = "gmgn-cli ", TR = "market trenches --chain ";
   // Pasted prompts with their own layout (no GMGN tool).
   var FULL = {
+    "Wallet Address Score": "Learn the Wallet Address Score skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following commands:\n```\ngmgn-cli portfolio stats --chain sol --wallet <wallet_address> --period 7d\ngmgn-cli portfolio activity --chain sol --wallet <wallet_address>\ngmgn-cli portfolio created-tokens --chain sol --wallet <wallet_address>\ngmgn-cli token security --chain sol --address <token_address>\n```\nKey parameters: --period (7d/30d), --wallet (wallet address); optionally --latency (seconds) / --slippage (%) / --gas (USD) to customize the copy-trade backtest. The created-tokens and security commands only apply once the wallet turns out to be a token creator.",
     "Wallet Copy Trade Assessment": "Learn the Wallet Copy Trade Assessment skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following commands:\n```\ngmgn-cli portfolio stats --chain sol --wallet <wallet_address> --period 30d\ngmgn-cli portfolio holdings --chain sol --wallet <wallet_address>\ngmgn-cli portfolio activity --chain sol --wallet <wallet_address>\n```\nUse these three commands together for a comprehensive assessment of the wallet's trading style and copy-trade value.",
     "Token Due-Diligence": "Learn the Token Due-Diligence Score skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following commands:\n```\ngmgn-cli token info --chain sol --address <token_address>\ngmgn-cli token security --chain sol --address <token_address>\ngmgn-cli market kline --chain sol --address <token_address> --resolution 15m\n```\nKey parameters: --address (token contract address), --chain (chain). The kline call feeds the price-action section; with fewer than 8 candles that section is dropped from the composite rather than scored as clean. The rug label is not on the address endpoints, so the skill also scans gmgn-cli market trenches and gmgn-cli market trending for this address to read it.",
     "Multi-Wallet Buy": "Learn the Multi-Wallet Buy skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli multi-swap --chain sol --accounts <addr1>,<addr2> --input-token So11111111111111111111111111111111111111112 --output-token <token_address> --input-amount '{\"<addr1>\":\"100000000\",\"<addr2>\":\"200000000\"}' --slippage 0.01\n```\nKey parameters: --accounts (comma-separated wallet address list, up to 100), --input-amount (JSON of buy amount per wallet in smallest unit, 0.1 SOL = 100000000 lamports)",
@@ -115,7 +116,7 @@
     "Dev Created Tokens": "portfolio created-tokens" + W, "Smart Money Holders": "token holders" + T + " --tag smart_degen", "KOL Holders Analysis": "token holders" + T + " --tag renowned",
     "Wallet P&L Stats": "portfolio stats" + W + " --period 30d", "Wallet Holdings": "portfolio holdings" + W, "Wallet Trade History": "portfolio activity" + W,
     "Wallet Token Balance": "portfolio token-balance" + W + " --token <token_address>",
-    "Wallet Address Score": "portfolio stats" + W + " --period 30d|portfolio created-tokens" + W, "Real-Time Gas": "gas-price --chain sol",
+    "Real-Time Gas": "gas-price --chain sol",
     "Tracked Wallets": "track follow-wallet --chain sol", "KOL Trades": "track kol --chain sol --limit 10", "Smart Money Trades": "track smartmoney --chain sol --limit 10",
     "KOL Call Signal": "callout global --chain sol --only-kol", "Query Watchlist": "track follow-tokens" + W,
     "Pump Claim Signal": "market signal --chain sol --signal-type 18",
@@ -131,6 +132,7 @@
     "Smart Money Buy Signal": ["Show smart money cluster-buy signals on Solana"],
     "Migrated, Filtered": ["Screen migrated tokens on SOL: market cap $50K–$200K, liquidity above $10K, top-10 concentration below 20%, bundle rate below 20%, fresh wallet rate below 20%"],
     "Smart Money Exit": ["Show smart money sell activity on SOL"],
+    "Wallet Address Score": ["Score WALLET on SOL", "Is WALLET on SOL worth copy-trading?", "Check the Dev reputation of WALLET on SOL"],
     "Wallet Copy Trade Assessment": ["Analyze whether WALLET on SOL is worth copy-trading, including win rate, trading style, and holdings"],
     "Query Watchlist": ["Show my watchlist"],
     "Scan Watchlist": ["Scan all my SOL watchlist tokens and find those with a 1h price change over 20%, then run info and security checks on each", "Scan my watchlist for a 5m price change over 30%"],
@@ -204,6 +206,7 @@
     return '<div class="sk-res ' + cls + '"><div class="sk-top"><b>Wallet ' + esc(id) + '</b><span class="sk-v">' + esc(r.verdict) + "</span></div><p>" + esc(r.why) + "</p>" +
       (r.gates.length ? '<p class="muted">Read: ' + r.coins + " coins over " + dur(r.read_s) + ". It can't see fake trading between its own wallets.</p>" : "") +
       (r.size_sol ? "<p>Size limit: " + r.size_sol + " SOL a trade, half of its own average buy.</p>" : "") + "</div>" +
+      (r.score_text ? '<div class="sk-card"><b>Its score</b><p>' + esc(r.score_text) + "</p></div>" : "") +
       (r.record ? '<div class="sk-card"><b>Its record</b><p>' + esc(r.record.text) + "</p></div>" : "") +
       r.gates.map(function (g) { return '<div class="sk-card"><div class="sk-top"><b>' + esc(g.name) + '</b><span class="sk-m ' + esc(g.state) + '">' + MARK[g.state] + "</span></div><p>" + esc(g.text) + "</p></div>"; }).join("") +
       (r.gates.length ? '<div class="sk-card"><b>Buying now, last 24h</b>' + (r.buying.map(function (b) { return coinRow(b, "Put in " + b.sol + " SOL · " + dur(b.ago_s) + " ago"); }).join("") || "<p>Nothing.</p>") + "</div>" +

@@ -64,7 +64,7 @@ REAL_RES = (re.compile(r"\bis\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+(?:the
             re.compile(r"\b(?:real|which)\s+(?P<cash>\$)(?P<sym>[A-Za-z0-9]{2,44})", re.I))
 CHART_RE = re.compile(r"\b(?:chart|pattern)\s+(?:of |for )?(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I)
 # GMGN's "Just say to your Agent" lines for Dev Score, with a coin name, a coin address or the dev's own wallet
-DEV_RES = (re.compile(r"\b(?:score the dev (?:behind|of)|dev score(?: of| for)?|score dev)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I),
+DEV_RES = (re.compile(r"\b(?:score the dev (?:behind|of)|dev (?:score|reputation)(?: of| for)?|score dev)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I),
            re.compile(r"\bhas\s+(?:the dev (?:behind|of)\s+)?(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+(?:on sol\s+)?dumped\b", re.I))
 CLUSTER_RE = re.compile(r"\bcluster[- ]?buy|\bsmart money buy signal", re.I)
 MIGRATED_RE = re.compile(r"\b(?:show|list|which|what)\b.*\bmigrated\b|\bjust migrated\b", re.I)
@@ -637,7 +637,11 @@ class DeskChat:
             return [self.post(uid, "mira", "This desk reads Solana only.")]
         r = await skills.run(self, uid, q)
         if r["state"] == "wallet":
-            return [self.post(uid, "mira", "That address is not a coin I can price. To check a wallet, say: can I copy, then the address.")]
+            rep = r.get("report")
+            if not rep:
+                return [self.post(uid, "vega", "I could not read that address as a coin or a wallet. A wallet needs the Helius key, with daily credits left. Not a clean result.")]
+            call = f"Final call: {rep['verdict']}. {rep['why']}"
+            return [self.post(uid, "vega", f"Wallet {q[:4]}…{q[-4:]}: " + (f"{rep['score_text']} {call}" if rep.get("score_text") else call))]
         if r["state"] != "ok":
             return [self.post(uid, "mira", f"{r['n']} coins are called ${q.upper()} and none is clearly the real one. Paste the address." if r["state"] == "choose"
                               else f"I can't find ${q.upper()} right now. Paste its address.")]

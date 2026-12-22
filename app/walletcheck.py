@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import time
 
-from . import devscore
+from . import devscore, walletscore
 from .leaders import LUCKY_SHARE, fifo_closes, is_bot
 from .smart import check_address, parse_trades
 
@@ -115,6 +115,7 @@ def analyze(swaps: list[dict], made: set, prices: dict[str, dict] | None, sol_us
     # 4 cuts losses?
     px = prices or {}
     held, down, zero, judged = [], 0, 0, 0
+    rois: dict[str, float] = {}
     for m, c in per.items():
         left = max(0.0, c["bt"] - c["st"])
         open_ = left > .05 * c["bt"]
@@ -126,6 +127,7 @@ def analyze(swaps: list[dict], made: set, prices: dict[str, dict] | None, sol_us
                 continue
         judged += 1
         r = (c["out"] + (left * p if open_ else 0)) / c["in"] - 1
+        rois[m] = r
         down += r < -.5
         zero += open_ and c["sell"] is None and r <= -.9
     if zero >= 3:
@@ -157,7 +159,8 @@ def analyze(swaps: list[dict], made: set, prices: dict[str, dict] | None, sol_us
     return {"state": v[0], "verdict": v[1], "why": v[2][0].upper() + v[2][1:] + ".",
             "gates": [{"id": k, "name": n, "state": gates[k][0], "text": gates[k][1]} for k, n in GATES],
             "buying": [{"mint": m, "symbol": (px.get(m) or {}).get("symbol"), "sol": round(c["in"], 3), "ago_s": round(now - ts)} for ts, m, c in recent[:5]],
-            "holding": held[:5], "record": record(closes, held, perday, avg_sol), "window_s": window, "size_sol": round(avg_sol / 2, 3) if v[0] == "ok" or v[1] == "COPY BUYS, NOT EXITS" else None,
+            "holding": held[:5], "record": record(closes, held, perday, avg_sol),
+            "score": walletscore.score(swaps, closes, rois, made, sol_usd, now, DELAY_S), "window_s": window, "size_sol": round(avg_sol / 2, 3) if v[0] == "ok" or v[1] == "COPY BUYS, NOT EXITS" else None,
             "read_s": round(read_s), "coins": len(per)}
 
 
@@ -240,7 +243,12 @@ async def run(leaders, feed, wallet: str) -> dict | None:
     prices = await _prices(feed, sorted(newest, key=lambda m: -newest[m])) if newest else {}
     r = analyze(swaps, set(devscore.launches(got[0], wallet, sol_usd)), prices, sol_usd, now)
     r["wallet"] = wallet
+    s = r.get("score")
+    if s and s["dealer"]:
+        d = await devscore.run(leaders, feed, wallet)
+        s["dev"] = d.get("total") if d else None
     if r.get("record"):
+        r["score_text"] = walletscore.words(s)
         r["record"]["text"] = record_words(r["record"])
     if len(_cache) > 300:
         _cache.clear()
@@ -253,6 +261,8 @@ def words(r: dict) -> str:
     """One chat message: the call, the four gates, what it is buying."""
     mark = {"ok": "yes", "bad": "NO", "unknown": "not known"}
     s = f"{r['verdict']}. {r['why']}" + (" " + record_words(r["record"]) if r.get("record") else "")
+    if r.get("score"):
+        s += f" Trader {r['score']['track']}/100, copy {r['score']['copy']}/100."
     s += "".join(f" {g['name']} {mark[g['state']]}: {g['text']}" for g in r["gates"])
     if r["gates"]:
         s += " Last 24h buys: " + (", ".join("$" + (b["symbol"] or b["mint"][:4]) + f" ({b['sol']:.2f} SOL, {span(b['ago_s'])} ago)" for b in r["buying"]) or "none") + "."

@@ -103,9 +103,9 @@ def test_chat_lines_and_the_skills_box():
         ch = DeskChat(st, f, AgentEngine(st, f))
         ch.leaders = Lead()
         for q in (f"Can I copy {W} on SOL, and what is it buying right now?", f"Is {W} on SOL still working this week, or is it done?", "can I copy whale1",
-                  f"Analyze whether {W} on SOL is worth copy-trading, including win rate, trading style, and holdings", "is whale1 worth copying?"):
+                  f"Analyze whether {W} on SOL is worth copy-trading, including win rate, trading style, and holdings", "is whale1 worth copying?", f"Is {W} on SOL worth copy-trading?"):
             r = await ch.ask(1, q)
-            assert len(r) == 1 and r[0]["who"] == "vega" and "COPY SMALL" in r[0]["text"] and "Size limit: 1 SOL" in r[0]["text"] and "Win rate 67%" in r[0]["text"], (q, r)
+            assert len(r) == 1 and r[0]["who"] == "vega" and "COPY SMALL" in r[0]["text"] and "Size limit: 1 SOL" in r[0]["text"] and "Win rate 67%" in r[0]["text"] and "Trader " in r[0]["text"] and len(r[0]["text"]) < 1200, (q, r)
         assert ch.leaders.n == 1
         r = await skills.run(ch, 1, W)
         assert r["state"] == "wallet" and r["report"]["verdict"] == "COPY SMALL"
