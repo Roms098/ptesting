@@ -1,7 +1,7 @@
 """Is a Lab bot's profit real? Read only.  python tools/lab_check.py runner
 
-The Lab sells at the last price it saw, also when the pool is draining (rug-*) or the price is gone (stale). A real sale may not get
-that price, so this splits those exits from the normal ones and lists the biggest wins with the liquidity that was left."""
+Splits normal exits from rug / stale ones (the pool was draining, or the price was gone) and lists the biggest wins with the liquidity
+that was left. Sales from before the Lab priced empty pools honestly are out of the scores and shown on their own line."""
 import json
 import os
 import sqlite3
@@ -16,11 +16,16 @@ def usd(v):
 
 def report(db, trader: str) -> str:
     rows = db.execute("SELECT symbol, mint, entry_mc, exit_mc, pnl, pnl_pct, hold_s, reason, meta FROM trades WHERE trader=? ORDER BY pnl DESC", (trader,)).fetchall()
+    old = (0, 0)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='trades_voided'").fetchone():
+        old = db.execute("SELECT COUNT(*), COALESCE(SUM(pnl),0) FROM trades_voided WHERE trader=? AND void_reason LIKE 'sold before%'", (trader,)).fetchone()
+    left = [f"Left out of the scores: {old[0]} old rug / stale trades, {old[1]:+.3f} SOL"] if old[0] else []
     if not rows:
-        return f"No closed trades for {trader}"
+        return "\n".join([f"No closed trades for {trader}"] + left)
     out = [f"{trader}: {len(rows)} trades on {len({r[1] for r in rows})} coins"]
     for name, part in (("Normal exits", [r for r in rows if not str(r[7]).startswith(DOUBT)]), ("Rug / stale exits", [r for r in rows if str(r[7]).startswith(DOUBT)])):
         out.append(f"{name}: {len(part)} trades, {sum(r[4] > 0 for r in part)} wins, {sum(r[4] for r in part):+.3f} SOL")
+    out += left
     out.append("Biggest wins (market cap in > out, liquidity in > out):")
     for sym, mint, emc, xmc, _, pct, hold, why, meta in rows[:12]:
         try:

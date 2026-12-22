@@ -147,6 +147,7 @@ class Arena:
         self.events: list[dict] = []        # trades of the pinned bot, for the Agent's mirror mode (in memory, newest last)
         self.event_seq = 0
         self.rugs = labsim.RugBook()          # shared with the Lab engine by lablive; own book when run alone
+        self.dead_of = None                 # optional fn(mint) -> True when the pool is known to be drained (set by lablive)
         self.buy_hook = None                # optional fn(slot, event) called on a BUY of any pinned seat (Lab "Copy buys")
         self.db.executescript(self._sql(SCHEMA))
         self.db.commit()
@@ -249,12 +250,15 @@ class Arena:
             if c is not None:
                 pos["last_seen"], pos["last_price"], pos["last_mc"] = now, c["price"], c["mc"]
                 pos["state"]["peak"] = max(pos["state"].get("peak", pos["entry_mark"]), c["price"])
+                pos["state"]["liq"] = labsim.known_liq(c, labsim.pool_left(pos))
                 self._x("UPDATE arena_positions SET last_seen=?,last_price=?,last_mc=?,state=? WHERE id=?",
                              now, c["price"], c["mc"], json.dumps(pos["state"]), pos["id"])
             acts = labsim.exit_actions(self.TRADER, b.params, pos, c, now)
             if c is None and now - (pos.get("last_seen") or pos["entry_ts"]) > labsim.STALE_CLOSE_S:
                 acts = [(1.0, "stale")]
             if acts:
+                if c is None and self.dead_of and self.dead_of(mint):
+                    pos["state"]["liq"] = 0.0
                 self._sell(b, pos, c["price"] if c else pos["last_price"], c["mc"] if c else pos["last_mc"], now, acts[0][1])
 
     def _emit(self, b: Bot, kind: str, pos, now: float, **kw) -> None:
@@ -279,7 +283,7 @@ class Arena:
             return
         if pos["entry_mark"] and px / pos["entry_mark"] > labsim.MAX_MARK_MULT:
             return
-        proceeds = pos["tokens"] * px * (1 - labsim.SLIP) * (1 - labsim.FEE)
+        proceeds = labsim.sale_proceeds(pos, pos["tokens"], px)
         if proceeds > (pos["cost"] or labsim.SIZE_SOL) * labsim.MAX_MARK_MULT:
             return
         pnl = proceeds - pos["cost"]

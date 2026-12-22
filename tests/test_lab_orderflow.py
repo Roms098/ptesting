@@ -53,7 +53,7 @@ def test_buys_only_on_a_fresh_buy_now():
     assert labsim.entry_check("of1m", P, cand(of_now="buy", of_ts=time.time() - 300)) == (False, "stale BUY NOW")
     assert labsim.entry_check("of1m", P, cand(of_now="buy", of_ts=time.time())) == (True, "")
     # the coin filters still apply
-    assert labsim.entry_check("of1m", P, cand(of_now="buy", of_ts=time.time(), liq_usd=1000))[1] == "liq"
+    assert labsim.entry_check("of1m", P, cand(of_now="buy", of_ts=time.time(), liq_usd=1500))[1] == "liq"
     assert labsim.entry_check("of1m", P, cand(of_now="buy", of_ts=time.time(), vol_m5=10))[1] == "traction"
 
 
