@@ -39,7 +39,17 @@
     for (var i = 0; i < DEXES.length; i++) if (d.indexOf(DEXES[i][0]) === 0) return DEXES[i][0];
     return "other";
   }
-  function band(c, min) { return c.pass ? "pass" : (!c.hopeless && c.score >= min - NEAR_GAP) ? "near" : "rej"; }
+  function band(c, min) { return c.band ? c.band : c.pass ? "pass" : (!c.hopeless && c.score >= min - NEAR_GAP) ? "near" : "rej"; }
+  // 🪞 Copy Lab: the copied bots' coins. Centre = a bot holds it, middle = it might buy next, outside = might buy next with a RED rug check.
+  function copyCoins(cl) {
+    var put = function (x, b, say) {
+      var red = !!x.rug && x.rug.level === "rug";
+      return { mint: x.mint, symbol: x.symbol, image: x.image, dex: x.dex, mc_usd: x.mc, liq_usd: x.liq, score: 0, red: red, copy: say, rug: x.rug, band: b === "near" && red ? "rej" : b };
+    };
+    return (cl.holds || []).map(function (x) { return put(x, "pass", x.bots.join(", ") + (x.bots.length > 1 ? " hold it" : " holds it") + (x.mine ? ", you too" : ", you don’t")); })
+      .concat((cl.next || []).map(function (x) { return put(x, "near", x.bot + (x.ready ? ": passes every rule" : ": " + x.why)); }));
+  }
+  function rugText(r) { return !r ? "no data" : r.level === "rug" ? "RED" : r.level !== "ok" ? "caution" : r.partial ? "not fully checked" : "clean"; }
   function hash(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); h ^= h >>> 15; return h >>> 0; }
 
   function build() {
@@ -120,7 +130,7 @@
   // Copycat launches (same avatar, or same symbol and name) show as one coin: the oldest. Passing coins and the open one always show.
   // Same avatar with its own ticker and name stays on the radar, tagged SUB (subs[mint] = the older coin's ticker).
   function collapse(cands) {
-    var keep = [], shown = {}, must = function (c) { return c.pass || c.mint === sel; };
+    var keep = [], shown = {}, must = function (c) { return c.pass || c.copy || c.mint === sel; };
     copies = {}; subs = {};
     cands.slice().sort(function (a, b) { return must(b) - must(a) || (a.created_ms || 9e15) - (b.created_ms || 9e15); }).forEach(function (c) {
       var o = !must(c) && keep.find(function (k) { return same(k, c); });
@@ -143,14 +153,18 @@
   function update(d) {
     data = d;
     if (!el) return;
-    var cands = d.candidates || [], cfg = d.cfg || {}, s = d.stats || {}, min = cfg.min_score || 0;
+    var cl = d.cfg && d.cfg.mirror_only ? d.copylab || {} : null;
+    var cands = cl ? copyCoins(cl) : d.candidates || [], cfg = d.cfg || {}, s = d.stats || {}, min = cfg.min_score || 0;
     var ss = d.src_stats || [], act = ss.filter(function (x) { return x.active; });
     var scanned = ss.reduce(function (a, x) { return a + (x.found || 0); }, 0);
     var k = counts(cands, min);
-    el.querySelector(".vz-chips").innerHTML = [
+    el.querySelector(".vz-chips").innerHTML = (cl ? [
+      [(cl.bots || []).length, (cl.bots || []).length === 1 ? "bot copied" : "bots copied"], [cl.scanned || 0, "scanned"], [(cl.holds || []).length, "bot holds"],
+      [cl.next_total || 0, "might buy"], [s.open || 0, "you hold"]
+    ] : [
       [act.length + "/" + ss.length, "sources"], [scanned, "scanned"], [k.pass, "pass"], ["≥" + min, "score"],
       [(s.closed || 0) + (s.open || 0), "entries"], [(s.open || 0) + "/" + (s.max_open || 0), "open", (s.open || 0) >= (s.max_open || 1)]
-    ].map(function (x) { return '<span class="vz-chip' + (x[2] ? " full" : "") + '"><b>' + esc(x[0]) + "</b> " + x[1] + "</span>"; }).join("");
+    ]).map(function (x) { return '<span class="vz-chip' + (x[2] ? " full" : "") + '"><b>' + esc(x[0]) + "</b> " + x[1] + "</span>"; }).join("");
     var rej = {};
     cands.forEach(function (c) { (c.checks || []).forEach(function (ch) { if (ch.ok === false) rej[ch.label] = (rej[ch.label] || 0) + 1; }); });
     var top = Object.keys(rej).sort(function (a, b) { return rej[b] - rej[a]; }).slice(0, 4);
@@ -226,7 +240,7 @@
       if (!reduced) n.a += n.sp * (n.band === "pass" ? 1.6 : 1) / 30;
       var x = cx + Math.cos(n.a) * n.r * R, y = cy + Math.sin(n.a) * n.r * R * 0.82;
       n.x = x; n.y = y;
-      var rad = n.band === "pass" ? 13 : n.band === "near" ? 10 : 7, col = n.band === "pass" ? C.teal : n.band === "near" ? C.yellow : C.red;
+      var rad = n.band === "pass" ? 13 : n.band === "near" ? 10 : 7, col = c.red ? C.red : n.band === "pass" ? C.teal : n.band === "near" ? C.yellow : C.red;
       ctx.globalAlpha = n.gone ? Math.max(0, 1.6 - n.r) : n.band === "rej" ? 0.6 : 1;
       var im = c.image && imgs[c.image];
       if (im && im.complete && im.naturalWidth) {
@@ -243,13 +257,14 @@
     ctx.textAlign = "center"; ctx.font = "600 11px ui-monospace, monospace";
     var ty = H - 22;                                                          // below the outer ring, clear of the coins
     ctx.fillStyle = C.muted;
-    ctx.fillText("SCORE " + (best == null ? "—" : best) + " / MIN " + min, cx, ty);
+    var cp = data && data.cfg && data.cfg.mirror_only, bn = (cp && data.copylab && data.copylab.bots) || [];
+    ctx.fillText(cp ? "COPYING " + (bn.length === 1 ? bn[0].name.toUpperCase() : bn.length + " BOTS") : "SCORE " + (best == null ? "—" : best) + " / MIN " + min, cx, ty);
     var s = (data && data.stats) || {};
     ctx.fillText("BUDGET " + (+(s.deployed_sol || 0)).toFixed(2) + "/" + (+(s.budget_sol || 0)).toFixed(0) + " SOL", cx, ty + 14);
     ctx.font = "700 10px ui-monospace, monospace"; ctx.textAlign = "left";
-    ctx.fillStyle = C.teal; ctx.fillText("PASS " + k.pass, 8, H - 22);
-    ctx.fillStyle = C.yellow; ctx.fillText("NEAR " + k.near, 8, H - 8);
-    ctx.fillStyle = C.red; ctx.textAlign = "right"; ctx.fillText("REJECTED " + k.rej, W - 8, H - 8);
+    ctx.fillStyle = C.teal; ctx.fillText((cp ? "HOLDS " : "PASS ") + k.pass, 8, H - 22);
+    ctx.fillStyle = C.yellow; ctx.fillText((cp ? "NEXT " : "NEAR ") + k.near, 8, H - 8);
+    ctx.fillStyle = C.red; ctx.textAlign = "right"; ctx.fillText((cp ? "RUG RED " : "REJECTED ") + k.rej, W - 8, H - 8);
   }
 
   // Feed nodes in the top corners, with a dashed link and a travelling dot into the core while the Agent runs.
@@ -323,7 +338,9 @@
     var c = n.c, ok = (c.checks || []).filter(function (k) { return k.ok === true; }).slice(0, 4),
       bad = (c.checks || []).filter(function (k) { return k.ok === false; }).slice(0, 4);
     var val = function (k) { var h = (c.checks || []).find(function (x) { return x.k === k; }); return h && h.value != null ? h.value : null; };
-    tip.innerHTML = "<b>$" + esc(c.symbol || "?") + "</b> · score " + esc(c.score) +
+    if (c.copy) tip.innerHTML = "<b>$" + esc(c.symbol || "?") + '</b><div class="vz-tm">MC ' + usd(c.mc_usd) + " · liq " + usd(c.liq_usd) + "</div><div>" + esc(c.copy) + '</div><div class="' +
+      (c.red ? "bad" : rugText(c.rug) === "clean" ? "ok" : "") + '">Rug check: ' + rugText(c.rug) + '</div><div class="vz-verdict ' + n.band + '">' + (n.band === "pass" ? "Bot holds now" : "Might buy next") + "</div>";
+    else tip.innerHTML = "<b>$" + esc(c.symbol || "?") + "</b> · score " + esc(c.score) +
       '<div class="vz-tm">MC ' + usd(c.mc_usd) + " · liq " + usd(c.liq_usd) + "</div>" +
       (subs[c.mint] ? '<div class="vz-copies">SUB: same picture as older $' + esc(subs[c.mint]) + ", own name</div>" +
         '<div class="vz-tm">holders ' + esc(val("holders") == null ? "—" : val("holders")) + " · vol 5m " + usd(val("vol")) + " · socials " + esc(val("socials") || "—") + "</div>" : "") +

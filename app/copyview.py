@@ -11,7 +11,7 @@ from . import labarena, labsim, rugrisk
 
 GAP_MAX = 0.5        # a number further than this from the bot's limit is not "nearly"
 SIGNAL_GAP = 0.25    # sort place of a coin that waits for a signal (an alert, BUY NOW), between near and far numbers
-NEXT_MAX = 8
+NEXT_MAX = 20        # the picture draws all of these, the list under it shows the first 8
 
 
 def _usd(v: float) -> str:
@@ -89,6 +89,12 @@ def _fix(trader: str, p: dict, c: dict, why: str):
     return None                                     # rug, dev, chasing, unknown data: not a coin to wait for
 
 
+def _more(mint: str, tokens: dict) -> dict:
+    """What the picture and the list show of a coin besides the bots' view of it."""
+    t = tokens.get(mint) or {}
+    return {"image": t.get("image"), "dex": t.get("dex"), "liq": t.get("liq_usd"), "mc": t.get("mc_usd"), "rug": _rug(t)}
+
+
 def _rug(t: dict | None) -> dict | None:
     """The desk's own rug badge for the coin. partial = some of its checks have no answer yet, so "ok" is not a clean pass."""
     if not t or not t.get("mint"):
@@ -147,7 +153,7 @@ def view(seats: list[int], names: list[str], arena, lab, cands: dict, tokens: di
                      "why": "full" if full else "no play SOL left" if broke else ""})
         for m, pos in open_:
             h = holds.setdefault(m, {"mint": m, "symbol": pos.get("symbol") or "?", "bots": [], "pnl_pct": None, "since": pos.get("entry_ts"),
-                                     "mine": m in mine, "image": (tokens.get(m) or {}).get("image")})
+                                     "mine": m in mine})
             h["bots"].append(name)
             if pos.get("last_price") and pos.get("entry_mark"):
                 h["pnl_pct"] = round((pos["last_price"] / pos["entry_mark"] - 1) * 100, 1)
@@ -159,9 +165,9 @@ def view(seats: list[int], names: list[str], arena, lab, cands: dict, tokens: di
                 continue
             old = nxt.get(m)
             if old is None or near[1] < old["gap"]:
-                nxt[m] = {"mint": m, "symbol": c.get("symbol") or "?", "mc": c.get("mc"), "bot": name, "why": near[0], "ready": not near[0],
-                          "gap": near[1], "image": (tokens.get(m) or {}).get("image")}
+                nxt[m] = {"mint": m, "symbol": c.get("symbol") or "?", "bot": name, "why": near[0], "ready": not near[0],
+                          "gap": near[1]}
     free = {b["name"]: b["can_buy"] for b in bots}
     order = sorted(nxt.values(), key=lambda x: (not free[x["bot"]], x["gap"], x["symbol"]))
-    return {"bots": bots, "holds": [{**h, "rug": _rug(tokens.get(h["mint"]))} for h in sorted(holds.values(), key=lambda h: -(h["since"] or 0))], "next": [{**x, "rug": _rug(tokens.get(x["mint"]))} for x in order[:NEXT_MAX]], "next_total": len(order),
+    return {"bots": bots, "holds": [{**h, **_more(h["mint"], tokens)} for h in sorted(holds.values(), key=lambda h: -(h["since"] or 0))], "next": [{**x, **_more(x["mint"], tokens)} for x in order[:NEXT_MAX]], "next_total": len(order),
             "scanned": len(cands), "lab_on": arena is not None or lab is not None}
