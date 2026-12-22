@@ -67,20 +67,29 @@
       '<div><span>Trades</span><b>' + (st.trades || 0) + "</b></div>" +
       '<div><span>Balance</span><b>' + sol(bal) + "</b></div></div>";
   }
-  // Ranking of every bot shown on this tab, best paper PnL first. Bots without trades go last. Tap a row to jump to its card.
+  // Ranking of every bot shown on this tab, best paper PnL first. Bots without trades go last.
+  // Tap a row: its details (stats, positions, Copy to Agent, Copy buys) open right under it; tap again to hide them.
+  var openBots = {};
   function overviewCard(traders) {
-    var rows = traders.map(function (t) { return { id: "lab-" + t.trader, nm: (ICON[t.trader] || "🧪") + " " + t.label, st: t.stats || {}, open: (t.open || []).length }; });
-    if (arena && arena.enabled !== false) (arena.leaderboard || []).slice(0, 3).forEach(function (r) {
-      rows.push({ id: "lab-arena" + r.bot, nm: "🏁 Scalper #" + r.bot, st: r, open: r.open || 0 });
+    var rows = traders.map(function (t) {
+      return { id: "lab-" + t.trader, nm: (ICON[t.trader] || "🧪") + " " + t.label, st: t.stats || {}, open: (t.open || []).length, on: labMirrors().indexOf(t.trader) >= 0, body: function () { return traderCard(t); } };
     });
-    if (data.arena_rug) rows.push({ id: "lab-arenarug", nm: "🏁🛡 Arena #1 + rug", st: data.arena_rug.stats || {}, open: (data.arena_rug.open || []).length });
-    if (rows.length < 2) return "";
+    var top = arena && arena.enabled !== false ? (arena.leaderboard || []).slice(0, 3) : [], seats = data.mirror_arena ? mirrorSeats() : [];
+    top.forEach(function (r) {
+      rows.push({ id: "lab-arena" + r.bot, nm: "🏁 Scalper #" + r.bot, st: r, open: r.open || 0, on: seats.indexOf(Number(r.bot)) >= 0, body: function () { return arenaBotCard(r); } });
+    });
+    if (data.arena_rug) rows.push({ id: "lab-arenarug", nm: "🏁🛡 Arena #1 + rug", st: data.arena_rug.stats || {}, open: (data.arena_rug.open || []).length, on: labMirrors().indexOf("arenarug") >= 0, body: arenaRugCard });
+    // seats the Agent still copies that dropped out of the top 3: keep their switch so they can be turned off
+    var extra = seats.filter(function (x) { return !top.some(function (r) { return Number(r.bot) === x; }); });
+    if (!rows.length && !extra.length) return "";
     rows.sort(function (a, b) { return (!!b.st.trades - !!a.st.trades) || (b.st.pnl_sol || 0) - (a.st.pnl_sol || 0); });
-    return '<section class="lab-card lab-over"><h2>Ranking</h2>' + rows.map(function (r, i) {
-      return '<button type="button" class="lo-row" data-labjump="' + esc(r.id) + '"><i>' + (i + 1) + '</i><span class="lo-nm">' + esc(r.nm) + "<small>" +
+    return '<section class="lab-card lab-over"><h2>Ranking <small class="muted">tap a bot to open or hide it</small></h2>' + rows.map(function (r, i) {
+      var on = !!openBots[r.id];
+      return '<button type="button" class="lo-row' + (on ? " on" : "") + '" data-labtoggle="' + esc(r.id) + '" aria-expanded="' + on + '"><i>' + (i + 1) + '</i><span class="lo-nm">' + esc(r.nm) + "<small>" +
         (r.st.trades ? r.st.trades + " trades · " + (r.st.win_rate == null ? "—" : Math.round(r.st.win_rate) + "% win") : "no trades yet") +
-        (r.open ? " · " + r.open + " open" : "") + "</small></span>" + pnlTag(r.st.trades ? r.st.pnl_sol : null) + "</button>";
-    }).join("") + "</section>";
+        (r.open ? " · " + r.open + " open" : "") + (r.on ? ' · <b class="lo-copy">copying</b>' : "") + "</small></span>" + pnlTag(r.st.trades ? r.st.pnl_sol : null) +
+        '<span class="lo-arr" aria-hidden="true">▾</span></button>' + (on ? '<div class="lo-body">' + r.body() + "</div>" : "");
+    }).join("") + (extra.length ? '<p class="lab-note">Agent is also copying: ' + extra.map(function (x) { return mirrorBtn(x).replace("Copy buys: ON", "#" + x + " Copy buys: ON"); }).join(" ") + "</p>" : "") + "</section>";
   }
 
   function traderCard(t) {
@@ -291,31 +300,13 @@
     }
     return h + "</section>";
   }
-  // 🏁 Scalper top 3: the scalper arena keeps running in the background (the Orderflow bots copy Bot #11's settings); the Lab
-  // shows only its 3 best bots, each with Copy to Agent and Copy buys (their buys/sells feed the Agent)
-  function scalperTop3Card() {
-    if (!arena || arena.enabled === false) return "";
-    var rows = (arena.leaderboard || []).slice(0, 3), medal = ["🥇", "🥈", "🥉"];
-    var h = '<section class="lab-card arena top3"><header class="lab-head"><div class="lab-head-left"><h2>🏁 Scalper top 3</h2>' +
-      '<span class="lab-pill">paper only</span></div></header>';
-    h += '<p class="lab-note muted">The 3 best of the 16 scalper arena bots (ranked by profit). The arena keeps running and replacing weak bots in the background; only the top 3 are shown.</p>';
-    if (!rows.length) return h + '<p class="muted lab-empty">Arena starting…</p></section>';
-    rows.forEach(function (r, i) {
-      h += '<div class="top3-row" id="lab-arena' + esc(r.bot) + '"><div class="top3-main"><div class="lab-head-left"><b class="top3-nm">' + medal[i] + " Bot #" + esc(r.bot) + (r.gen > 1 ? " <small>g" + esc(r.gen) + "</small>" : "") +
-        "</b>" + pnlTag(r.pnl_sol) + "</div>" + statStrip(r, r.balance) + '<small class="arena-diff">' + esc(r.diff) + "</small></div>" +
-        '<div class="lab-acts"><button type="button" class="lab-apply" data-arenaapply="1" data-arenaslot="' + esc(r.bot) + '">Copy to Agent</button>' +
-        mirrorBtn(Number(r.bot)) + "</div></div>";
-      // current entries + recent closed trades, same Open / Recent closed tabs as the other Lab cards
-      var d = (arena.top || []).concat(arena.pins || [], arena.pinned ? [arena.pinned] : []).filter(function (x) { return x && Number(x.slot) === Number(r.bot); })[0];
-      h += miniTrades("arena" + r.bot, d ? d.open : [], d ? d.recent : []);
-    });
-    // seats the Agent still copies that dropped out of the top 3: keep their switch so they can be turned off
-    var top = rows.map(function (r) { return Number(r.bot); });
-    var extra = (data && data.mirror_arena) ? mirrorSeats().filter(function (x) { return top.indexOf(x) < 0; }) : [];
-    if (extra.length) {
-      h += '<p class="lab-note">Agent is also copying: ' + extra.map(function (x) { return mirrorBtn(x).replace("Copy buys: ON", "#" + x + " Copy buys: ON"); }).join(" ") + "</p>";
-    }
-    return h + "</section>";
+  // 🏁 One of the 3 best scalper arena bots (shown in the Ranking). The arena keeps running all 16 in the background; the
+  // Orderflow bots copy Bot #11's settings, and these bots' buys / sells feed the Agent through Copy buys
+  function arenaBotCard(r) {
+    var d = (arena.top || []).concat(arena.pins || [], arena.pinned ? [arena.pinned] : []).filter(function (x) { return x && Number(x.slot) === Number(r.bot); })[0];
+    return '<section class="lab-card"><div class="lab-acts"><button type="button" class="lab-apply" data-arenaapply="1" data-arenaslot="' + esc(r.bot) + '">Copy to Agent</button>' +
+      mirrorBtn(Number(r.bot)) + "</div>" + statStrip(r, r.balance) + '<small class="arena-diff">' + esc(r.diff) + "</small>" +
+      miniTrades("arena" + r.bot, d ? d.open : [], d ? d.recent : []) + "</section>";
   }
 
   // long explanations (intro and each card's notes) are hidden until the user taps "Show info"; remembered on this phone
@@ -335,16 +326,9 @@
     var s = data.status || {};
     h += '<p class="muted lab-status">' + (s.last_tick ? "Updated " + ago(s.last_tick) : "Starting…") + " · " + (s.candidates || 0) + " coins scanned" +
       (s.error ? ' · <span class="down">error: ' + esc(s.error) + "</span>" : "") + "</p>";
-    // 📊 Orderflow 1m / 15m / 1h first: the lab bots that buy on the Trade screen's BUY NOW call, one per coin-age band
-    var trs = data.traders || [];
-    var OFT = ["of1m", "of15m", "of1h"];
-    h += overviewCard(trs.filter(function (t) { return HIDE_TRADERS.indexOf(t.trader) < 0; }));
-    trs.filter(function (t) { return OFT.indexOf(t.trader) >= 0; }).forEach(function (t) { h += traderCard(t); });
+    h += overviewCard((data.traders || []).filter(function (t) { return HIDE_TRADERS.indexOf(t.trader) < 0; }));
     h += ofArenaCard();
-    h += scalperTop3Card();
     h += rugGuardCard();
-    h += arenaRugCard();
-    trs.forEach(function (t) { if (HIDE_TRADERS.indexOf(t.trader) < 0 && OFT.indexOf(t.trader) < 0) h += traderCard(t); });
     if (h === lastLabHtml && root.firstChild) return;    // FPS: same data, keep the DOM (and its images) as is
     lastLabHtml = h;
     root.innerHTML = h;
@@ -358,9 +342,10 @@
     api("/api/lab/ofarena").then(function (d) { ofarena = d; render(); }).catch(function () { ofarena = null; });
   }
   document.addEventListener("click", function (e) {
-    var j = e.target.closest && e.target.closest("[data-labjump]");
-    var to = j && document.getElementById(j.dataset.labjump);
-    if (to) to.scrollIntoView({ behavior: "smooth", block: "start" });
+    var j = e.target.closest && e.target.closest("[data-labtoggle]");
+    if (!j) return;
+    openBots[j.dataset.labtoggle] = !openBots[j.dataset.labtoggle];
+    render();
   });
   function onLab() { return location.hash.replace(/^#/, "") === "lab"; }
   function startTimer() {

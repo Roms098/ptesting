@@ -1274,9 +1274,6 @@ body.real-mode #pfStats { display: none; }
 .lab-top .lab-notes-btn[aria-pressed="true"] { border-color: var(--accent, #2ee6c0); color: var(--accent, #2ee6c0); }
 
 /* Lab: 🏁 Scalper top 3 */
-.lab-card.top3 .top3-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line, #2a3140); }
-.lab-card.top3 .top3-main { flex: 1 1 220px; min-width: 0; }
-.lab-card.top3 .top3-main .arena-diff { display: block; }
 .rc-box { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; line-height: 1.5; }
 .rc-box .bad { color: #f07178; } .rc-box .ok { color: var(--teal); }
 .rc-box a { color: var(--teal); }
@@ -1649,6 +1646,13 @@ body.vz-lock { overflow: hidden; }
 .lo-nm { flex: 1; min-width: 0; font-weight: 600; }
 .lo-nm small { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
 .lo-row .lab-pnl { font-size: 13px; }
+.lab-over h2 small { font-weight: 400; font-size: 11px; }
+.lo-copy { color: var(--teal); font-weight: 600; }
+.lo-arr { flex: none; color: var(--faint); font-size: 12px; }
+.lo-row.on .lo-arr { transform: rotate(180deg); }
+.lo-body { padding-bottom: 10px; }
+.lo-body > .lab-card { margin: 0; padding: 0; border: 0; background: none; }
+.lo-body .lab-head h2, .lo-body .lab-head .lab-pnl { display: none; }   /* the row above already shows both */
 .lo-row:active { background: rgba(46,230,193,.06); }
 @media (max-width: 1023px) {
   .lab-head-left, .lab-head-right { flex: 1 1 100%; }
@@ -1668,8 +1672,6 @@ body.vz-lock { overflow: hidden; }
   .lab-tbl th:not(:first-child), .lab-tbl td:not(:first-child) { text-align: right; }
   .lab-tbl.rg th:nth-child(2), .lab-tbl.rg td:nth-child(2) { text-align: left; }
   .lab-tbl tr:last-child td { border-bottom: 0; }
-  .lab-card.top3 .top3-row { padding-bottom: 2px; }
-  .top3-nm { font-size: 14px; }
 }
 
 /* ===== Chat v2: own messages on the right, grouped rows, vote result, quick questions ===== */

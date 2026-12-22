@@ -5,9 +5,12 @@ ROOT = Path(__file__).resolve().parent.parent
 JS = (ROOT / "web" / "lab.js").read_text()
 
 
-def test_ranking_lists_shown_bots_and_jumps_to_their_card():
+def test_ranking_row_opens_and_hides_its_own_details():
     assert "function overviewCard(" in JS and "h += overviewCard(" in JS
-    assert "data-labjump" in JS and "scrollIntoView" in JS
+    assert "data-labtoggle" in JS and "aria-expanded" in JS
+    render = JS.split("  function render() {")[1].split("  function load() {")[0]
+    for below in ("traderCard(", "arenaRugCard(", "arenaBotCard("):          # shown only inside the ranking, not again below it
+        assert below not in render
 
 
 def test_all_lab_controls_kept():
