@@ -257,14 +257,20 @@
     return "Something went wrong (" + status + ")";
   }
 
-  function toast(msg, kind) {
+  function toast(msg, kind, act) {   // act: { label, fn } adds a button (Undo) and keeps the message up longer
     var el = $("toast");
     if (!el) return;
     el.textContent = msg;
-    el.className = "toast" + (kind === "bad" ? " bad" : "");
+    el.className = "toast" + (kind === "bad" ? " bad" : "") + (act ? " act" : "");
+    if (act) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = act.label;
+      b.onclick = function () { el.hidden = true; act.fn(); };
+      el.appendChild(b);
+    }
     el.hidden = false;
     clearTimeout(toast._t);
-    toast._t = setTimeout(function () { el.hidden = true; }, 4200);
+    toast._t = setTimeout(function () { el.hidden = true; }, act ? 10000 : 4200);
   }
   function haptic(kind) {
     var w = tgApp();
@@ -538,12 +544,6 @@
     if (web) out += '<a class="soc" href="' + web + '" target="_blank" rel="noopener noreferrer" aria-label="Website">' + ICONS.web + "</a>";
     if (tg) out += '<a class="soc" href="' + tg + '" target="_blank" rel="noopener noreferrer" aria-label="Telegram">' + ICONS.tg + "</a>";
     return out;
-  }
-  function topClass(v) {
-    if (v == null || v === "") return "";
-    if (Number(v) >= 50) return "hot-red";
-    if (Number(v) >= 30) return "hot-yel";
-    return "";
   }
   function bondLabel(t) {
     if (t.complete) return "100%";
@@ -1185,13 +1185,6 @@
       var n = Number(sol) || 0;
       var s = fmtSol(n) + " SOL";
       return px ? s + " · " + fmtUsd(n * px) : s;
-    }
-    function signed(sol) {
-      var n = Number(sol) || 0;
-      var cls = n >= 0 ? "up" : "down";
-      var s = (n >= 0 ? "+" : "") + fmtSol(n) + " SOL";
-      if (px) s += " · " + (n >= 0 ? "+" : "") + fmtUsd(n * px);
-      return '<b class="' + cls + '">' + s + "</b>";
     }
     function short(sol) {
       var n = Number(sol) || 0;
