@@ -56,6 +56,14 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-22 · Cloudflare preview builds fixed (wrangler.jsonc)
+- The repo is connected to a Cloudflare Worker named `ptesting` (Workers Builds). With no Wrangler config, production
+  builds (`wrangler deploy`) auto-detect a static site from `web/` and pass, but pull request preview builds
+  (`wrangler versions upload`) have no auto-detect and failed with "Missing entry-point".
+- New `wrangler.jsonc` writes down the same settings Cloudflare already chose (name `ptesting`, assets `web/`), so both
+  pass. It serves only the `web/` screens; the Python backend still runs on Termux. Keep `assets.directory` on `web`:
+  pointing it at the repo root would publish the code and seed data.
+
 ### 2026-12-22 · Agent vision polish, floating site guide
 - Radar: PumpPortal/DexScreener source nodes, wireframe core, DEX badges with count and new-per-minute, coin card
   opens only on tap (owner's request; do not auto-open), full-screen button, reduced-motion support.
