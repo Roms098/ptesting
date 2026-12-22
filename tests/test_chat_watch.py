@@ -168,7 +168,7 @@ def test_at_most_five_and_each_keeps_its_ten_minutes(desk):
 
 def test_automatic_and_asked_votes_both_reach_the_agent(desk, monkeypatch):
     d = desk()
-    monkeypatch.setattr("app.chat.signal_thread", lambda t, k, n, flow=None: [("ori", deskroom.BUY_TAIL)])
+    monkeypatch.setattr("app.chat.signal_thread", lambda t, k, n, **kw: [("ori", deskroom.BUY_TAIL)])
     monkeypatch.setattr("app.chat.signal_kinds", lambda *a: ["whale"])
     monkeypatch.setattr("app.chat.noteworthy", lambda k: True)
     for m in [m for m in d.f.tokens if m != M]:

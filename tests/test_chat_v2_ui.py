@@ -22,9 +22,9 @@ def test_debate_result_badge_reads_the_server_tally():
     rx = re.search(r"var TALLY = /(.+)/;", JS).group(1)
     src = Path(deskroom.__file__).read_text()
     tallies = re.findall(r'tally = f"(.+)"', src)
-    assert len(tallies) == 7
+    assert len(tallies) == 8
     for t in tallies:
-        assert re.search(rx, t.replace("{BUY_TAIL}", deskroom.BUY_TAIL)), t
+        assert re.search(rx, t.replace("{BUY_TAIL}", deskroom.BUY_TAIL).replace("{BUY_HALF}", deskroom.BUY_HALF)), t
 
 
 def test_quick_questions_only_use_commands_the_server_answers():
