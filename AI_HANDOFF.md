@@ -56,6 +56,19 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-22 · Agent tab: safety, phone fixes, SUB tag, clean-up (owner approved the 4-part plan)
+- **Stop now only stops buying.** `tick()` also visits stopped users who still hold Agent trades (`_tick_uids`), and `tick_user` runs all exits
+  before it checks `running`. Before, Stop and the day loss limit left open trades with no stop loss. Copied bots' sells are not mirrored while
+  stopped; the Agent's own stop loss / take profit / rug exits cover those coins. Tests: `tests/test_agent_stop_and_undo.py`.
+- **Replacing settings asks and can be undone.** Presets, Reset, Arena Top 1 and every Lab "Copy to Agent" go through `DDAgent.swap()` in
+  web/agent.js. It asks only if the user's own edits would be lost (`custom` in /api/agent; Reset always asks). `DD.toast(msg, kind, {label, fn})`.
+- **Phone:** redraws wait 12 s after typing (each redraw used to close the keyboard); a failed refresh keeps the last data and shows a warning; whole
+  switch row is tappable (`<label class="ag-toggle">`); sticky `.ag-savebar` with "Not saved yet"; brighter `--faint` on the Agent tab only.
+- **SUB tag on the radar (display only):** same picture as an older coin but its own ticker AND name stays visible, tagged SUB. Plain copies are
+  still folded. The Agent's buying is unchanged.
+- **Removed:** Strategy race and Report from Live (the Lab's Ranking card already lists the same bots; today/closed/open moved to the header), the
+  Calm-Balanced-Aggressive slider (now 3 buttons, not repeated under "More presets"), `web/footprint.js`, unused Lab/app functions and styles.
+
 ### 2026-12-22 · Agent vision polish, floating site guide
 - Radar: PumpPortal/DexScreener source nodes, wireframe core, DEX badges with count and new-per-minute, coin card
   opens only on tap (owner's request; do not auto-open), full-screen button, reduced-motion support.

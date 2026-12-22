@@ -27,7 +27,7 @@
   var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var C = { teal: "#2ee6c1", green: "#22c55e", red: "#f05656", yellow: "#e3b341", muted: "#8b97a8", line: "#1c2230", text: "#e8edf5" };
 
-  var el = null, cv = null, ctx = null, tip = null, data = null, nodes = {}, imgs = {}, sel = null, firstSeen = {}, seeded = false, copies = {};
+  var el = null, cv = null, ctx = null, tip = null, data = null, nodes = {}, imgs = {}, sel = null, firstSeen = {}, seeded = false, copies = {}, subs = {};
   var raf = 0, last = 0, t0 = performance.now(), visible = true, W = 0, H = 0, dpr = 1;
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -104,21 +104,32 @@
     var f = function (s) { return String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""); }, a = f(c.symbol), b = f(c.name);
     return a && b && !/^(unknown|unnamed|none|null|na|token|newtoken)$/.test(b) ? a + "|" + b : null;
   }
-  function same(a, b) {
-    if ((a.image && a.image === b.image) || (ident(a) && ident(a) === ident(b))) return true;
+  // "Sub-meta": same picture, but BOTH ticker and name are its own ("Cat 2", "Official Cat" are still plain copies).
+  function ownName(a, b) {
+    var f = function (s) { return String(s || "").toLowerCase().replace(/\b(the|official|real|original|new|cto|v?\d+)\b|\d+/g, "").replace(/[^\p{L}\p{N}]/gu, ""); };
+    return !!(ident(a) && ident(b) && f(a.symbol) && f(a.name)) && f(a.symbol) !== f(b.symbol) && f(a.name) !== f(b.name);
+  }
+  function samePic(a, b) {
+    if (a.image && a.image === b.image) return true;
     var p = (imgs[a.image] || {}).fp, q = (imgs[b.image] || {}).fp, d = 0;
     if (!p || !q) return false;
     for (var i = 0; i < p.length; i++) d += Math.abs(p[i] - q[i]);
     return d / p.length < 6;
   }
+  function same(a, b) { return (ident(a) && ident(a) === ident(b)) || (samePic(a, b) && !ownName(a, b)); }
   // Copycat launches (same avatar, or same symbol and name) show as one coin: the oldest. Passing coins and the open one always show.
+  // Same avatar with its own ticker and name stays on the radar, tagged SUB (subs[mint] = the older coin's ticker).
   function collapse(cands) {
     var keep = [], shown = {}, must = function (c) { return c.pass || c.mint === sel; };
-    copies = {};
+    copies = {}; subs = {};
     cands.slice().sort(function (a, b) { return must(b) - must(a) || (a.created_ms || 9e15) - (b.created_ms || 9e15); }).forEach(function (c) {
       var o = !must(c) && keep.find(function (k) { return same(k, c); });
       if (o) copies[o.mint] = (copies[o.mint] || 0) + 1;
       else { keep.push(c); shown[c.mint] = 1; }
+    });
+    keep.forEach(function (c) {
+      var main = keep.find(function (k) { return (k.created_ms || 9e15) < (c.created_ms || 0) && samePic(k, c) && ownName(k, c); });
+      if (main) subs[c.mint] = main.symbol;
     });
     return cands.filter(function (c) { return shown[c.mint]; });
   }
@@ -225,7 +236,8 @@
       ctx.strokeStyle = col; ctx.lineWidth = sel === m ? 2.5 : 1.5;
       ctx.beginPath(); ctx.arc(x, y, rad + 1.5, 0, 6.283); ctx.stroke(); ctx.lineWidth = 1;
       if (sel === m) brackets(x, y, rad + 6);
-      if (n.band === "pass") { ctx.fillStyle = C.text; ctx.font = "600 10px system-ui"; ctx.textAlign = "center"; ctx.fillText(c.symbol || "?", x, y + rad + 12); }
+      if (n.band === "pass") { ctx.fillStyle = C.text; ctx.font = "600 10px system-ui"; ctx.textAlign = "center"; ctx.fillText((c.symbol || "?") + (subs[c.mint] ? " · SUB" : ""), x, y + rad + 12); }
+      else if (subs[c.mint]) { ctx.fillStyle = C.yellow; ctx.font = "700 10px system-ui"; ctx.textAlign = "center"; ctx.fillText("SUB", x, y + rad + 11); }
       ctx.globalAlpha = 1;
     });
     ctx.textAlign = "center"; ctx.font = "600 11px ui-monospace, monospace";
@@ -310,8 +322,11 @@
   function showTip(n) {
     var c = n.c, ok = (c.checks || []).filter(function (k) { return k.ok === true; }).slice(0, 4),
       bad = (c.checks || []).filter(function (k) { return k.ok === false; }).slice(0, 4);
+    var val = function (k) { var h = (c.checks || []).find(function (x) { return x.k === k; }); return h && h.value != null ? h.value : null; };
     tip.innerHTML = "<b>$" + esc(c.symbol || "?") + "</b> · score " + esc(c.score) +
       '<div class="vz-tm">MC ' + usd(c.mc_usd) + " · liq " + usd(c.liq_usd) + "</div>" +
+      (subs[c.mint] ? '<div class="vz-copies">SUB: same picture as older $' + esc(subs[c.mint]) + ", own name</div>" +
+        '<div class="vz-tm">holders ' + esc(val("holders") == null ? "—" : val("holders")) + " · vol 5m " + usd(val("vol")) + " · socials " + esc(val("socials") || "—") + "</div>" : "") +
       (copies[c.mint] ? '<div class="vz-copies">+' + copies[c.mint] + (copies[c.mint] > 1 ? " copies" : " copy") + " hidden</div>" : "") +
       bad.map(function (k) { return '<div class="bad">✗ ' + esc(k.label) + "</div>"; }).join("") +
       ok.map(function (k) { return '<div class="ok">✓ ' + esc(k.label) + "</div>"; }).join("") +
