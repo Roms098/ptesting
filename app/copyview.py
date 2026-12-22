@@ -1,0 +1,167 @@
+"""🪞 Copy Lab card (PAPER, display only): the copied Lab bots, what they hold now, and the coins they might buy next.
+
+A Lab bot buys a coin on the next look once it passes ALL of the bot's rules, so "might buy next" = passes them all, or
+misses exactly one rule by a little. labsim.entry_check stays the only judge: a missed rule is put right on a copy of the
+coin's data and the same check is asked again, so a second missed rule drops the coin. Never trades, never bans a coin."""
+from __future__ import annotations
+
+import math
+
+from . import labarena, labsim, rugrisk
+
+GAP_MAX = 0.5        # a number further than this from the bot's limit is not "nearly"
+SIGNAL_GAP = 0.25    # sort place of a coin that waits for a signal (an alert, BUY NOW), between near and far numbers
+NEXT_MAX = 8
+
+
+def _usd(v: float) -> str:
+    return f"${v / 1e6:.1f}M" if v >= 1e6 else f"${v / 1e3:.1f}K" if v >= 1e3 else f"${v:.0f}"
+
+
+def _low(name: str, now, need, patch: dict, show=lambda v: f"{v:.0f}"):
+    """A number under its minimum: (patch, text, gap), or None when it is unknown."""
+    if now is None or not need:
+        return None
+    return patch, f"{name} {show(now)}, needs {show(need)}", (need - now) / abs(need)
+
+
+def _two(a, b):
+    """A rule that checks two numbers at once: fine when only one of them is short."""
+    short = [x for x in (a, b) if x and x[2] > 0]
+    return short[0] if len(short) == 1 else None
+
+
+def _fix(trader: str, p: dict, c: dict, why: str):
+    """(patch that makes this one rule pass, plain text, gap) or None when it can't come right soon."""
+    pct = lambda v: f"{v:.0f}%"  # noqa: E731
+    share = lambda v: f"{v * 100:.0f}%"  # noqa: E731
+    br = _low("buyers", c.get("buy_ratio"), p.get("buy_ratio_min"), {"buy_ratio": p.get("buy_ratio_min")}, share)
+    if why == "age":
+        lo = labsim.OF_BANDS[trader][0] if trader in labsim.OF_BANDS else p["age_min_m"]
+        age = c["age_s"] / 60 if c.get("age_s") is not None else None
+        return _low("age", age, lo, {"age_s": lo * 60 + 1}, lambda v: f"{math.floor(v)} min") if age is not None and age < lo else None
+    if why == "mc":
+        if c["mc"] < p["mc_min"]:
+            return _low("market cap", c["mc"], p["mc_min"], {"mc": p["mc_min"]}, _usd)
+        return {"mc": p["mc_max"]}, f"market cap {_usd(c['mc'])}, needs {_usd(p['mc_max'])} or less", c["mc"] / p["mc_max"] - 1
+    if why == "liq":
+        return _low("liquidity", c.get("liq"), p["liq_min"], {"liq": p["liq_min"]}, _usd)
+    if why == "holders":
+        return _low("holders", c.get("holders"), p["holders_min"], {"holders": p["holders_min"]})
+    if why == "top10":
+        return {"top10": p["top10_max"]}, f"top 10 hold {pct(c['top10'])}, needs {pct(p['top10_max'])} or less", c["top10"] / p["top10_max"] - 1
+    if why == "buys":
+        return _two(br, _low("5m trades", c.get("tx_m5") or 0, p["min_tx_m5"], {"tx_m5": p["min_tx_m5"]}))
+    if why == "buy ratio":
+        return br
+    if why == "volume":
+        return _low("5m volume", c.get("vol_m5") or 0, p["vol_m5_min"], {"vol_m5": p["vol_m5_min"]}, _usd)
+    if why == "traction":
+        k, n, need = ("tx_m5", "5m trades", p["min_tx_m5"]) if "min_tx_m5" in p else ("buys_m5", "5m buys", p["buys_m5_min"])
+        return _two(_low("5m volume", c.get("vol_m5") or 0, p["vol_m5_min"], {"vol_m5": p["vol_m5_min"]}, _usd),
+                    _low(n, c.get(k) or 0, need, {k: need}))
+    if why == "1h traction":
+        return _two(_low("1h volume", c["vol_h1"], p["vol_h1_min"], {"vol_h1": p["vol_h1_min"]}, _usd),
+                    _low("1h trades", c["tx_h1"], p["tx_h1_min"], {"tx_h1": p["tx_h1_min"]}))
+    if why in ("falling", "no momentum", "1h falling"):
+        k = "chg_h1" if why == "1h falling" else "chg_m5"
+        if c.get(k) is None:
+            return None
+        return {k: p[k + "_min"]}, f"{'1h' if k == 'chg_h1' else '5m'} move {c[k]:+.0f}%, needs {p[k + '_min']:+.0f}%", (p[k + "_min"] - c[k]) / 20
+    if why == "pumped too hard":
+        return {"chg_m5": p["chg_m5_max"]}, f"5m move {c['chg_m5']:+.0f}%, needs {p['chg_m5_max']:+.0f}% or less", (c["chg_m5"] - p["chg_m5_max"]) / 100
+    if why == "buy share too one-sided":
+        return {"buy_ratio": p["buy_ratio_max"]}, f"buyers {share(c['buy_ratio'])}, needs {share(p['buy_ratio_max'])} or less", c["buy_ratio"] - p["buy_ratio_max"]
+    if why == "turning down":
+        return {"ret60": 0.0}, "price dipped in the last minute", SIGNAL_GAP
+    if why == "not rising":
+        return {"ret60": p["rise_min_pct"]}, f"price must rise {p['rise_min_pct']:.0f}% in a minute", SIGNAL_GAP
+    if why.startswith(("no BUY NOW", "stale BUY NOW")):
+        return {"of": "buy", "of_age_s": 0.0}, "waiting for BUY NOW", SIGNAL_GAP
+    if why == "no fresh copy buy":
+        n = int(p["copy_min_wallets"])
+        return {"smart_buys": [{"wallet": str(i), "age_s": 0.0} for i in range(n)]}, "waiting for a smart wallet to buy", SIGNAL_GAP
+    kind = {"no fresh alert": "alert", "no early alert": "early", "stale early alert": "early", "no heaters signal": "heaters",
+            "stale heaters alert": "heaters"}.get(why)
+    if kind:
+        return {"alert_kinds": [kind], "alert_ages": {kind: 0.0}, "alert_age_s": 0.0, "alert_mult": 1.0}, \
+            "waiting for a new " + ("alert" if kind == "alert" else kind + " alert"), SIGNAL_GAP
+    return None                                     # rug, dev, chasing, unknown data: not a coin to wait for
+
+
+def _rug(t: dict | None) -> dict | None:
+    """The desk's own rug badge for the coin. partial = some of its checks have no answer yet, so "ok" is not a clean pass."""
+    if not t or not t.get("mint"):
+        return None
+    a = rugrisk.assess_tok(t)
+    return {"level": a["level"], "score": a["score"], "partial": bool(a.get("partial")), "why": (a.get("reasons") or [""])[0]}
+
+
+def nearly(trader: str, p: dict, c: dict) -> tuple[str, float] | None:
+    """("", 0) = passes every rule now, (what is missing, gap) = one rule short, None = not close."""
+    c = {"ret60": None, **c}
+    ok, why = labsim.entry_check(trader, p, c)
+    if ok:
+        return "", 0.0
+    fix = _fix(trader, p, c, why)
+    if fix is None or fix[2] > GAP_MAX or not labsim.entry_check(trader, p, {**c, **fix[0]})[0]:
+        return None
+    return fix[1], max(0.0, fix[2])
+
+
+def _blocked(b, trader: str, m: str, rugs, now: float) -> bool:
+    """The bot holds it, lost on it, just sold it, or it is banned (read only: rugs.banned would add bans)."""
+    if m in b.positions or now - rugs.ban.get(m, 0) < labsim.RUG_BAN_S:
+        return True
+    last = b.last_exit.get(m)
+    if isinstance(last, tuple):                     # arena seat: (ts, reason, pnl)
+        ts, wait = last[0], labarena.ARENA_REBUY_COOLDOWN_S if last[1] == "tp" and last[2] > 0 else labsim.REENTRY_COOLDOWN_S
+    else:
+        ts, wait = last or 0, labsim.REENTRY_COOLDOWN_S
+    if trader == "of1h":
+        return b.loss_n.get(m, 0) >= labsim.OF1H_MAX_LOSSES or now - ts < b.params.get("reentry_m", 10) * 60
+    return m in b.losers or now - ts < wait
+
+
+def _lab_bots(lab, name: str) -> list:
+    """The bots whose trades are copied under this name (the same rule as Engine._copy_event)."""
+    out = []
+    for v in list(lab.v.values()):
+        rug = v.trader == "quality" and getattr(v, "seeded", False) and v.role in ("champion", "challenger")
+        if (name == "arenarug" and rug) or (v.trader == name and v.role == "champion" and not rug):
+            out.append(v)
+    return out
+
+
+def view(seats: list[int], names: list[str], arena, lab, cands: dict, tokens: dict, mine: set, now: float, label) -> dict:
+    """The card. seats = copied arena bots, names = copied Lab traders, mine = coins the owner's Agent holds as copies."""
+    rows = [(f"Bot #{s}", arena.TRADER, arena.bots.get(s), arena.rugs) for s in seats] if arena is not None else []
+    rows += [(label(n), "quality" if n == "arenarug" else n, b, lab.rugs) for n in names for b in _lab_bots(lab, n)] if lab is not None else []
+    bots, holds, nxt = [], {}, {}
+    for name, trader, b, rugs in rows:
+        if b is None:
+            continue
+        open_ = list(b.positions.items())
+        full, broke = len(open_) >= labsim.MAX_OPEN, b.balance < labsim.SIZE_SOL
+        bots.append({"name": name, "open": len(open_), "max": labsim.MAX_OPEN, "can_buy": not (full or broke) and getattr(b, "entries", True),
+                     "why": "full" if full else "no play SOL left" if broke else ""})
+        for m, pos in open_:
+            h = holds.setdefault(m, {"mint": m, "symbol": pos.get("symbol") or "?", "bots": [], "pnl_pct": None, "since": pos.get("entry_ts"),
+                                     "mine": m in mine, "image": (tokens.get(m) or {}).get("image")})
+            h["bots"].append(name)
+            if pos.get("last_price") and pos.get("entry_mark"):
+                h["pnl_pct"] = round((pos["last_price"] / pos["entry_mark"] - 1) * 100, 1)
+        for m, c in list(cands.items()):
+            if m in mine or not labsim.quote_plausible(c) or _blocked(b, trader, m, rugs, now):
+                continue
+            near = nearly(trader, b.params, c)
+            if near is None:
+                continue
+            old = nxt.get(m)
+            if old is None or near[1] < old["gap"]:
+                nxt[m] = {"mint": m, "symbol": c.get("symbol") or "?", "mc": c.get("mc"), "bot": name, "why": near[0], "ready": not near[0],
+                          "gap": near[1], "image": (tokens.get(m) or {}).get("image")}
+    free = {b["name"]: b["can_buy"] for b in bots}
+    order = sorted(nxt.values(), key=lambda x: (not free[x["bot"]], x["gap"], x["symbol"]))
+    return {"bots": bots, "holds": [{**h, "rug": _rug(tokens.get(h["mint"]))} for h in sorted(holds.values(), key=lambda h: -(h["since"] or 0))], "next": [{**x, "rug": _rug(tokens.get(x["mint"]))} for x in order[:NEXT_MAX]], "next_total": len(order),
+            "scanned": len(cands), "lab_on": arena is not None or lab is not None}

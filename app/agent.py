@@ -24,7 +24,7 @@ from .feeds import GT_REST, GT_SELL, set_gt_prio
 from .journal import Journal
 from . import orderflow as _of
 from . import winrate as wr
-from . import copycheck
+from . import copycheck, copyview
 from .rugfilter import RugFilter
 from .smart import check_address
 from .heaters import rank_heaters
@@ -1031,6 +1031,7 @@ class AgentEngine:
         self._suspect_log: dict[tuple, float] = {}
         self._sellerr_log: dict[tuple, float] = {}
         self.mirror_source = None           # callable -> the Lab arena (set by main); used by mirror_arena mode
+        self.lab_cands = None               # callable -> the coins of the Lab's last look (set by main); used by the Copy Lab card
         self.lab_source = None              # callable -> the Lab engine (set by main); used by mirror_lab (Orderflow bots)
         self._mlab_seq: dict[int, int] = {}
         self._mlab_cur: dict[int, tuple] = {}
@@ -2302,8 +2303,9 @@ class AgentEngine:
                         "tp1_done": bool(a.get("tp1_done")), "opened_at": a.get("opened_at") or p["opened_at"],
                         "alert": (asrc.get(p["mint"]) or (None, None))[0], "alert_mc": (asrc.get(p["mint"]) or (None, None))[1]})
         cs = self.closed_stats(uid)
-        cands = self._cands.get(uid) or self.candidates(uid, scaled_cfg(cfg, self.feed.sol_usd))
-        return {"cfg": cfg, "running": running, "custom": self.is_custom(cfg), "presets": {k: default_cfg(k) for k in PRESETS}, "positions": pos,
+        exact = bool(cfg.get("mirror_only"))       # 🪞 Copy Lab: the Agent's own candidates mean nothing, the copied bots' do
+        cands = [] if exact else self._cands.get(uid) or self.candidates(uid, scaled_cfg(cfg, self.feed.sol_usd))
+        return {"copylab": self._copy_card(uid, cfg) if exact else None, "cfg": cfg, "running": running, "custom": self.is_custom(cfg), "presets": {k: default_cfg(k) for k in PRESETS}, "positions": pos,
                 "candidates": cands[:25], "shield": shield.view(uid), "dev_record": _dev_record(), "watchlist": self.watchlist(uid), "log": self.logs(uid), "src_stats": self.src_stats(uid, list(cfg["sources"]) + (["alert:" + x for x in cfg.get("alert_sources") or []] if cfg.get("alert_mode") else [])),
                 "stats": {"pnl_sol": cs["realized_sol"] + unreal, "realized_sol": cs["realized_sol"], "unrealized_sol": unreal,
                           "win_rate": cs["win_rate"], "closed": cs["closed"], "open": len(pos), "max_open": self.slots(cfg),
@@ -2315,6 +2317,18 @@ class AgentEngine:
                 "smart": self.copy_status(), "copy_note": self.copy_note(cfg), "buynow": self.buynow_view(uid),
                 "journal": self.journal.view(uid),
                 "limits": effective_limits(cfg, self.feed.sol_usd)}
+
+    def _copy_card(self, uid: int, cfg: dict) -> dict | None:
+        """🪞 Copy Lab's card: the copied bots, their coins and what they might buy next. Display only."""
+        try:
+            mine = {p["mint"] for p in self.store.positions(uid) if p["source"] == "agent"}
+            return copyview.view(self._mirror_slots(cfg) if cfg.get("mirror_arena") else [], list(cfg.get("mirror_lab") or ()),
+                                 self.mirror_source() if self.mirror_source else None, self.lab_source() if self.lab_source else None,
+                                 (self.lab_cands() if self.lab_cands else None) or {}, self.feed.tokens, mine, time.time(),
+                                 lambda n: self.LAB_NAMES.get(n, n))
+        except Exception:  # noqa: BLE001  the card must never take the Agent page down
+            log.exception("copy card")
+            return None
 
     # ------------------------------------------------------------ loop
 
