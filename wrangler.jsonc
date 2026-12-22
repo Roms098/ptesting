@@ -1,0 +1,15 @@
+// Cloudflare Workers Builds config for the "ptesting" Worker.
+// It spells out what Cloudflare already picked by itself for production
+// (a static site from the web/ folder), so pull request preview builds
+// (`wrangler versions upload`) stop failing with "Missing entry-point".
+// The Python desk itself still runs on Termux; this only serves web/.
+{
+  "name": "ptesting",
+  "compatibility_date": "2026-12-17",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "web"
+  }
+}
