@@ -108,6 +108,7 @@
       ((data.left_out || {}).trades ? '<p class="lab-note muted">' + data.left_out.trades + " old rug and no-price sales (" + sol(data.left_out.pnl_sol, true) + ") are left out of the scores. They were sold at the last price seen, which an empty pool can't pay.</p>" : "") + "</section>";
   }
 
+  var NO_TUNE = /^(dex|runner2$)/;      // fixed settings, or settings that follow another bot
   function traderCard(t) {
     var st = t.stats || {}, all = t.stats_all_variants || {};
     var view = sub[t.trader] || "open";
@@ -125,7 +126,7 @@
     if (ABOUT[t.trader]) h += '<p class="lab-about">' + ABOUT[t.trader] + (COPY_ONLY[t.trader] ? " Copy buys follows it exactly. It has no Copy to Agent, because " + COPY_ONLY[t.trader] + ".</p>" : " Copy buys follows it exactly. Copy to Agent is only close, because the Agent does not have all of its rules.</p>");
     h += statStrip(st, t.champion_balance);
     if (t.low_wr && !t.removed) h += '<p class="lab-about"><b class="down">Low win rate</b>: ' + Math.round(st.win_rate) + "% after " + st.trades + " trades. You can remove this bot below.</p>";
-    h += '<p class="lab-note muted">Champion stats since it was promoted. All variants of this trader: ' + (all.trades || 0) +
+    h += '<p class="lab-note muted">Champion stats since it was promoted. ' + (NO_TUNE.test(t.trader) ? '' : 'At 0.5 SOL or less it starts again with new settings and 1 SOL. ') + 'All variants of this trader: ' + (all.trades || 0) +
       " trades · " + (all.win_rate == null ? "—" : all.win_rate.toFixed(0) + "%") + ' win · <span class="' + cls(all.pnl_sol) + '">' + sol(all.pnl_sol, true) + "</span></p>";
     var rs = t.exit_reasons || {}, rk = Object.keys(rs).sort(function (a, b) { return rs[b] - rs[a]; });
     if (["of1m", "of15m", "of1h"].indexOf(t.trader) >= 0) {
