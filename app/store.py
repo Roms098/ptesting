@@ -39,6 +39,25 @@ DEFAULT_SETTINGS = {
 }
 
 
+WRONG_X = 50.0            # a price this many times the buy price needs proof before it may pay out
+WRONG_SUSPECT_X = 3.0     # ...and an unconfirmed ("suspect") price may not book more than this
+ENTRY_MC_MIN = 1000.0     # a buy at a market cap under this never happened: the buy price itself was wrong
+
+
+def price_problem(tok: dict, mult: float) -> str | None:
+    """Why the quote `tok`, `mult` x the buy price, must not become paper profit; None when it may. Wrong prices (unit
+    errors, a jump no second source confirms) once booked +1091 SOL on a 0.1 SOL trade. A real 50x still passes: its
+    market cap grew from a believable one and the pool has liquidity."""
+    if tok.get("suspect") and mult > WRONG_SUSPECT_X:
+        return f"price looks wrong: {mult:,.0f}x your buy and no second source confirms it"
+    if mult <= WRONG_X:
+        return None
+    mc, liq = tok.get("mc_usd") or 0, tok.get("liq_usd") or 0
+    if mc / mult >= ENTRY_MC_MIN and liq >= 0.002 * mc:
+        return None
+    return f"price looks wrong: {mult:,.0f}x your buy does not fit its market cap and liquidity"
+
+
 class TradeError(Exception):
     def __init__(self, msg, impact_pct=None):
         super().__init__(msg)
@@ -87,7 +106,25 @@ class Store:
             for c, typ in (("price_age", "REAL"), ("price_src", "TEXT"), ("suspect", "INTEGER")):
                 if c not in cols:   # which quote a trade filled on: age (s), source, and whether it was flagged
                     self.db.execute(f"ALTER TABLE trades ADD COLUMN {c} {typ}")
+            self.voided = self._void_old_fakes()
             self.db.commit()
+
+    def _void_old_fakes(self) -> list[tuple[int, str, float]]:
+        """Runs once per desk: take back profit that sells booked at a wrong price before price_problem() existed. The
+        original rows stay in trades_voided. -> [(user, symbol, fake profit in SOL)]"""
+        if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='trades_voided'").fetchone():
+            return []
+        self.db.execute("CREATE TABLE trades_voided AS SELECT * FROM trades WHERE 0")
+        rows = self.db.execute("SELECT id, user_id, mint, symbol, sol, pnl_sol FROM trades WHERE side='sell' AND pnl_sol>0 "
+                               "AND sol > (sol-pnl_sol) * CASE WHEN suspect=1 THEN ? ELSE ? END",
+                               (WRONG_SUSPECT_X, WRONG_X)).fetchall()
+        for r in rows:
+            self.db.execute("INSERT INTO trades_voided SELECT * FROM trades WHERE id=?", (r["id"],))
+            self.db.execute("UPDATE trades SET sol=sol-pnl_sol, pnl_sol=NULL, reason='price_error' WHERE id=?", (r["id"],))
+            self.db.execute("UPDATE users SET balance_sol=MAX(0, balance_sol-?) WHERE id=?", (r["pnl_sol"], r["user_id"]))
+            self.db.execute("UPDATE positions SET realized_sol=MAX(0, realized_sol-?) WHERE user_id=? AND mint=?",
+                            (r["pnl_sol"], r["user_id"], r["mint"]))
+        return [(r["user_id"], r["symbol"] or "?", r["pnl_sol"]) for r in rows]
 
     # ----------------------------------------------------------- users
     def user(self, uid: int, username: str | None = None) -> dict:
@@ -198,6 +235,9 @@ class Store:
         price_sol = tok.get("price_sol") or 0
         if price_sol <= 0:
             raise TradeError("No live price for this token")
+        supply = (tok.get("mc_usd") or 0) / tok["price_usd"] if tok.get("price_usd") else 0
+        if supply and not 1e4 <= supply <= 1e14:          # same limits as the Lab: price and market cap contradict each other
+            raise TradeError("The price looks wrong right now (it does not fit the market cap). Nothing was bought")
         with self.lock:
             u = self.user(uid)
             fee = sol * FEE_PCT / 100 + PRIORITY_FEE_SOL
@@ -247,7 +287,10 @@ class Store:
             if not pos or pos["tokens"] <= 0:
                 raise TradeError("No open paper position for this token")
             qty = pos["tokens"] * pct / 100
-            if price_sol <= 0:
+            wrong = price_problem(tok, pos["tokens"] * price_sol / pos["cost_sol"]) if pos["cost_sol"] > 0 else None
+            if wrong and not force:
+                raise TradeError(f"The {wrong}. Nothing was sold")
+            if price_sol <= 0 or wrong:                   # a write-off never pays out on a wrong price
                 impact, fill, gross, fee, proceeds = 100.0, 0.0, 0.0, 0.0, 0.0
             else:
                 gross_est = qty * price_sol
@@ -278,6 +321,21 @@ class Store:
                     "cost_sol": cost_part, "pnl_pct": (pnl / cost_part * 100) if cost_part else None,
                     "fill_price_sol": fill, "fill_price_usd": fill * sol_usd, "fee_sol": fee, "impact_pct": impact,
                     "pnl_sol": pnl, "reason": reason, "balance_sol": self.user(uid)["balance_sol"]}
+
+    def void_position(self, uid: int, mint: str) -> float:
+        """Close a position whose BUY price was wrong: the cost goes back to the balance, no profit or loss is booked."""
+        with self.lock:
+            pos = self.position(uid, mint)
+            if not pos:
+                return 0.0
+            cost = pos["cost_sol"]
+            self.db.execute("UPDATE users SET balance_sol=balance_sol+? WHERE id=?", (cost, uid))
+            self.db.execute("DELETE FROM positions WHERE user_id=? AND mint=?", (uid, mint))
+            self.db.execute("INSERT INTO trades(user_id,mint,symbol,side,sol,tokens,fee_sol,impact_pct,ts,source,reason) "
+                            "VALUES(?,?,?,'sell',?,?,0,0,?,?,'price_error')",
+                            (uid, mint, pos["symbol"], cost, pos["tokens"], time.time(), pos["source"]))
+            self.db.commit()
+            return cost
 
     DRAINED_LIQ_USD = 250.0      # a pool reserve under this (USD) is drained: nothing can be sold into it
 

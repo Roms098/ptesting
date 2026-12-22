@@ -618,10 +618,13 @@
       pmToggle(c, "copy_mode", "Copy tracked smart-wallet buys", "Buy a coin when tracked wallets bought it recently (works with 1 wallet)") +
       pmToggle(c, "mirror_arena", "🪞 Mirror Lab arena bot #11", "Paper-buy a coin when the arena's bot #11 buys it and sell when it sells (stop loss / take profit stay as a backstop). The Agent's own scanning is off while this is on") +
       pmToggle(c, "mirror_gate", "🛡 Copy gate (skip the worst coins)", "Before copying a bot buy, skip coins with a high rug level or mint/freeze authority on. Trading stays frequent. Off = copy everything.") +
+      pmToggle(c, "copy_check", "Check the coin before copying", "Clean coins get the full copy size, doubtful ones a smaller size, bad ones are skipped (up over 100% in 5 min, liquidity under $5K, a sell-off, or a price that is not confirmed). The Log shows the reason.") +
+      pmToggle(c, "copy_smart_tp", "Smart take profit on copies", "A doubtful coin, or one that is losing its buyers, gives your whole cost back at the first take profit. Clean coins follow your own steps.") +
       pmToggle(c, "post_guard", "🛡 Post-buy rug guard (copies)", "Sell a copied position at once when liquidity or price collapses after the buy. Off = copied positions are held without this guard.") +
       pmToggle(c, "copy_sell", "Mirror wallet sells", "Paper-sell when a tracked wallet sells the coin after our entry. Stop loss / take profit stay as backstops") +
       '<div class="ag-fields" style="margin-top:8px"><label>Min copy wallets<input type="number" inputmode="numeric" step="1" min="1" data-aaln="copy_min_wallets" value="' + esc(c.copy_min_wallets) + '"><em>tracked wallets that bought</em></label>' +
-      '<label>Copy freshness (s)<input type="number" inputmode="numeric" step="1" min="15" data-aaln="copy_max_age_s" value="' + esc(c.copy_max_age_s) + '"><em>skip buys older than this</em></label></div>' +
+      '<label>Copy freshness (s)<input type="number" inputmode="numeric" step="1" min="15" data-aaln="copy_max_age_s" value="' + esc(c.copy_max_age_s) + '"><em>skip buys older than this</em></label>' +
+      '<label>Split copied buys<input type="number" inputmode="numeric" step="1" min="1" max="4" data-aaln="copy_split" value="' + esc(c.copy_split) + '"><em>2 = up to ' + (c.max_open * 2) + " open at half size, 1 = off</em></label></div>" +
       copyWalletsHtml(c) +
       (note ? '<p class="ag-muted" style="margin:8px 0 0;color:#f5a623">⚠️ ' + esc(note) + "</p>" : "") +
       '<small class="ag-muted">Saves as you change it. Wallet checks run about every 18s, so copies follow with a short delay.</small></div>';

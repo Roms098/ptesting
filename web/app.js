@@ -1104,7 +1104,8 @@
     if (/^tp\d/.test(r)) return r.toUpperCase().replace("TP", "TP ");
     if (r === "breakeven") return "Breakeven stop";
     if (/^Flat/.test(r)) return r;
-    var names = { sl: "Stop loss", trail: "Trailing stop", timeout: "Max hold", tpusd: "Take profit $" };
+    var names = { sl: "Stop loss", trail: "Trailing stop", timeout: "Max hold", tpusd: "Take profit $",
+      mirror: "Copied bot", smart_tp: "Smart take profit", price_error: "Wrong price, not counted" };
     return names[r] || r;
   }
   // Portfolio v2: achievements (from your own trade record) and a realized-PnL curve. Display only.
