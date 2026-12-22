@@ -13,6 +13,7 @@ from __future__ import annotations
 import random
 import time
 
+from . import chartread
 from . import rugrisk
 from . import socials
 
@@ -223,6 +224,18 @@ def narrative(t: dict, trending: bool = False, now: float | None = None) -> tupl
     return len(have), ", ".join(have) or "nothing found"
 
 
+def fake_size(t: dict) -> str | None:
+    """A coin that looks bigger than it is, by its holder count (rules from GMGN's token-buy skill, MIT). None = fine, or holders unknown."""
+    h, mc, liq, vol = t.get("holders"), t.get("mc_usd") or 0, t.get("liq_usd") or 0, t.get("vol_h24") or 0
+    if not h:
+        return None
+    if h < 100 and mc >= 1_000_000:
+        return f"{usd(mc)} market cap but only {h:.0f} holders, looks like an empty shell"
+    if h < 150 and liq and vol > 15 * liq:
+        return f"24h volume is {vol / liq:.0f}x the liquidity with only {h:.0f} holders, looks like fake volume"
+    return None
+
+
 FAST_PCT = 100           # up more than this in 5 minutes = too late to chase
 CROWD_PCT = 30           # snipers / insiders / bundlers holding this much = Mira says risky
 SNIPERS_PCT = 20         # Bolt: too many wallets got in before us
@@ -280,26 +293,33 @@ def _flux_vote(t: dict, kinds: list[str], now: float) -> tuple[list[str], str, b
     return bits, bad or "Money is coming in, buy.", bad is None
 
 
-def _iris_vote(t: dict) -> tuple[str, bool] | None:
-    """Charts: which way is the price going? None when the 5m move is unknown."""
+def _iris_vote(t: dict, chart: dict | None = None) -> tuple[str, bool] | None:
+    """Charts: the candle pattern when there is one, and which way the price goes now. None when the 5m move is unknown."""
     m5, h1 = t.get("chg_m5"), t.get("chg_h1")
     if m5 is None:
         return None
     line = f"Price {m5:+.0f}% in 5m" + (f", {h1:+.0f}% in 1h" if h1 is not None else "") + ". "
+    if chart:
+        line = f"Chart: {chart['pattern']} ({chart['score']}/100). " + line
     if m5 > FAST_PCT:
         return line + "Straight up, that is chasing. Skip.", False
+    if chart and chart["pattern"] in chartread.BAD:
+        return line + "Weak chart, skip.", False
+    if chart and chart["pattern"] in chartread.GOOD and m5 > -5:
+        return line + "Healthy chart, buy.", True
     if m5 <= 0:
         return line + ("It is falling, skip." if m5 < 0 else "Flat, skip."), False
     return line + "Going up, buy.", True
 
 
 def signal_thread(t: dict, kinds: list[str], now: float | None = None, flow: tuple[str, bool] | None = None,
-                  trending: bool = False) -> list[tuple[str, str]]:
+                  trending: bool = False, chart: dict | None = None, copy: dict | None = None) -> list[tuple[str, str]]:
     """Desk debate on one coin, from real data only. Each speaker votes buy or skip on its own job and can say no:
     Bolt (still early?), Flux (money coming in?), Iris (price direction), Vega (smart wallets), Flow (orderflow, when it could be read),
     Echo (the dev, socials), Mira (safety; unchecked is never a yes). Ori decides: BUY needs Mira's yes, a majority, and at
     least one yes about the market (Flux, Iris, Flow); Flow saying SELL stops it. A yellow (risky, never red) coin can get a BUY at
-    half size when two thirds vote buy, the dev is fine and the narrative is good. A BUY never buys by itself: with chat_watch on, the
+    half size when two thirds vote buy, the dev is fine and the narrative is good. chart = chartread.read, copy = copycat.check
+    (None = not read, and Echo says so): a copy of a bigger coin is never bought. A BUY never buys by itself: with chat_watch on, the
     Agent starts a 🔔 BUY NOW watch (AgentEngine.chat_vote) and buys only when orderflow and the rug checks agree."""
     now = time.time() if now is None else now
     rng = random.Random(f"{t.get('mint')}:{'+'.join(sorted(kinds))}")
@@ -320,7 +340,7 @@ def signal_thread(t: dict, kinds: list[str], now: float | None = None, flow: tup
     if fx:
         pool = (_FLOW_REPLY if out else _FLOW_FIRST) if fx[2] else ("${sym}: {bits}.",)
         say("flux", rng.choice(pool).format(sym=sym, bits=", ".join(fx[0])) + " " + fx[1], fx[2])
-    ch = _iris_vote(t)
+    ch = _iris_vote(t, chart)
     if ch:
         say("iris", *ch)
     if "smart" in kinds:
@@ -335,13 +355,24 @@ def signal_thread(t: dict, kinds: list[str], now: float | None = None, flow: tup
     rr = rugrisk.assess(t, now)
     dev_line, dev_ok = _dev_vote(rr)
     story, words = narrative(t, trending, now)
-    say("echo", f"{dev_line} Narrative {story}/4: {words}.", dev_ok)
+    is_copy = bool(copy and copy["state"] == "copy")
+    if is_copy:
+        big = copy["of"]
+        say("echo", f"${sym} looks like a copy: another coin with the same name is much bigger ({usd(big['mc']) or '?'} MC, {usd(big['liq']) or '?'} liquidity, "
+                    f"{big['mint'][:4]}…{big['mint'][-4:]}). Skip.", False)
+    else:
+        same = (" Copy check: not answered." if copy is None else f" Its ticker is also used by a bigger coin ({copy['of']['name']})." if copy["state"] == "ticker"
+                else f" {copy['n']} smaller or equal same-name coin(s)." if copy["n"] else " No copies found.")
+        say("echo", f"{dev_line} Narrative {story}/4: {words}.{same}", dev_ok)
     level, score = rr.get("level"), rr.get("score")
     why = [r for r in rr.get("reasons") or [] if "dev/creator" not in r.lower() and "dev wallet" not in r.lower() and "dev made" not in r.lower() and not r.startswith(("Not checked", "No red flags", "Socials look"))][:2]
     unk = rr.get("not_checked") or []
     crowd = [f"{k} hold {_pct_of(t, k):.0f}%" for k in ("snipers", "insiders", "bundlers") if (_pct_of(t, k) or 0) >= CROWD_PCT]
     if level == "ok" and crowd:
         level, why = "risky", crowd
+    fake = fake_size(t)
+    if level == "ok" and fake:
+        level, why, crowd = "risky", [fake], [fake]
     blind = [u for u in unk if u in ("RugCheck / authorities", "holders", "all")]
     if t.get("top10") is None and "holders" not in blind:
         blind.append("top 10 holders")
@@ -362,6 +393,8 @@ def signal_thread(t: dict, kinds: list[str], now: float | None = None, flow: tup
             and not (flow is not None and ": SELL." in flow[0]))
     if level == "rug":
         tally = f"Mira's veto on ${sym}: rug filter says not safe to buy. SKIP."
+    elif is_copy:
+        tally = f"Vote {b}-{s_}, but ${sym} looks like a copy of a bigger coin. SKIP."
     elif half:
         tally = f"Vote {b}-{s_}: ${sym} is risky (yellow), but the vote is strong and the narrative is good. Enter only on BUY NOW. {BUY_HALF}"
     elif level != "ok":
@@ -412,7 +445,7 @@ SOFT = ("echo", "mira")  # they count for EXIT only when they see a danger: "not
 
 
 def hold_thread(t: dict, pos: dict, now: float | None = None, flow: tuple[str, bool] | None = None, trending: bool = False,
-                smart_sells: int = 0, add_block: str | None = None, exits: int = 0) -> tuple[list[tuple[str, str]], str]:
+                smart_sells: int = 0, add_block: str | None = None, exits: int = 0, chart: dict | None = None) -> tuple[list[tuple[str, str]], str]:
     """The desk votes on a coin the Agent holds: (lines, "hold" | "more" | "exit"). pos: net (%), opened_at, high_ts.
     EXIT = more than half of the market bots (Bolt, Flux, Iris, Vega, Flow, plus Echo / Mira when they see a danger), at least 2,
     and Flow does not say BUY. It counts on the second vote in a row (exits = EXIT votes so far). BUY MORE = more than half of all
@@ -445,7 +478,10 @@ def hold_thread(t: dict, pos: dict, now: float | None = None, flow: tuple[str, b
     m5, h1 = t.get("chg_m5"), t.get("chg_h1")
     if m5 is not None:
         line = f"Price {m5:+.0f}% in 5m" + (f", {h1:+.0f}% in 1h" if h1 is not None else "") + "."
-        say("iris", line, "exit" if m5 <= -10 else "more" if 0 < m5 <= FAST_PCT and (h1 is None or h1 > 0) else "hold")
+        pat = (chart or {}).get("pattern")
+        if pat:
+            line = f"Chart: {pat} ({chart['score']}/100). {line}"
+        say("iris", line, "exit" if m5 <= -10 or (pat in chartread.SELL and m5 <= 0) else "hold" if pat in chartread.BAD else "more" if 0 < m5 <= FAST_PCT and (h1 is None or h1 > 0) else "hold")
     ts = t.get("smart_last_ts")
     if smart_sells:
         say("vega", f"{smart_sells} tracked smart wallet sell(s) since we bought.", "exit")

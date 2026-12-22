@@ -19,6 +19,7 @@ from .banter import pick as pick_banter
 from .agent import whale_mints, volume_breakout_mints, liquidity_inflow_mints
 from . import deskroom
 from .deskroom import signal_kinds, noteworthy, signal_thread, agent_thread
+from . import chartread, copycat
 from .feeds import GT_SPARE_TOKENS
 from .orderflow import tf_for_token
 
@@ -54,8 +55,14 @@ FILTER_RE = re.compile(r"\b(filters?|recommend\w*|suggest\w*|market ?cap|mc rang
 # "should we buy $X" / "is $X safe" / "debate $X": the desk debates that coin on the rug filter data (chat only, no trade).
 # "flow $X" / "orderflow $X" / "footprint $X": Flow reads that coin's footprint of real swaps.
 FLOW_RE = re.compile(r"\b(?:flow|orderflow|footprint)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I)
-DEBATE_RES = (re.compile(r"\b(?:should (?:we|i) buy|debate|buy or (?:not|skip)|safe to buy)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I),
+DEBATE_RES = (re.compile(r"\b(?:(?:should|can) (?:we|i) buy|debate|buy or (?:not|skip)|safe to buy)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I),
               re.compile(r"\bis\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+safe", re.I))
+# "is $X the real one" / "real $X" / "is $X a copy": Echo finds the real coin among same-name copies. "chart $X": Iris names the pattern.
+REAL_RES = (re.compile(r"\bis\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+(?:the |a )?(?:real|legit|fake|copy|copycat)\b", re.I),
+            re.compile(r"\b(?:real|which)\s+(?P<cash>\$)(?P<sym>[A-Za-z0-9]{2,44})", re.I))
+CHART_RE = re.compile(r"\b(?:chart|pattern)\s+(?:of |for )?(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I)
+NOT_A_COIN = {"it", "this", "that", "he", "she", "the", "agent", "bot", "health"}
+CHART_KEEP_S = 120     # a read chart is used again for this long
 # What Gemini may suggest, with hard limits. Anything else it returns is dropped.
 PULSE_KEYS = {"min_vol": (0, 1e9), "min_mc": (0, 1e12), "max_mc": (0, 1e12), "min_fees": (0, 1000)}
 AGENT_KEYS = {"mc_min": (0, 1e12), "mc_max": (0, 1e12), "liq_min": (0, 1e12), "min_holders": (0, 1e9),
@@ -93,6 +100,9 @@ class DeskChat:
         self._last_skip_post: dict[int, float] = {}
         self._last_review: dict[int, tuple] = {}
         self._topic: str | None = None
+        self.coin = None       # CoinData, set by main: candles for Iris
+        self.finder = copycat.Finder(feed)
+        self._charts: dict[str, tuple] = {}
         self.grok = None   # GrokCore, set by main: owner commands (stop/pause/resume grok, grok status, grok x <coin>, ...)
         with store.lock:
             store.db.executescript("""
@@ -209,7 +219,8 @@ class DeskChat:
             self._last_sig = now
             flow = await self._auto_tape(t)
             now = time.time()
-            lines = signal_thread(t, kinds, now, flow=flow, trending=self._trending(m))
+            lines = signal_thread(t, kinds, now, flow=flow, trending=self._trending(m),
+                                  chart=await self._chart(t), copy=await self._copy(t))
             for who, text in lines:
                 self.post(GLOBAL, who, text, m, t.get("symbol"))
             for uid in (self.engine.running_uids() if hasattr(self.engine, "running_uids") else []):
@@ -249,7 +260,7 @@ class DeskChat:
                 tr = getattr(self.engine, "smart_tracker", None)
                 sells = len({x["wallet"] for x in tr.recent_sells(m, h["pos"]["opened_at"])}) if tr else 0
                 lines, result = deskroom.hold_thread(t, h["pos"], time.time(), flow=flow, trending=self._trending(m), smart_sells=sells,
-                                                     add_block=self.engine.chat_add_block(uid, m), exits=h["exits"])
+                                                     add_block=self.engine.chat_add_block(uid, m), exits=h["exits"], chart=await self._chart(t))
                 if not self.engine.chat_hold_vote(uid, m, result):
                     return                                   # sold while the swaps were read
                 last = self._hold_said.get((uid, m))
@@ -457,6 +468,83 @@ class DeskChat:
             return None
         return deskroom.flow_read(fp, t.get("symbol") or "?") if fp else None
 
+    async def _chart(self, t: dict, asked: bool = False) -> dict | None:
+        """The coin's candle pattern, or None (not enough candles, or no free request to spare when nobody asked)."""
+        m, now = t.get("mint"), time.time()
+        if self.coin is None or not m:
+            return None
+        hit = self._charts.get(m)
+        if hit and now - hit[0] < CHART_KEEP_S:
+            return hit[1]
+        lim = getattr(self.feed, "gt_limit", None)
+        if not asked and lim is not None and not lim.background_ok(GT_SPARE_TOKENS):
+            return None
+        try:
+            out = chartread.read((await asyncio.wait_for(self.coin.candles(m, tf_for_token(t)), AUTO_TAPE_S)).get("candles"))
+        except Exception as e:  # noqa: BLE001  (includes the timeout)
+            log.warning("chart read: %s", type(e).__name__)
+            return None
+        if len(self._charts) > 300:
+            self._charts.clear()
+        self._charts[m] = (now, out)
+        return out
+
+    async def _copy(self, t: dict) -> dict | None:
+        """Is this coin a copy of a bigger one with the same name? None when the search did not answer."""
+        rows = await self.finder.rows(t.get("symbol") or "")
+        return None if rows is None else copycat.check(t, rows)
+
+    async def _find_any(self, sym: str) -> dict | None:
+        """The coin on the desk feed, else the real one from the search (only when it is clear which one that is)."""
+        t = self._find(sym)
+        if t is not None or not hasattr(self.feed, "quote"):
+            return t
+        rows = await self.finder.rows(sym)
+        pick = copycat.resolve(sym, rows)["pick"] if rows else None
+        q = await self.feed.quote(pick["mint"]) if pick else None
+        return {**q, "mint": pick["mint"], "symbol": q.get("symbol") or pick["symbol"], "name": q.get("name") or pick["name"]} if q else None
+
+    async def _real(self, uid: int, text: str) -> list[dict] | None:
+        """Echo: which coin with this name is the real one? Shows its card; never buys."""
+        m = next((r.search(text) for r in REAL_RES if r.search(text)), None)
+        if not m or m.group("sym").lower() in NOT_A_COIN:
+            return None
+        sym = m.group("sym")
+        rows = await self.finder.rows(sym)
+        if rows is None:
+            return [self.post(uid, "echo", f"The coin search did not answer, so I can't tell if ${sym.upper()} is real. Try again in 2 minutes.")]
+        known = {r["mint"] for r in rows}
+        rows = rows + [copycat.from_token(t) for t in self.feed.tokens.values() if t.get("source") != "sample" and t.get("mint") and t["mint"] not in known
+                       and copycat.norm(sym) in (copycat.norm(t.get("symbol")), copycat.norm(t.get("name")))]
+        res = copycat.resolve(sym, rows)
+
+        def card(r):
+            age = (time.time() - r["created_ms"] / 1000) / 86400 if r["created_ms"] else None
+            return (f"{r['mint'][:4]}…{r['mint'][-4:]}: MC {_usd(r['mc']) or '?'}, liquidity {_usd(r['liq']) or '?'}, 24h volume {_usd(r['vol']) or '?'}, "
+                    f"age {'?' if age is None else f'{age:.0f}d' if age >= 2 else f'{age * 24:.0f}h'}")
+        if not res["rows"]:
+            return [self.post(uid, "echo", f"I found no Solana coin named ${sym.upper()}.")]
+        p = res["pick"]
+        if p is None:
+            top = " | ".join(card(r) for r in res["rows"][:3])
+            return [self.post(uid, "echo", f"{len(res['rows'])} coins are named ${sym.upper()} and none is clearly the real one, so I won't guess. Biggest: {top}")]
+        n = len(res["rows"]) - 1
+        return [self.post(uid, "echo", f"The real ${p['symbol']} is most likely {card(p)}. It is {res['why']}" + (f"; {n} other coin(s) use this name." if n else ".")
+                          + f" Not a safety check: ask \"should I buy ${p['symbol']}\".", p["mint"], p["symbol"])]
+
+    async def _ask_chart(self, uid: int, text: str) -> list[dict] | None:
+        m = CHART_RE.search(text)
+        if not m or m.group("sym").lower() in NOT_A_COIN:
+            return None
+        t = await self._find_any(m.group("sym")) if m.group("cash") else self._find(m.group("sym"))
+        if t is None:
+            return [self.post(uid, "iris", f"I can't find ${m.group('sym').upper()} right now.")] if m.group("cash") else None
+        c, sym = await self._chart(t, asked=True), t.get("symbol") or "?"
+        line = (f"${sym}: {c['pattern']}, {c['score']}/100. {'; '.join(c['why']) or 'nothing stands out'}. "
+                f"{ {'1': '1m', '15': '15m', '60': '1h'}.get(tf_for_token(t), '') } candles, {c['n']} of them. It shows the past, not the next move." if c
+                else f"Not enough candles on ${sym} yet to name a pattern.")
+        return [self.post(uid, "iris", line, t.get("mint"), t.get("symbol"))]
+
     async def _flow(self, uid: int, text: str) -> list[dict] | None:
         m = FLOW_RE.search(text)
         if not m:
@@ -474,25 +562,28 @@ class DeskChat:
         m = next((r.search(text) for r in DEBATE_RES if r.search(text)), None)
         if not m:
             return None
-        t = self._find(m.group("sym"))
+        t = await self._find_any(m.group("sym")) if m.group("cash") else self._find(m.group("sym"))
         if t is None:
             if not m.group("cash"):
                 return None          # "should we buy more?": not a coin, answer normally
             return [self.post(uid, "vega", f"I can't find ${m.group('sym').upper()} on the desk feed right now.")]
         now = time.time()
-        lines = deskroom.signal_thread(t, deskroom.debate_kinds(t, now), now, flow=await self._tape(t, now, uid), trending=self._trending(t.get("mint")))
+        lines = deskroom.signal_thread(t, deskroom.debate_kinds(t, now), now, flow=await self._tape(t, now, uid), trending=self._trending(t.get("mint")),
+                                       chart=await self._chart(t, asked=True), copy=await self._copy(t))
         return [self.post(uid, who, x, t.get("mint"), t.get("symbol")) for who, x in lines] + self._vote(uid, t.get("mint"), t, lines, asked=True)
 
     def _find(self, q: str) -> dict | None:
+        """A coin on the desk feed. Several with this name: the one with the most behind it (copycat.score), not the first."""
         q = q.lower().lstrip("$")
+        named = []
         for t in self.feed.tokens.values():
             if t.get("source") == "sample":
                 continue
             if (t.get("symbol") or "").lower() == q or (t.get("name") or "").lower() == q:
+                named.append(t)
+            elif (t.get("mint") or "").lower().startswith(q):
                 return t
-            if t.get("mint") == q or (t.get("mint") or "").lower().startswith(q):
-                return t
-        return None
+        return max(named, key=lambda t: copycat.score(copycat.from_token(t)), default=None)
 
     def rule_answer(self, uid: int, text: str) -> tuple[str, str, str | None, str | None]:
         t = text.lower().strip()
@@ -783,9 +874,10 @@ class DeskChat:
             fl = await self._flow(uid, text)
             if fl is not None:
                 return fl
-            deb = await self._debate(uid, text)
-            if deb is not None:
-                return deb
+            for answer in (self._real, self._ask_chart, self._debate):
+                out = await answer(uid, text)
+                if out is not None:
+                    return out
         if gemini or FILTER_RE.search(text):
             return await self.advise(uid, text)
         self._topic = None

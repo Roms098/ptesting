@@ -73,6 +73,9 @@ def fifo_closes(swaps: list[dict]) -> list[dict]:
     return out
 
 
+LUCKY_SHARE = 0.75      # one coin made this much of all gains = luck, not skill (rule from GMGN's Wallet Analysis skill, MIT)
+
+
 def period_stats(closes: list[dict], swaps: list[dict], now: float, secs: float | None, sol_usd: float) -> dict:
     lo = 0 if secs is None else now - secs
     cs = [c for c in closes if c["ts"] >= lo]
@@ -81,9 +84,14 @@ def period_stats(closes: list[dict], swaps: list[dict], now: float, secs: float 
     cost = sum(c["cost_sol"] for c in cs)
     wins = sum(1 for c in cs if c["pnl_sol"] > 0)
     best = max(cs, key=lambda c: c["pnl_sol"], default=None)
+    gains: dict[str, float] = {}          # per coin: one coin sold in pieces is still one win
+    for c in cs:
+        gains[c["mint"]] = gains.get(c["mint"], 0.0) + c["pnl_sol"]
+    won = [g for g in gains.values() if g > 0]
+    lucky = len(won) >= 3 and len(gains) >= 8 and max(won) >= LUCKY_SHARE * sum(won)
     return {"pnl_usd": round(pnl * sol_usd, 2), "pnl_sol": round(pnl, 4),
             "ret_pct": round(pnl / cost * 100, 1) if cost > 0 else None,
-            "win_rate": round(wins / len(cs) * 100) if cs else None, "closed": len(cs), "trades": n_sw,
+            "win_rate": round(wins / len(cs) * 100) if cs else None, "closed": len(cs), "trades": n_sw, "lucky": lucky,
             "avg_hold_s": round(sum(c["hold_s"] for c in cs) / len(cs)) if cs else None,
             "top_win": ({"mint": best["mint"], "pnl_usd": round(best["pnl_sol"] * sol_usd, 2)} if best and best["pnl_sol"] > 0 else None)}
 
@@ -139,6 +147,8 @@ def quality(st7: dict | None, last_ts: float | None, bot: bool, now: float, trad
     wr = st7["win_rate"]
     if wr is not None and st7["closed"] >= 5 and wr < 40:
         flags.append("win<40%")
+    if st7.get("lucky"):
+        flags.append("one lucky win")
     if last_ts is None or now - last_ts > 3 * 86400:
         flags.append("inactive")
     score = 0
