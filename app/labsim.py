@@ -130,6 +130,33 @@ SPECS["ofa"] = {
     "of_max_age_s": (60, 20, 300, 20), "of_exit": (1, 0, 1, 1), "copy_buy": (1, 0, 1, 1), "copy_max_age_s": (180, 60, 600, 60),
     "tp_pct": (30, 10, 80, 5), "sl_pct": (15, 6, 30, 2), "max_hold_m": (30, 5, 240, 5),
 }
+# Four different styles (owner asked, Dec 22). A number these bots need but the desk does not know = no buy.
+SPECS.update({
+    "dip": {          # 🪂 strong coin that fell and turns up again
+        "chg_h1_min": (20, 5, 80, 5), "drop_min": (8, 4, 15, 1), "drop_max": (25, 16, 40, 3), "rise_min_pct": (0.5, 0.0, 5.0, 0.5),
+        "buy_ratio_min": (0.52, 0.46, 0.70, 0.02), "min_tx_m5": (20, 5, 80, 5), "liq_min": (10000, 5000, 40000, 2500),
+        "mc_min": (20000, 8000, 100000, 5000), "mc_max": (1000000, 200000, 5000000, 100000),
+        "tp_pct": (20, 15, 40, 2.5), "sl_pct": (12, 6, 25, 2), "max_hold_m": (20, 5, 60, 5),
+    },
+    "runner": {       # 🚀 no fixed profit target: trailing stop from the top
+        "chg_h1_min": (10, 0, 60, 5), "chg_m5_min": (1, 0, 15, 1), "buy_ratio_min": (0.56, 0.50, 0.72, 0.02),
+        "vol_m5_min": (5000, 1000, 30000, 1000), "liq_min": (15000, 8000, 60000, 2500),
+        "mc_min": (40000, 15000, 200000, 5000), "mc_max": (5000000, 500000, 20000000, 500000),
+        "trail_activate": (25, 10, 60, 5), "trail_pct": (20, 10, 35, 2.5), "sl_pct": (15, 8, 30, 2),
+        "flat_exit_m": (60, 20, 120, 10), "max_hold_m": (360, 120, 720, 60),
+    },
+    "grad": {         # 🎓 just moved from pump.fun to a real pool (age since the move, not since the launch)
+        "mig_min_m": (2, 1, 10, 1), "mig_max_m": (60, 15, 180, 15), "buy_ratio_min": (0.56, 0.50, 0.72, 0.02),
+        "vol_m5_min": (5000, 1000, 30000, 1000), "min_tx_m5": (40, 10, 150, 10), "liq_min": (10000, 5000, 40000, 2500),
+        "chg_m5_min": (0, -5, 15, 2.5), "tp_pct": (30, 20, 60, 5), "sl_pct": (15, 8, 25, 2), "max_hold_m": (20, 5, 60, 5),
+    },
+    "safe": {         # 🛡 old, deep, widely held coins; fewer and slower trades
+        "age_min_m": (1440, 720, 10080, 360), "liq_min": (50000, 25000, 300000, 12500), "holders_min": (500, 200, 3000, 100),
+        "top10_max": (30, 15, 40, 2.5), "chg_h1_min": (1, 0, 15, 1), "buy_ratio_min": (0.52, 0.48, 0.65, 0.01),
+        "min_tx_m5": (10, 5, 60, 5), "tp_pct": (20, 15, 50, 5), "sl_pct": (10, 6, 20, 2), "max_hold_m": (360, 120, 1440, 60),
+    },
+})
+STYLE_BOTS = ("dip", "runner", "grad", "safe")     # these learn only from their own param sets, and no older bot learns from them
 OF_COPY_KEYS = {"of1m": OF_B11_FLOW + OF_B11_SIZE, "of15m": OF_B11_FLOW, "of1h": ("tp_pct", "sl_pct")}
 OF_SEED_TAG = "SEEDED from Bot #11"
 OF1H_LOOSE_TAG = "1h band: filters on the last hour"
@@ -141,8 +168,9 @@ LABELS = {
     "copy": "Copy Trade", "heaters": "Heaters", "early": "Early",
     "of1m": "Bot #11 + Orderflow 1m (< 30 min)", "of15m": "Bot #11 + Orderflow 15m (30 min - 6 h)",
     "of1h": "Bot #11 + Orderflow 1h (older than 6 h)",
+    "dip": "Dip Bounce", "runner": "Runner", "grad": "New Graduate", "safe": "Safe & Slow",
 }
-ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h")
+ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h") + STYLE_BOTS
 OF_FRESH_EXIT_S = 60      # a SELL NOW call older than this is not acted on
 
 
@@ -162,6 +190,8 @@ def _valid(trader, p) -> bool:
     if "age_min_m" in p and "age_max_m" in p and p["age_min_m"] >= p["age_max_m"]:
         return False
     if trader == "quality" and p["tp1_pct"] >= p["tp2_pct"]:
+        return False
+    if trader == "grad" and p["mig_min_m"] >= p["mig_max_m"]:
         return False
     return True
 
@@ -411,6 +441,7 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         slast = _f(tok.get("smart_last_ts"))
         copy_age_s = max(0.0, now - slast) if slast is not None else None
     heat = tok.get("heat") or {}
+    moved, badge = _f(tok.get("migrated_ms")), tok.get("rug")
     out = {
         "mint": tok["mint"], "symbol": tok.get("symbol") or "?", "price": price, "mc": mc, "liq": _f(tok.get("liq_usd")),
         "holders": _f(tok.get("holders")), "top10": _f(tok.get("top10")), "dev_pct": _f(tok.get("dev_pct")),
@@ -424,6 +455,8 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         "smart_buys": norm_buys, "smart_sells": norm_sells,
         "copy_wallets": copy_wallets, "copy_n": copy_n, "copy_age_s": copy_age_s,
         # 📊 the desk's live BUY NOW / SELL NOW / WAIT call on this coin's footprint (lablive fills it for a few coins)
+        "mig_age_s": max(0.0, now - moved / 1000.0) if moved and tok.get("complete") else None,
+        "rug_level": badge.get("level") if isinstance(badge, dict) else None,
         "of": tok.get("of_now"), "of_why": tok.get("of_why"),
         "of_age_s": (max(0.0, now - float(tok["of_ts"])) if tok.get("of_ts") else None),
     }
@@ -492,6 +525,45 @@ def ofa_prefilter(p: dict, c: dict) -> tuple[bool, str]:
     return True, ""
 
 
+def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
+    """🪂🚀🎓🛡 The four style bots' buy rules. Every number they use must be known."""
+    low = lambda k, need: c.get(k) is None or c[k] < need  # noqa: E731
+    if trader == "grad":
+        if c.get("mig_age_s") is None:
+            return False, "no move to a pool"
+        if not (p["mig_min_m"] <= c["mig_age_s"] / 60 <= p["mig_max_m"]):
+            return False, "pool age"
+    if trader == "safe":
+        if low("age_s", p["age_min_m"] * 60):
+            return False, "age"
+        if c.get("rug_level") is None or c["rug_level"] == "rug":
+            return False, "rug badge"
+        if low("holders", p["holders_min"]):
+            return False, "holders"
+        if c.get("top10") is None or c["top10"] > p["top10_max"]:
+            return False, "top10"
+    if "mc_min" in p and not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
+        return False, "mc"
+    if low("liq", p["liq_min"]):
+        return False, "liq"
+    if ("vol_m5_min" in p and low("vol_m5", p["vol_m5_min"])) or ("min_tx_m5" in p and low("tx_m5", p["min_tx_m5"])):
+        return False, "traction"
+    if low("buy_ratio", p["buy_ratio_min"]):
+        return False, "buy ratio"
+    if "chg_h1_min" in p and low("chg_h1", p["chg_h1_min"]):
+        return False, "1h falling"
+    if "chg_m5_min" in p and low("chg_m5", p["chg_m5_min"]):
+        return False, "no momentum"
+    if trader == "dip":
+        if c.get("chg_m5") is None or c["chg_m5"] > -p["drop_min"]:
+            return False, "no dip"
+        if c["chg_m5"] < -p["drop_max"]:
+            return False, "falling too hard"
+        if low("ret60", max(0.01, p["rise_min_pct"])):
+            return False, "not rising"
+    return True, ""
+
+
 def copy_wallets(c: dict, max_age_s: float) -> int:
     """How many different smart wallets bought this coin within max_age_s (the Copy Trade signal)."""
     buys = c.get("smart_buys") or []
@@ -535,6 +607,8 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
         return False, "pumped too hard"
     if p.get("buy_ratio_max") is not None and br is not None and br > p["buy_ratio_max"]:
         return False, "buy share too one-sided"
+    if trader in STYLE_BOTS:
+        return style_check(trader, p, c)
     age_m = c["age_s"] / 60 if c["age_s"] is not None else None
     if trader == "quality":
         if age_m is None or not (p["age_min_m"] <= age_m <= p["age_max_m"]):
@@ -658,6 +732,10 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
 def entry_score(trader: str, c: dict) -> float:
     if trader in ("scalper", "ofa") or trader in OF_BANDS:      # 📊 Orderflow picks like the scalper: strongest 5m move first
         return c["chg_m5"] or 0
+    if trader in ("dip", "runner"):            # strongest hour first
+        return c.get("chg_h1") or 0
+    if trader == "safe":                       # deepest pool first
+        return c.get("liq") or 0
     if trader == "copy":
         return (c.get("copy_n") or 0) * 100000.0 - (c.get("copy_age_s") or 0.0)
     return (c["vol_m5"] or 0)
@@ -880,7 +958,7 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
             return [(p["tp1_frac"], "tp1")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
-    elif trader == "momentum":
+    elif trader in ("momentum", "runner"):
         peak_gain = (st.get("peak", pos["entry_mark"]) / pos["entry_mark"] - 1) * 100
         if gain <= -p["sl_pct"]:
             return [(1.0, "sl")]
@@ -916,7 +994,7 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
             return [(1.0, "of-sell")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
-    elif trader in ("scalper", "heaters", "early"):
+    elif trader in ("scalper", "heaters", "early", "dip", "grad", "safe"):
         if gain <= -p["sl_pct"]:
             return [(1.0, "sl")]
         if gain >= p["tp_pct"]:
@@ -971,6 +1049,7 @@ CREATE TABLE IF NOT EXISTS trades(id INTEGER PRIMARY KEY AUTOINCREMENT, pid INTE
   entry_ts REAL, exit_ts REAL, entry_mc REAL, exit_mc REAL, cost REAL, proceeds REAL, pnl REAL, pnl_pct REAL,
   hold_s REAL, reason TEXT, meta TEXT);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, trader TEXT, pid INTEGER, msg TEXT);
+CREATE TABLE IF NOT EXISTS off_traders(trader TEXT PRIMARY KEY, ts REAL);
 CREATE INDEX IF NOT EXISTS ix_trades_pid ON trades(pid);
 """
 
@@ -1032,7 +1111,17 @@ class Engine:
         self.events: list[dict] = []    # 📊 Orderflow champions' buys / sells, for the Agent's "Copy buys" (mirror_lab)
         self.event_seq = 0
         self.rugs.load(store.q("SELECT mint, exit_ts FROM trades WHERE pnl_pct <= ? AND exit_ts > ?", RUG_LOSS_PCT, time.time() - RUG_BAN_S))
+        self.off = frozenset(r["trader"] for r in store.q("SELECT trader FROM off_traders"))   # bots the owner removed
         self._load()
+
+    def set_bot(self, trader: str, on: bool) -> None:
+        """The owner removes a bot (no more buys or tuning; it still sells what it holds) or brings it back. History stays."""
+        if on:
+            self.store.x("DELETE FROM off_traders WHERE trader=?", trader)
+        else:
+            self.store.x("INSERT OR IGNORE INTO off_traders(trader, ts) VALUES(?,?)", trader, time.time())
+        self.off = self.off - {trader} if on else self.off | {trader}
+        self.store.event(time.time(), trader, None, "BROUGHT BACK by the owner" if on else "REMOVED by the owner")
 
     # -- persistence
     def _load(self):
@@ -1190,14 +1279,15 @@ class Engine:
         for v in list(self.v.values()):
             self._exits(v, now, cands)
         for v in list(self.v.values()):
-            if v.entries:
+            if v.entries and v.trader not in self.off:
                 self._entries(v, now, cands)
         for v in list(self.v.values()):
             if v.role in ("retired", "rejected", "reset") and not v.positions:
                 self.store.x("UPDATE param_sets SET status='closed', closed_ts=? WHERE pid=? AND status!='closed'", now, v.pid)
                 self.v.pop(v.pid, None)
         for t in ORDER:
-            self._evolve(t, now)
+            if t not in self.off:
+                self._evolve(t, now)
 
     def _hist(self, now, cands):
         for m, c in cands.items():
@@ -1283,7 +1373,10 @@ class Engine:
         if len(v.positions) >= MAX_OPEN or v.balance < SIZE_SOL:
             return
         ok = []
+        style = v.trader in STYLE_BOTS          # few coins fit these: check their rules first, it is the cheapest test
         for m, c in cands.items():
+            if style and not style_check(v.trader, v.params, c)[0]:
+                continue
             if m in v.positions or self.rugs.banned(m, now):
                 continue
             if v.trader == "of1h":      # trades the same coin again: own cooldown, stops after OF1H_MAX_LOSSES losses on it
@@ -1350,6 +1443,8 @@ class Engine:
         """Best-performing param set anywhere in the lab (>= BEST_MIN_TRADES trades, pnl > 0); same trader if possible."""
         rows = []
         for r in self.store.q("SELECT pid,trader,params FROM param_sets"):
+            if r["trader"] != trader and (trader in STYLE_BOTS or r["trader"] in STYLE_BOTS):
+                continue
             s = stats(self.store.q("SELECT pnl,hold_s,exit_ts,reason FROM trades WHERE pid=?", r["pid"]))
             if s["trades"] >= BEST_MIN_TRADES and s["pnl_sol"] > 0:
                 rows.append(((r["trader"] == trader), s["win_rate"] or 0, s["pnl_sol"], r))
@@ -1478,6 +1573,9 @@ STRICT_DIR = {
                 "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
     "early": {"alert_max_age_s": -1, "vol_m5_min": 1, "buys_m5_min": 1, "buy_ratio_min": 1, "rise_min_pct": 1,
               "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
+    **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1, "chg_h1_min": 1,
+           "drop_min": 1, "drop_max": -1, "rise_min_pct": 1, "mig_min_m": 1, "mig_max_m": -1, "age_min_m": 1, "holders_min": 1,
+           "top10_max": -1} for t in STYLE_BOTS},                      # their other params are exits (0)
     **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1,
            "vol_h1_min": 1, "tx_h1_min": 1, "chg_h1_min": 1, "reentry_m": 1, "copy_buy": 0, "copy_max_age_s": -1, "of_max_age_s": -1, "of_exit": 0, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0} for t in ("of1m", "of15m", "of1h")},
 }
