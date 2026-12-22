@@ -22,7 +22,8 @@ GOOD = {"dip": dict(OK, chg_m5=-12), "runner": dict(OK, chg_m5=6), "grad": dict(
         "dexearly": dict(OK, chg_m5=6, age_s=300, mc=20000, tags=["new"], socials=False),
         "dexfinal": dict(OK, chg_m5=6, age_s=3600, mc=60000, tags=["stretch"]),
         "dexmig": dict(OK, chg_m5=6, age_s=3600, mig_age_s=None, tags=["migrated"]),
-        "fomo": dict(OK, chg_m5=25, vol_h1=30000)}
+        "fomo": dict(OK, chg_m5=25, vol_h1=30000),
+        "fomocrowd": dict(OK, chg_m5=10, fomo_buys=[{"who": x, "age_s": 60} for x in "abc"])}
 BAD = {
     "dip": dict(chg_h1=5, chg_m5=-2, ret60=-1, buy_ratio=0.4, liq=3000, mc=5000, tx_m5=3),
     "runner": dict(chg_h1=2, chg_m5=-3, buy_ratio=0.5, vol_m5=500, liq=3000, mc=9e6),
@@ -35,6 +36,7 @@ BAD = {
     "dexmig": dict(age_s=601 * 60, liq=24000, holders=249, top10=29, dev_pct=6, tags=["stretch"], socials=False, chg_m5=0, buy_ratio=0.51,
                    vol_m5=4900, mc=74000),
     "fomo": dict(chg_m5=8, vol_h1=200000, age_s=500, buy_ratio=0.58, vol_m5=2000, liq=14000, mc=3e6, rug_level="rug", ret60=-0.5),
+    "fomocrowd": dict(fomo_buys=[{"who": "a", "age_s": 60}], chg_m5=90, buy_ratio=0.45, liq=14000, mc=3e7, rug_level="rug", ret60=-0.5),
 }
 
 
@@ -75,7 +77,7 @@ def acts(t, gain, held_m=1, state=None):
 
 
 def test_exits():
-    for t in ("dip", "grad", "safe", "fomo"):
+    for t in ("dip", "grad", "safe", "fomo", "fomocrowd"):
         p = labsim.default_params(t)
         assert acts(t, 0) == []
         assert acts(t, p["tp_pct"] + 1)[0][1] == "tp" and acts(t, -p["sl_pct"] - 1)[0][1] == "sl"

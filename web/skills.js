@@ -240,24 +240,48 @@
   // 📝 Thesis check (app/thesis.py): bullish or not, next to the real numbers. Information only.
   var TH = { bullish: ["🟢 Bullish", "ok"], neutral: ["⚪ Neutral", "wait"], bearish: ["🔴 Bearish", "skip"] }, thBusy = false;
   function thesisHtml(d) {
-    var t = d.thesis, v = TH[t.verdict], c = d.coin, h = '<div class="sk-res ' + v[1] + '"><div class="sk-top"><b>The thesis</b><span class="sk-v">' + v[0] + "</span></div><p>" + esc(t.reason) + "</p>" +
+    if (d.error) return '<p class="sk-err" role="alert">' + esc(d.error) + "</p>";
+    var t = d.thesis || { verdict: "neutral" }, v = TH[t.verdict], c = d.coin, f = d.fomo, h = !d.thesis ? "" : '<div class="sk-res ' + v[1] + '"><div class="sk-top"><b>The thesis</b><span class="sk-v">' + v[0] + "</span></div><p>" + esc(t.reason) + "</p>" +
       (t.facts === false ? "<p>It gives no facts you can check, only hype.</p>" : "") + (t.note ? '<p class="muted">' + esc(t.note) + "</p>" : "") + "</div>";
     if (!c) return h + '<p class="muted">Add the coin to compare it with the real numbers.</p>';
     if (c.state === "none") return h + '<p class="sk-err">No Solana coin found with that name. Check it, or paste its address.</p>';
     if (c.state === "choose") return h + "<p>" + c.n + " coins use this name. Pick yours:</p>" + c.rows.map(function (r) { return pick(r).replace("data-skq", "data-thq"); }).join("");
+    if (f) h += '<div class="sk-card"><b>From the FOMO app</b><p>' + f.n + (f.n === 1 ? " thesis" : " theses") + " by " + f.traders + (f.traders === 1 ? " trader" : " traders") + (f.dev ? ", " + f.dev + " by the coin's own dev" : "") + "." + (f.old ? " An older saved copy." : "") + "</p>" +
+      f.rows.map(function (r) { return "<p><b>" + esc(r.name) + (r.dev ? " (dev)" : "") + "</b>" + (r.usd ? " holds " + usd(r.usd) : "") + ": " + esc(r.text) + "</p>"; }).join("") + "</div>";
     return h + '<div class="sk-res ' + esc(c.end.state) + '"><div class="sk-top"><b>$' + esc(c.coin.symbol) + '</b></div><p><b class="sk-end">' + esc(c.end.title) + "</b></p><p>" + esc(c.end.text) + "</p>" + (c.note ? "<p>" + esc(c.note) + "</p>" : "") +
       '<button type="button" class="sk-open" data-open="' + esc(c.coin.mint) + '">Open coin</button></div>' + c.rows.map(function (r) {
         return '<div class="sk-card"><div class="sk-top"><b>' + esc(r.name) + '</b><span class="sk-m ' + esc(r.state) + '">' + MARK[r.state] + "</span></div><p>" + esc(r.text) + "</p></div>";
       }).join("");
   }
-  function thesis() {
-    var o = document.getElementById("thesisOut"), b = document.getElementById("thesisGo"), text = document.getElementById("thesisText").value.trim();
+  var thFomo = false;
+  function thesis(fomo) {
+    thFomo = !!fomo;
+    var o = document.getElementById("thesisOut"), b = document.getElementById("thesisGo"), g = document.getElementById("thesisFomo"), text = document.getElementById("thesisText").value.trim();
     if (thBusy) return;
-    if (!text) { o.innerHTML = '<p class="sk-err" role="alert">Paste a thesis first.</p>'; return; }
-    thBusy = b.disabled = true; o.innerHTML = '<p class="muted" role="status">Reading… with a coin this can take up to 30 seconds.</p>';
-    DD().api("/api/thesis", { method: "POST", body: JSON.stringify({ text: text, coin: document.getElementById("thesisCoin").value.trim() }) }).then(function (d) { o.innerHTML = thesisHtml(d); })
-      .catch(function (e) { o.innerHTML = '<p class="sk-err" role="alert">' + esc(e.message || "The check failed. Try again.") + "</p>"; }).then(function () { thBusy = b.disabled = false; });
+    if (fomo && !document.getElementById("thesisCoin").value.trim()) { o.innerHTML = '<p class="sk-err" role="alert">Type a coin name or address first.</p>'; return; }
+    if (!fomo && !text) { o.innerHTML = '<p class="sk-err" role="alert">Paste a thesis first.</p>'; return; }
+    thBusy = b.disabled = g.disabled = true; o.innerHTML = '<p class="muted" role="status">Reading… with a coin this can take up to 30 seconds.</p>';
+    DD().api("/api/thesis", { method: "POST", body: JSON.stringify({ text: fomo ? "" : text, fomo: !!fomo, coin: document.getElementById("thesisCoin").value.trim() }) }).then(function (d) { o.innerHTML = thesisHtml(d); })
+      .catch(function (e) { o.innerHTML = '<p class="sk-err" role="alert">' + esc(e.message || "The check failed. Try again.") + "</p>"; }).then(function () { thBusy = b.disabled = g.disabled = false; });
   }
+  // 👥 FOMO live (app/fomolive.py): coins that several FOMO traders buy or sell. Read only.
+  function liveHtml(d) {
+    if (!d.key) return "<p>Not on yet. Put your key in the .env file on your phone as FOMO_API_KEY=your key, then restart the desk. Never paste the key in a chat.</p>";
+    var h = '<p class="muted">' + (d.connected ? "🟢 Connected" + (d.delay_s ? ", " + d.delay_s + " seconds late" : "") : "🔴 Not connected") + " · " + d.events + " big trades and theses on " + d.coins + " Solana coins in " + d.minutes + " min" +
+      (d.credits != null ? " · " + Number(d.credits).toLocaleString("en-US") + " credits left" : "") + "</p>" + (d.error ? '<p class="sk-err">' + esc(d.error) + "</p>" : "");
+    if (!d.rows.length) return h + "<p>No coin yet with 2 or more FOMO traders on it.</p>";
+    return h + d.rows.map(function (r) {
+      return '<div class="sk-card"><div class="sk-top"><b>$' + esc(r.symbol || "?") + '</b><small>' + dur(r.ago_s) + ' ago</small><span class="sk-m ' + (r.sellers > r.buyers ? "bad" : r.buyers > r.sellers ? "ok" : "") + '">' + r.buyers + " bought · " + r.sellers + " sold</span></div>" +
+        (r.names.length ? "<p>Buyers: " + r.names.map(esc).join(", ") + (r.buyers > r.names.length ? " and more" : "") + "</p>" : "") + (r.text ? "<p>“" + esc(r.text) + "”</p>" : "") +
+        '<button type="button" class="sk-go" data-open="' + esc(r.mint) + '">Open coin</button> <button type="button" class="sk-go" data-thf="' + esc(r.mint) + '">Get theses</button></div>';
+    }).join("");
+  }
+  var liveLast = "";
+  function live() {
+    if (!on() || document.hidden || !document.getElementById("fomoLive")) return;
+    DD().api("/api/fomo/live").then(function (d) { var h = liveHtml(d); if (h !== liveLast) document.getElementById("fomoLive").innerHTML = liveLast = h; }).catch(function () {});
+  }
+  setInterval(live, 10000);
   function check(q) {
     q = String(q || "").trim(); if (!q || busy) return;
     last = q.length > 20 ? q.slice(0, 4) + "…" + q.slice(-4) : q; busy = true; err = ""; res = null; paint();
@@ -272,15 +296,18 @@
       '<input id="skillsQ" type="text" maxlength="64" placeholder="Coin name, or address" autocomplete="off" autocapitalize="off" enterkeyhint="search"><button type="submit">Check</button></form><div id="skillsOut"></div>' +
       '<section id="thesisBox"><h2>📝 Thesis check</h2><p class="muted">Paste what traders wrote about a coin. It says bullish, neutral or bearish, then looks at the real numbers. People who write a thesis often hold the coin. It never buys. With a Gemini key, the text is sent to Google Gemini.</p>' +
       '<form id="thesisForm"><label class="sr" for="thesisText">Thesis text</label><textarea id="thesisText" class="sk-area" rows="4" maxlength="4000" placeholder="Paste one or more theses"></textarea>' +
-      '<div class="sk-form"><label class="sr" for="thesisCoin">Coin name or address</label><input id="thesisCoin" type="text" maxlength="64" placeholder="Coin name, or address" autocomplete="off" autocapitalize="off"><button type="submit" id="thesisGo">Read</button></div></form><div id="thesisOut"></div></section><div id="skillsMarket"></div>';
+      '<div class="sk-form"><label class="sr" for="thesisCoin">Coin name or address</label><input id="thesisCoin" type="text" maxlength="64" placeholder="Coin name, or address" autocomplete="off" autocapitalize="off"><button type="submit" id="thesisGo">Read</button></div><button type="button" class="sk-go" id="thesisFomo">Get theses from FOMO</button><p class="muted">This button needs your FOMO key. The free plan is enough for about 200 coins a month.</p></form><div id="thesisOut"></div></section>' +
+      '<section><h2>👥 FOMO live</h2><p class="muted">Coins that several traders in the FOMO app bought or sold. It shows only big trades, about $1,400 and up. The data comes from fomoapi.io, not from the FOMO app itself.</p><div id="fomoLive"></div></section><div id="skillsMarket"></div>';
     document.getElementById("thesisForm").addEventListener("submit", function (e) { e.preventDefault(); thesis(); });
+    document.getElementById("thesisFomo").addEventListener("click", function () { thesis(true); });
     document.getElementById("skillsForm").addEventListener("submit", function (e) { e.preventDefault(); check(document.getElementById("skillsQ").value); });
     root.addEventListener("click", function (e) {
       var g = e.target.closest("[data-skg]"); if (g) { group = g.dataset.skg; paint(); return; }
       var c = e.target.closest("[data-skcopy]"); if (c) { copy(prompt(c.dataset.skcopy)); return; }
       var s = e.target.closest("[data-sksay]"); if (s) { sayIt(s.dataset.sksay); return; }
       if (e.target.closest("[data-skbox]")) { var i = document.getElementById("skillsQ"); i.scrollIntoView({ block: "center" }); i.focus(); return; }
-      var h = e.target.closest("[data-thq]"); if (h) { document.getElementById("thesisCoin").value = h.dataset.thq; thesis(); return; }
+      var h = e.target.closest("[data-thq]"); if (h) { document.getElementById("thesisCoin").value = h.dataset.thq; thesis(thFomo); return; }
+      var lf = e.target.closest("[data-thf]"); if (lf) { document.getElementById("thesisCoin").value = lf.dataset.thf; document.getElementById("thesisBox").scrollIntoView(); thesis(true); return; }
       var b = e.target.closest("[data-skq]"); if (!b) return;
       document.getElementById("skillsQ").value = b.dataset.skq; check(b.dataset.skq);
     });
@@ -288,7 +315,7 @@
   }
   function open() {
     if (!on()) return;
-    build();
+    build(); live();
     if (!list.length && DD().api) DD().api("/api/skills").then(function (d) { list = d.skills || []; paint(); }).catch(function (e) { err = e.message; paint(); });
   }
   window.addEventListener("hashchange", open);

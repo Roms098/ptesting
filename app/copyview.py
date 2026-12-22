@@ -86,6 +86,10 @@ def _fix(trader: str, p: dict, c: dict, why: str):
         return {"chg_m5": p["chg_m5_max"]}, f"5m move {c['chg_m5']:+.0f}%, needs {p['chg_m5_max']:+.0f}% or less", (c["chg_m5"] - p["chg_m5_max"]) / 100
     if why == "buy share too one-sided":
         return {"buy_ratio": p["buy_ratio_max"]}, f"buyers {share(c['buy_ratio'])}, needs {share(p['buy_ratio_max'])} or less", c["buy_ratio"] - p["buy_ratio_max"]
+    if why == "few FOMO buyers":
+        n, need = labsim.fomo_buyers(c, p["window_m"]), int(p["buyers_min"])
+        return ({"fomo_buys": [{"who": str(i), "age_s": 0.0} for i in range(need)]}, f"{n} FOMO trader{'' if n == 1 else 's'} bought, needs {need}",
+                SIGNAL_GAP) if n else None
     if why == "no volume jump":
         now, need = labsim.vol_surge(c), p["vol_surge_min"]
         if now is None:

@@ -1,6 +1,6 @@
-"""📝 Thesis check: is a pasted thesis bullish, neutral or bearish, and do the coin's real numbers agree? Information only, it never trades.
+"""📝 Thesis check: is a pasted thesis (or the theses from the FOMO app, app/fomolive.py) bullish, neutral or bearish, and do the coin's real numbers agree? Information only, it never trades.
 
-The text is read by Gemini when its key is set, else by a simple word check. The pasted text is untrusted: only a fixed verdict and a
+The text is read by Gemini when its key is set, else by a simple word check. The text is untrusted: only a fixed verdict and a
 short reason are taken from the answer."""
 from __future__ import annotations
 
@@ -88,8 +88,8 @@ def compare(verdict: str, rows: list[dict]) -> dict:
     return {"state": "ok" if verdict == "bullish" else "wait", "title": story + ", no problem in the numbers", "text": "This is not a buy signal."}
 
 
-async def run(chat, uid: int, text: str, coin: str = "") -> dict:
-    """{"thesis": ..., "coin": None | {"state": "none" | "choose" | "ok", ...}}"""
+async def run(chat, uid: int, text: str, coin: str = "", fetch=None) -> dict:
+    """{"thesis": ..., "coin": None | {"state": "none" | "choose" | "ok", ...}}. fetch(mint) = get the theses from the FOMO app instead of text."""
     text, coin = text.strip()[:MAX_TEXT], coin.strip().lstrip("$").strip()
     if not coin:
         return {"thesis": await read(text), "coin": None}
@@ -98,10 +98,21 @@ async def run(chat, uid: int, text: str, coin: str = "") -> dict:
         if skills.MINT.fullmatch(coin) and not (chat.feed.tokens.get(coin) or await chat.feed.quote(coin)):
             return {"state": "none"}                     # an address that is no coin: do not start a wallet check
         return await skills.run(chat, uid, coin)
-    th, rep = await asyncio.gather(read(text), look())
+    src = None
+    if fetch:
+        rep, th = await look(), None                     # the coin first: each FOMO call costs credits
+        if rep["state"] == "ok":
+            got = await fetch(rep["coin"]["mint"])
+            if got["error"] or not got["rows"]:
+                return {"thesis": None, "coin": None, "error": got["error"] or "Nobody on FOMO wrote a thesis about this coin yet."}
+            src = {"n": len(got["rows"]), "traders": len({x["name"] for x in got["rows"]}), "dev": sum(x["dev"] for x in got["rows"]),
+                   "old": bool(got.get("old")), "rows": got["rows"][:5]}
+            th = await read("\n".join("- " + x["text"] for x in got["rows"]))
+    else:
+        th, rep = await asyncio.gather(read(text), look())
     if rep["state"] != "ok":
         return {"thesis": th, "coin": {k: rep[k] for k in ("state", "rows", "n") if k in rep}}
     m = rep["coin"]["mint"]
     t = chat.feed.tokens.get(m) or await chat.feed.quote(m) or {}
     rows = numbers({**t, "mint": m}, rep, skills.time.time())
-    return {"thesis": th, "coin": {"state": "ok", "coin": rep["coin"], "note": rep["note"], "rows": rows, "end": compare(th["verdict"], rows)}}
+    return {"thesis": th, "fomo": src, "coin": {"state": "ok", "coin": rep["coin"], "note": rep["note"], "rows": rows, "end": compare(th["verdict"], rows)}}
