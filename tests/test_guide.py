@@ -126,7 +126,7 @@ def test_preset_values_survive_saving():
     c = sanitize(default_cfg("gmgn"))
     assert c == default_cfg("gmgn")
     assert (c["size"], c["max_open"], c["tp1"], c["tp1_sell"], c["sl"], c["bleed_pct"], c["bleed_min"]) == (0.1, 5, 60, 100, 25, 15, 5)
-    assert c["budget_sol"] * c["day_loss_pct"] / 100 == 1.0 and c["sources"] == ["trending"]
+    assert c["budget_sol"] * c["day_loss_pct"] / 100 == 0.2 and c["sources"] == ["trending"]
 
 
 def test_liquidity_rule_follows_the_live_sol_price():

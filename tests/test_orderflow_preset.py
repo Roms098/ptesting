@@ -31,7 +31,7 @@ def selling_bar(t0, base=10300):
 def test_preset_registered_and_sane():
     assert "orderflow" in PRESETS and PRESET_LABELS["orderflow"] == "📊 Orderflow"
     c = default_cfg("orderflow")
-    assert c["of_gate"] and c["of_exit"] and c["sl"] > 0 and c["liq_min"] >= 5000 and c["budget_sol"] == 5.0
+    assert c["of_gate"] and c["of_exit"] and c["sl"] > 0 and c["liq_min"] >= 5000 and c["budget_sol"] == 1.0
     assert c["rug_filter"] and c["verify_entry"]          # desk safety rules stay on
     assert not default_cfg("balanced")["of_gate"] and not default_cfg("balanced")["of_exit"]   # other presets untouched
     for k in ("of_exit", "of_tf", "of_exit_sell_imb", "of_exit_delta_pct", "of_poc_break_pct"):

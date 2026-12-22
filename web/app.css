@@ -1756,3 +1756,10 @@ body:has(#view-agent.on .ag-savebar) :is(.gd-fab, .gd-tab) { bottom: calc(var(--
 .jr-row { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 12px; }
 .jr-row time { color: var(--faint); } .jr-row small { display: block; color: var(--muted); overflow-wrap: anywhere; }
 .ag-copyline { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.psf h4 { margin: 14px 0 2px; font-size: 13px; color: var(--teal); }
+.psf-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.psf-row span { flex: 1 1 50%; min-width: 0; }
+.psf-row small { display: block; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.psf-row b { flex: 0 1 45%; text-align: right; overflow-wrap: anywhere; }
+.psf-act { position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom) - var(--tg-bottom, 0px)); display: flex; gap: 8px; padding: 10px 0 calc(16px + env(safe-area-inset-bottom)); background: var(--panel); }
+.psf-act .btn { flex: 1; min-height: 46px; }

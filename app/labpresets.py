@@ -35,7 +35,7 @@ PURE_LAB = {
     "exit_slippage": 20.0, "usd_scale": False, "tp_again": False, "flat_exit": False, "scale_in": False, "be_arm_pct": 0,
     "verify_entry": False, "rug_filter": False, "exit_gross": True, "liq_drop_skip": False, "rug_autosell": False,
     "rug_ready": False, "no_socials_mode": "off", "lab_unknown_fails": False,
-    "budget_sol": 5.0, "day_loss_pct": 20, "pause_losses": 4,
+    "budget_sol": 1.0, "day_loss_pct": 20, "pause_losses": 4,
 }
 # Lab engine: SIZE_SOL 0.1, MAX_OPEN 4. The desk Scalper (lab) preset was shipped with max_open 3 and stays that way.
 PURE_LAB_MAX_OPEN = {"scalper": 3, "quality": 4}

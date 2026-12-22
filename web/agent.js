@@ -69,7 +69,7 @@
   // run() returns a promise of the message to show. Also used by the Lab's "Copy to Agent" buttons.
   function swap(what, always, run) {
     return api("/api/agent").then(function (d) {
-      if ((always || d.custom || dirty()) && !window.confirm(what + "?\n\nThis replaces your own Agent settings. You can undo it right after.")) {
+      if (always !== null && (always || d.custom || dirty()) && !window.confirm(what + "?\n\nThis replaces your own Agent settings. You can undo it right after.")) {
         if (data) render();
         return false;
       }
@@ -81,7 +81,7 @@
     });
   }
   // 🪞 Copy buys, chosen on the Lab tab: which bots, and whether the Agent also looks for its own coins
-  var COPY_KEYS = ["mirror_arena", "mirror_slot", "mirror_slots", "mirror_lab", "mirror_gate", "mirror_risky_x", "mirror_rug_ban_h", "copy_check", "copy_smart_tp", "copy_split"];
+  var COPY_KEYS = ["mirror_arena", "mirror_slot", "mirror_slots", "mirror_lab", "mirror_gate", "mirror_risky_x", "mirror_rug_ban_h", "copy_check", "copy_smart_tp", "copy_split", "copy_manage"];
   var LAB_NAMES = { of1m: "Orderflow 1m", of15m: "Orderflow 15m", of1h: "Orderflow 1h", arenarug: "Arena #1 + rug", quality: "Quality", momentum: "Alert momentum", scalper: "Scalper", copy: "Copy Trade", heaters: "Heaters", early: "Early" };
   function copyNames(c) {
     var seats = !c.mirror_arena ? [] : (c.mirror_slots && c.mirror_slots.length) ? c.mirror_slots : [c.mirror_slot || 11];
@@ -89,7 +89,7 @@
   }
   function copyLine(c) {
     var n = copyNames(c);
-    return n ? '<p class="ag-copyline">🪞 Copy buys is on: ' + esc(n) + (c.guide_on ? ". Also looking for GMGN Guide coins." : ". The Agent only copies, it does not look for its own coins.") + "</p>" : "";
+    return n ? '<p class="ag-copyline">🪞 Copy buys is on: ' + esc(n) + (c.guide_on ? ". Also looking for GMGN Guide coins." : ". The Agent only copies, it does not look for its own coins.") + (c.copy_manage === false ? " It sells when the bot sells." : " Your Agent decides when to sell, hold longer or buy more.") + "</p>" : "";
   }
   function putBack(cfg) {
     var save = function () { return api("/api/agent/settings", { method: "POST", body: JSON.stringify(cfg) }); };
@@ -668,6 +668,7 @@
       pmToggle(c, "copy_mode", "Copy tracked smart-wallet buys", "Buy a coin when tracked wallets bought it recently (works with 1 wallet)") +
       pmToggle(c, "mirror_arena", "🪞 Mirror Lab arena bot #11", "Paper-buy a coin when the arena's bot #11 buys it and sell when it sells (stop loss / take profit stay as a backstop). The Agent's own scanning is off while this is on, except with the GMGN Guide preset, which does both") +
       pmToggle(c, "mirror_gate", "🛡 Copy gate (skip the worst coins)", "Before copying a bot buy, skip coins with a high rug level or mint/freeze authority on. Trading stays frequent. Off = copy everything.") +
+      pmToggle(c, "copy_manage", "Agent decides after a copy buy", "When the bot sells, a coin that is up 10%+ and still strong is kept, and sold when that fades or 20% under its high. A strong coin at a new high, 15-40% above the first buy, is bought once more, same size; a bigger dip after that closes the trade around zero. Off = sell whenever the bot sells, never buy more") +
       pmToggle(c, "copy_check", "Check the coin before copying", "Clean coins get the full copy size, doubtful ones a smaller size, bad ones are skipped (up over 100% in 5 min, liquidity under $5K, a sell-off, or a price that is not confirmed). The Log shows the reason.") +
       pmToggle(c, "copy_smart_tp", "Smart take profit on copies", "A doubtful coin, or one that is losing its buyers, gives your whole cost back at the first take profit. Clean coins follow your own steps.") +
       pmToggle(c, "post_guard", "🛡 Post-buy rug guard (copies)", "Sell a copied position at once when liquidity or price collapses after the buy. Off = copied positions are held without this guard.") +
@@ -787,24 +788,22 @@
       (rows || '<small class="ag-muted">No coins watched.</small>') + "</div>";
   }
 
-  // 🏁 Arena Top 1: copies the settings of the Lab scalper arena's current #1 bot (live, paper) onto the Agent
-  var ARENA_CHIP = '<button type="button" data-agarena="1">🏁 Arena Top 1 (live)</button>';
-
-  // Simple setup (DualDEX-style): one Calm-Balanced-Aggressive slider (the 3 presets) and the size spelled out
-  var PROFILES = ["calm", "balanced", "aggressive"];
-  function presetChips(c, simple) {
-    return Object.keys(PRESET_NAMES).filter(function (k) { return (PROFILES.indexOf(k) >= 0) === simple; }).map(function (k) {
+  // The presets the owner picks from. The others stay in the engine: Lab "Copy to Agent" and old open positions use them
+  var SHOWN_PRESETS = ["arena1", "orderflow", "gmgn"];
+  function presetChips(c) {
+    return SHOWN_PRESETS.map(function (k) {
       return '<button type="button" data-agpreset="' + k + '" aria-pressed="' + (c.preset === k) + '" class="' + (c.preset === k ? "on" : "") + '">' + PRESET_NAMES[k] + "</button>";
     }).join("");
   }
+  function presetHead(c) {
+    return "<h3>Presets" + (SHOWN_PRESETS.indexOf(c.preset) < 0 ? ' <small class="ag-custom">Now using ' + esc(PRESET_NAMES[c.preset] || c.preset) + "</small>" : "") + '</h3><div class="ag-chipsel">' + presetChips(c) + '</div><small class="ag-muted">Tap one to see its filters first.</small>';
+  }
   function simpleCard(c) {
-    var i = PROFILES.indexOf(c.preset);
     var bud = Number(c.budget_sol) || 0, bal = Number(data && data.balance_sol) || 0, base = bud || bal;
     var sz = Number(c.size) || 0, mo = Math.max(1, Number(c.max_open) || 1);
     var line = base ? num(base, 2) + " SOL " + (bud ? "budget" : "balance") + " × " + (sz / base * 100).toFixed(1) + "% = " + num(sz, 3) + " SOL per trade"
                     : num(sz, 3) + " SOL per trade";
-    return '<div class="ag-card ag-simple"><h3>Strategy profile' + (i < 0 ? ' <small class="ag-custom">Using ' + esc(PRESET_NAMES[c.preset] || c.preset) + "</small>" : "") + "</h3>" +
-      '<div class="ag-chipsel ag-prof">' + presetChips(c, true) + "</div>" +
+    return '<div class="ag-card ag-simple"><h3>Budget</h3>' +
       '<label class="ag-budget">Budget <input type="number" inputmode="decimal" min="0.1" step="0.1" data-agbudget="1" value="' + esc(String(bud || "")) +
       '" aria-label="Strategy budget in SOL"> SOL <small class="ag-muted">most the Agent puts into trades at once · kept when you switch presets</small></label>' +
       '<p class="ag-line">' + esc(line) + "</p>" +
@@ -812,9 +811,79 @@
       "%" + (c.day_loss_pct ? " · daily loss limit " + esc(String(c.day_loss_pct)) + "%" : "") + "</p></div>";
   }
 
+  // Tap a preset: every filter it uses, in plain words, before anything changes
+  function presetFilters(p) {
+    var usd0 = function (v) { return "$" + num(v, 0); }, off = function (v) { return v == null || Number(v) >= 100; }, R = [];
+    var add = function (g, name, val, why) { R.push([g, name, val, why]); };
+    var g = "Which coins it buys";
+    add(g, "Looks at", (p.alert_mode ? "alerts: " + (p.alert_sources || []).map(function (s) { return ALERT_SRC[s] || s; }).join(", ") : (p.sources || []).map(function (s) { return SRC_NAMES[s] || s; }).join(", ")) || "none", "Where the coins come from");
+    if (p.min_age_s || p.max_age_min) add(g, "Age", (p.min_age_s ? "over " + (p.min_age_s >= 60 ? num(p.min_age_s / 60, 0) + " min" : p.min_age_s + " s") : "") + (p.min_age_s && p.max_age_min ? ", " : "") +
+      (p.max_age_min ? "under " + (p.max_age_min >= 120 ? num(p.max_age_min / 60, 0) + " h" : p.max_age_min + " min") : ""), "Skips coins that are too new or too old");
+    if (p.mc_min || p.mc_max) add(g, "Market cap", (p.mc_min ? "from " + usd0(p.mc_min) : "") + (p.mc_min && p.mc_max ? " " : "") + (p.mc_max ? "up to " + usd0(p.mc_max) : ""), "How big the coin is");
+    var liq = Math.max(Number(p.liq_min) || 0, Number(p.liq_floor) || 0);
+    if (liq || p.guide_on) add(g, "Liquidity", (p.guide_on ? "30 SOL and " : "") + usd0(liq) + " or more", "Enough money in the pool to sell again");
+    if (p.min_vol_m5) add(g, "5 min volume", usd0(p.min_vol_m5) + " or more", "People are trading it now");
+    if (p.min_txns_m5) add(g, "5 min trades", p.min_txns_m5 + " or more", "Real activity, not a few wallets");
+    if (p.min_buy_ratio) add(g, "Buys", num(p.min_buy_ratio, 0) + "% or more of trades", "More people buying than selling");
+    else if (p.require_more_buys) add(g, "Buys", "more buys than sells", "More people buying than selling");
+    if (p.chg_m5_min > -100) add(g, "5 min price", "at least " + (p.chg_m5_min >= 0 ? "+" : "") + num(p.chg_m5_min, 0) + "%", "Skips coins falling faster than this");
+    if (p.max_pump_m5) add(g, "Pump limit", "up " + num(p.max_pump_m5, 0) + "% in 5 min at most", "Does not chase a coin that already flew");
+    if (p.of_gate) add(g, "Order flow", "buyers " + num(p.of_min_delta_pct, 0) + "%+ ahead with " + p.of_min_buy_imb + "+ strong buy levels" + (p.of_absorb ? ", or big selling that did not push the price down" : ""), "Reads the real swaps of the last minutes");
+    if (p.min_score) add(g, "Score", p.min_score + " or more", "The desk's own rating out of 100");
+    g = "Safety";
+    if (p.guide_on) {
+      add(g, "Mint and freeze", "must be off", "Nobody can print more coins or freeze yours");
+      add(g, "Selling", "must be allowed, tax 5% or less", "Avoids honeypots you cannot sell");
+      add(g, "Liquidity lock", "90% or more", "The pool cannot be pulled out");
+      add(g, "Biggest wallet", "15% or less", "One wallet cannot crash the price");
+    }
+    if (p.min_holders) add(g, "Holders", p.min_holders + " or more", "Enough different owners");
+    if (!off(p.max_top10)) add(g, "Top 10 wallets", num(p.max_top10, 0) + "% or less", "A few wallets do not own most of it");
+    if (!off(p.max_dev)) add(g, "Creator", num(p.max_dev, 0) + "% or less", "The creator cannot dump a big share");
+    if (!off(p.max_snipers)) add(g, "Snipers", num(p.max_snipers, 0) + "% or less", "Wallets that bought in the first seconds");
+    if (!off(p.max_insiders)) add(g, "Insiders", num(p.max_insiders, 0) + "% or less", "Wallets linked to the creator");
+    if (!off(p.max_bundlers)) add(g, "Bundlers", (p.guide_on ? "under " : "") + num(p.max_bundlers, 0) + "%" + (p.guide_on ? "" : " or less"), "Many wallets run by one person");
+    if (p.require_socials) add(g, "Socials", "needed", "Must have an X, website or Telegram");
+    add(g, "Rug filter", p.rug_filter === false ? "off" : "on", p.rug_filter === false ? "No rug check before buying" : "Checks the coin for rug signs before buying");
+    if (p.guide_on) add("Buys first", "Smart wallets", "3 or more holding", "A bonus only, it never blocks a coin");
+    g = "When it sells";
+    add(g, "Take profit", tpSummary(p), "Sells when you are up this much");
+    add(g, "Stop loss", "-" + p.sl + "%" + (p.bleed_pct ? ", or -" + p.bleed_pct + "% in the first " + p.bleed_min + " min" : ""), "Limits what one coin can lose");
+    if (p.trail) add(g, "Trailing stop", p.trail + "% under its high", "After a take profit, protects the rest");
+    if (p.max_hold_min) add(g, "Longest hold", p.max_hold_min + " min", "Then it sells");
+    if (p.of_exit) add(g, "Order flow turns", "sells", "When sellers take over, or the price drops under its busiest level");
+    if (p.copy_sell) add(g, "Smart wallet sells", "sells too", "When a wallet you track sells the coin");
+    add("Money", "Each trade", p.size + " SOL, " + p.max_open + " open at most", "Your budget stays the same");
+    return R;
+  }
+  function presetSheet(k) {
+    var p = presetCfg(k), last = "";
+    var rows = presetFilters(p).map(function (r) {
+      var h = r[0] === last ? "" : "<h4>" + esc(r[0]) + "</h4>";
+      last = r[0];
+      return h + '<div class="psf-row"><span>' + esc(r[1]) + "<small>" + esc(r[3]) + "</small></span><b>" + esc(r[2]) + "</b></div>";
+    }).join("");
+    window.DD.openSheet('<h3 id="sheetTitle">' + PRESET_NAMES[k] + "</h3>" + (draft && draft.preset === k ? '<p class="muted">You are using this preset now. Choosing it again puts back its own values.</p>' : "") +
+      '<div class="psf">' + rows + "</div>" + (copyNames(data.cfg) ? '<p class="muted">Copy buys stays on.' + (p.guide_on ? "" : " While it is on, the Agent only copies and these buy filters are not used.") + "</p>" : "") +
+      '<p class="muted">' + (ADVANCED ? "This fills in the settings page. Nothing changes until you press Save there." : "This replaces your own Agent settings. You can undo it right after.") + "</p>" +
+      '<div class="psf-act"><button type="button" class="btn" data-pfx="1">Cancel</button><button type="button" class="btn solid" data-pfgo="' + k + '">Use this preset</button></div>');
+  }
+  // what the Agent would really run with: the preset, plus the owner's own choices that a preset never changes
+  var KEEP_KEYS = ["budget_sol", "tp_ladder", "ladder_lock", "guard_all", "min_liq_mc_pct", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct"];
+  function presetCfg(k) {
+    var p = JSON.parse(JSON.stringify(data.presets[k]));
+    p.preset = k;
+    KEEP_KEYS.concat(COPY_KEYS).forEach(function (x) { if (data.cfg[x] !== undefined) p[x] = data.cfg[x]; });
+    return p;
+  }
+  document.addEventListener("click", function (e) {
+    var go = e.target.closest && e.target.closest("[data-pfgo],[data-pfx]");
+    if (!go) return;
+    window.DD.closeSheet();
+    if (go.dataset.pfgo) applyPreset(go.dataset.pfgo);
+  });
   function presetOnly(c) {
     var P = (data && data.presets) || {};
-    var chips = presetChips(c, false) + ARENA_CHIP;
     var p = P[c.preset] || {};
     var rows = [
       ["Scans", (c.sources || []).map(function (s) { return SRC_NAMES[s] || s; }).join(", ") || "none"],
@@ -826,7 +895,7 @@
       ["Entry", c.guide_on ? "4 filter steps in order, then the desk checks" : "watch " + c.confirm_s + "s, more buys than sells, score " + c.min_score + "+"],
       ["Re-entry", c.reentry ? "on after a win (" + c.reentry_cooldown_s + "s)" : "off"]
     ].map(function (r) { return "<div><span>" + r[0] + "</span><b>" + esc(r[1]) + "</b></div>"; }).join("");
-    return '<div class="ag-card"><h3>More presets</h3><div class="ag-chipsel">' + chips + "</div>" +
+    return '<div class="ag-card">' + presetHead(c) +
       '<p class="ag-muted" style="margin:10px 0 0">' + esc(PRESET_INFO[c.preset] || "") + "</p>" +
       '<h3 style="margin-top:12px">Scan source</h3><div class="ag-chipsel">' + SCAN_SRC.map(function (k) {
         return '<button type="button" data-agsrc="' + k + '" class="' + ((c.sources || []).indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
@@ -841,7 +910,7 @@
       'placeholder="e.g. dog, pepe, socials, whale buys, volume breakout">' + esc(c.prompt || "") + '</textarea>' +
       '<div data-scanbox="1">' + scanHtml() + '</div>' +
       '<small class="ag-muted">Paste a token CA here to scan that coin now. Or type what to scan for. Source words (trending, new, final, migrated, smart; whale or volume = Momentum) pick the scan sources, "socials" turns on Require socials, other words (like dog or pepe) match coin names. Applies when you press Save at the bottom.</small></div>';
-    var presets = '<div class="ag-card"><h3>More presets</h3><div class="ag-chipsel">' + presetChips(c, false) + ARENA_CHIP + '</div><h3 style="margin-top:10px">Scan source</h3><div class="ag-chipsel">' + SCAN_SRC.map(function (k) {
+    var presets = '<div class="ag-card">' + presetHead(c) + '<h3 style="margin-top:10px">Scan source</h3><div class="ag-chipsel">' + SCAN_SRC.map(function (k) {
       return '<button type="button" data-agsrc="' + k + '" class="' + (c.sources.indexOf(k) >= 0 ? "on" : "") + '">' + SRC_NAMES[k] + "</button>";
     }).join("") + "</div></div>" + alertCard(c);
     var entries = '<div class="ag-card"><h3>Entries &amp; exits</h3><div class="ag-fields">' +
@@ -948,19 +1017,8 @@
       return;
     }
     if (e.target.closest("[data-aglab]")) { DD().go("lab"); return; }
-    var b = e.target.closest("[data-ag],[data-agtab],[data-agpreset],[data-agsrc],[data-cand],[data-aalsrc],[data-agarena]");
+    var b = e.target.closest("[data-ag],[data-agtab],[data-agpreset],[data-agsrc],[data-cand],[data-aalsrc]");
     if (!b) return;
-    if (b.dataset.agarena) {
-      if (b.disabled) return;
-      b.disabled = true;
-      swap("Copy Arena Top 1", false, function () {
-        return api("/api/lab/arena/apply", { method: "POST", body: "{}" }).then(function (r) {
-          draft = r.config; return "Arena Top 1 (bot #" + r.bot + ") applied.";
-        });
-      }).catch(function (er) { toast(er.message || "Arena Top 1 failed", "bad"); })
-        .then(function () { b.disabled = false; });
-      return;
-    }
     if (b.dataset.aalsrc) {
       var as = (draft.alert_sources || []).slice(), ai = as.indexOf(b.dataset.aalsrc);
       if (ai >= 0) as.splice(ai, 1); else as.push(b.dataset.aalsrc);
@@ -968,7 +1026,7 @@
     }
     if (b.dataset.agtab) { tab = b.dataset.agtab; render(); return; }
     if (b.dataset.cand) { open[b.dataset.cand] = !open[b.dataset.cand]; render(); return; }
-    if (b.dataset.agpreset) { applyPreset(b.dataset.agpreset); return; }
+    if (b.dataset.agpreset) { if (data && data.presets && data.presets[b.dataset.agpreset]) presetSheet(b.dataset.agpreset); return; }
     if (b.dataset.agsrc) {
       var k = b.dataset.agsrc, i = draft.sources.indexOf(k);
       if (i >= 0) { if (draft.sources.length > 1 || draft.alert_mode) draft.sources.splice(i, 1); else { toast("Keep at least one source.", "bad"); return; } }
@@ -1021,19 +1079,16 @@
   function markDirty() { var sb = root.querySelector(".ag-savebar"); if (sb) sb.classList.toggle("dirty", dirty()); }
   function applyPreset(k) {
     if (!ADVANCED) {
-      swap("Switch to " + PRESET_NAMES[k], false, function () {
+      swap("Switch to " + PRESET_NAMES[k], null, function () {     // null: the preset sheet already asked
         return api("/api/agent/settings", { method: "POST", body: JSON.stringify({ preset: k }) }).then(function (r) {
           draft = r.cfg; return PRESET_NAMES[r.cfg.preset] + " preset applied." + (copyNames(r.cfg) ? " Copy buys stays on." : "");
         });
       }).catch(function (er) { toast(er.message, "bad"); });
       return;
     }
-    if ((data.custom || dirty()) && !window.confirm("Load the " + PRESET_NAMES[k] + " preset?\n\nThis replaces the settings on this page. Nothing changes on the Agent until you press Save.")) return;
-    var p = data.presets[k];
-    // a preset replaces EVERY setting (server sends its complete values): nothing from the old preset or manual edits survives
-    draft = JSON.parse(JSON.stringify(p)); draft.preset = k;
-    COPY_KEYS.forEach(function (x) { if (data.cfg[x] !== undefined) draft[x] = data.cfg[x]; });     // Copy buys stays as it is
+    draft = presetCfg(k);         // replaces every setting except KEEP_KEYS and Copy buys, the same as the server does
     render();
+    toast(PRESET_NAMES[k] + " loaded. Press Save to use it.");
   }
   document.addEventListener("change", function (e) {
     if (root && root.contains(e.target) && e.target.dataset && e.target.dataset.agbudget) {

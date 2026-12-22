@@ -2226,5 +2226,5 @@
   });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();
-  window.DD = { api: api, toast: toast, go: go, esc: esc, state: state, patchSettings: patchSettings, renderPulse: renderPulse, symbolFor: function () { return state.token && state.token.symbol; } };
+  window.DD = { api: api, toast: toast, openSheet: openSheet, closeSheet: closeSheet, go: go, esc: esc, state: state, patchSettings: patchSettings, renderPulse: renderPulse, symbolFor: function () { return state.token && state.token.symbol; } };
 })();
