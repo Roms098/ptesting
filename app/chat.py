@@ -19,7 +19,9 @@ from .banter import pick as pick_banter
 from .agent import whale_mints, volume_breakout_mints, liquidity_inflow_mints
 from . import deskroom
 from .deskroom import signal_kinds, noteworthy, signal_thread, agent_thread
-from . import chartread, copycat
+from . import brackets as orders
+from .store import TradeError
+from . import chartread, copycat, devscore, pools, rugrisk, screen, walletcheck
 from .feeds import GT_SPARE_TOKENS
 from .orderflow import tf_for_token
 
@@ -61,6 +63,25 @@ DEBATE_RES = (re.compile(r"\b(?:(?:should|can) (?:we|i) buy|debate|buy or (?:not
 REAL_RES = (re.compile(r"\bis\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+(?:the |a )?(?:real|legit|fake|copy|copycat)\b", re.I),
             re.compile(r"\b(?:real|which)\s+(?P<cash>\$)(?P<sym>[A-Za-z0-9]{2,44})", re.I))
 CHART_RE = re.compile(r"\b(?:chart|pattern)\s+(?:of |for )?(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I)
+# GMGN's "Just say to your Agent" lines for Dev Score, with a coin name, a coin address or the dev's own wallet
+DEV_RES = (re.compile(r"\b(?:score the dev (?:behind|of)|dev (?:score|reputation)(?: of| for)?|score dev)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I),
+           re.compile(r"\bhas\s+(?:the dev (?:behind|of)\s+)?(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+(?:on sol\s+)?dumped\b", re.I))
+CLUSTER_RE = re.compile(r"\bcluster[- ]?buy|\bsmart money buy signal", re.I)
+MIGRATED_RE = re.compile(r"\b(?:show|list|which|what)\b.*\bmigrated\b|\bjust migrated\b", re.I)
+ORDERS_RE = re.compile(r"\b(?:my|open|show|query)\b.*\borders\b", re.I)
+CANCEL_RE = re.compile(r"^\s*cancel\s+(?:my\s+)?(?:all\s+)?(?:strategy\s+)?orders?\b(?:\s+(?:for|on|of))?(?:\s+\$?(?P<sym>[A-Za-z0-9]{2,44}))?", re.I)
+DD_RES = (re.compile(r"^\s*score\s+(?!the\b|dev\b|a\b|my\b)\$?(?P<sym>[A-Za-z0-9]{2,44})\b", re.I),
+          re.compile(r"\bdue[- ]?diligence\s+(?:score\s+)?(?:on|for|of)\s+\$?(?P<sym>[A-Za-z0-9]{2,44})\b", re.I))
+SCREEN_RE = re.compile(r"\b(?:screen|filter|scan)\b.*\bmigrated\b", re.I)
+EXIT_RE = re.compile(r"\bsmart (?:money|wallets?)\b.*\b(?:sell|sells|selling|sold|exit|exits|exiting|dump|dumping)\b", re.I)
+WATCH_RE = re.compile(r"\b(?:scan|show|check|query)\b.*\bwatch ?list\b", re.I)
+WATCH_WIN = {"5m": "m5", "1h": "h1", "6h": "h6", "24h": "h24"}      # DexScreener has no 1-minute change
+POOL_RE = re.compile(r"\b(?:liquidity pool|liquidity|pool)\s+(?:for|of)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I)
+# GMGN's "Just say to your Agent" lines for Wallet Analysis: a wallet address, or the name of a tracked wallet
+WALLET_RES = (re.compile(r"\b(?:whether|is|if)\s+(?P<w>[A-Za-z0-9_]{2,44})\s+(?:on sol\s+)?(?:is\s+)?worth\s+(?:copy|follow)", re.I),
+              re.compile(r"\bcan i copy\s+(?P<w>[A-Za-z0-9_]{2,44})", re.I),
+              re.compile(r"\bis\s+(?P<w>[A-Za-z0-9_]{2,44})\s+(?:on sol\s+)?still working\b", re.I),
+              re.compile(r"\b(?:check|analy[sz]e)\s+wallet\s+(?P<w>[A-Za-z0-9_]{2,44})", re.I))
 NOT_A_COIN = {"it", "this", "that", "he", "she", "the", "agent", "bot", "health"}
 CHART_KEEP_S = 120     # a read chart is used again for this long
 # What Gemini may suggest, with hard limits. Anything else it returns is dropped.
@@ -103,6 +124,8 @@ class DeskChat:
         self.coin = None       # CoinData, set by main: candles for Iris
         self.finder = copycat.Finder(feed)
         self._charts: dict[str, tuple] = {}
+        self.brackets = None  # set by main: paper buys with take profit and stop loss
+        self.leaders = None    # set by main: reads a wallet's own transactions (Dev Score)
         self.grok = None   # GrokCore, set by main: owner commands (stop/pause/resume grok, grok status, grok x <coin>, ...)
         with store.lock:
             store.db.executescript("""
@@ -131,14 +154,14 @@ class DeskChat:
         with self.store.lock:
             cur = self.store.db.execute(
                 "INSERT INTO chat_msg(user_id, ts, who, text, mint, symbol, data) VALUES(?,?,?,?,?,?,?)",
-                (uid, ts, who, text[:500], mint, symbol, blob))
+                (uid, ts, who, text[:1200], mint, symbol, blob))
             self.store.db.execute(
                 "DELETE FROM chat_msg WHERE user_id=? AND id NOT IN "
                 "(SELECT id FROM chat_msg WHERE user_id=? ORDER BY id DESC LIMIT ?)",
                 (uid, uid, KEEP))
             self.store.db.commit()
             mid = cur.lastrowid
-        return {"id": mid, "user_id": uid, "ts": ts, "who": who, "text": text[:500], "mint": mint, "symbol": symbol, "data": data}
+        return {"id": mid, "user_id": uid, "ts": ts, "who": who, "text": text[:1200], "mint": mint, "symbol": symbol, "data": data}
 
     def messages(self, uid: int) -> list[dict]:
         with self.store.lock:
@@ -532,6 +555,292 @@ class DeskChat:
         return [self.post(uid, "echo", f"The real ${p['symbol']} is most likely {card(p)}. It is {res['why']}" + (f"; {n} other coin(s) use this name." if n else ".")
                           + f" Not a safety check: ask \"should I buy ${p['symbol']}\".", p["mint"], p["symbol"])]
 
+    @staticmethod
+    def _safe_word(t: dict) -> str:
+        """The desk's cached safety in a few words. Unchecked is never "looks safe"."""
+        rr = rugrisk.assess_tok(t, time.time()) if t else {}
+        miss = [u for u in rr.get("not_checked") or [] if u in ("RugCheck / authorities", "holders", "all")]
+        return "safety not checked" if not t or (miss and rr.get("level") == "ok") else {"ok": "looks safe", "risky": "RISKY", "rug": "RUG"}.get(rr.get("level"), "safety not checked")
+
+    async def _ask_order(self, uid: int, text: str) -> list[dict] | None:
+        """Ori: 🦺 paper buy with levels, the open orders, and cancel."""
+        br = self.brackets
+        if br is None:
+            return None
+        def name(b):
+            return f"${(b['symbol'] or b['mint'][:4]).lstrip('$')}"
+        c = CANCEL_RE.match(text)
+        if c or ORDERS_RE.search(text):
+            open_ = [b for b in br.list(uid) if self.store.position(uid, b["mint"])]
+            if not c:
+                return [self.post(uid, "ori", "Paper orders: " + ". ".join(f"{name(b)}: {orders.level_text(b['levels'])}" for b in open_) + "." if open_
+                                  else "No paper order is waiting. Your Agent's trades have their own take profit and stop loss.")]
+            q = (c["sym"] or "").lower()
+            hit = [b for b in open_ if not q or q in (b["mint"].lower(), (b["symbol"] or "").lower().lstrip("$"))]
+            for b in hit:
+                br.drop(uid, b["mint"])
+            return [self.post(uid, "ori", f"Cancelled the paper order on {', '.join(map(name, hit))}. You still hold the coin{'s' if len(hit) > 1 else ''}, with no stop loss." if hit
+                              else "I found no paper order to cancel.")]
+        tr = orders.parse_trail(text)
+        if tr:
+            q = tr["sym"].lower()
+            pos = next((p for p in self.store.positions(uid) if q in (p["mint"].lower(), (p["symbol"] or "").lower().lstrip("$"))), None)
+            if pos is None:
+                return [self.post(uid, "ori", "You do not hold that coin on paper, so there is nothing to protect.")]
+            if tr["level"] is None:
+                return [self.post(uid, "ori", "Tell me the drop, like: sell all when it drops 30% from the peak.")]
+            try:
+                tok = await self.feed.quote(pos["mint"], max_age=3)
+                if not tok or not tok.get("price_sol"):
+                    raise TradeError("I have no live price for it right now, try again")
+                br.trail(uid, {**tok, "mint": pos["mint"]}, tr["level"])
+            except TradeError as e:
+                return [self.post(uid, "ori", f"No trailing stop was set. {e}.".replace("..", "."), pos["mint"], pos["symbol"])]
+            return [self.post(uid, "ori", f"Set on ${(pos['symbol'] or '?').lstrip('$')}, on paper: {orders.level_text([tr['level']])}. The peak starts at the price now. Your desk must be running to sell.",
+                              pos["mint"], pos["symbol"])]
+        o = orders.parse(text)
+        if o is None:
+            return None
+        if re.search(r"\bon (?:bsc|bnb|base|eth)\b", text, re.I):
+            return [self.post(uid, "ori", "This desk trades Solana coins only, on paper.")]
+        why = orders.bad(o["levels"])
+        if why:
+            return [self.post(uid, "ori", "Nothing was bought. " + why)]
+        q = o["sym"]
+        t = {"mint": q} if len(q) >= 32 else await self._find_any(q)
+        try:
+            tok = await self.feed.quote(t["mint"], max_age=3) if t else None
+        except Exception:  # noqa: BLE001
+            tok = None
+        if not tok or not tok.get("price_sol"):
+            return [self.post(uid, "ori", f"Nothing was bought. I have no live price for {q if len(q) < 32 else q[:4] + '…' + q[-4:]}. Paste the coin's address.")]
+        tok.setdefault("mint", t["mint"])
+        sym, safe = (tok.get("symbol") or tok["mint"][:4]).lstrip("$"), self._safe_word(tok)
+        if safe == "RUG":
+            return [self.post(uid, "ori", f"Nothing was bought. ${sym} looks like a rug.", tok["mint"], sym)]
+        u = self.store.user(uid)
+        try:
+            r = br.buy(uid, tok, o["sol"], o["levels"], float(u["settings"]["presets"][u["settings"]["preset"]]["slippage"]))
+        except TradeError as e:
+            return [self.post(uid, "ori", f"Nothing was bought. {e}.".replace("..", "."), tok["mint"], sym)]
+        return [self.post(uid, "ori", f"PAPER buy: ${sym} ({tok['mint'][:4]}…{tok['mint'][-4:]}) for {r['sol']:.3f} SOL of play money, {safe}. Waiting: {orders.level_text(o['levels'])}. "
+                          f"Your desk must be running to sell. To stop it: cancel order ${sym}.", tok["mint"], sym)]
+
+    async def _ask_dd(self, uid: int, text: str) -> list[dict] | None:
+        """Mira: 🔬 the 0-100 due-diligence score of one coin (the same checks as the Skills tab)."""
+        m = next((r.search(text) for r in DD_RES if r.search(text)), None)
+        if not m or m["sym"].lower() in NOT_A_COIN:
+            return None
+        from . import skills                              # skills reads the chat's own helpers
+        q = m["sym"]
+        if q.lower().startswith("0x") or re.search(r"\bon (?:bsc|bnb|base|eth)\b", text, re.I):
+            return [self.post(uid, "mira", "This desk reads Solana only.")]
+        r = await skills.run(self, uid, q)
+        if r["state"] == "wallet":
+            rep = r.get("report")
+            if not rep:
+                return [self.post(uid, "vega", "I could not read that address as a coin or a wallet. A wallet needs the Helius key, with daily credits left. Not a clean result.")]
+            call = f"Final call: {rep['verdict']}. {rep['why']}"
+            return [self.post(uid, "vega", f"Wallet {q[:4]}…{q[-4:]}: " + (f"{rep['score_text']} {call}" if rep.get("score_text") else call))]
+        if r["state"] != "ok":
+            return [self.post(uid, "mira", f"{r['n']} coins are called ${q.upper()} and none is clearly the real one. Paste the address." if r["state"] == "choose"
+                              else f"I can't find ${q.upper()} right now. Paste its address.")]
+        c = r["coin"]
+        return [self.post(uid, "mira", f"${(c.get('symbol') or '?').lstrip('$')} due diligence: {r['dd']['text']} It says if you can buy and sell back, not if the price goes up.", c["mint"], c.get("symbol"))]
+
+    async def _ask_migrated(self, uid: int, text: str) -> list[dict] | None:
+        """Flow: 🎓 the newest coins that left their launch curve."""
+        if not MIGRATED_RE.search(text):
+            return None
+        if re.search(r"\bon (?:bsc|bnb|base|eth)\b|\b(?:fourmeme|clanker)\b", text, re.I):
+            return [self.post(uid, "flow", "This desk reads Solana only.")]
+        now = time.time()
+        got = [t for t in (self.feed.tokens.get(m) for m in self.feed.lists.get("migrated") or []) if t and t.get("complete") and t.get("source") != "sample"]
+        got.sort(key=lambda t: -(t.get("migrated_ms") or t.get("created_ms") or 0))
+        if not got:
+            return [self.post(uid, "flow", "No migrated coin on Pulse yet. Wait for it to load.")]
+        lines = []
+        for t in got[:5]:
+            s = f"${(t.get('symbol') or t['mint'][:4]).lstrip('$')}"
+            s += f" {walletcheck.span(max(0, now - t['migrated_ms'] / 1000))} ago" if t.get("migrated_ms") else ""
+            for k, word in (("mc_usd", "cap"), ("liq_usd", "liquidity"), ("vol_h1", "volume 1h")):
+                s += f", ${pools._k(t[k])} {word}" if t.get(k) else ""
+            s += f", {t['tx_h1']:.0f} trades 1h" if t.get("tx_h1") else ""
+            s += f", {t['holders']:.0f} holders" if t.get("holders") else ""
+            s += f", dev {t['dev_pct']:.0f}%" if isinstance(t.get("dev_pct"), (int, float)) else ""
+            lines.append(f"{s}, {t['smart_n']} smart wallets" if t.get("smart_n") else s)
+        return [self.post(uid, "flow", f"Newest of {len(got)} migrated coins: " + ". ".join(lines) + ". To filter them, say: screen migrated tokens.", got[0]["mint"], got[0].get("symbol"))]
+
+    async def _ask_screen(self, uid: int, text: str) -> list[dict] | None:
+        """Flow: 🎓 migrated coins inside five limits."""
+        if not SCREEN_RE.search(text):
+            return None
+        if re.search(r"\bon (?:bsc|bnb|base|eth)\b", text, re.I):
+            return [self.post(uid, "flow", "This desk reads Solana only.")]
+        lim = screen.limits(text)
+        r = await screen.run(self.feed, self.coin, lim)
+        head = (f"Migrated coins, cap ${pools._k(lim['mc_min'])} to ${pools._k(lim['mc_max'])}, liquidity ${pools._k(lim['liq'])} or more, top 10 under {lim['top10']:g}%, "
+                f"bundles under {lim['bundlers']:g}%, new wallets under {lim['fresh']:g}%: ")
+        if not r["rows"]:
+            return [self.post(uid, "flow", head + (f"none of {r['seen']} fit." if r["seen"] else "no migrated coin on Pulse yet, wait for it to load."))]
+        full = sum(not x["missing"] for x in r["rows"])
+        lines = []
+        for x in r["rows"][:5]:
+            t, sh = x["t"], x["shares"]
+            s = f"${(t.get('symbol') or t['mint'][:4]).lstrip('$')} ${pools._k(t['mc_usd'])} cap, ${pools._k(t['liq_usd'])} liquidity, "
+            s += "".join(f"{n} {sh[k]:.0f}%, " for k, n in screen.SHARES if sh[k] is not None)
+            lines.append(s + (f"{' and '.join(x['missing'])} NOT KNOWN, " if x["missing"] else "") + self._safe_word(t))
+        n = len(r["rows"])
+        return [self.post(uid, "flow", head + f"{full} of {r['seen']} pass all five" + (f", {n - full} more pass what is known" if n > full else "") + ". " + ". ".join(lines) + "."
+                          + (f" And {n - 5} more." if n > 5 else "") + " A list to check, not a buy call.", r["rows"][0]["t"]["mint"], r["rows"][0]["t"].get("symbol"))]
+
+    async def _ask_exit(self, uid: int, text: str) -> list[dict] | None:
+        """Vega: 🚨 what the tracked wallets sold, group exits first."""
+        if not EXIT_RE.search(text):
+            return None
+        if re.search(r"\b(?:bsc|bnb|base|eth)\b", text, re.I):
+            return [self.post(uid, "vega", "This desk reads Solana only.")]
+        tr = getattr(self.engine, "smart_tracker", None)
+        if tr is None or not tr.wallets():
+            return [self.post(uid, "vega", "You track no wallets yet, so I see no sells. Add some on the Agent page.")]
+        got, c = tr.exits(), tr.cfg()
+        if not got:
+            return [self.post(uid, "vega", f"I saw no sell from your {len(tr.wallets())} tracked wallets in the last 24 h.")]
+        mine = {p["mint"] for p in self.store.positions(uid)}
+        got.sort(key=lambda g: g["mint"] not in mine)                                # a coin you hold comes first
+        groups, now = [g for g in got if g["group"]], time.time()
+        cap = await pools.caps(self.feed, [g["mint"] for g in got[:5]])
+        lines = []
+        for g in got[:5]:
+            t, x = self.feed.tokens.get(g["mint"]) or {}, cap.get(g["mint"]) or {}
+            mc = x.get("mc") or t.get("mc_usd")
+            s = f"${(t.get('symbol') or x.get('symbol') or g['mint'][:4]).lstrip('$')}" + (" (YOU HOLD IT)" if g["mint"] in mine else "") + ": "
+            s += f"GROUP EXIT, {g['group']} wallets within {c['window_min']}m" if g["group"] else f"{g['wallets']} wallet{'s' if g['wallets'] != 1 else ''} sold"
+            s += f", {g['sol']:.1f} SOL out" if g["sol"] else ", amount not known"
+            s += f", last {walletcheck.span(max(0, now - g['ts']))} ago" + (f", ${pools._k(mc)} cap now" if mc else "")
+            lines.append(s + (f", {g['stay']} still in" if g["stay"] else ""))
+        head = f"{len(groups)} group exit{'s' if len(groups) != 1 else ''}" if groups else "No group exit, only single sells"
+        return [self.post(uid, "vega", f"Last 24 h: {head}. " + ". ".join(lines) + "." + (f" And {len(got) - 5} more coins sold." if len(got) > 5 else ""),
+                          got[0]["mint"], (self.feed.tokens.get(got[0]["mint"]) or {}).get("symbol"))]
+
+    async def _ask_watch(self, uid: int, text: str) -> list[dict] | None:
+        """Flow: 🔔 the agent's watchlist and your open coins. "scan" keeps only the big moves and adds the safety check."""
+        if not WATCH_RE.search(text):
+            return None
+        win = (re.search(r"\b(1m|5m|1h|6h|24h)\b", text, re.I) or [None, "1h"])[1].lower()
+        if win not in WATCH_WIN:
+            return [self.post(uid, "flow", "The free price data has no 1m change. Use 5m, 1h, 6h or 24h.")]
+        pct = re.search(r"(\d+(?:\.\d+)?)\s*%", text)
+        need = float(pct[1]) if pct else 20.0 if re.search(r"\bscan\b", text, re.I) else 0.0
+        names = {w["mint"]: w.get("symbol") for w in self.engine.watchlist(uid)}
+        names.update({p["mint"]: p.get("symbol") for p in map(dict, self.store.positions(uid))})
+        mints = list(names)[:90]
+        if not mints:
+            return [self.post(uid, "flow", "Your agent's watchlist is empty and you hold no coin. Start your agent to fill it.")]
+        cap: dict[str, dict] = {}
+        for i in range(0, len(mints), 30):
+            cap.update(await pools.caps(self.feed, mints[i:i + 30]))
+        rows = sorted(((c, m) for m, c in ((m, (cap.get(m) or {}).get("chg", {}).get(WATCH_WIN[win])) for m in mints) if c is not None), key=lambda r: -abs(r[0]))
+        big = [r for r in rows if abs(r[0]) >= need]
+        head = f"Watchlist and open coins, {win} change" + (f" of {need:g}% or more" if need else "") + f": {len(big)} of {len(mints)}"
+        head += f" ({len(mints) - len(rows)} without a price)" if len(rows) < len(mints) else ""
+        if re.search(r"\bgroup\b", text, re.I):
+            head += ". This desk has one list, no groups"
+        lines = []
+        for c, m in big[:5]:
+            t, x = self.feed.tokens.get(m) or {}, cap[m]
+            s = f"${(names.get(m) or x['symbol'] or m[:4]).lstrip('$')} {c:+.0f}%, ${pools._k(x['mc'])} cap" + (f", ${pools._k(x['liq'])} liquidity" if x["liq"] else ", liquidity not known")
+            s += f", {t['smart_n']} smart wallets" if t.get("smart_n") else ""
+            if need:
+                s += ", " + self._safe_word(t)
+            lines.append(s)
+        return [self.post(uid, "flow", head + ("" if not lines else ". " + ". ".join(lines)) + "." + (f" And {len(big) - 5} more." if len(big) > 5 else ""))]
+
+    async def _ask_cluster(self, uid: int, text: str) -> list[dict] | None:
+        """Vega: 💰 coins that several tracked wallets bought close together, with the market cap then and now."""
+        if not CLUSTER_RE.search(text):
+            return None
+        if re.search(r"\b(?:bsc|bnb|base|eth)\b", text, re.I):
+            return [self.post(uid, "vega", "This desk reads Solana only.")]
+        tr = getattr(self.engine, "smart_tracker", None)
+        if tr is None or not tr.wallets():
+            return [self.post(uid, "vega", "You track no wallets yet, so there is no signal. Add some on the Agent page.")]
+        got, c = tr.clusters()[:5], tr.cfg()
+        rule = f"{max(2, c['min_wallets'])} or more of your {len(tr.wallets())} tracked wallets within {c['window_min']} minutes"
+        if not got:
+            return [self.post(uid, "vega", f"No group buy in the last 24 h: no coin was bought by {rule}.")]
+        now, sol, cap = time.time(), float(getattr(self.feed, "sol_usd", 0) or 0), await pools.caps(self.feed, [g["mint"] for g in got])
+        lines = []
+        for g in got:
+            t, x = self.feed.tokens.get(g["mint"]) or {}, cap.get(g["mint"]) or {}
+            supply = x.get("supply") or (1e9 if g["mint"].endswith("pump") else None)
+            then, cur = g["price_sol"] * sol * supply if g["price_sol"] and sol and supply else None, x.get("mc") or t.get("mc_usd")
+            s = f"${t.get('symbol') or x.get('symbol') or g['mint'][:4]}: {g['wallets']} wallets, {walletcheck.span(now - g['ts'])} ago"
+            s += f", ${pools._k(then)} then" if then else ", market cap then not known"
+            s += f", ${pools._k(cur)} now" + (f" ({(cur / then - 1) * 100:+.0f}%)" if then else "") if cur else ", now not known"
+            lines.append(s + (f", {g['sold']} of them sold since" if g["sold"] else ""))
+        return [self.post(uid, "vega", f"Bought by {rule}: " + ". ".join(lines) + ".", got[0]["mint"], (self.feed.tokens.get(got[0]["mint"]) or {}).get("symbol"))]
+
+    async def _ask_pool(self, uid: int, text: str) -> list[dict] | None:
+        """Flux: 💧 every pool of a coin."""
+        m = POOL_RE.search(text)
+        if not m or m.group("sym").lower() in NOT_A_COIN:
+            return None
+        q = m.group("sym")
+        if q.lower().startswith("0x"):
+            return [self.post(uid, "flux", "That is not a Solana coin. This desk reads Solana only.")]
+        t = (self.feed.tokens.get(q) or {"mint": q}) if len(q) >= 32 else await self._find_any(q) if m.group("cash") else self._find(q)
+        if t is None:
+            return [self.post(uid, "flux", f"I can't find ${q.upper()} right now. Paste its address.")] if m.group("cash") else None
+        sym = t.get("symbol")
+        _, line = pools.judge(await pools.look(self.feed, t["mint"]), pools._n(t.get("lp_locked_pct")))
+        return [self.post(uid, "flux", f"{'$' + sym if sym else q[:4] + '…' + q[-4:]}: {line}", t["mint"], sym)]
+
+    async def _ask_wallet(self, uid: int, text: str) -> list[dict] | None:
+        """Vega: 🧭 Wallet Analysis of one public wallet."""
+        m = next((r.search(text) for r in WALLET_RES if r.search(text)), None)
+        if not m or m.group("w").lower() in NOT_A_COIN:
+            return None
+        w = m.group("w")
+        if len(w) < 32:
+            smart = getattr(self.leaders, "smart", None)
+            hit = next((x["address"] for x in (smart.wallets() if smart else []) if (x.get("label") or "").lower() == w.lower()), None)
+            if hit is None:
+                return [self.post(uid, "vega", f"I don't track a wallet named {w}. Paste its full address.")]
+            w = hit
+        elif walletcheck.check_address(w):
+            return [self.post(uid, "vega", "That is not a public Solana wallet address. Never paste a private key.")]
+        r = await walletcheck.run(self.leaders, self.feed, w)
+        return [self.post(uid, "vega", f"Wallet {w[:4]}…{w[-4:]}: " + (walletcheck.words(r) if r else
+                          "I could not read its trades. It needs the Helius key, with daily credits left. Not a clean result."))]
+
+    async def _ask_dev(self, uid: int, text: str) -> list[dict] | None:
+        """Echo: the 🔨 Dev Score of a coin's creator, or of a wallet address."""
+        m = next((r.search(text) for r in DEV_RES if r.search(text)), None)
+        if not m or m.group("sym").lower() in NOT_A_COIN:
+            return None
+        q, t, wallet = m.group("sym"), None, None
+        report = getattr(self.coin, "report", None)
+        if len(q) >= 32:
+            t = self.feed.tokens.get(q)
+            wallet = await devscore.creator_of(t or {"mint": q}, report)
+            if wallet is None and t is None:
+                wallet = q                       # not a known coin: the dev's own wallet
+        else:
+            t = await self._find_any(q)
+            if t is None:
+                return [self.post(uid, "echo", f"I can't find ${q.upper()} right now. Paste its address.")]
+            wallet = await devscore.creator_of(t, report)
+        mint, sym = (t or {}).get("mint"), (t or {}).get("symbol")
+        who = f"${sym}" if sym else f"{q[:4]}…{q[-4:]}"
+        if not wallet:
+            return [self.post(uid, "echo", f"I don't know who made {who} yet, so I can't score the dev.", mint, sym)]
+        r = await devscore.run(self.leaders, self.feed, wallet)
+        line = (f"I could not read the dev's trades for {who}. It needs the Helius key, with daily credits left. Not a clean result." if r is None
+                else f"No Pump.fun launch found in the newest {r['read']} transactions of the dev of {who}. That is not known, not clean." if r["tier"] == "none"
+                else f"Dev of {who}: {devscore.words(r)}")
+        return [self.post(uid, "echo", line, mint, sym)]
+
     async def _ask_chart(self, uid: int, text: str) -> list[dict] | None:
         m = CHART_RE.search(text)
         if not m or m.group("sym").lower() in NOT_A_COIN:
@@ -874,7 +1183,7 @@ class DeskChat:
             fl = await self._flow(uid, text)
             if fl is not None:
                 return fl
-            for answer in (self._real, self._ask_chart, self._debate):
+            for answer in (self._ask_order, self._ask_dd, self._ask_screen, self._ask_migrated, self._ask_exit, self._ask_watch, self._ask_cluster, self._ask_pool, self._ask_wallet, self._ask_dev, self._real, self._ask_chart, self._debate):
                 out = await answer(uid, text)
                 if out is not None:
                     return out

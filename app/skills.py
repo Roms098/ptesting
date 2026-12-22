@@ -8,17 +8,20 @@ import logging
 import re
 import time
 
-from . import chartread, copycat, deskroom, devhistory, rugrisk
+from . import chartread, copycat, ddscore, deskroom, devhistory, devscore, pools, rugrisk, walletcheck
 
 log = logging.getLogger("ddp.skills")
 MINT = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
 WAIT_S = 6.0
+DEV_WAIT_S = 30.0        # two paced Helius calls
 # id, name, bot, what it does. Order = order on the page.
 SKILLS = (
     ("copy", "Real or copy", "echo", "Finds the real coin among coins with the same name."),
     ("chart", "Chart pattern", "iris", "Names the shape of the chart and scores it 0 to 100."),
     ("dev", "Dev check", "echo", "What the creator holds, and how their other coins ended."),
+    ("devscore", "Dev Score", "echo", "Does the dev dump on buyers, and did they ever build something big."),
     ("safety", "Token safety", "mira", "Mint and freeze authority, liquidity lock, top holders, rug signs."),
+    ("pool", "Liquidity pool", "flux", "How much money is in the pool, on which exchange, how old, and locked or not."),
     ("size", "Fake size", "mira", "A big market cap or volume with hardly any holders."),
     ("flow", "Order flow", "flow", "Real buys against real sells."),
     ("smart", "Smart wallets", "vega", "Tracked wallets that bought it lately. A bonus only."),
@@ -35,22 +38,36 @@ def _row(r: dict) -> dict:
     return {k: r.get(k) for k in ("mint", "symbol", "name", "mc", "liq", "vol", "created_ms")}
 
 
-async def _soft(coro, what: str):
+async def _soft(coro, what: str, wait: float = WAIT_S):
     """One slow or broken source leaves its own skill unknown, never the whole page."""
     try:
-        return await asyncio.wait_for(coro, WAIT_S)
+        return await asyncio.wait_for(coro, wait)
     except Exception as e:  # noqa: BLE001
         log.warning("skill %s: %s", what, type(e).__name__)
         return None
 
 
+async def _dev(chat, t: dict) -> dict | None:
+    who = await devscore.creator_of(t, getattr(chat.coin, "report", None))
+    if who:
+        t["creator"] = who
+    return await devscore.run(chat.leaders, chat.feed, who) if who else None
+
+
+async def _c15(chat, m: str) -> list:
+    return (await chat.coin.candles(m, "15")).get("candles") or []
+
+
 async def run(chat, uid: int, q: str) -> dict:
-    """{"state": "none" | "choose" | "ok", ...}. choose = several coins share the name and none is clearly the real one."""
+    """{"state": "none" | "choose" | "wallet" | "ok", ...}. choose = several coins share the name and none is clearly the real one."""
     q = q.strip().lstrip("$").strip()
     feed, note, rows = chat.feed, "", None
     if MINT.fullmatch(q):
         t = feed.tokens.get(q) or await feed.quote(q)
         t = {**t, "mint": q} if t and not t.get("mint") else t
+        if not t:                                        # not a coin: a wallet
+            r = None if walletcheck.check_address(q) else await _soft(walletcheck.run(chat.leaders, feed, q), "wallet", DEV_WAIT_S)
+            return {"state": "wallet", "wallet": q, "report": r}
     else:
         rows = await _soft(chat.finder.rows(q), "search")
         known = {r["mint"] for r in rows or []}
@@ -68,10 +85,10 @@ async def run(chat, uid: int, q: str) -> dict:
         return {"state": "none"}
     m, now = t["mint"], time.time()
     t = dict(t)                                          # the checks below fill this copy, not the desk feed
-    _, copy, chart, flow, _ = await asyncio.gather(
+    _, copy, chart, flow, pl, c15, ds = await asyncio.gather(
         _soft(chat.engine.rugs.inspect(m, t, max_age=120), "safety"), _soft(chat._copy(t), "copy"), _soft(chat._chart(t, asked=True), "chart"),
         _soft(chat._tape(t, now, uid), "flow"),
-        _soft(devhistory.lookup(t["creator"], m), "dev") if t.get("creator") and devhistory.pf_needs(t["creator"]) else asyncio.sleep(0))
+        _soft(pools.look(feed, m), "pools"), _soft(_c15(chat, m), "15m candles"), _soft(_dev(chat, t), "dev score", DEV_WAIT_S))
     out = {}
 
     def put(k, state, text):
@@ -94,6 +111,12 @@ async def run(chat, uid: int, q: str) -> dict:
     past = devhistory.pf_summary(t.get("creator"), m) if t.get("creator") else None
     put("dev", "ok" if ok else "unknown" if "unchecked" in line else "bad", re.sub(r",? ?(?:Not safe, skip|Dev looks fine, buy|I can't vouch for the dev, skip)\.$", "", line).strip()
         + (f" The {past['line']}." if past and past["n"] else ""))
+    if ds is None:
+        put("devscore", "unknown", "The dev's own trades could not be read. It needs the Helius key, with daily credits left.")
+    elif ds["tier"] == "none":
+        put("devscore", "unknown", f"No Pump.fun launch in the dev's newest {ds['read']} transactions.")
+    else:
+        put("devscore", ds["verdict"], devscore.words(ds))
     unk = [u for u in rr.get("not_checked") or [] if u in ("RugCheck / authorities", "holders", "all")]
     why = [r for r in rr.get("reasons") or [] if not r.startswith(("Not checked", "No red flags", "Socials look"))][:3]
     if rr.get("level") != "ok":
@@ -102,6 +125,7 @@ async def run(chat, uid: int, q: str) -> dict:
         put("safety", "unknown", "Not checked yet: " + ", ".join(unk) + ".")
     else:
         put("safety", "ok", f"No red flags, risk score {rr.get('score')} of 100.")
+    put("pool", *pools.judge(pl, pools._n(t.get("lp_locked_pct")), now))
     fake = deskroom.fake_size(t)
     put("size", "bad" if fake else "unknown" if not t.get("holders") else "ok",
         fake[0].upper() + fake[1:] + "." if fake else "Holder count not known." if not t.get("holders") else f"{t['holders']:,.0f} holders fit its size.")
@@ -115,5 +139,12 @@ async def run(chat, uid: int, q: str) -> dict:
     put("story", "ok" if story >= deskroom.NARRATIVE_GOOD else "meh", f"{story}/4: {words}.")
     rows = [out[i] for i, *_ in SKILLS]
     bad, unknown = [r["id"] for r in rows if r["state"] == "bad"], [r["id"] for r in rows if r["state"] == "unknown" and r["id"] in MUST]
-    return {"state": "ok", "coin": _row({**copycat.from_token(t)}), "note": note, "rows": rows,
+    if t.get("liq_usd") is None and pl:
+        t["liq_usd"] = sum(r["usd"] or 0 for r in pl) or None
+    if not c15 and now - (pools._n(t.get("created_ms")) or 0) / 1000 > 6 * 3600:
+        c15 = None                                       # an old coin without candles: not read, not "new"
+    must = [i for i in bad if i in MUST]
+    cap = (59, "the " + must[0] + " check failed") if must else (79, "the " + unknown[0] + " check could not be read") if unknown else None
+    dd = ddscore.score({**t, "snipers": deskroom._pct_of(t, "snipers")}, c15, (ds or {}).get("n"), rr.get("level"), cap)
+    return {"state": "ok", "dd": {**dd, "text": ddscore.words(dd)}, "coin": _row({**copycat.from_token(t)}), "note": note, "rows": rows,
             "verdict": "skip" if bad else "wait" if unknown else "ok", "bad": bad, "missing": unknown}

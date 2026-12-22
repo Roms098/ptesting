@@ -81,6 +81,9 @@ chat.grok = grok
 from .leaders import Leaders  # noqa: E402
 leaders = Leaders(store, feed, smart, alerts, coin)
 smart.leaders = leaders
+chat.leaders = leaders      # 🔨 Dev Score
+from .brackets import Brackets  # noqa: E402
+brackets = chat.brackets = Brackets(store, feed, chat)   # 🦺 paper take profit / stop loss for your own buys
 coin.leaders = leaders      # holder "Top" tags on the token page
 realmod.FEED = feed
 
@@ -150,6 +153,7 @@ async def lifespan(app: FastAPI):
     grok.start()
     rugrisk_svc.start()
     smart.start()
+    brackets.start()
     tasks = []
     bot_obj = None
     if BOT_TOKEN and not auth.BOT_USERNAME:
@@ -190,6 +194,7 @@ async def lifespan(app: FastAPI):
     await grok.stop()
     await rugrisk_svc.stop()
     await smart.stop()
+    await brackets.stop()
     await leaders.stop()
     for t in tasks:
         t.cancel()
