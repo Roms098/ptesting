@@ -183,6 +183,7 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 - `/api/agent` adds `shield`, `dev_record` (devhistory.report cached 30 s); candidates add `dex`, `liq_usd` (display).
 - Tests: tests/test_shield.py, tests/test_agent_v2_ui.py. Full suite: 579 passed, same 20 known failures.
 - Screenshot: screenshots/agent-before-after.png
+- 2026-12-22: **🚨 Smart Money Exit.** `smart.find_exits` / `SmartTracker.exits` (24 h, desk's min_wallets / window_min, never under 2), Chat "show smart money sell activity" (Vega): coins you hold first, then group exits. Advice only.
 - 2026-12-22: **🔔 Scan Watchlist.** Chat "scan my watchlist ... 1h ... over 20%" / "show my watchlist" (Flow): agent watchlist + open coins, DexScreener change, cached safety only.
 - 2026-12-22: **💰 Smart Money Buy Signal.** `smart.find_clusters` / `SmartTracker.clusters` (last 24 h, desk's own min_wallets / window_min, never under 2), Chat "show smart money cluster-buy signals" (Vega): market cap then and now, and how many sold since.
 - 2026-12-22: **💧 Liquidity Pool Analysis.** `app/pools.py` (DexScreener token-pairs, free): Skills row "pool", Chat "check the liquidity pool for X" (Flux). Under $5K or under 50% locked = bad.

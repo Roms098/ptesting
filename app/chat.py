@@ -65,6 +65,7 @@ CHART_RE = re.compile(r"\b(?:chart|pattern)\s+(?:of |for )?(?P<cash>\$?)(?P<sym>
 DEV_RES = (re.compile(r"\b(?:score the dev (?:behind|of)|dev score(?: of| for)?|score dev)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I),
            re.compile(r"\bhas\s+(?:the dev (?:behind|of)\s+)?(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+(?:on sol\s+)?dumped\b", re.I))
 CLUSTER_RE = re.compile(r"\bcluster[- ]?buy|\bsmart money buy signal", re.I)
+EXIT_RE = re.compile(r"\bsmart (?:money|wallets?)\b.*\b(?:sell|sells|selling|sold|exit|exits|exiting|dump|dumping)\b", re.I)
 WATCH_RE = re.compile(r"\b(?:scan|show|check|query)\b.*\bwatch ?list\b", re.I)
 WATCH_WIN = {"5m": "m5", "1h": "h1", "6h": "h6", "24h": "h24"}      # DexScreener has no 1-minute change
 POOL_RE = re.compile(r"\b(?:liquidity pool|liquidity|pool)\s+(?:for|of)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I)
@@ -544,6 +545,35 @@ class DeskChat:
         return [self.post(uid, "echo", f"The real ${p['symbol']} is most likely {card(p)}. It is {res['why']}" + (f"; {n} other coin(s) use this name." if n else ".")
                           + f" Not a safety check: ask \"should I buy ${p['symbol']}\".", p["mint"], p["symbol"])]
 
+    async def _ask_exit(self, uid: int, text: str) -> list[dict] | None:
+        """Vega: 🚨 what the tracked wallets sold, group exits first."""
+        if not EXIT_RE.search(text):
+            return None
+        if re.search(r"\b(?:bsc|bnb|base|eth)\b", text, re.I):
+            return [self.post(uid, "vega", "This desk reads Solana only.")]
+        tr = getattr(self.engine, "smart_tracker", None)
+        if tr is None or not tr.wallets():
+            return [self.post(uid, "vega", "You track no wallets yet, so I see no sells. Add some on the Agent page.")]
+        got, c = tr.exits(), tr.cfg()
+        if not got:
+            return [self.post(uid, "vega", f"I saw no sell from your {len(tr.wallets())} tracked wallets in the last 24 h.")]
+        mine = {p["mint"] for p in self.store.positions(uid)}
+        got.sort(key=lambda g: g["mint"] not in mine)                                # a coin you hold comes first
+        groups, now = [g for g in got if g["group"]], time.time()
+        cap = await pools.caps(self.feed, [g["mint"] for g in got[:5]])
+        lines = []
+        for g in got[:5]:
+            t, x = self.feed.tokens.get(g["mint"]) or {}, cap.get(g["mint"]) or {}
+            mc = x.get("mc") or t.get("mc_usd")
+            s = f"${(t.get('symbol') or x.get('symbol') or g['mint'][:4]).lstrip('$')}" + (" (YOU HOLD IT)" if g["mint"] in mine else "") + ": "
+            s += f"GROUP EXIT, {g['group']} wallets within {c['window_min']}m" if g["group"] else f"{g['wallets']} wallet{'s' if g['wallets'] != 1 else ''} sold"
+            s += f", {g['sol']:.1f} SOL out" if g["sol"] else ", amount not known"
+            s += f", last {walletcheck.span(max(0, now - g['ts']))} ago" + (f", ${pools._k(mc)} cap now" if mc else "")
+            lines.append(s + (f", {g['stay']} still in" if g["stay"] else ""))
+        head = f"{len(groups)} group exit{'s' if len(groups) != 1 else ''}" if groups else "No group exit, only single sells"
+        return [self.post(uid, "vega", f"Last 24 h: {head}. " + ". ".join(lines) + "." + (f" And {len(got) - 5} more coins sold." if len(got) > 5 else ""),
+                          got[0]["mint"], (self.feed.tokens.get(got[0]["mint"]) or {}).get("symbol"))]
+
     async def _ask_watch(self, uid: int, text: str) -> list[dict] | None:
         """Flow: 🔔 the agent's watchlist and your open coins. "scan" keeps only the big moves and adds the safety check."""
         if not WATCH_RE.search(text):
@@ -1006,7 +1036,7 @@ class DeskChat:
             fl = await self._flow(uid, text)
             if fl is not None:
                 return fl
-            for answer in (self._ask_watch, self._ask_cluster, self._ask_pool, self._ask_wallet, self._ask_dev, self._real, self._ask_chart, self._debate):
+            for answer in (self._ask_exit, self._ask_watch, self._ask_cluster, self._ask_pool, self._ask_wallet, self._ask_dev, self._real, self._ask_chart, self._debate):
                 out = await answer(uid, text)
                 if out is not None:
                     return out

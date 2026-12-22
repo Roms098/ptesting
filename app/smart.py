@@ -181,6 +181,24 @@ def find_clusters(trades: list[dict], min_wallets: int, window_s: float) -> list
     return sorted(out, key=lambda x: -x["ts"])
 
 
+def find_exits(trades: list[dict], min_wallets: int, window_s: float) -> list[dict]:
+    """Coins the wallets sold: group exits first, then newest. group = the most different wallets that sold within one window_s (0 when under
+    min_wallets), sol = SOL they took out, stay = wallets seen buying that have not sold any."""
+    by: dict[str, list[dict]] = {}
+    for r in sorted(trades, key=lambda r: r["ts"]):
+        by.setdefault(r["mint"], []).append(r)
+    out, need = [], max(2, min_wallets)
+    for mint, rows in by.items():
+        sells = [r for r in rows if r["side"] == "sell"]
+        if not sells:
+            continue
+        most = max(len({x["wallet"] for x in sells[:i + 1] if s["ts"] - x["ts"] <= window_s}) for i, s in enumerate(sells))
+        who = {s["wallet"] for s in sells}
+        out.append({"mint": mint, "ts": sells[-1]["ts"], "wallets": len(who), "group": most if most >= need else 0,
+                    "sol": sum(s["sol_amount"] or 0 for s in sells), "stay": len({r["wallet"] for r in rows if r["side"] == "buy"} - who)})
+    return sorted(out, key=lambda x: (not x["group"], -x["ts"]))
+
+
 class SmartTracker:
     def __init__(self, store, feed, engine=None):
         self.store, self.feed, self.engine = store, feed, engine
@@ -387,14 +405,21 @@ class SmartTracker:
         self._need_enrich = need
         return out
 
+    def _day_trades(self) -> list[dict]:
+        with self.store.lock:
+            return [dict(r) for r in self.store.db.execute(
+                "SELECT s.wallet, s.side, s.mint, s.ts, s.sol_amount, s.token_amount FROM smart_trades s JOIN smart_wallets w ON w.address=s.wallet "
+                "WHERE s.ts >= ?", (time.time() - 86400,))]
+
     def clusters(self) -> list[dict]:
         """Group buys by the tracked wallets in the last 24 hours, with the desk's own signal settings."""
         c = self.cfg()
-        with self.store.lock:
-            rows = [dict(r) for r in self.store.db.execute(
-                "SELECT s.wallet, s.side, s.mint, s.ts, s.sol_amount, s.token_amount FROM smart_trades s JOIN smart_wallets w ON w.address=s.wallet "
-                "WHERE s.ts >= ?", (time.time() - 86400,))]
-        return find_clusters(rows, c["min_wallets"], c["window_min"] * 60)
+        return find_clusters(self._day_trades(), c["min_wallets"], c["window_min"] * 60)
+
+    def exits(self) -> list[dict]:
+        """Coins the tracked wallets sold in the last 24 hours, group exits first."""
+        c = self.cfg()
+        return find_exits(self._day_trades(), c["min_wallets"], c["window_min"] * 60)
 
     def recent_sells(self, mint: str, since_ts: float, wallets: list[str] | None = None) -> list[dict]:
         """Sells of mint by currently tracked smart wallets strictly AFTER since_ts, newest first.
