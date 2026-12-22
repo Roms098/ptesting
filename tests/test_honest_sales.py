@@ -119,3 +119,16 @@ def test_a_failure_changes_nothing(monkeypatch):
     with pytest.raises(Exception):
         labsim.void_doubtful(st, NOW)
     assert len(st.q("SELECT * FROM trades")) == 5 and not st.q("SELECT * FROM lab_fixes")
+
+
+def test_the_checker_reads_the_arena_worst_case_and_new_trades():
+    from tools import lab_check
+    st, _ = old_db()
+    assert "Update and restart" in lab_check.arena(st.db)
+    labsim.Engine(st)
+    a = labarena.Arena(st)
+    a._buy(a.bots[1], cand("aaa"), NOW)
+    a.tick(time.time() + 6, {"aaa": cand("aaa", price=0.0005, mc=150000, liq=5)})
+    out = lab_check.arena(st.db, 16)
+    assert "Scalper #1: 3 trades" in out and "Left out: 3 trades, 67% win, +1.480 SOL" in out
+    assert "had all paid 0: -0.390 SOL" in out and "NEW, honest sales only: 1 trades, 0% win, -0.100 SOL" in out
