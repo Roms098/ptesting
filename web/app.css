@@ -1801,3 +1801,5 @@ body:has(#view-agent.on .ag-savebar) :is(.gd-fab, .gd-tab) { bottom: calc(var(--
 .sk-pr summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; color: var(--muted); }
 .sk-pr pre { margin: 0 0 6px; padding: 10px; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 10px; background: var(--ink); font: 12px/1.45 var(--mono); }
 .sk-card .sk-go { margin-right: 6px; }
+.sk-dd { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--ink); }
+.sk-dd p { margin: 4px 0 0; }

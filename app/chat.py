@@ -70,6 +70,8 @@ CLUSTER_RE = re.compile(r"\bcluster[- ]?buy|\bsmart money buy signal", re.I)
 MIGRATED_RE = re.compile(r"\b(?:show|list|which|what)\b.*\bmigrated\b|\bjust migrated\b", re.I)
 ORDERS_RE = re.compile(r"\b(?:my|open|show|query)\b.*\borders\b", re.I)
 CANCEL_RE = re.compile(r"^\s*cancel\s+(?:my\s+)?(?:all\s+)?(?:strategy\s+)?orders?\b(?:\s+(?:for|on|of))?(?:\s+\$?(?P<sym>[A-Za-z0-9]{2,44}))?", re.I)
+DD_RES = (re.compile(r"^\s*score\s+(?!the\b|dev\b|a\b|my\b)\$?(?P<sym>[A-Za-z0-9]{2,44})\b", re.I),
+          re.compile(r"\bdue[- ]?diligence\s+(?:score\s+)?(?:on|for|of)\s+\$?(?P<sym>[A-Za-z0-9]{2,44})\b", re.I))
 SCREEN_RE = re.compile(r"\b(?:screen|filter|scan)\b.*\bmigrated\b", re.I)
 EXIT_RE = re.compile(r"\bsmart (?:money|wallets?)\b.*\b(?:sell|sells|selling|sold|exit|exits|exiting|dump|dumping)\b", re.I)
 WATCH_RE = re.compile(r"\b(?:scan|show|check|query)\b.*\bwatch ?list\b", re.I)
@@ -623,6 +625,24 @@ class DeskChat:
         return [self.post(uid, "ori", f"PAPER buy: ${sym} ({tok['mint'][:4]}…{tok['mint'][-4:]}) for {r['sol']:.3f} SOL of play money, {safe}. Waiting: {orders.level_text(o['levels'])}. "
                           f"Your desk must be running to sell. To stop it: cancel order ${sym}.", tok["mint"], sym)]
 
+    async def _ask_dd(self, uid: int, text: str) -> list[dict] | None:
+        """Mira: 🔬 the 0-100 due-diligence score of one coin (the same checks as the Skills tab)."""
+        m = next((r.search(text) for r in DD_RES if r.search(text)), None)
+        if not m or m["sym"].lower() in NOT_A_COIN:
+            return None
+        from . import skills                              # skills reads the chat's own helpers
+        q = m["sym"]
+        if q.lower().startswith("0x") or re.search(r"\bon (?:bsc|bnb|base|eth)\b", text, re.I):
+            return [self.post(uid, "mira", "This desk reads Solana only.")]
+        r = await skills.run(self, uid, q)
+        if r["state"] == "wallet":
+            return [self.post(uid, "mira", "That address is not a coin I can price. To check a wallet, say: can I copy, then the address.")]
+        if r["state"] != "ok":
+            return [self.post(uid, "mira", f"{r['n']} coins are called ${q.upper()} and none is clearly the real one. Paste the address." if r["state"] == "choose"
+                              else f"I can't find ${q.upper()} right now. Paste its address.")]
+        c = r["coin"]
+        return [self.post(uid, "mira", f"${(c.get('symbol') or '?').lstrip('$')} due diligence: {r['dd']['text']} It says if you can buy and sell back, not if the price goes up.", c["mint"], c.get("symbol"))]
+
     async def _ask_migrated(self, uid: int, text: str) -> list[dict] | None:
         """Flow: 🎓 the newest coins that left their launch curve."""
         if not MIGRATED_RE.search(text):
@@ -1158,7 +1178,7 @@ class DeskChat:
             fl = await self._flow(uid, text)
             if fl is not None:
                 return fl
-            for answer in (self._ask_order, self._ask_screen, self._ask_migrated, self._ask_exit, self._ask_watch, self._ask_cluster, self._ask_pool, self._ask_wallet, self._ask_dev, self._real, self._ask_chart, self._debate):
+            for answer in (self._ask_order, self._ask_dd, self._ask_screen, self._ask_migrated, self._ask_exit, self._ask_watch, self._ask_cluster, self._ask_pool, self._ask_wallet, self._ask_dev, self._real, self._ask_chart, self._debate):
                 out = await answer(uid, text)
                 if out is not None:
                     return out

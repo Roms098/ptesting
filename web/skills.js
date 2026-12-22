@@ -12,7 +12,7 @@
     ["🌶️", "Cross-Chain Hot List", "Data", "part", "Solana only: Trending and Gainers on Discover.", "discover"],
     ["🛒", "Buy by Token Name", "Trading", "check", "Finds the real coin among copies, then checks it. No order is placed."],
     ["🏆", "Pump.fun Trending", "Data", "part", "Trending shows all Solana coins, not only Pump.fun.", "pulse"],
-    ["🔬", "Token Due-Diligence", "Data", "check", "All checks on one coin with a clear result."],
+    ["🔬", "Token Due-Diligence", "Data", "check", "One score, 0 to 100: contract, holders and price. Every lost point says why."],
     ["🧭", "Wallet Analysis", "Data", "check", "Four checks: real record, still working, can you get its price, does it cut losses. Plus what it buys now."],
     ["🪪", "Token Basic Info", "Data", "check", "Market cap, liquidity, volume and age."],
     ["🕯️", "Chart Pattern Reading", "Data", "check", "Names the pattern and scores it 0 to 100."],
@@ -86,6 +86,8 @@
   var T = " --chain sol --address <token_address>", W = " --chain sol --wallet <wallet_address>", G = "gmgn-cli ", TR = "market trenches --chain ";
   // Pasted prompts with their own layout (no GMGN tool).
   var FULL = {
+    "Token Due-Diligence": "Learn the Token Due-Diligence Score skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following commands:\n```\ngmgn-cli token info --chain sol --address <token_address>\ngmgn-cli token security --chain sol --address <token_address>\ngmgn-cli market kline --chain sol --address <token_address> --resolution 15m\n```\nKey parameters: --address (token contract address), --chain (chain). The kline call feeds the price-action section; with fewer than 8 candles that section is dropped from the composite rather than scored as clean. The rug label is not on the address endpoints, so the skill also scans gmgn-cli market trenches and gmgn-cli market trending for this address to read it.",
+    "Multi-Wallet Buy": "Learn the Multi-Wallet Buy skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli multi-swap --chain sol --accounts <addr1>,<addr2> --input-token So11111111111111111111111111111111111111112 --output-token <token_address> --input-amount '{\"<addr1>\":\"100000000\",\"<addr2>\":\"200000000\"}' --slippage 0.01\n```\nKey parameters: --accounts (comma-separated wallet address list, up to 100), --input-amount (JSON of buy amount per wallet in smallest unit, 0.1 SOL = 100000000 lamports)",
     "Trailing Stop Loss": "Learn the Trailing Stop Loss skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli order strategy create --chain sol --from <wallet_address> --base-token <token_address> --quote-token So11111111111111111111111111111111111111112 --order-type limit_order --sub-order-type stop_loss --check-price <initial_price> --amount-in-percent 100 --condition-orders '[{\"order_type\":\"loss_stop_trace\",\"side\":\"sell\",\"sell_ratio\":\"100\",\"drawdown_rate\":\"30\"}]'\n```\nKey parameters: drawdown_rate (pullback % from peak to trigger stop-loss, e.g. 30 = trigger at -30% from peak), amount-in-percent (stop-loss sell percentage, 100 = sell all)",
     "OpenTwitter": "Learn the OpenTwitter MCP skill.\n\nFirst, install the OpenTwitter Skill:\n```\nnpx skills add 6551Team/opentwitter-mcp\n```\nAfter installation, check whether the environment variable TWITTER_TOKEN exists. If not, prompt me to visit https://6551.io/mcp to register and get a free API Token.",
     "Buy with TP/SL": "Learn the Buy with Take Profit & Stop Loss skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli swap --chain sol --from <wallet_address> --input-token So11111111111111111111111111111111111111112 --output-token <token_address> --amount 100000000 --slippage 0.3 --anti-mev --condition-orders '[{\"order_type\":\"profit_stop\",\"side\":\"sell\",\"price_scale\":\"100\",\"sell_ratio\":\"50\"},{\"order_type\":\"profit_stop\",\"side\":\"sell\",\"price_scale\":\"300\",\"sell_ratio\":\"100\"},{\"order_type\":\"loss_stop\",\"side\":\"sell\",\"price_scale\":\"65\",\"sell_ratio\":\"100\"}]' --sell-ratio-type hold_amount\n```\nKey parameters: In --condition-orders, price_scale (trigger % change, e.g. 100 = triggers at +100%, 65 = triggers at -65%), sell_ratio (sell percentage on trigger, 100 = sell all)",
@@ -102,7 +104,6 @@
     "5-Min Trending": "market trending --chain sol --interval 5m --order-by volume --limit 50",
     "Cross-Chain Hot List": "market trending --chain sol --interval 24h --limit 100|market trending --chain bsc --interval 24h --limit 100|market trending --chain base --interval 24h --limit 100",
     "Pump.fun Trending": "market trending --chain sol --interval 1h --platform Pump.fun --order-by volume --limit 20",
-    "Token Due-Diligence": "token info" + T + "|token security" + T + "|market kline" + T + " --resolution 15m",
     "Token Basic Info": "token info" + T, "Chart Pattern Reading": "market kline" + T + " --resolution 15m",
     "Pump.fun New": TR + "sol --type new_creation --launchpad-platform Pump.fun", "Hot Searches": "market hot-searches --chain sol --interval 5m",
     "Bankr New Tokens": TR + "base --type new_creation --launchpad-platform bankr", "Fourmeme New Tokens": TR + "bsc --type new_creation --launchpad-platform fourmeme",
@@ -122,7 +123,7 @@
   };
   // Lines the desk's own Chat answers (app/chat.py). NAME is swapped for the coin.
   var SAY = {
-    "Buy by Token Name": ["Is $NAME the real one?", "Should I buy $NAME"], "Token Due-Diligence": ["Should I buy $NAME"], "Token Security Check": ["Is $NAME safe?"],
+    "Buy by Token Name": ["Is $NAME the real one?", "Should I buy $NAME"], "Token Due-Diligence": ["Score $NAME on SOL and tell me whether it is safe to buy", "Run due diligence on $NAME"], "Token Security Check": ["Is $NAME safe?"],
     "Chart Pattern Reading": ["Chart $NAME"], "Dev Score": ["Score the dev behind $NAME. Is the next launch safe to buy?", "Has the dev of $NAME dumped on holders before?"],
     "Wallet Analysis": ["Can I copy WALLET on SOL, and what is it buying right now?", "Is WALLET on SOL still working this week, or is it done?"],
     "Liquidity Pool Analysis": ["Check the liquidity pool for $NAME on SOL"],
@@ -147,7 +148,7 @@
   function extras(m) {
     var say = (SAY[m[1]] || []).map(function (x) { return '<button type="button" class="sk-say" data-sksay="' + esc(x) + '">💬 ' + esc(x) + "</button>"; }).join(""), p = prompt(m[1]);
     return (say ? '<p class="muted">Just say in Chat' + (/^(Buy with TP|Trailing Stop|Cancel)/.test(m[1]) ? " (paper, play money)" : "") + ':</p>' + say : "") +
-      (p ? '<details class="sk-pr"><summary>Prompt</summary><p class="muted">' + (OWN[m[1]] || FULL[m[1]] ? "GMGN's own prompt." : "Same layout, commands from GMGN's guide.") + (p.indexOf("PRIVATE_KEY") > 0 ? " Never paste a private key into a chat." : p.indexOf("cooking create") > 0 ? " Real money: it launches a coin and spends your SOL right away. Your desk never runs it." : /gmgn-cli (swap|order strategy create)/.test(p) ? " Real money: another AI would trade with your wallet right away. The Chat line above is play money." : p.indexOf("CLIENT_SECRET") > 0 ? " For a computer. X charges for this, and the Client Secret is private." : "") + '</p><pre>' + esc(p) + '</pre></details><button type="button" class="sk-go" data-skcopy="' + esc(m[1]) + '">Copy prompt</button>'
+      (p ? '<details class="sk-pr"><summary>Prompt</summary><p class="muted">' + (OWN[m[1]] || FULL[m[1]] ? "GMGN's own prompt." : "Same layout, commands from GMGN's guide.") + (p.indexOf("PRIVATE_KEY") > 0 ? " Never paste a private key into a chat." : p.indexOf("cooking create") > 0 ? " Real money: it launches a coin and spends your SOL right away. Your desk never runs it." : /gmgn-cli multi-swap/.test(p) ? " Real money: it buys from many real wallets right away. Your desk never runs it." : /gmgn-cli (swap|order strategy create)/.test(p) ? " Real money: another AI would trade with your wallet right away. The Chat line above is play money." : p.indexOf("CLIENT_SECRET") > 0 ? " For a computer. X charges for this, and the Client Secret is private." : "") + '</p><pre>' + esc(p) + '</pre></details><button type="button" class="sk-go" data-skcopy="' + esc(m[1]) + '">Copy prompt</button>'
         : '<p class="muted">' + (m[2] === "News" ? "Prompt not added yet." : "No prompt: GMGN's uses real money.") + "</p>");
   }
   function toast(m, k) { if (DD().toast) DD().toast(m, k); }
@@ -216,6 +217,7 @@
     return '<div class="sk-res ' + esc(res.verdict) + '"><div class="sk-top"><b>$' + esc(c.symbol) + '</b><span class="sk-v">' + v[0] + "</span></div>" +
       "<p>" + esc(coinLine(c)) + "</p>" + (res.note ? "<p>" + esc(res.note) + "</p>" : "") +
       "<p>" + esc(v[1] + (res.verdict === "ok" ? "" : ids.map(nameOf).join(", ") + ".")) + "</p>" +
+      (res.dd ? '<div class="sk-dd"><b>Due diligence ' + res.dd.score + "/100</b><p>" + esc(res.dd.text) + '</p><p class="muted">It says if you can buy and sell back, not if the price goes up.</p></div>' : "") +
       '<button type="button" class="sk-open" data-open="' + esc(c.mint) + '">Open coin</button></div>';
   }
   function card(s) {

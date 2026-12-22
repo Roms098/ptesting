@@ -8,7 +8,7 @@ import logging
 import re
 import time
 
-from . import chartread, copycat, deskroom, devhistory, devscore, pools, rugrisk, walletcheck
+from . import chartread, copycat, ddscore, deskroom, devhistory, devscore, pools, rugrisk, walletcheck
 
 log = logging.getLogger("ddp.skills")
 MINT = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
@@ -54,6 +54,10 @@ async def _dev(chat, t: dict) -> dict | None:
     return await devscore.run(chat.leaders, chat.feed, who) if who else None
 
 
+async def _c15(chat, m: str) -> list:
+    return (await chat.coin.candles(m, "15")).get("candles") or []
+
+
 async def run(chat, uid: int, q: str) -> dict:
     """{"state": "none" | "choose" | "wallet" | "ok", ...}. choose = several coins share the name and none is clearly the real one."""
     q = q.strip().lstrip("$").strip()
@@ -81,10 +85,10 @@ async def run(chat, uid: int, q: str) -> dict:
         return {"state": "none"}
     m, now = t["mint"], time.time()
     t = dict(t)                                          # the checks below fill this copy, not the desk feed
-    _, copy, chart, flow, pl, ds = await asyncio.gather(
+    _, copy, chart, flow, pl, c15, ds = await asyncio.gather(
         _soft(chat.engine.rugs.inspect(m, t, max_age=120), "safety"), _soft(chat._copy(t), "copy"), _soft(chat._chart(t, asked=True), "chart"),
         _soft(chat._tape(t, now, uid), "flow"),
-        _soft(pools.look(feed, m), "pools"), _soft(_dev(chat, t), "dev score", DEV_WAIT_S))
+        _soft(pools.look(feed, m), "pools"), _soft(_c15(chat, m), "15m candles"), _soft(_dev(chat, t), "dev score", DEV_WAIT_S))
     out = {}
 
     def put(k, state, text):
@@ -135,5 +139,10 @@ async def run(chat, uid: int, q: str) -> dict:
     put("story", "ok" if story >= deskroom.NARRATIVE_GOOD else "meh", f"{story}/4: {words}.")
     rows = [out[i] for i, *_ in SKILLS]
     bad, unknown = [r["id"] for r in rows if r["state"] == "bad"], [r["id"] for r in rows if r["state"] == "unknown" and r["id"] in MUST]
-    return {"state": "ok", "coin": _row({**copycat.from_token(t)}), "note": note, "rows": rows,
+    if t.get("liq_usd") is None and pl:
+        t["liq_usd"] = sum(r["usd"] or 0 for r in pl) or None
+    must = [i for i in bad if i in MUST]
+    cap = (59, "the " + must[0] + " check failed") if must else (79, "the " + unknown[0] + " check could not be read") if unknown else None
+    dd = ddscore.score({**t, "snipers": deskroom._pct_of(t, "snipers")}, c15, (ds or {}).get("n"), rr.get("level"), cap)
+    return {"state": "ok", "dd": {**dd, "text": ddscore.words(dd)}, "coin": _row({**copycat.from_token(t)}), "note": note, "rows": rows,
             "verdict": "skip" if bad else "wait" if unknown else "ok", "bad": bad, "missing": unknown}

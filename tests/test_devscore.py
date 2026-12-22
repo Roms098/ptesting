@@ -124,6 +124,8 @@ def test_every_card_has_a_prompt_or_says_why_not():
             assert "order strategy create" in p and p.endswith("100 = sell all)")
         elif name == "OpenTwitter":
             assert p.startswith("Learn the OpenTwitter MCP skill.") and p.endswith("get a free API Token.")
+        elif name == "Multi-Wallet Buy":
+            assert "gmgn-cli multi-swap --chain sol" in p and p.endswith("100000000 lamports)")
         elif name == "OpenNews":
             assert p.startswith("Learn the OpenNews MCP skill.\n\nFirst") and p.endswith("get a free API Token.")
         elif p:
