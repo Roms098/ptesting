@@ -167,6 +167,7 @@ def test_copy_buys_and_copy_to_agent(t):
     if t == "dexlab":
         assert (c["tp1"], c["tp1_sell"], c["tp2"], c["trail"], c["max_open"], c["min_score"], c["max_dev"], c["require_socials"]) == \
             (36, 50, 100, 15, 7, 62, 6, True)
+        assert (c["chg_m5_max"], c["max_snipers"], c["max_insiders"], c["max_bundlers"]) == (120, 12, 14, 18)
     assert c["preset"] == "balanced" and c["sl"] == p["sl_pct"] and c["max_hold_min"] == p["max_hold_m"] and c["liq_min"] == p["liq_min"]
     if t == "dip":
         assert (c["chg_m5_min"], c["chg_m5_max"]) == (-25, -8)
@@ -186,8 +187,10 @@ def test_dexlab_score_and_too_hot():
     p = labsim.default_params("dexlab")
     weak = good("dexlab", buy_ratio=0.52, top10=30, dev_pct=5, chg_m5=-1, vol_usd=None, socials=True)
     assert labsim.cand_score(weak) == 69 and labsim.entry_check("dexlab", dict(p, score_min=70), weak) == (False, "score")
-    assert not labsim.entry_check("dexlab", p, good("dexlab", chg_m5=90))[0]
-    assert not labsim.entry_check("dexlab", p, good("dexlab", snipers=13))[0]
+    assert not labsim.entry_check("dexlab", p, good("dexlab", chg_m5=121))[0]
+    assert labsim.entry_check("dexlab", p, good("dexlab", chg_m5=119, snipers=12, insiders=14, bundlers=18))[0]
+    for k in ("snipers", "insiders", "bundlers"):
+        assert labsim.entry_check("dexlab", p, good("dexlab", **{k: 19})) == (False, k)
 
 
 def test_dexlab_limits_cooldown_pause_and_day_loss():

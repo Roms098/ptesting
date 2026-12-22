@@ -157,17 +157,18 @@ SPECS.update({
     },
 })
 # 🧬 DexLab: the settings in the owner's DualDex screenshots (Dec 22). Read there: TP / SL / trail / hold, score, MC, liquidity, top 10,
-# dev, socials, 7 open, cooldown, loss limits. Folded shut there: age, holders, 5m volume, buyers and 5m move = the desk's own
-# Balanced preset before Dec 9, which matches every visible filter. Never tuned (LOCKED).
+# dev, socials, 7 open, cooldown, loss limits. Folded shut there: age, holders, 5m volume, buyers, 5m move, snipers, insiders and
+# bundlers = the owner's later DualDex screenshots (Apex page), which match every visible filter. Never tuned (LOCKED).
 SPECS["dexlab"] = {
     "mc_min": (30000, 30000, 30000, 1), "mc_max": (3000000, 3000000, 3000000, 1), "liq_min": (15000, 15000, 15000, 1),
     "top10_max": (32, 32, 32, 1), "dev_max": (6, 6, 6, 1), "score_min": (62, 62, 62, 1),
     "age_min_m": (0.5, 0.5, 0.5, 1), "age_max_m": (360, 360, 360, 1), "holders_min": (80, 80, 80, 1), "vol_m5_min": (2500, 2500, 2500, 1),
-    "buy_ratio_min": (0.52, 0.52, 0.52, 1), "chg_m5_min": (-5, -5, -5, 1), "chg_m5_max": (80, 80, 80, 1),
+    "buy_ratio_min": (0.52, 0.52, 0.52, 1), "chg_m5_min": (-5, -5, -5, 1), "chg_m5_max": (120, 120, 120, 1),
     "tp1_pct": (36, 36, 36, 1), "tp1_frac": (0.5, 0.5, 0.5, 1), "tp2_pct": (100, 100, 100, 1), "sl_pct": (18, 18, 18, 1),
     "trail_pct": (15, 15, 15, 1), "max_hold_m": (320, 320, 320, 1),
 }
 LOCKED = ("dexlab",)
+DEX_CAPS = {"snipers": 12, "insiders": 14, "bundlers": 18}      # %, rarely known here, so unknown does not block
 DEX_OPEN, DEX_COOLDOWN_S, DEX_DAY_LOSS, DEX_LOSSES, DEX_PAUSE_S = 7, 15, 0.20 * START_SOL, 4, 1800   # pause length = the desk's own 30 min
 
 
@@ -505,6 +506,7 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         "mig_age_s": max(0.0, now - moved / 1000.0) if moved and tok.get("complete") else None,
         "socials": bool(tok.get("twitter") or tok.get("website") or tok.get("telegram")), "vol_usd": _f(tok.get("vol_usd")),
         "bonding": _f(tok.get("bonding")), "complete": bool(tok.get("complete")), "snipers": _f(tok.get("snipers")),
+        "insiders": _f(tok.get("insiders")), "bundlers": _f(tok.get("bundlers")),
         "rug_level": badge.get("level") if isinstance(badge, dict) else None,
         "of": tok.get("of_now"), "of_why": tok.get("of_why"),
         "of_age_s": (max(0.0, now - float(tok["of_ts"])) if tok.get("of_ts") else None),
@@ -604,8 +606,9 @@ def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
             return False, "top10"
         if c.get("dev_pct") is None or c["dev_pct"] > p["dev_max"]:
             return False, "dev"
-        if (c.get("snipers") or 0) > 12:       # rarely known here, so unknown does not block
-            return False, "snipers"
+        for k, cap in DEX_CAPS.items():
+            if (c.get(k) or 0) > cap:
+                return False, k
     if "mc_min" in p and not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
         return False, "mc"
     if low("liq", p["liq_min"]):
