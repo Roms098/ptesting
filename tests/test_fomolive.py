@@ -90,7 +90,7 @@ def test_board_shows_coins_with_two_or_more_traders(monkeypatch):
     assert "did not accept" in f.error
 
 
-def ask(f, status=200, body=None, boom=None):
+def ask(f, status=200, body=None, boom=None, what="theses"):
     seen = []
 
     def h(req):
@@ -101,7 +101,7 @@ def ask(f, status=200, body=None, boom=None):
 
     async def go():
         async with httpx.AsyncClient(transport=httpx.MockTransport(h)) as c:
-            return await f.theses(M, c)
+            return await getattr(f, what)(M, c)
     return asyncio.run(go()), seen
 
 
@@ -151,24 +151,77 @@ def test_the_key_is_never_logged(monkeypatch, caplog):
     assert SECRET in urls[0] and SECRET not in caplog.text and SECRET not in json.dumps(f.view()) and "OSError" in f.error
 
 
-def test_thesis_check_reads_them_from_fomo(monkeypatch):
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+def test_how_many_fomo_traders_hold_and_buy(monkeypatch):
+    monkeypatch.setenv("FOMO_API_KEY", SECRET)
+    f = live(ev("a"), ev("b"), ev("b", ago=20), ev("c", kind="sell"), ev("d", mint=M2))
+    f.connected = True
+    monkeypatch.setattr(fomolive.time, "time", lambda: NOW)
+    body = {"holders": [{"handle": "a", "valueUsd": 1000}, {"handle": "b", "valueUsd": None}], "totalHolders": 812, "count": 2}
+    d, seen = ask(f, body=body, what="crowd")
+    assert (d["listed"], d["usd"], d["total"], d["more"], d["live"]) == (2, 1000, 812, False, {"buy": 2, "sell": 1})
+    assert seen[0].url.path == f"/token/{M}/holders" and seen[0].url.params["network"] == "1399811149"
+    assert ask(f, body=body, what="crowd")[1] == []                              # kept: no second charge
+    assert ask(live(), body={**body, "holders": [{}] * 100, "totalHolders": None}, what="crowd")[0]["more"]
+    for kw in (dict(status=503), dict(body={"available": False}), dict(body={"count": 0})):
+        d, _ = ask(live(), what="crowd", **kw)
+        assert d["listed"] is None and d["error"] and d["live"] is None             # not known is never shown as 0
+
+
+def t(name, text, usd=None, dev=False):
+    return {"name": name, "text": text, "usd": usd, "dev": dev}
+
+
+def check(monkeypatch, rows, crowd, coin="AAA", err="", answer=None):
     calls = []
 
     async def run(chat, uid, q, quick=False):
         return report() if q == "AAA" else {"state": "none"}
 
-    async def fetch(m):
-        calls.append(m)
-        return {"rows": rows, "error": err}
+    class G:
+        has_key, last_error = answer is not None, ""
+
+        async def advise(self, system, question):
+            calls.append(json.loads(question))
+            return answer
+
+    class Fomo:
+        async def theses(self, m):
+            calls.append("theses")
+            return {"rows": rows, "error": err}
+
+        async def crowd(self, m):
+            return crowd
     monkeypatch.setattr(skills, "run", run)
+    monkeypatch.setattr(thesis, "gate", G)
     chat = types.SimpleNamespace(feed=types.SimpleNamespace(tokens={M: CALM}))
-    rows, err = [{"name": "a", "text": "bullish", "usd": 1, "dev": False}, {"name": "a", "text": "buying more", "usd": 1, "dev": True}], ""
-    d = asyncio.run(thesis.run(chat, 1, "", "AAA", fetch))
-    assert d["thesis"]["verdict"] == "bullish" and calls == [M] and (d["fomo"]["n"], d["fomo"]["traders"], d["fomo"]["dev"]) == (2, 1, 1)
-    d = asyncio.run(thesis.run(chat, 1, "", "nope", fetch))
-    assert d["thesis"] is None and d["coin"] == {"state": "none"} and calls == [M]        # no coin, no credits spent
-    rows, err = [], ""
-    assert "Nobody" in asyncio.run(thesis.run(chat, 1, "", "AAA", fetch))["error"]
-    err = "FOMO did not accept the key."
-    assert asyncio.run(thesis.run(chat, 1, "", "AAA", fetch))["error"] == err
+    return asyncio.run(thesis.run(chat, 1, "", coin, Fomo())), calls
+
+
+def test_how_many_holders_are_bullish_or_bearish(monkeypatch):
+    rows = [t("Ann", "bullish"), t("ann", "scam, dump"), t("bob", "strong, buying", 500), t("cat", "dead, avoid", 40), t("dan", "bullish moon", 0), t("eve", "hello", 10)]
+    d, _ = check(monkeypatch, rows, {"listed": 3, "by": {"ann": 1000.0, "zed": 5.0, "cat": 70.0}})
+    f = d["fomo"]
+    assert {k: (x["n"], x["usd"]) for k, x in f["tally"].items()} == {"bullish": (2, 1500), "neutral": (1, 10), "bearish": (1, 70)}
+    assert (f["n"], f["holding"]) == (5, 4) and [r["name"] for r in f["rows"]] == ["Ann", "bob", "cat", "eve", "dan"]      # dan sold: not counted
+    assert d["thesis"]["verdict"] == "bullish" and "4 FOMO holders wrote why: 2 bullish, 1 neutral, 1 bearish" in d["thesis"]["reason"]
+    assert d["crowd"] == {"listed": 3}
+
+
+def test_gemini_judges_each_one_or_the_word_check_does(monkeypatch):
+    rows, crowd = [t("a", "x", 1), t("b", "y", 1), t("c", "bullish", 1)], {"listed": None, "error": "off"}
+    d, calls = check(monkeypatch, rows, crowd, answer={"each": ["bearish", "Bearish", "neutral"], "reason": "They sell.", "facts": True})
+    assert d["thesis"]["verdict"] == "bearish" and d["thesis"]["by"] == "gemini" and d["thesis"]["reason"].endswith("They sell.") and calls[1] == ["x", "y", "bullish"]
+    for bad in ({"each": ["bearish"]}, {"each": ["bearish", "BUY", "neutral"]}, {"each": "bearish"}, {}):
+        d, _ = check(monkeypatch, rows, crowd, answer=bad)
+        assert d["thesis"]["by"] == "words" and d["fomo"]["tally"]["bullish"]["n"] == 1
+
+
+def test_no_thesis_no_coin_and_errors(monkeypatch):
+    d, _ = check(monkeypatch, [], {"listed": 7})
+    assert d["thesis"] is None and d["fomo"]["n"] == 0 and d["crowd"]["listed"] == 7 and d["coin"]["end"]["title"].startswith("No clear story")
+    d, calls = check(monkeypatch, [], {"listed": 7}, coin="nope")
+    assert d["coin"] == {"state": "none"} and not calls                          # no coin, no credits spent
+    d, _ = check(monkeypatch, [], {"listed": None, "error": "x"}, err="FOMO did not accept the key.")
+    assert d["error"] == "FOMO did not accept the key." and d["coin"] is None
+    d, _ = check(monkeypatch, [], {"listed": 7}, err="FOMO did not answer.")
+    assert d["fomo"]["error"] == "FOMO did not answer." and d["crowd"]["listed"] == 7

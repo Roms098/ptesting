@@ -61,7 +61,7 @@ HEAT_SINCE: dict = {}
 
 engine = AgentEngine(store, feed)
 chat = DeskChat(store, feed, engine)
-from .fomolive import FomoLive  # noqa: E402
+from .fomolive import FomoLive, key as _fomo_key  # noqa: E402
 fomo_live = FomoLive(feed)                   # 👥 optional: needs FOMO_API_KEY
 smart = SmartTracker(store, feed, engine)
 engine.smart_tracker = smart
@@ -544,13 +544,15 @@ class ThesisReq(BaseModel):
 @app.post("/api/thesis")
 async def api_thesis(req: ThesisReq, cu=Depends(current_user)):
     """📝 Bullish or not, next to the coin's real numbers. Information only."""
+    if req.fomo and not _fomo_key():
+        raise HTTPException(400, "No FOMO key yet. Put FOMO_API_KEY in the .env file and restart the desk")
     if req.fomo and not req.coin.strip():
         raise HTTPException(400, "Type a coin name or address first")
     if not req.fomo and not req.text.strip() or len(req.text) > _thesis.MAX_TEXT:
         raise HTTPException(400, f"Paste a thesis, up to {_thesis.MAX_TEXT} letters")
     if len(req.coin) > 64:
         raise HTTPException(400, "Type a coin name or address")
-    return await _thesis.run(chat, cu["id"], req.text, req.coin, fomo_live.theses if req.fomo else None)
+    return await _thesis.run(chat, cu["id"], req.text, req.coin, fomo_live if req.fomo else None)
 
 
 @app.get("/api/fomo/live")

@@ -3,6 +3,7 @@
 Read only and optional: without FOMO_API_KEY in .env nothing connects and the rest of the desk is unchanged.
 * Live feed (websocket, costs no credits): big buys, sells and theses only, about $1,400 and up. A free key is 15 s late after 7 days.
 * Theses of one coin (REST, 1,250 credits a call, 250,000 free credits a month): asked only when the owner taps the button, kept 10 min.
+* FOMO holders of one coin (REST, 250 credits a call): asked by the same tap.
 The key goes out in the feed's address, so that address must never be logged: errors are kept as plain words or a type name."""
 from __future__ import annotations
 
@@ -20,7 +21,8 @@ log = logging.getLogger("fomolive")
 _quiet = logging.getLogger("fomolive.ws")          # websockets would write the full address, with the key
 _quiet.addFilter(lambda _: False)                   # a filter, because uvicorn switches a disabled logger on again
 WS = "wss://api.fomoapi.io/ws/alerts"
-REST = "https://api.fomoapi.io/v2/thesis/token/"
+REST = "https://api.fomoapi.io"
+SOL_NET, HOLDERS_N = 1399811149, 100
 MINT = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
 KEEP_S, BOARD_S, WATCH_S = 3600, 1800, 1200
 MAX_EVENTS, MAX_WATCH = 4000, 12
@@ -120,38 +122,71 @@ class FomoLive:
                 "events": len(ev), "coins": len(by), "rows": rows[:20], "credits": self.credits}
 
     # ------------------------------------------------------------ theses of one coin
-    async def theses(self, mint: str, client: httpx.AsyncClient | None = None) -> dict:
-        """{"rows": [...], "error": ""}. Never raises, never shows the key."""
+    async def _get(self, url: str, params: dict, client: httpx.AsyncClient | None) -> tuple[dict | None, str]:
+        """(answer, "") or (None, what went wrong in plain words). Never raises, never shows the key."""
         if not key():
-            return {"rows": [], "error": "No FOMO key yet. Put FOMO_API_KEY in the .env file and restart the desk."}
-        hit = self._theses.get(mint)
-        if hit and time.time() - hit[0] < CACHE_S:
-            return hit[1]
+            return None, "No FOMO key yet. Put FOMO_API_KEY in the .env file and restart the desk."
         own = client is None
         client = client or httpx.AsyncClient(timeout=20)
         try:
-            r = await client.get(REST + mint, params={"network": "sol", "sort": "recent", "limit": THESIS_N}, headers={"authorization": "Bearer " + key()})
+            r = await client.get(url, params=params, headers={"authorization": "Bearer " + key()})
             left = _num(r.headers.get("x-credits-remaining"))
             self.credits = self.credits if left is None else int(left)
             if r.status_code != 200:
-                return {"rows": [], "error": {401: "FOMO did not accept the key.", 403: "FOMO did not accept the key.", 402: "The free FOMO credits for this month are used up.",
-                                              429: "Too many FOMO requests. Wait a minute."}.get(r.status_code, f"FOMO did not answer (error {r.status_code}). Try again later.")}
+                return None, {401: "FOMO did not accept the key.", 403: "FOMO did not accept the key.", 402: "The free FOMO credits for this month are used up.",
+                              429: "Too many FOMO requests. Wait a minute."}.get(r.status_code, f"FOMO did not answer (error {r.status_code}). Try again later.")
             d = r.json()
         except Exception as e:  # noqa: BLE001
-            return {"rows": [], "error": f"FOMO could not be reached ({type(e).__name__}). Try again later."}
+            return None, f"FOMO could not be reached ({type(e).__name__}). Try again later."
         finally:
             if own:
                 await client.aclose()
-        raw = d.get("theses") if isinstance(d, dict) else None
-        if not isinstance(raw, list) or d.get("available") is False:
-            return {"rows": [], "error": "FOMO has no answer for this coin right now. Try again later."}
-        rows = [{"name": _clean(x.get("handle") or x.get("name"), 40) or "?", "text": _clean(x.get("text"), THESIS_CHARS), "usd": _num(x.get("equity")),
-                 "dev": x.get("isDev") is True} for x in raw if isinstance(x, dict)]
-        out = {"rows": [x for x in rows if x["text"]][:THESIS_N], "error": "", "old": d.get("stale") is True}
+        if not isinstance(d, dict) or d.get("available") is False:
+            return None, "FOMO has no answer for this coin right now. Try again later."
+        return d, ""
+
+    def _keep(self, k: str, out: dict) -> dict:
         if len(self._theses) > 200:
             self._theses.clear()
-        self._theses[mint] = (time.time(), out)
+        self._theses[k] = (time.time(), out)
         return out
+
+    def _kept(self, k: str) -> dict | None:
+        hit = self._theses.get(k)
+        return hit[1] if key() and hit and time.time() - hit[0] < CACHE_S else None
+
+    async def theses(self, mint: str, client: httpx.AsyncClient | None = None) -> dict:
+        """{"rows": [...], "error": ""}"""
+        if (hit := self._kept(mint)) is not None:
+            return hit
+        d, err = await self._get(REST + "/v2/thesis/token/" + mint, {"network": "sol", "sort": "recent", "limit": THESIS_N}, client)
+        raw = d.get("theses") if d else None
+        if not isinstance(raw, list):
+            return {"rows": [], "error": err or "FOMO has no answer for this coin right now. Try again later."}
+        rows = [{"name": _clean(x.get("handle") or x.get("name"), 40) or "?", "text": _clean(x.get("text"), THESIS_CHARS), "usd": _num(x.get("equity")),
+                 "dev": x.get("isDev") is True} for x in raw if isinstance(x, dict)]
+        return self._keep(mint, {"rows": [x for x in rows if x["text"]][:THESIS_N], "error": "", "old": d.get("stale") is True})
+
+    async def crowd(self, mint: str, client: httpx.AsyncClient | None = None, now: float | None = None) -> dict:
+        """How many FOMO traders hold the coin (250 credits, kept 10 min) and how many made a big buy or sell lately (the live feed, free).
+        listed = FOMO traders in the answer. total = FOMO's own count; its docs do not say if that is only FOMO users, so it is shown apart."""
+        now = time.time() if now is None else now
+        h = self._kept("h:" + mint)
+        if h is None:
+            d, err = await self._get(REST + "/token/" + mint + "/holders", {"network": SOL_NET, "limit": HOLDERS_N}, client)
+            raw = d.get("holders") if d else None
+            if not isinstance(raw, list):
+                h = {"listed": None, "error": err or "FOMO sent no holder list for this coin."}
+            else:
+                rows = [x for x in raw if isinstance(x, dict)]
+                usd = [_num(x.get("valueUsd")) for x in rows]
+                total = _num(d.get("totalHolders"))
+                by = {_clean(x.get("handle"), 40).lower(): u or 0.0 for x, u in zip(rows, usd) if x.get("handle")}
+                h = self._keep("h:" + mint, {"by": by, "listed": len(rows), "more": len(rows) >= HOLDERS_N, "usd": sum(u for u in usd if u is not None) if any(u is not None for u in usd) else None,
+                                             "total": None if total is None else int(total), "old": d.get("stale") is True, "error": ""})
+        ev = [e for e in self.events if e["mint"] == mint and now - e["ts"] <= BOARD_S]
+        live = {k: len({e["who"] for e in ev if e["kind"] == k}) for k in ("buy", "sell")} if self.connected else None
+        return {**h, "live": live, "minutes": BOARD_S // 60}
 
     # ------------------------------------------------------------ connection
     def on_message(self, raw, now: float | None = None) -> str:
