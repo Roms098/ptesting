@@ -141,6 +141,8 @@ async def run(chat, uid: int, q: str) -> dict:
     bad, unknown = [r["id"] for r in rows if r["state"] == "bad"], [r["id"] for r in rows if r["state"] == "unknown" and r["id"] in MUST]
     if t.get("liq_usd") is None and pl:
         t["liq_usd"] = sum(r["usd"] or 0 for r in pl) or None
+    if not c15 and now - (pools._n(t.get("created_ms")) or 0) / 1000 > 6 * 3600:
+        c15 = None                                       # an old coin without candles: not read, not "new"
     must = [i for i in bad if i in MUST]
     cap = (59, "the " + must[0] + " check failed") if must else (79, "the " + unknown[0] + " check could not be read") if unknown else None
     dd = ddscore.score({**t, "snipers": deskroom._pct_of(t, "snipers")}, c15, (ds or {}).get("n"), rr.get("level"), cap)

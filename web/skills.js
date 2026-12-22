@@ -217,7 +217,7 @@
     return '<div class="sk-res ' + esc(res.verdict) + '"><div class="sk-top"><b>$' + esc(c.symbol) + '</b><span class="sk-v">' + v[0] + "</span></div>" +
       "<p>" + esc(coinLine(c)) + "</p>" + (res.note ? "<p>" + esc(res.note) + "</p>" : "") +
       "<p>" + esc(v[1] + (res.verdict === "ok" ? "" : ids.map(nameOf).join(", ") + ".")) + "</p>" +
-      (res.dd ? '<div class="sk-dd"><b>Due diligence ' + res.dd.score + "/100</b><p>" + esc(res.dd.text) + '</p><p class="muted">It says if you can buy and sell back, not if the price goes up.</p></div>' : "") +
+      (res.dd ? '<div class="sk-dd"><b>Due diligence</b><p>' + esc(res.dd.text) + '</p><p class="muted">It says if you can buy and sell back, not if the price goes up.</p></div>' : "") +
       '<button type="button" class="sk-open" data-open="' + esc(c.mint) + '">Open coin</button></div>';
   }
   function card(s) {

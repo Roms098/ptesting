@@ -32,13 +32,17 @@ def test_a_clean_coin_and_each_lost_point():
 
 def test_unknown_is_never_a_pass_and_caps_hold():
     r = dd.score({}, [], None, None)
-    assert r["read"] == 0 and r["weak"] and r["score"] == 0 and "too little" in dd.words(r)
+    assert r["read"] == 0 and r["weak"] and r["score"] == 0
     r = dd.score({**CLEAN, "mint_auth": None}, FLAT, 1, "ok")
     assert r["score"] == 79 and "could not be read" in r["cap"] and "mint authority" in r["missing"]
     assert dd.score({**CLEAN, "top10": 0}, FLAT, 1, "ok")["score"] == 79                  # 0% top 10 does not exist
     assert dd.score(CLEAN, FLAT, 1, "rug")["score"] == 39 and dd.score(CLEAN, FLAT, 1, "risky")["score"] == 79
     assert dd.score({**CLEAN, "no_sell": "frozen"}, FLAT, 1, "ok")["score"] == 0
     assert dd.score(CLEAN, FLAT, 1, "ok", (59, "the copy check failed"))["band"] == "not advised"
+    r = dd.score({"liq_usd": 90000}, None, None, "ok")
+    assert r["weak"] and dd.words(r).startswith("No score: only 1 of 16 checks could be read.") and "/100" not in dd.words(r)
+    r = dd.score(CLEAN, None, 1, "ok")
+    assert r["score"] == 79 and r["lost"] == [] and "price history could not be read" in r["cap"]          # a failed read is not "a new coin"
     r = dd.score(CLEAN, FLAT[:5], 1, "ok")
     assert "price" not in r["parts"] and "almost no price history yet" in pts(r) and r["score"] < 100 and r["of"] == 16
 

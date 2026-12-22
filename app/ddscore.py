@@ -20,7 +20,7 @@ def _tier(v: float, tiers) -> int:
 
 
 def score(t: dict, candles: list | None, launches: int | None = None, rug: str | None = None, cap: tuple[int, str] | None = None) -> dict:
-    """t: desk token after the safety check. candles: 15-minute [ts, o, h, l, c, v]. launches: coins this dev made (seen). rug: desk level."""
+    """t: desk token after the safety check. candles: 15-minute [ts, o, h, l, c, v], None = could not be read. launches: coins this dev made (seen). rug: desk level."""
     lost: list[tuple[str, int, str]] = []
     read = {"contract": 0, "holders": 0, "price": 0}
     missing: list[str] = []
@@ -45,7 +45,7 @@ def score(t: dict, candles: list | None, launches: int | None = None, rug: str |
     check("contract", "dev launches", launches, _tier(launches or 0, ((499, 18), (199, 14), (49, 10), (9, 6), (2, 3))), f"the dev made {launches or 0} coins or more")
     cs = [c for c in candles or [] if len(c) >= 6 and all(isinstance(x, (int, float)) and x > 0 for x in c[1:5])][-96:]
     n = len(cs)
-    young = 12 if n < MIN_CANDLES else 6 if n < 24 else 0
+    young = 0 if candles is None else 12 if n < MIN_CANDLES else 6 if n < 24 else 0
     if young:
         lost.append(("contract", young, "almost no price history yet" if n < MIN_CANDLES else "short price history"))
 
@@ -77,6 +77,8 @@ def score(t: dict, candles: list | None, launches: int | None = None, rug: str |
     caps = [cap] if cap else []
     if any(x in missing for x in ("mint authority", "freeze authority", "top 10")):
         caps.append((79, "a key check could not be read"))
+    if candles is None:
+        caps.append((79, "the price history could not be read"))
     if rug == "rug":
         caps.append((39, "the desk's rug check says RUG"))
     elif rug == "risky":
@@ -92,8 +94,10 @@ def score(t: dict, candles: list | None, launches: int | None = None, rug: str |
 
 
 def words(r: dict) -> str:
-    s = f"{r['score']}/100, {r['band']}." if not r["weak"] else f"{r['score']}/100, but too little could be read to decide."
-    s += " " + ", ".join(f"{k} {v}" for k, v in r["parts"].items()).capitalize() + "."
+    if r["weak"] and r["score"] >= 40:                   # a number here would look like a result; a bad score is still worth saying
+        return (f"No score: only {r['read']} of {r['of']} checks could be read." + (" Already lost points: " + ", ".join(x["why"] for x in r["lost"][:4]) + "." if r["lost"] else "")
+                + f" Missing: {', '.join(r['missing'][:6])}.")
+    s = f"{r['score']}/100, {r['band']}. " + ", ".join(f"{k} {v}" for k, v in r["parts"].items()).capitalize() + "."
     if r["cap"]:
         s += f" Held down because {r['cap']}."
     if r["lost"]:
