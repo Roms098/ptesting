@@ -175,6 +175,12 @@ SPECS["nextup"] = {
     "buy_ratio_min": (0.52, 0.46, 0.70, 0.02), "liq_min": (15000, 8000, 60000, 2500), "mc_min": (15000, 8000, 100000, 5000),
     "mc_max": (5000000, 300000, 20000000, 500000), "tp_pct": (25, 20, 60, 5), "sl_pct": (12, 6, 25, 2), "max_hold_m": (15, 5, 60, 5),
 }
+# 🚀 Runner 2 (owner asked, Dec 23): Runner's own rules, always kept the same as Runner's champion (FOLLOW), with another trailing stop. A top
+# of +25% sold 20% lower is a loss after fees, so it trails tight_pct until +wide_from %, then trail_pct, and the stop never moves down.
+SPECS["runner2"] = {**SPECS["runner"], "tight_pct": (12, 6, 20, 2), "wide_from": (60, 40, 120, 10)}
+FOLLOW = {"runner2": "runner"}                      # never tuned: everything but its trailing stop comes from the other bot
+OWN_TRAIL = ("trail_activate", "trail_pct", "tight_pct", "wide_from")
+BREAK_EVEN_X = (1 + SLIP) / ((1 - SLIP) * (1 - FEE) ** 2)       # the price must rise this much to pay the Lab's fees and slippage
 # 🧬 DexLab: the settings in the owner's DualDex screenshots (Dec 22). Read there: TP / SL / trail / hold, score, MC, liquidity, top 10,
 # dev, socials, 7 open, cooldown, loss limits. Folded shut there: age, holders, 5m volume, buyers, 5m move, snipers, insiders and
 # bundlers = the owner's later DualDex screenshots (Apex page), which match every visible filter. Never tuned (LOCKED).
@@ -245,7 +251,7 @@ def cand_score(c: dict) -> float:
                       c.get("vol_usd"), c.get("bonding"), c.get("complete"))
 
 
-STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED + ("fomo", "fomocrowd", "nextup")     # these learn only from their own param sets, and no older bot learns from them
+STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED + ("fomo", "fomocrowd", "nextup", "runner2")     # these learn only from their own param sets, and no older bot learns from them
 COPY_ONLY = {"fomocrowd": "The Agent can't see FOMO traders", "nextup": "The Agent can't see how close the other Lab bots are"}   # no Copy to Agent
 OF_COPY_KEYS = {"of1m": OF_B11_FLOW + OF_B11_SIZE, "of15m": OF_B11_FLOW, "of1h": ("tp_pct", "sl_pct")}
 OF_SEED_TAG = "SEEDED from Bot #11"
@@ -259,7 +265,7 @@ LABELS = {
     "of1m": "Bot #11 + Orderflow 1m (< 30 min)", "of15m": "Bot #11 + Orderflow 15m (30 min - 6 h)",
     "of1h": "Bot #11 + Orderflow 1h (older than 6 h)",
     "dip": "Dip Bounce", "runner": "Runner", "grad": "New Graduate", "safe": "Safe & Slow", "dexlab": "DexLab",
-    "dexearly": "Dex Early", "dexfinal": "Dex Final", "dexmig": "Dex Migration", "fomo": "FOMO", "fomocrowd": "FOMO Crowd", "nextup": "Next Up",
+    "dexearly": "Dex Early", "dexfinal": "Dex Final", "dexmig": "Dex Migration", "fomo": "FOMO", "fomocrowd": "FOMO Crowd", "nextup": "Next Up", "runner2": "Runner 2",
 }
 ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h") + STYLE_BOTS
 OF_FRESH_EXIT_S = 60      # a SELL NOW call older than this is not acted on
@@ -282,6 +288,9 @@ def _valid(trader, p) -> bool:
         return False
     if trader == "quality" and p["tp1_pct"] >= p["tp2_pct"]:
         return False
+    if trader == "runner2" and (p["wide_from"] <= p["trail_activate"] or p["trail_pct"] < p["tight_pct"]
+                                or (1 + p["trail_activate"] / 100) * (1 - p["tight_pct"] / 100) < BREAK_EVEN_X):
+        return False                                # the first trailing stop must sit above break-even
     if trader == "grad" and p["mig_min_m"] >= p["mig_max_m"]:
         return False
     return True
@@ -646,6 +655,13 @@ def nextup_worth(c: dict) -> bool:
     return entry_check("nextup", NEXTUP_LOOSE, {**c, "near": None})[1] == "few bots close"
 
 
+def runner2_stop(p: dict, entry: float, peak: float) -> float:
+    """🚀 The price Runner 2 sells at once its trail is on. It only ever moves up."""
+    wide = entry * (1 + p["wide_from"] / 100)
+    tight = min(peak, wide) * (1 - p["tight_pct"] / 100)
+    return tight if peak <= wide else max(tight, peak * (1 - p["trail_pct"] / 100))
+
+
 def age_key(trader: str, c: dict) -> str:
     """The age a bot's limits count: 🚚 Dex Migration counts from the move to a pool (as that app shows it), the rest from launch."""
     return "mig_age_s" if trader == "dexmig" and c.get("mig_age_s") is not None else "age_s"
@@ -917,7 +933,7 @@ def entry_score(trader: str, c: dict) -> float:
         return near_bots(c, NEXTUP_LOOSE["gap_max"])
     if trader == "fomo":                       # biggest rush first
         return vol_surge(c) or 0
-    if trader in ("dip", "runner"):            # strongest hour first
+    if trader in ("dip", "runner", "runner2"):  # strongest hour first
         return c.get("chg_h1") or 0
     if trader in DEX:
         return cand_score(c)
@@ -1159,13 +1175,13 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
             return [(p["tp1_frac"], "tp1")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
-    elif trader in ("momentum", "runner"):
+    elif trader in ("momentum", "runner", "runner2"):
         peak_gain = (st.get("peak", pos["entry_mark"]) / pos["entry_mark"] - 1) * 100
         if gain <= -p["sl_pct"]:
             return [(1.0, "sl")]
         if peak_gain >= p["trail_activate"]:
             st["trail"] = True
-        if st.get("trail") and c["price"] <= st["peak"] * (1 - p["trail_pct"] / 100):
+        if st.get("trail") and c["price"] <= (runner2_stop(p, pos["entry_mark"], st["peak"]) if trader == "runner2" else st["peak"] * (1 - p["trail_pct"] / 100)):
             return [(1.0, "trail")]
         if not st.get("trail") and held_m >= p["flat_exit_m"] and gain < 5:
             return [(1.0, "flat")]
@@ -1477,7 +1493,15 @@ class Engine:
                 self.store.x(f"UPDATE param_sets SET {col}=? WHERE pid=?", int(kw[k]) if k == "entries" else kw[k], v.pid)
 
     # -- main step
+    def _follow(self) -> None:
+        for t, src in ((t, x) for t, x in FOLLOW.items() if t in ORDER):
+            b, s = self.champion(t), self.champion(src).params
+            want = {**b.params, **{k: s[k] for k in SPECS[src] if k not in OWN_TRAIL and k in s}}
+            if want != b.params:
+                self._set_params(b, want)
+
     def tick(self, now: float, cands: dict[str, dict]):
+        self._follow()
         self._hist(now, cands)
         for v in list(self.v.values()):
             self._exits(v, now, cands)
@@ -1494,7 +1518,7 @@ class Engine:
                 self.store.x("UPDATE param_sets SET status='closed', closed_ts=? WHERE pid=? AND status!='closed'", now, v.pid)
                 self.v.pop(v.pid, None)
         for t in ORDER:
-            if t not in self.off and t not in LOCKED:
+            if t not in self.off and t not in LOCKED and t not in FOLLOW:
                 self._evolve(t, now)
 
     def _hist(self, now, cands):
@@ -1528,6 +1552,7 @@ class Engine:
             if c is not None:
                 pos["last_seen"], pos["last_price"], pos["last_mc"] = now, c["price"], c["mc"]
                 pos["state"]["peak"] = max(pos["state"].get("peak", pos["entry_mark"]), c["price"])
+                pos["state"]["liq"] = c.get("liq")
                 self.store.x("UPDATE positions SET last_seen=?,last_price=?,last_mc=?,state=? WHERE id=?",
                              now, c["price"], c["mc"], json.dumps(pos["state"]), pos["id"])
             acts = exit_actions(v.trader, v.params, pos, c, now)
@@ -1566,7 +1591,9 @@ class Engine:
         self.store.x("INSERT INTO trades(pid,trader,role,mint,symbol,entry_ts,exit_ts,entry_mc,exit_mc,cost,proceeds,pnl,pnl_pct,hold_s,reason,meta)"
                      " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", v.pid, v.trader, role, pos["mint"], pos["symbol"],
                      pos["entry_ts"], now, pos["entry_mc"], mc, pos["cost"], pos["realized"], pnl, pnl / pos["cost"] * 100,
-                     now - pos["entry_ts"], reason, json.dumps(pos["state"].get("meta", {})))
+                     now - pos["entry_ts"], reason, json.dumps(
+                         {**pos["state"].get("meta", {}), "exit_liq": pos["state"].get("liq"),       # read by tools/lab_check.py
+                          "peak_pct": round((pos["state"].get("peak", pos["entry_mark"]) / pos["entry_mark"] - 1) * 100, 1)}))
         self.store.x("DELETE FROM positions WHERE id=?", pos["id"])
         self.rugs.close(pos, reason, pnl / pos["cost"] * 100, now, f"{v.trader} #{v.pid}")
         self._copy_event(v, "sell", pos["mint"], pos["symbol"], now, reason, pos.get("role"))
