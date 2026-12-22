@@ -21,6 +21,8 @@ import logging
 import time
 from collections import deque
 
+from .pricing import on_curve, pool_empty
+
 log = logging.getLogger("labsim")
 
 START_SOL = 1.0
@@ -402,6 +404,8 @@ def known_liq(c: dict, prev=None):
     if c.get("dead"):
         return 0.0
     liq = c.get("liq")
+    if liq is not None and liq < DRAINED_LIQ_USD and c.get("curve"):
+        return prev
     return prev if liq is None or (liq <= 0 and not prev and not c.get("complete")) else liq
 
 
@@ -640,7 +644,7 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         "socials": bool(tok.get("twitter") or tok.get("website") or tok.get("telegram")), "vol_usd": _f(tok.get("vol_usd")),
         "bonding": _f(tok.get("bonding")), "complete": bool(tok.get("complete")), "snipers": _f(tok.get("snipers")),
         "insiders": _f(tok.get("insiders")), "bundlers": _f(tok.get("bundlers")),
-        "dead": bool(tok.get("dead_pool")),
+        "dead": pool_empty(tok), "curve": on_curve(tok),
         "rug_level": badge.get("level") if isinstance(badge, dict) else None,
         "of": tok.get("of_now"), "of_why": tok.get("of_why"),
         "of_age_s": (max(0.0, now - float(tok["of_ts"])) if tok.get("of_ts") else None),

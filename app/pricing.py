@@ -38,6 +38,27 @@ def is_curve(dex) -> bool:
     return d in CURVE_DEXES or d.replace("-", "").replace("_", "") in CURVE_DEXES
 
 
+def on_curve(t: dict) -> bool:
+    """Still trading on a launchpad bonding curve (pump.fun, Meteora DBC, LaunchLab, LetsBonk, ...)."""
+    if t.get("complete") or t.get("amm_seen"):
+        return False
+    if t.get("curve_dex"):
+        return True
+    d = t.get("dex") or ""
+    if d:
+        return is_curve(d)
+    return str(t.get("mint") or "").endswith("pump")
+
+
+def pool_empty(t: dict) -> bool:
+    """The coin's pool is drained: nothing can be sold into it, whatever the last price says. A coin on its launch curve has no
+    pool yet, and missing liquidity is unknown, so neither counts as empty."""
+    if on_curve(t):
+        return False
+    liq = _f(t.get("liq_usd"))
+    return bool(t.get("dead_pool")) or (liq is not None and liq < MIN_LIQ and (liq > 0 or bool(t.get("complete") or t.get("amm_seen") or t.get("dex"))))
+
+
 def pair_liq(p: dict):
     return _f((p.get("liquidity") or {}).get("usd"))
 

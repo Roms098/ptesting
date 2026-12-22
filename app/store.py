@@ -9,6 +9,8 @@ import sqlite3
 import threading
 import time
 
+from .pricing import pool_empty
+
 DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(__file__), "..", "data", "paper.db"))
 START_SOL = float(os.environ.get("START_SOL", "10"))
 FEE_PCT = 1.0            # simulated DEX/bot fee
@@ -238,6 +240,8 @@ class Store:
         supply = (tok.get("mc_usd") or 0) / tok["price_usd"] if tok.get("price_usd") else 0
         if supply and not 1e4 <= supply <= 1e14:          # same limits as the Lab: price and market cap contradict each other
             raise TradeError("The price looks wrong right now (it does not fit the market cap). Nothing was bought")
+        if pool_empty(tok):
+            raise TradeError("The pool is empty, so this coin can't be sold again. Nothing was bought")
         with self.lock:
             u = self.user(uid)
             fee = sol * FEE_PCT / 100 + PRIORITY_FEE_SOL
@@ -290,7 +294,10 @@ class Store:
             wrong = price_problem(tok, pos["tokens"] * price_sol / pos["cost_sol"]) if pos["cost_sol"] > 0 else None
             if wrong and not force:
                 raise TradeError(f"The {wrong}. Nothing was sold")
-            if price_sol <= 0 or wrong:                   # a write-off never pays out on a wrong price
+            empty = pool_empty(tok)
+            if empty and not force:                       # the Agent then asks the second source and writes the coin off
+                raise TradeError("The pool is empty, so nobody can buy this coin. Nothing was sold", impact_pct=100.0)
+            if price_sol <= 0 or wrong or empty:          # a write-off never pays out on a wrong price or an empty pool
                 impact, fill, gross, fee, proceeds = 100.0, 0.0, 0.0, 0.0, 0.0
             else:
                 gross_est = qty * price_sol

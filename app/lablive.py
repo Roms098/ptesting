@@ -20,6 +20,7 @@ import time
 from . import copyview, labarena, labsim
 from . import orderflow as _of
 from .feeds import public_token
+from .pricing import pool_empty
 
 log = logging.getLogger("lablive")
 
@@ -116,7 +117,7 @@ class LabLive:
             self.ofarena.rugs = shared
         for e in (self.engine, self.arena, self.ofarena):
             if e is not None:
-                e.dead_of = lambda m: bool((self.feed.tokens.get(m) or {}).get("dead_pool"))
+                e.dead_of = lambda m: pool_empty(self.feed.tokens.get(m) or {})
         self.status["seeded_from_snapshot"] = self.seeded
         try:          # 📊 Orderflow x3 = Bot #11's rules + BUY NOW: copy Bot #11's current settings in (once per band)
             b = self.arena.bots.get(labarena.PINNED_SLOT)

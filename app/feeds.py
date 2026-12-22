@@ -29,7 +29,7 @@ import httpx
 
 from .helius import Helius
 from . import heaters as _heaters, rugrisk, socials
-from .pricing import MIN_LIQ, implied_supply, is_curve, is_jump, pair_liq, pick_pair, resolve
+from .pricing import MIN_LIQ, implied_supply, is_curve, is_jump, on_curve, pair_liq, pick_pair, resolve
 from .pumpportal import PumpPortal
 
 log = logging.getLogger("feeds")
@@ -105,18 +105,6 @@ def launchpad_dex(lp) -> str:
          "bonk.fun": "letsbonk", "raydium launchlab": "launchlab", "bags.fun": "bags", "boop.fun": "boop"}.get(x, x)
     x = x.replace(".fun", "").replace(" ", "-")
     return x if is_curve(x) else ""
-
-
-def on_curve(t: dict) -> bool:
-    """Still trading on a launchpad bonding curve (pump.fun, Meteora DBC, LaunchLab, LetsBonk, ...)."""
-    if t.get("complete") or t.get("amm_seen"):
-        return False
-    if t.get("curve_dex"):
-        return True
-    d = t.get("dex") or ""
-    if d:
-        return is_curve(d)
-    return str(t.get("mint") or "").endswith("pump")
 
 
 # Who is asking GeckoTerminal: 0 = sell checks and prices of held coins, 1 = the chart open on the Trade page, 2 = the rest.
