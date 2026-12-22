@@ -644,6 +644,7 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         "socials": bool(tok.get("twitter") or tok.get("website") or tok.get("telegram")), "vol_usd": _f(tok.get("vol_usd")),
         "bonding": _f(tok.get("bonding")), "complete": bool(tok.get("complete")), "snipers": _f(tok.get("snipers")),
         "insiders": _f(tok.get("insiders")), "bundlers": _f(tok.get("bundlers")),
+        "px_ts": now - tok["price_age"] if tok.get("price_age") is not None else None,       # when this price was read
         "dead": pool_empty(tok), "curve": on_curve(tok),
         "rug_level": badge.get("level") if isinstance(badge, dict) else None,
         "of": tok.get("of_now"), "of_why": tok.get("of_why"),
@@ -1419,6 +1420,7 @@ class Engine:
         self.dead_of = None             # optional fn(mint) -> True when the desk knows the pool is drained (set by lablive)
         self.events: list[dict] = []    # 📊 Orderflow champions' buys / sells, for the Agent's "Copy buys" (mirror_lab)
         self.event_seq = 0
+        self.watch = None               # ⏱ labwatch.Watch: a coin is watched before the buy (set by lablive; None = buy at once)
         self.near = None                # optional fn(cands, now) that sets c["near"] for the Next Up bot (set by lablive)
         self.rugs.load(store.q("SELECT mint, exit_ts FROM trades WHERE pnl_pct <= ? AND exit_ts > ?", RUG_LOSS_PCT, time.time() - RUG_BAN_S))
         self.off = frozenset(r["trader"] for r in store.q("SELECT trader FROM off_traders"))   # bots the owner removed
@@ -1732,13 +1734,19 @@ class Engine:
             if good:
                 ok.append(c)
         ok.sort(key=lambda c: -entry_score(v.trader, c))
-        if v.trader in DEX and ok:         # one buy, then its cooldown
-            ok = [] if now - v.last_buy < DEX[v.trader]["cooldown_s"] or self.hold_why(v, now) else ok[:1]
+        if v.trader in DEX and ok and (now - v.last_buy < DEX[v.trader]["cooldown_s"] or self.hold_why(v, now)):
+            ok = []
+        if self.watch is not None:
+            ok = self.watch.ready(f"{v.trader} #{v.pid}", ok, now)
+        if v.trader in DEX:                # one buy, then its cooldown
+            ok = ok[:1]
         for c in ok:
             if len(v.positions) >= cap or v.balance < SIZE_SOL:
                 break
             v.last_buy = now
             self._buy(v, c, now)
+            if self.watch is not None:
+                self.watch.bought(f"{v.trader} #{v.pid}", c, now)
 
     def _buy(self, v, c, now):
         if not quote_plausible(c):

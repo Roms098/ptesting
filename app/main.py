@@ -177,7 +177,7 @@ async def lifespan(app: FastAPI):
     async def _watch_held():
         while True:
             try:
-                feed.watch_mints = set(store.held_mints()) | engine.scanned_mints() | fomo_live.watch() | lab_live.crowd_held()   # + 🔎 watched scans, 👥 FOMO
+                feed.watch_mints = set(store.held_mints()) | engine.scanned_mints() | fomo_live.watch() | lab_live.crowd_held() | lab_live.watching()   # + 🔎 watched scans, 👥 FOMO
             except Exception:  # noqa: BLE001
                 log.exception("watch_mints")
             await asyncio.sleep(10)
