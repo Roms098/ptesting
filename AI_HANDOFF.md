@@ -56,6 +56,18 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-22 · Copy buys: coin check, smart take profit, more trades; fake profit guard (owner asked)
+- `app/copycheck.py`: before a copy buy the coin is rated clean / careful / bad. Bad (up >100% in 5m, liquidity <$5K, sell-off, unconfirmed
+  price, hard rug sign) = skipped. Careful = `mirror_risky_x` size. Limits come from lab_seed.db (143 trades, 48 coins: small sample).
+  RugCheck points and missing data never block (they once stopped every copy). The old gate rated the coin BEFORE holder data arrived.
+- `copy_smart_tp`: careful copies, and copies with more sells than buys, take the whole cost back at the first take profit (`smart_tp`).
+- `copy_split` (default 2): copy buys use Max positions x2 at half size (min 0.03 SOL). Use `AgentEngine.slots(cfg)`, not `max_open`.
+- `store.price_problem()`: a sell above 3x on a suspect price, or above 50x that market cap / liquidity do not support, is refused. A copied
+  bot's sell on such a price waits (`_late_sell`) and is done by the exit loop. Before, it filled and booked +1091 SOL on a 0.1 SOL trade.
+- `Store._void_old_fakes()` runs once per desk: old fake sells lose their profit and the balance is corrected; originals stay in
+  `trades_voided`. A sell with `pnl_sol` NULL and reason `price_error` is not counted as a win or loss.
+- Tests: tests/test_copy_check.py, tests/test_fake_profit_guard.py.
+
 ### 2026-12-22 · Agent tab: safety, phone fixes, SUB tag, clean-up (owner approved the 4-part plan)
 - **Stop now only stops buying.** `tick()` also visits stopped users who still hold Agent trades (`_tick_uids`), and `tick_user` runs all exits
   before it checks `running`. Before, Stop and the day loss limit left open trades with no stop loss. Copied bots' sells are not mirrored while

@@ -22,7 +22,7 @@ from . import auth, secretslog
 secretslog.install()
 from .auth import BOT_TOKEN, DEV_AUTH, current_user
 from .feeds import Feed, dedupe_pulse, public_token
-from .store import MAX_BALANCE, REFILL_SOL, Store, TradeError
+from .store import MAX_BALANCE, REFILL_SOL, Store, TradeError, price_problem
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("desk")
@@ -568,6 +568,9 @@ async def portfolio_data(uid: int) -> dict:
         px = prices.get(p["mint"])
         p["price_usd"] = px
         p["value_sol"] = p["tokens"] * px / feed.sol_usd if px else None
+        if px and price_problem(feed.tokens.get(p["mint"]) or {}, p["value_sol"] / (p["cost_sol"] or 1e-9)):
+            p["value_sol"] = None                 # a wrong price is not profit: count the trade at its cost until it is right
+            total_val += p["cost_sol"]
         p["pnl_sol"] = (p["value_sol"] - p["cost_sol"]) if p["value_sol"] is not None else None
         p["pnl_pct"] = (p["pnl_sol"] / p["cost_sol"] * 100) if p["pnl_sol"] is not None and p["cost_sol"] else None
         total_val += p["value_sol"] or 0
