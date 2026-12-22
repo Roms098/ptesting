@@ -114,6 +114,9 @@ class LabLive:
             self.ofarena = labarena.OfArena(self.store, lookup=self.lookup)
             shared.load([{"mint": m, "exit_ts": t} for m, t in self.ofarena.rugs.ban.items()])
             self.ofarena.rugs = shared
+        for e in (self.engine, self.arena, self.ofarena):
+            if e is not None:
+                e.dead_of = lambda m: bool((self.feed.tokens.get(m) or {}).get("dead_pool"))
         self.status["seeded_from_snapshot"] = self.seeded
         try:          # 📊 Orderflow x3 = Bot #11's rules + BUY NOW: copy Bot #11's current settings in (once per band)
             b = self.arena.bots.get(labarena.PINNED_SLOT)
@@ -319,6 +322,7 @@ class LabLive:
         now = time.time() if now is None else now
         c = self.candidates(now)
         self._last_c = c
+        labsim.SOL_USD = getattr(self.feed, "sol_usd", None) or labsim.SOL_USD
         self.engine.tick(now, c)
         c = {m: x for m, x in c.items() if not x.get("only")}
         if self.arena is not None:
@@ -411,7 +415,7 @@ class LabLive:
             })
             out[-1].update(removed=t in self.engine.off, low_wr=out[-1]["stats"]["trades"] >= labsim.BAD_STREAK_N
                            and (out[-1]["stats"]["win_rate"] or 0) <= labsim.BAD_STREAK_WR)
-        return {"paper_only": True, "enabled": True, "now": now, "status": self.status, "traders": out,
+        return {"paper_only": True, "enabled": True, "now": now, "status": self.status, "traders": out, "left_out": self.engine.left_out,
                 "arena_rug": self._arena_rug_view(psets), "rug_guard": self.engine.rugs.view(now), "db": os.path.basename(self.path)}
 
     def sync_source(self, trader: str):

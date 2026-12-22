@@ -390,6 +390,87 @@ def mark_ok(pos: dict, c: dict | None) -> bool:
     return True
 
 
+# ---------------------------------------------------------------- what a sale really pays
+# The Lab used to sell at the last quote, also into an emptied pool: 8 of 8 "best coins" of Runner had $0-24 left (Dec 22).
+SOL_USD = 150.0           # lablive keeps it current; only used to size a sale against the pool
+DRAINED_LIQ_USD = 250.0   # same line as store.DRAINED_LIQ_USD: nothing can be sold into a pool under this
+THIN_LIQ_PCT = float(os.environ.get("LAB_THIN_LIQ_PCT", "3"))   # no buys when the pool is under this % of the market cap
+
+
+def known_liq(c: dict, prev=None):
+    """The pool in USD as far as we know it. A bonding curve has no pool, so its 0 means unknown, unless there was one before."""
+    if c.get("dead"):
+        return 0.0
+    liq = c.get("liq")
+    return prev if liq is None or (liq <= 0 and not prev and not c.get("complete")) else liq
+
+
+def pool_left(pos: dict):
+    """The last pool size seen for a held coin (USD), None when it was never known."""
+    st = pos["state"]
+    if st.get("liq") is not None:
+        return st["liq"]
+    seen = [x[2] for x in st.get("rg") or [] if x[2]]      # positions bought before the Lab kept state["liq"]
+    return seen[-1] if seen else (st.get("meta") or {}).get("liq") or None
+
+
+def sale_proceeds(pos: dict, tokens: float, px: float) -> float:
+    """SOL paid for `tokens` at quote px: the usual SLIP, or the real price impact when the pool is too small for that."""
+    value, liq, slip = tokens * px, pool_left(pos), SLIP
+    if liq is not None:
+        if liq < DRAINED_LIQ_USD:
+            return 0.0
+        usd = value * SOL_USD
+        slip = max(SLIP, usd / (liq / 2 + usd))
+    return value * (1 - slip) * (1 - FEE)
+
+
+def thin_pool(c: dict) -> bool:
+    liq = known_liq(c)
+    return liq is not None and bool(c.get("mc")) and liq < c["mc"] * THIN_LIQ_PCT / 100
+
+
+DOUBTFUL = "sold before honest pool pricing"
+
+
+def void_doubtful(store: "Store", now: float) -> list[dict]:
+    """Once per table: rug / stale sales booked before sale_proceeds move to <table>_voided (kept, never deleted), out of every score
+    and out of the tuning, and their profit or loss leaves the bot's balance. -> the moved rows' mint + exit_ts (still banned)."""
+    db, moved = store.db, []
+    have = {r["name"] for r in store.q("SELECT name FROM sqlite_master WHERE type='table'")}
+    db.execute("CREATE TABLE IF NOT EXISTS lab_fixes(name TEXT PRIMARY KEY, ts REAL)")
+    try:
+        for tbl, bots, key, owner in (("trades", "param_sets", "pid", "pid"), ("arena_trades", "arena_bots", "id", "bot"), ("ofa_trades", "ofa_bots", "id", "bot")):
+            if tbl not in have or store.q("SELECT 1 FROM lab_fixes WHERE name=?", f"doubtful:{tbl}"):
+                continue
+            db.execute(f"CREATE TABLE IF NOT EXISTS {tbl}_voided AS SELECT *, '' AS void_reason, 0.0 AS voided_ts FROM {tbl} WHERE 0")
+            rows = store.q(f"SELECT * FROM {tbl} WHERE reason='stale' OR reason LIKE 'rug%'")
+            for t in rows:
+                cols = list(t)
+                db.execute(f"INSERT INTO {tbl}_voided({','.join(cols)},void_reason,voided_ts) VALUES({','.join('?' * len(cols))},?,?)",
+                           [t[k] for k in cols] + [DOUBTFUL, now])
+                db.execute(f"DELETE FROM {tbl} WHERE id=?", (t["id"],))
+                db.execute(f"UPDATE {bots} SET balance=balance-? WHERE {key}=?", (t["pnl"] or 0.0, t[owner]))
+            if tbl == "trades":       # the next self-tuning step counts trades from `marker`
+                db.execute("UPDATE param_sets SET marker=MIN(marker, (SELECT COUNT(*) FROM trades t WHERE t.pid=param_sets.pid))")
+            db.execute("INSERT INTO lab_fixes(name, ts) VALUES(?,?)", (f"doubtful:{tbl}", now))
+            moved += rows
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return [{"mint": t["mint"], "exit_ts": t["exit_ts"]} for t in moved if now - t["exit_ts"] < RUG_BAN_S]
+
+
+def left_out(store: "Store") -> dict:
+    """How many old trades the scores leave out, for the Lab page."""
+    n, pnl = 0, 0.0
+    for r in store.q("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('trades_voided','arena_trades_voided','ofa_trades_voided')"):
+        x = store.q(f"SELECT COUNT(*) n, COALESCE(SUM(pnl),0) s FROM {r['name']} WHERE void_reason=?", DOUBTFUL)[0]
+        n, pnl = n + x["n"], pnl + x["s"]
+    return {"trades": n, "pnl_sol": round(pnl, 3)}
+
+
 def trade_corrupt(t: dict) -> str | None:
     """Reason a saved closed trade is a bad-quote outlier, else None."""
     cost, proceeds = _f(t.get("cost")), _f(t.get("proceeds"))
@@ -559,6 +640,7 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         "socials": bool(tok.get("twitter") or tok.get("website") or tok.get("telegram")), "vol_usd": _f(tok.get("vol_usd")),
         "bonding": _f(tok.get("bonding")), "complete": bool(tok.get("complete")), "snipers": _f(tok.get("snipers")),
         "insiders": _f(tok.get("insiders")), "bundlers": _f(tok.get("bundlers")),
+        "dead": bool(tok.get("dead_pool")),
         "rug_level": badge.get("level") if isinstance(badge, dict) else None,
         "of": tok.get("of_now"), "of_why": tok.get("of_why"),
         "of_age_s": (max(0.0, now - float(tok["of_ts"])) if tok.get("of_ts") else None),
@@ -794,6 +876,8 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
         return False, "rug/dropped"
     if c.get("only") and c["only"] != trader:      # a coin the desk loaded for one bot only
         return False, "not on this bot's lists"
+    if thin_pool(c):               # a big market cap on a small pool: the price can't be sold at
+        return False, "thin pool"
     if c["dev_pct"] is not None and c["dev_pct"] > 15:
         return False, "dev"
     br = c["buy_ratio"]
@@ -1326,6 +1410,9 @@ class Engine:
         self.v: dict[int, Variant] = {}
         self.sanitized = sanitize_lab(store)
         self.rugs = RugBook()
+        self.rugs.load(void_doubtful(store, time.time()))
+        self.left_out = left_out(store)
+        self.dead_of = None             # optional fn(mint) -> True when the desk knows the pool is drained (set by lablive)
         self.events: list[dict] = []    # 📊 Orderflow champions' buys / sells, for the Agent's "Copy buys" (mirror_lab)
         self.event_seq = 0
         self.near = None                # optional fn(cands, now) that sets c["near"] for the Next Up bot (set by lablive)
@@ -1552,12 +1639,14 @@ class Engine:
             if c is not None:
                 pos["last_seen"], pos["last_price"], pos["last_mc"] = now, c["price"], c["mc"]
                 pos["state"]["peak"] = max(pos["state"].get("peak", pos["entry_mark"]), c["price"])
-                pos["state"]["liq"] = c.get("liq")
+                pos["state"]["liq"] = known_liq(c, pool_left(pos))
                 self.store.x("UPDATE positions SET last_seen=?,last_price=?,last_mc=?,state=? WHERE id=?",
                              now, c["price"], c["mc"], json.dumps(pos["state"]), pos["id"])
             acts = exit_actions(v.trader, v.params, pos, c, now)
             if c is None and now - (pos.get("last_seen") or pos["entry_ts"]) > STALE_CLOSE_S:
                 acts = [(1.0, "stale")]
+            if acts and c is None and self.dead_of and self.dead_of(mint):
+                pos["state"]["liq"] = 0.0      # no usable price because the pool is empty
             for frac, reason in acts:
                 px = c["price"] if c else pos["last_price"]
                 mc = c["mc"] if c else pos["last_mc"]
@@ -1574,7 +1663,7 @@ class Engine:
             return
         if pos["entry_mark"] and px / pos["entry_mark"] > MAX_MARK_MULT:
             return                        # last line of defence: never book an impossible multiple
-        proceeds = sell_tokens * px * (1 - SLIP) * (1 - FEE)
+        proceeds = sale_proceeds(pos, sell_tokens, px)
         if proceeds > (pos["cost"] or SIZE_SOL) * MAX_MARK_MULT:
             return
         pos["tokens"] -= sell_tokens

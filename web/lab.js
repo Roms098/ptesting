@@ -104,7 +104,8 @@
         (r.st.trades ? r.st.trades + " trades · " + (r.st.win_rate == null ? "—" : Math.round(r.st.win_rate) + "% win") : "no trades yet") +
         (r.open ? " · " + r.open + " open" : "") + (r.on ? ' · <b class="lo-copy">copying</b>' : "") + "</small></span>" + pnlTag(r.st.trades ? r.st.pnl_sol : null) +
         '<span class="lo-arr" aria-hidden="true">▾</span></button>' + (on ? '<div class="lo-body">' + r.body() + "</div>" : "");
-    }).join("") + (extra.length ? '<p class="lab-note">Agent is also copying: ' + extra.map(function (x) { return mirrorBtn(x).replace("Copy buys: ON", "#" + x + " Copy buys: ON"); }).join(" ") + "</p>" : "") + "</section>";
+    }).join("") + (extra.length ? '<p class="lab-note">Agent is also copying: ' + extra.map(function (x) { return mirrorBtn(x).replace("Copy buys: ON", "#" + x + " Copy buys: ON"); }).join(" ") + "</p>" : "") +
+      ((data.left_out || {}).trades ? '<p class="lab-note muted">' + data.left_out.trades + " old rug and no-price sales (" + sol(data.left_out.pnl_sol, true) + ") are left out of the scores. They were sold at the last price seen, which an empty pool can't pay.</p>" : "") + "</section>";
   }
 
   function traderCard(t) {
