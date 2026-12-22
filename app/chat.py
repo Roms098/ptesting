@@ -19,7 +19,7 @@ from .banter import pick as pick_banter
 from .agent import whale_mints, volume_breakout_mints, liquidity_inflow_mints
 from . import deskroom
 from .deskroom import signal_kinds, noteworthy, signal_thread, agent_thread
-from . import chartread, copycat, devscore, pools, rugrisk, walletcheck
+from . import chartread, copycat, devscore, pools, rugrisk, screen, walletcheck
 from .feeds import GT_SPARE_TOKENS
 from .orderflow import tf_for_token
 
@@ -65,6 +65,7 @@ CHART_RE = re.compile(r"\b(?:chart|pattern)\s+(?:of |for )?(?P<cash>\$?)(?P<sym>
 DEV_RES = (re.compile(r"\b(?:score the dev (?:behind|of)|dev score(?: of| for)?|score dev)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I),
            re.compile(r"\bhas\s+(?:the dev (?:behind|of)\s+)?(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+(?:on sol\s+)?dumped\b", re.I))
 CLUSTER_RE = re.compile(r"\bcluster[- ]?buy|\bsmart money buy signal", re.I)
+SCREEN_RE = re.compile(r"\b(?:screen|filter|scan)\b.*\bmigrated\b", re.I)
 EXIT_RE = re.compile(r"\bsmart (?:money|wallets?)\b.*\b(?:sell|sells|selling|sold|exit|exits|exiting|dump|dumping)\b", re.I)
 WATCH_RE = re.compile(r"\b(?:scan|show|check|query)\b.*\bwatch ?list\b", re.I)
 WATCH_WIN = {"5m": "m5", "1h": "h1", "6h": "h6", "24h": "h24"}      # DexScreener has no 1-minute change
@@ -545,6 +546,36 @@ class DeskChat:
         return [self.post(uid, "echo", f"The real ${p['symbol']} is most likely {card(p)}. It is {res['why']}" + (f"; {n} other coin(s) use this name." if n else ".")
                           + f" Not a safety check: ask \"should I buy ${p['symbol']}\".", p["mint"], p["symbol"])]
 
+    @staticmethod
+    def _safe_word(t: dict) -> str:
+        """The desk's cached safety in a few words. Unchecked is never "looks safe"."""
+        rr = rugrisk.assess_tok(t, time.time()) if t else {}
+        miss = [u for u in rr.get("not_checked") or [] if u in ("RugCheck / authorities", "holders", "all")]
+        return "safety not checked" if not t or (miss and rr.get("level") == "ok") else {"ok": "looks safe", "risky": "RISKY", "rug": "RUG"}.get(rr.get("level"), "safety not checked")
+
+    async def _ask_screen(self, uid: int, text: str) -> list[dict] | None:
+        """Flow: 🎓 migrated coins inside five limits."""
+        if not SCREEN_RE.search(text):
+            return None
+        if re.search(r"\bon (?:bsc|bnb|base|eth)\b", text, re.I):
+            return [self.post(uid, "flow", "This desk reads Solana only.")]
+        lim = screen.limits(text)
+        r = await screen.run(self.feed, self.coin, lim)
+        head = (f"Migrated coins, cap ${pools._k(lim['mc_min'])} to ${pools._k(lim['mc_max'])}, liquidity ${pools._k(lim['liq'])} or more, top 10 under {lim['top10']:g}%, "
+                f"bundles under {lim['bundlers']:g}%, new wallets under {lim['fresh']:g}%: ")
+        if not r["rows"]:
+            return [self.post(uid, "flow", head + (f"none of {r['seen']} fit." if r["seen"] else "no migrated coin on Pulse yet, wait for it to load."))]
+        full = sum(not x["missing"] for x in r["rows"])
+        lines = []
+        for x in r["rows"][:5]:
+            t, sh = x["t"], x["shares"]
+            s = f"${(t.get('symbol') or t['mint'][:4]).lstrip('$')} ${pools._k(t['mc_usd'])} cap, ${pools._k(t['liq_usd'])} liquidity, "
+            s += "".join(f"{n} {sh[k]:.0f}%, " for k, n in screen.SHARES if sh[k] is not None)
+            lines.append(s + (f"{' and '.join(x['missing'])} NOT KNOWN, " if x["missing"] else "") + self._safe_word(t))
+        n = len(r["rows"])
+        return [self.post(uid, "flow", head + f"{full} of {r['seen']} pass all five" + (f", {n - full} more pass what is known" if n > full else "") + ". " + ". ".join(lines) + "."
+                          + (f" And {n - 5} more." if n > 5 else "") + " A list to check, not a buy call.", r["rows"][0]["t"]["mint"], r["rows"][0]["t"].get("symbol"))]
+
     async def _ask_exit(self, uid: int, text: str) -> list[dict] | None:
         """Vega: 🚨 what the tracked wallets sold, group exits first."""
         if not EXIT_RE.search(text):
@@ -603,9 +634,7 @@ class DeskChat:
             s = f"${(names.get(m) or x['symbol'] or m[:4]).lstrip('$')} {c:+.0f}%, ${pools._k(x['mc'])} cap" + (f", ${pools._k(x['liq'])} liquidity" if x["liq"] else ", liquidity not known")
             s += f", {t['smart_n']} smart wallets" if t.get("smart_n") else ""
             if need:
-                rr = rugrisk.assess_tok(t, time.time()) if t else {}
-                miss = [u for u in rr.get("not_checked") or [] if u in ("RugCheck / authorities", "holders", "all")]
-                s += ", safety not checked" if not t or (miss and rr.get("level") == "ok") else {"ok": ", looks safe", "risky": ", RISKY", "rug": ", RUG"}.get(rr.get("level"), ", safety not checked")
+                s += ", " + self._safe_word(t)
             lines.append(s)
         return [self.post(uid, "flow", head + ("" if not lines else ". " + ". ".join(lines)) + "." + (f" And {len(big) - 5} more." if len(big) > 5 else ""))]
 
@@ -1036,7 +1065,7 @@ class DeskChat:
             fl = await self._flow(uid, text)
             if fl is not None:
                 return fl
-            for answer in (self._ask_exit, self._ask_watch, self._ask_cluster, self._ask_pool, self._ask_wallet, self._ask_dev, self._real, self._ask_chart, self._debate):
+            for answer in (self._ask_screen, self._ask_exit, self._ask_watch, self._ask_cluster, self._ask_pool, self._ask_wallet, self._ask_dev, self._real, self._ask_chart, self._debate):
                 out = await answer(uid, text)
                 if out is not None:
                     return out

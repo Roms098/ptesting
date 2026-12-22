@@ -24,7 +24,7 @@
     ["🐣", "Newly Created Tokens", "Data", "desk", "New column on Pulse.", "pulse"],
     ["👑", "KOL-Bought New Tokens", "Data", "key", NOKEY],
     ["🎓", "Migrated Tokens", "Data", "desk", "Migrated column on Pulse.", "pulse"],
-    ["🔍", "Migrated, Filtered", "Data", "desk", "Use the filter button on the Migrated column.", "pulse"],
+    ["🔍", "Migrated, Filtered", "Data", "desk", "Cap, liquidity, top 10, bundles and new wallets, with your own limits in Chat. Or use the filter button on Pulse.", "pulse"],
     ["🌗", "Near Completion", "Data", "desk", "Final Stretch column on Pulse.", "pulse"],
     ["🛡️", "Token Security Check", "Data", "check", "Mint, freeze, liquidity lock, top holders, rug signs."],
     ["📊", "Token Kline Data", "Data", "desk", "The chart on every coin page.", "trade"],
@@ -86,6 +86,7 @@
   var T = " --chain sol --address <token_address>", W = " --chain sol --wallet <wallet_address>", G = "gmgn-cli ", TR = "market trenches --chain ";
   // Pasted prompts with their own layout (no GMGN tool).
   var FULL = {
+    "Migrated, Filtered": "Learn the Migrated Token Quality Screener skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli market trenches --chain sol --type completed --min-marketcap 50000 --max-marketcap 200000 --min-liquidity 10000 --max-top-holder-rate 0.2 --max-bundler-rate 0.2 --max-fresh-wallet-rate 0.2\n```\nKey parameters: --min-marketcap / --max-marketcap (market cap range in USD), --min-liquidity (minimum pool liquidity in USD), --max-top-holder-rate (top-10 concentration cap, 0.2 = 20%), --max-bundler-rate (bundle rate cap), --max-fresh-wallet-rate (fresh wallet holding rate cap)",
     "Smart Money Exit": "Learn the Smart Money Exit Signal skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli track smartmoney --chain sol --side sell\n```\nKey parameters: --side (sell = sells only), --chain (chain: sol/bsc/base/eth)",
     "Scan Watchlist": "Learn the Scan Watchlist Price Swings skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately follow these three steps:\n\n**Step 1: Fetch watchlist tokens and filter by price swing**\n```\ngmgn-cli track follow-tokens --chain sol --wallet <wallet_address> --interval <time_window> --order-by market_cap --direction desc --raw\n```\nKey parameters: --interval (price change time window: 1m / 5m / 1h / 6h / 24h), --group-id (optional, specify group ID; omit to query all watchlist tokens)\n\nEach token in the response includes a price_change_percent field (price change % for the specified --interval window). Filter tokens where the absolute value is ≥ <threshold>%, e.g. ≥ 20%.\n\n**Step 2: Fetch token info for each flagged token**\n```\ngmgn-cli token info --chain sol --address <token_address>\n```\n\n**Step 3: Run security check for each swing token**\n```\ngmgn-cli token security --chain sol --address <token_address>\n```",
     "Smart Money Buy Signal": "Learn the Smart Money Buy Signal skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli market signal --chain sol --signal-type 12\n```\nReplace --chain with sol/bsc to query other chains.",
@@ -102,7 +103,7 @@
     "Pump.fun New": TR + "sol --type new_creation --launchpad-platform Pump.fun", "Hot Searches": "market hot-searches --chain sol --interval 5m",
     "Bankr New Tokens": TR + "base --type new_creation --launchpad-platform bankr", "Fourmeme New Tokens": TR + "bsc --type new_creation --launchpad-platform fourmeme",
     "Newly Created Tokens": TR + "sol --type new_creation", "KOL-Bought New Tokens": TR + "sol --type new_creation --min-renowned-count 1",
-    "Migrated Tokens": TR + "sol --type completed", "Migrated, Filtered": TR + "sol --type completed --filter-preset safe", "Near Completion": TR + "sol --type near_completion",
+    "Migrated Tokens": TR + "sol --type completed", "Near Completion": TR + "sol --type near_completion",
     "Token Security Check": "token security" + T, "Token Kline Data": "market kline" + T + " --resolution 1h", "Dev Info Analysis": "token info" + T + "|token holders" + T + " --tag dev",
     "Top 100 Holders": "token holders" + T + " --limit 100", "Top 100 Traders": "token traders" + T + " --limit 100",
     "Dev Created Tokens": "portfolio created-tokens" + W, "Smart Money Holders": "token holders" + T + " --tag smart_degen", "KOL Holders Analysis": "token holders" + T + " --tag renowned",
@@ -122,6 +123,7 @@
     "Wallet Analysis": ["Can I copy WALLET on SOL, and what is it buying right now?", "Is WALLET on SOL still working this week, or is it done?"],
     "Liquidity Pool Analysis": ["Check the liquidity pool for $NAME on SOL"],
     "Smart Money Buy Signal": ["Show smart money cluster-buy signals on Solana"],
+    "Migrated, Filtered": ["Screen migrated tokens on SOL: market cap $50K–$200K, liquidity above $10K, top-10 concentration below 20%, bundle rate below 20%, fresh wallet rate below 20%"],
     "Smart Money Exit": ["Show smart money sell activity on SOL"],
     "Query Watchlist": ["Show my watchlist"],
     "Scan Watchlist": ["Scan all my SOL watchlist tokens and find those with a 1h price change over 20%, then run info and security checks on each", "Scan my watchlist for a 5m price change over 30%"],

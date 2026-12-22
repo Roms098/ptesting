@@ -183,6 +183,7 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 - `/api/agent` adds `shield`, `dev_record` (devhistory.report cached 30 s); candidates add `dex`, `liq_usd` (display).
 - Tests: tests/test_shield.py, tests/test_agent_v2_ui.py. Full suite: 579 passed, same 20 known failures.
 - Screenshot: screenshots/agent-before-after.png
+- 2026-12-22: **🎓 Migrated Token Quality Screener.** `app/screen.py`, Chat "screen migrated tokens ..." (Flow), limits parsed from the text. Pulse Migrated column only; 4 coins per question get a RugCheck report + new-wallet read (up to 10 wallets each, coin.check_fresh budget). Unknown = "NOT KNOWN", never a pass.
 - 2026-12-22: **🚨 Smart Money Exit.** `smart.find_exits` / `SmartTracker.exits` (24 h, desk's min_wallets / window_min, never under 2), Chat "show smart money sell activity" (Vega): coins you hold first, then group exits. Advice only.
 - 2026-12-22: **🔔 Scan Watchlist.** Chat "scan my watchlist ... 1h ... over 20%" / "show my watchlist" (Flow): agent watchlist + open coins, DexScreener change, cached safety only.
 - 2026-12-22: **💰 Smart Money Buy Signal.** `smart.find_clusters` / `SmartTracker.clusters` (last 24 h, desk's own min_wallets / window_min, never under 2), Chat "show smart money cluster-buy signals" (Vega): market cap then and now, and how many sold since.
