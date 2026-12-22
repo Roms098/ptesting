@@ -19,7 +19,7 @@ from .banter import pick as pick_banter
 from .agent import whale_mints, volume_breakout_mints, liquidity_inflow_mints
 from . import deskroom
 from .deskroom import signal_kinds, noteworthy, signal_thread, agent_thread
-from . import chartread, copycat, devscore
+from . import chartread, copycat, devscore, pools, walletcheck
 from .feeds import GT_SPARE_TOKENS
 from .orderflow import tf_for_token
 
@@ -64,6 +64,11 @@ CHART_RE = re.compile(r"\b(?:chart|pattern)\s+(?:of |for )?(?P<cash>\$?)(?P<sym>
 # GMGN's "Just say to your Agent" lines for Dev Score, with a coin name, a coin address or the dev's own wallet
 DEV_RES = (re.compile(r"\b(?:score the dev (?:behind|of)|dev score(?: of| for)?|score dev)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I),
            re.compile(r"\bhas\s+(?:the dev (?:behind|of)\s+)?(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+(?:on sol\s+)?dumped\b", re.I))
+POOL_RE = re.compile(r"\b(?:liquidity pool|liquidity|pool)\s+(?:for|of)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I)
+# GMGN's "Just say to your Agent" lines for Wallet Analysis: a wallet address, or the name of a tracked wallet
+WALLET_RES = (re.compile(r"\bcan i copy\s+(?P<w>[A-Za-z0-9_]{2,44})", re.I),
+              re.compile(r"\bis\s+(?P<w>[A-Za-z0-9_]{2,44})\s+(?:on sol\s+)?still working\b", re.I),
+              re.compile(r"\b(?:check|analy[sz]e)\s+wallet\s+(?P<w>[A-Za-z0-9_]{2,44})", re.I))
 NOT_A_COIN = {"it", "this", "that", "he", "she", "the", "agent", "bot", "health"}
 CHART_KEEP_S = 120     # a read chart is used again for this long
 # What Gemini may suggest, with hard limits. Anything else it returns is dropped.
@@ -536,6 +541,39 @@ class DeskChat:
         return [self.post(uid, "echo", f"The real ${p['symbol']} is most likely {card(p)}. It is {res['why']}" + (f"; {n} other coin(s) use this name." if n else ".")
                           + f" Not a safety check: ask \"should I buy ${p['symbol']}\".", p["mint"], p["symbol"])]
 
+    async def _ask_pool(self, uid: int, text: str) -> list[dict] | None:
+        """Flux: 💧 every pool of a coin."""
+        m = POOL_RE.search(text)
+        if not m or m.group("sym").lower() in NOT_A_COIN:
+            return None
+        q = m.group("sym")
+        if q.lower().startswith("0x"):
+            return [self.post(uid, "flux", "That is not a Solana coin. This desk reads Solana only.")]
+        t = (self.feed.tokens.get(q) or {"mint": q}) if len(q) >= 32 else await self._find_any(q) if m.group("cash") else self._find(q)
+        if t is None:
+            return [self.post(uid, "flux", f"I can't find ${q.upper()} right now. Paste its address.")] if m.group("cash") else None
+        sym = t.get("symbol")
+        _, line = pools.judge(await pools.look(self.feed, t["mint"]), pools._n(t.get("lp_locked_pct")))
+        return [self.post(uid, "flux", f"{'$' + sym if sym else q[:4] + '…' + q[-4:]}: {line}", t["mint"], sym)]
+
+    async def _ask_wallet(self, uid: int, text: str) -> list[dict] | None:
+        """Vega: 🧭 Wallet Analysis of one public wallet."""
+        m = next((r.search(text) for r in WALLET_RES if r.search(text)), None)
+        if not m or m.group("w").lower() in NOT_A_COIN:
+            return None
+        w = m.group("w")
+        if len(w) < 32:
+            smart = getattr(self.leaders, "smart", None)
+            hit = next((x["address"] for x in (smart.wallets() if smart else []) if (x.get("label") or "").lower() == w.lower()), None)
+            if hit is None:
+                return [self.post(uid, "vega", f"I don't track a wallet named {w}. Paste its full address.")]
+            w = hit
+        elif walletcheck.check_address(w):
+            return [self.post(uid, "vega", "That is not a public Solana wallet address. Never paste a private key.")]
+        r = await walletcheck.run(self.leaders, self.feed, w)
+        return [self.post(uid, "vega", f"Wallet {w[:4]}…{w[-4:]}: " + (walletcheck.words(r) if r else
+                          "I could not read its trades. It needs the Helius key, with daily credits left. Not a clean result."))]
+
     async def _ask_dev(self, uid: int, text: str) -> list[dict] | None:
         """Echo: the 🔨 Dev Score of a coin's creator, or of a wallet address."""
         m = next((r.search(text) for r in DEV_RES if r.search(text)), None)
@@ -905,7 +943,7 @@ class DeskChat:
             fl = await self._flow(uid, text)
             if fl is not None:
                 return fl
-            for answer in (self._ask_dev, self._real, self._ask_chart, self._debate):
+            for answer in (self._ask_pool, self._ask_wallet, self._ask_dev, self._real, self._ask_chart, self._debate):
                 out = await answer(uid, text)
                 if out is not None:
                     return out

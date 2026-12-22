@@ -136,7 +136,7 @@ def words(r: dict) -> str:
     return s + (" Older history was not read." if r["truncated"] else "") + " Sales from other wallets are not seen."
 
 
-async def _txs(leaders, wallet: str) -> tuple[list[dict], bool] | None:
+async def txs(leaders, wallet: str) -> tuple[list[dict], bool] | None:
     out, token = [], None
     for _ in range(PAGES):
         opts = {"transactionDetails": "full", "encoding": "jsonParsed", "maxSupportedTransactionVersion": 0, "limit": 100, "sortOrder": "desc",
@@ -184,7 +184,7 @@ async def run(leaders, feed, wallet: str) -> dict | None:
     hit = _cache.get(wallet)
     if hit and now - hit[0] < CACHE_S:
         return hit[1]
-    got = await _txs(leaders, wallet) if leaders is not None else None
+    got = await txs(leaders, wallet) if leaders is not None else None
     if got is None:
         return None
     coins = launches(got[0], wallet, float(getattr(feed, "sol_usd", 0) or 0))

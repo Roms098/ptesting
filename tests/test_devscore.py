@@ -114,7 +114,9 @@ def test_every_card_has_a_prompt_or_says_why_not():
     out = subprocess.run(["node", "-e", body + "console.log(JSON.stringify(MARKET.map(function(m){return [m[1],m[2],m[3],prompt(m[1])]})))"], capture_output=True, text=True, check=True)
     rows = json.loads(out.stdout)
     for name, group, status, p in rows:
-        if p:
+        if name == "Twitter Following Posts":
+            assert "gmgn-cli" not in p and p.startswith("Learn the Get X Following Posts skill.\n\n**Step 1") and p.endswith("needed afterwards.")
+        elif p:
             assert "gmgn-cli " in p.split("run the following")[1], name
             assert not re.search(r"gmgn-cli (swap|order|cooking create|multi)", p), name                # never a command that spends money
         else:

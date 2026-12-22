@@ -8,7 +8,7 @@ import logging
 import re
 import time
 
-from . import chartread, copycat, deskroom, devhistory, devscore, rugrisk
+from . import chartread, copycat, deskroom, devhistory, devscore, pools, rugrisk, walletcheck
 
 log = logging.getLogger("ddp.skills")
 MINT = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
@@ -21,6 +21,7 @@ SKILLS = (
     ("dev", "Dev check", "echo", "What the creator holds, and how their other coins ended."),
     ("devscore", "Dev Score", "echo", "Does the dev dump on buyers, and did they ever build something big."),
     ("safety", "Token safety", "mira", "Mint and freeze authority, liquidity lock, top holders, rug signs."),
+    ("pool", "Liquidity pool", "flux", "How much money is in the pool, on which exchange, how old, and locked or not."),
     ("size", "Fake size", "mira", "A big market cap or volume with hardly any holders."),
     ("flow", "Order flow", "flow", "Real buys against real sells."),
     ("smart", "Smart wallets", "vega", "Tracked wallets that bought it lately. A bonus only."),
@@ -54,12 +55,15 @@ async def _dev(chat, t: dict) -> dict | None:
 
 
 async def run(chat, uid: int, q: str) -> dict:
-    """{"state": "none" | "choose" | "ok", ...}. choose = several coins share the name and none is clearly the real one."""
+    """{"state": "none" | "choose" | "wallet" | "ok", ...}. choose = several coins share the name and none is clearly the real one."""
     q = q.strip().lstrip("$").strip()
     feed, note, rows = chat.feed, "", None
     if MINT.fullmatch(q):
         t = feed.tokens.get(q) or await feed.quote(q)
         t = {**t, "mint": q} if t and not t.get("mint") else t
+        if not t:                                        # not a coin: a wallet
+            r = None if walletcheck.check_address(q) else await _soft(walletcheck.run(chat.leaders, feed, q), "wallet", DEV_WAIT_S)
+            return {"state": "wallet", "wallet": q, "report": r}
     else:
         rows = await _soft(chat.finder.rows(q), "search")
         known = {r["mint"] for r in rows or []}
@@ -77,10 +81,10 @@ async def run(chat, uid: int, q: str) -> dict:
         return {"state": "none"}
     m, now = t["mint"], time.time()
     t = dict(t)                                          # the checks below fill this copy, not the desk feed
-    _, copy, chart, flow, ds = await asyncio.gather(
+    _, copy, chart, flow, pl, ds = await asyncio.gather(
         _soft(chat.engine.rugs.inspect(m, t, max_age=120), "safety"), _soft(chat._copy(t), "copy"), _soft(chat._chart(t, asked=True), "chart"),
         _soft(chat._tape(t, now, uid), "flow"),
-        _soft(_dev(chat, t), "dev score", DEV_WAIT_S))
+        _soft(pools.look(feed, m), "pools"), _soft(_dev(chat, t), "dev score", DEV_WAIT_S))
     out = {}
 
     def put(k, state, text):
@@ -117,6 +121,7 @@ async def run(chat, uid: int, q: str) -> dict:
         put("safety", "unknown", "Not checked yet: " + ", ".join(unk) + ".")
     else:
         put("safety", "ok", f"No red flags, risk score {rr.get('score')} of 100.")
+    put("pool", *pools.judge(pl, pools._n(t.get("lp_locked_pct")), now))
     fake = deskroom.fake_size(t)
     put("size", "bad" if fake else "unknown" if not t.get("holders") else "ok",
         fake[0].upper() + fake[1:] + "." if fake else "Holder count not known." if not t.get("holders") else f"{t['holders']:,.0f} holders fit its size.")

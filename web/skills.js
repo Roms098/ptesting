@@ -5,7 +5,7 @@
   // Status: check = the box on top runs it; desk = another tab does it; part = only partly; key = needs GMGN or a paid key;
   // real = real money, never on this paper desk; chain = not Solana.
   var GROUPS = ["All", "In my desk", "Trading", "Data", "Monitor", "News", "Cooking"];
-  var ST = { check: "Check a coin", desk: "In your desk", part: "Partly", key: "Needs a key", real: "Real money", chain: "Not Solana" };
+  var ST = { check: "Use it here", desk: "In your desk", part: "Partly", key: "Needs a key", real: "Real money", chain: "Not Solana" };
   var NOKEY = "GMGN's own data. Its free key asked for a $100 balance.", REAL = "Launches a real coin with real money. Never on this desk.";
   var MARKET = [
     ["🔥", "5-Min Trending", "Data", "desk", "Heaters and Trending on Pulse show what is hot now.", "pulse"],
@@ -13,7 +13,7 @@
     ["🛒", "Buy by Token Name", "Trading", "check", "Finds the real coin among copies, then checks it. No order is placed."],
     ["🏆", "Pump.fun Trending", "Data", "part", "Trending shows all Solana coins, not only Pump.fun.", "pulse"],
     ["🔬", "Token Due-Diligence", "Data", "check", "All checks on one coin with a clear result."],
-    ["🧭", "Wallet Analysis", "Data", "part", "Win rate, profit, bots and one lucky win are checked. Copy delay is not.", "agent"],
+    ["🧭", "Wallet Analysis", "Data", "check", "Four checks: real record, still working, can you get its price, does it cut losses. Plus what it buys now."],
     ["🪪", "Token Basic Info", "Data", "check", "Market cap, liquidity, volume and age."],
     ["🕯️", "Chart Pattern Reading", "Data", "check", "Names the pattern and scores it 0 to 100."],
     ["🔨", "Dev Score", "Data", "check", "Conduct and power, 0 to 100, from the dev's newest trades. Pump.fun coins only."],
@@ -29,14 +29,14 @@
     ["🛡️", "Token Security Check", "Data", "check", "Mint, freeze, liquidity lock, top holders, rug signs."],
     ["📊", "Token Kline Data", "Data", "desk", "The chart on every coin page.", "trade"],
     ["🧐", "Dev Info Analysis", "Data", "check", "What the dev holds and whether they sold."],
-    ["💧", "Liquidity Pool Analysis", "Data", "part", "Liquidity and its lock, not every pool.", "check"],
+    ["💧", "Liquidity Pool Analysis", "Data", "check", "All pools: liquidity, exchange, both sides, supply, age and lock."],
     ["👥", "Top 100 Holders", "Data", "part", "The biggest 25 holders on every coin page.", "trade"],
     ["🥇", "Top 100 Traders", "Data", "key", "Best traders of one coin: " + NOKEY],
     ["👨‍🍳", "Dev Created Tokens", "Data", "part", "A count: made, graduated, dead.", "check"],
     ["🧠", "Smart Money Holders", "Data", "part", "Only the wallets you track.", "check"],
     ["🌟", "KOL Holders Analysis", "Data", "key", NOKEY],
     ["💵", "Wallet P&L Stats", "Data", "desk", "Agent, Traders: profit and win rate per wallet.", "agent"],
-    ["💎", "Wallet Holdings", "Data", "key", NOKEY],
+    ["💎", "Wallet Holdings", "Data", "part", "Only coins it bought lately and still holds, not old ones.", "check"],
     ["📝", "Wallet Trade History", "Data", "part", "Recent trades of the wallets you track.", "agent"],
     ["🪙", "Wallet Token Balance", "Data", "key", NOKEY],
     ["⚖️", "Wallet Copy Trade Score", "Data", "part", "A quality score per wallet, without copy delay.", "agent"],
@@ -66,7 +66,7 @@
     ["🚨", "Smart Money Exit", "Monitor", "part", "Vega votes EXIT when tracked wallets sell a coin you hold.", "chat"],
     ["🕊️", "OpenTwitter", "News", "key", "Reading X posts needs its own key."],
     ["📰", "OpenNews", "News", "key", "News feed with its own key."],
-    ["🐦", "Twitter Following Posts", "News", "key", "Reading X posts needs its own key."],
+    ["🐦", "Twitter Following Posts", "News", "key", "Posts from people you follow. Needs X's paid access."],
     ["🗂️", "Launchpad Stats", "Cooking", "key", NOKEY],
     ["💊", "Launch on Pump.fun", "Cooking", "real", REAL],
     ["🧤", "Launch on FourMeme", "Cooking", "real", REAL],
@@ -79,22 +79,27 @@
   // layout with the commands from GMGN's public guide. Skills that spend real money have none on purpose.
   var OWN = {
     "Buy by Token Name": ["gmgn-cli market search -q <token_name> --order-by weight", "-q (token name, symbol, or contract address), --order-by weight (rank by weighted relevance and drop honeypots), --chain (optional, scope to one chain). Once a single contract is locked, run gmgn-cli token info, gmgn-cli token security and gmgn-cli gas-price, then show me the order card. Never place the order without my explicit confirmation."],
+    "Wallet Analysis": ["gmgn-cli portfolio stats --chain sol --wallet <wallet_address> --period 7d\ngmgn-cli portfolio profits --chain sol --wallet <wallet_address> --period 30d\ngmgn-cli portfolio activity --chain sol --wallet <wallet_address>\ngmgn-cli portfolio holdings --chain sol --wallet <wallet_address>", "--wallet (wallet address), --period (stats: 7d / 30d; profits: 1d / 7d / 30d / all), --chain (chain). The holdings command additionally needs GMGN_PRIVATE_KEY configured for signature auth; the other three run on the API key alone."],
+    "Liquidity Pool Analysis": ["gmgn-cli token pool --chain sol --address <token_address>", "--address (token contract address), --chain (chain: sol/bsc/base/eth)"],
     "Dev Score": ["gmgn-cli token info --chain sol --address <token_address>\ngmgn-cli portfolio created-tokens --chain sol --wallet <dev_wallet_address> --order-by token_ath_mc\ngmgn-cli portfolio activity --chain sol --wallet <dev_wallet_address>", "--wallet (creator address; when you only have the token address, take the creator address from token info first), --order-by (market_cap / token_ath_mc), --chain (chain)"]
   };
   var T = " --chain sol --address <token_address>", W = " --chain sol --wallet <wallet_address>", G = "gmgn-cli ", TR = "market trenches --chain ";
+  // Pasted prompts with their own layout (no GMGN tool).
+  var FULL = {
+    "Twitter Following Posts": "Learn the Get X Following Posts skill.\n\n**Step 1: Create an X developer app and get OAuth 2.0 credentials**\n\n1. Go to https://developer.x.com and log in with your X account\n2. Click \"Apps\" on the left sidebar\n3. Click \"Create App\" in the top right, enter an Application Name (e.g. my-mcp-app), select Development as environment, click \"Create New Client Application\"\n4. The credentials popup (Consumer Key / Secret Key / Bearer Token) are OAuth 1.0a credentials — xurl does not use these, close it\n5. Click the newly created app, go to \"Keys & Tokens\", find \"User authentication settings\" at the bottom, click \"Set up\":\n   - App permissions: select \"Read\"\n   - Type of App: select \"Native App\" (Public client)\n   - Callback URI / Redirect URL: enter http://localhost:8080/callback\n   - Website URL: enter any URL, e.g. https://example.com\n   - Click \"Save Changes\"\n6. After saving, a popup shows Client ID and Client Secret — copy and save both, they cannot be viewed again after closing\n\n**Step 2:** Once the user provides Client ID and Client Secret, run the following command to complete setup:\n```\nclaude mcp add xapi -s user -e CLIENT_ID=<Client_ID> -e CLIENT_SECRET=<Client_Secret> -- npx -y @xdevplatform/xurl mcp https://api.x.com/mcp\n```\n\n**Step 3:** Ask the user to restart Claude for the config to take effect:\n- VS Code: close the current window and reopen it\n- Claude CLI: close the terminal and open a new one\n\nOn first use after restart, a browser will open automatically for X OAuth authorization — no re-authorization needed afterwards."
+  };
   var CMD = {
     "5-Min Trending": "market trending --chain sol --interval 5m --order-by volume --limit 50",
     "Cross-Chain Hot List": "market trending --chain sol --interval 24h --limit 100|market trending --chain bsc --interval 24h --limit 100|market trending --chain base --interval 24h --limit 100",
     "Pump.fun Trending": "market trending --chain sol --interval 1h --platform Pump.fun --order-by volume --limit 20",
     "Token Due-Diligence": "token info" + T + "|token security" + T + "|market kline" + T + " --resolution 15m",
-    "Wallet Analysis": "portfolio stats" + W + " --period 7d|portfolio activity" + W + "|portfolio holdings" + W,
     "Token Basic Info": "token info" + T, "Chart Pattern Reading": "market kline" + T + " --resolution 15m",
     "Pump.fun New": TR + "sol --type new_creation --launchpad-platform Pump.fun", "Hot Searches": "market hot-searches --chain sol --interval 5m",
     "Bankr New Tokens": TR + "base --type new_creation --launchpad-platform bankr", "Fourmeme New Tokens": TR + "bsc --type new_creation --launchpad-platform fourmeme",
     "Newly Created Tokens": TR + "sol --type new_creation", "KOL-Bought New Tokens": TR + "sol --type new_creation --min-renowned-count 1",
     "Migrated Tokens": TR + "sol --type completed", "Migrated, Filtered": TR + "sol --type completed --filter-preset safe", "Near Completion": TR + "sol --type near_completion",
     "Token Security Check": "token security" + T, "Token Kline Data": "market kline" + T + " --resolution 1h", "Dev Info Analysis": "token info" + T + "|token holders" + T + " --tag dev",
-    "Liquidity Pool Analysis": "token pool" + T, "Top 100 Holders": "token holders" + T + " --limit 100", "Top 100 Traders": "token traders" + T + " --limit 100",
+    "Top 100 Holders": "token holders" + T + " --limit 100", "Top 100 Traders": "token traders" + T + " --limit 100",
     "Dev Created Tokens": "portfolio created-tokens" + W, "Smart Money Holders": "token holders" + T + " --tag smart_degen", "KOL Holders Analysis": "token holders" + T + " --tag renowned",
     "Wallet P&L Stats": "portfolio stats" + W + " --period 30d", "Wallet Holdings": "portfolio holdings" + W, "Wallet Trade History": "portfolio activity" + W,
     "Wallet Token Balance": "portfolio token-balance" + W + " --token <token_address>", "Wallet Copy Trade Score": "portfolio stats" + W + " --period 30d|portfolio activity" + W,
@@ -109,9 +114,12 @@
   var SAY = {
     "Buy by Token Name": ["Is $NAME the real one?", "Should I buy $NAME"], "Token Due-Diligence": ["Should I buy $NAME"], "Token Security Check": ["Is $NAME safe?"],
     "Chart Pattern Reading": ["Chart $NAME"], "Dev Score": ["Score the dev behind $NAME. Is the next launch safe to buy?", "Has the dev of $NAME dumped on holders before?"],
+    "Wallet Analysis": ["Can I copy WALLET on SOL, and what is it buying right now?", "Is WALLET on SOL still working this week, or is it done?"],
+    "Liquidity Pool Analysis": ["Check the liquidity pool for $NAME on SOL"],
     "Query Open Orders": ["my open positions"]
   };
   function prompt(name) {
+    if (FULL[name]) return FULL[name];
     var p = OWN[name], c = p ? p[0] : CMD[name] && CMD[name].split("|").map(function (x) { return G + x; }).join("\n"); if (!c) return "";
     var f = "```", many = c.indexOf("\n") > 0;
     return "Learn the " + name + (name === "Buy by Token Name" ? " (Copycat & Risk Check)" : "") + " skill.\n\nFirst, install the GMGN Skill:\n" + f + "\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n" + f +
@@ -121,7 +129,7 @@
   function extras(m) {
     var say = (SAY[m[1]] || []).map(function (x) { return '<button type="button" class="sk-say" data-sksay="' + esc(x) + '">💬 ' + esc(x) + "</button>"; }).join(""), p = prompt(m[1]);
     return (say ? '<p class="muted">Just say in Chat:</p>' + say : "") +
-      (p ? '<details class="sk-pr"><summary>Prompt</summary><p class="muted">' + (OWN[m[1]] ? "GMGN's own prompt." : "Same layout, commands from GMGN's guide.") + '</p><pre>' + esc(p) + '</pre></details><button type="button" class="sk-go" data-skcopy="' + esc(m[1]) + '">Copy prompt</button>'
+      (p ? '<details class="sk-pr"><summary>Prompt</summary><p class="muted">' + (OWN[m[1]] || FULL[m[1]] ? "GMGN's own prompt." : "Same layout, commands from GMGN's guide.") + (p.indexOf("PRIVATE_KEY") > 0 ? " Never paste a private key into a chat." : p.indexOf("CLIENT_SECRET") > 0 ? " For a computer. X charges for this, and the Client Secret is private." : "") + '</p><pre>' + esc(p) + '</pre></details><button type="button" class="sk-go" data-skcopy="' + esc(m[1]) + '">Copy prompt</button>'
         : '<p class="muted">' + (m[2] === "News" ? "Prompt not added yet." : "No prompt: GMGN's uses real money.") + "</p>");
   }
   function toast(m, k) { if (DD().toast) DD().toast(m, k); }
@@ -136,8 +144,9 @@
   function sayIt(text) {
     var i = document.getElementById("chatText"); if (!i) return;
     var sym = res && res.state === "ok" && res.coin && res.coin.symbol; if (sym && /^[A-Za-z0-9]{2,44}$/.test(sym)) text = text.replace("NAME", sym);
+    if (res && res.state === "wallet") text = text.replace("WALLET", res.wallet);
     location.hash = "chat"; i.value = text;
-    setTimeout(function () { i.focus(); var at = text.indexOf("NAME"); if (at >= 0) i.setSelectionRange(at, at + 4); }, 60);
+    setTimeout(function () { i.focus(); var h = /NAME|WALLET/.exec(text); if (h) i.setSelectionRange(h.index, h.index + h[0].length); }, 60);
   }
   var group = "All";
   var MINE = { check: 1, desk: 1, part: 1 };
@@ -148,7 +157,7 @@
     }).join("") + '</div><p class="muted">' + rows.length + " skills</p>" + '<div class="sk-grid">' + rows.map(function (m) {
       var go = m[3] === "check" ? "check" : m[5];
       return '<div class="sk-card"><div class="sk-top"><b><span aria-hidden="true">' + m[0] + "</span> " + esc(m[1]) + '</b><span class="sk-m s-' + m[3] + '">' + ST[m[3]] + "</span></div><p>" + esc(m[4]) + "</p>" +
-        (go === "check" ? '<button type="button" class="sk-go" data-skbox>Check a coin</button>' : go ? '<button type="button" class="sk-go" data-go="' + go + '">Open ' + cap(go) + "</button>" : "") + extras(m) + "</div>";
+        (go === "check" ? '<button type="button" class="sk-go" data-skbox>Check a ' + (/^Wallet/.test(m[1]) ? "wallet" : "coin") + "</button>" : go ? '<button type="button" class="sk-go" data-go="' + go + '">Open ' + cap(go) + "</button>" : "") + extras(m) + "</div>";
     }).join("") + "</div>";
   }
   var list = [], res = null, busy = false, err = "", last = "";
@@ -165,11 +174,25 @@
   function pick(c) {
     return '<button type="button" class="sk-pick" data-skq="' + esc(c.mint) + '"><b>$' + esc(c.symbol) + "</b> <small>" + esc(c.mint.slice(0, 4) + "…" + c.mint.slice(-4)) + "</small><span>" + esc(coinLine(c)) + "</span></button>";
   }
+  function dur(s) { return s < 120 ? Math.round(s) + "s" : s < 7200 ? Math.round(s / 60) + "m" : s < 172800 ? Math.round(s / 3600) + "h" : Math.round(s / 86400) + "d"; }
+  function coinRow(c, tail) { return '<button type="button" class="sk-pick" data-skq="' + esc(c.mint) + '"><b>' + (c.symbol ? "$" + esc(c.symbol) : esc(c.mint.slice(0, 4) + "…" + c.mint.slice(-4))) + "</b><span>" + esc(tail) + "</span></button>"; }
+  function walletHtml(w) {
+    var r = w.report, id = w.wallet.slice(0, 4) + "…" + w.wallet.slice(-4);
+    if (!r) return '<p class="sk-err">No coin found at ' + esc(id) + ", and its trades could not be read as a wallet. That needs the Helius key, with daily credits left.</p>";
+    var cls = { ok: "ok", bad: "skip", meh: "wait", none: "wait" }[r.state];
+    return '<div class="sk-res ' + cls + '"><div class="sk-top"><b>Wallet ' + esc(id) + '</b><span class="sk-v">' + esc(r.verdict) + "</span></div><p>" + esc(r.why) + "</p>" +
+      (r.gates.length ? '<p class="muted">Read: ' + r.coins + " coins over " + dur(r.read_s) + ". It can't see fake trading between its own wallets.</p>" : "") +
+      (r.size_sol ? "<p>Size limit: " + r.size_sol + " SOL a trade, half of its own average buy.</p>" : "") + "</div>" +
+      r.gates.map(function (g) { return '<div class="sk-card"><div class="sk-top"><b>' + esc(g.name) + '</b><span class="sk-m ' + esc(g.state) + '">' + MARK[g.state] + "</span></div><p>" + esc(g.text) + "</p></div>"; }).join("") +
+      (r.gates.length ? '<div class="sk-card"><b>Buying now, last 24h</b>' + (r.buying.map(function (b) { return coinRow(b, "Put in " + b.sol + " SOL · " + dur(b.ago_s) + " ago"); }).join("") || "<p>Nothing.</p>") + "</div>" +
+      '<div class="sk-card"><b>Still holding</b><p>Only coins it bought in this period.</p>' + (r.holding.map(function (h) { return coinRow(h, h.sol == null ? "Price not known" : "Worth " + h.sol + " SOL · " + (h.pct > 0 ? "+" : "") + h.pct + "%"); }).join("") || "<p>Nothing.</p>") + "</div>" : "");
+  }
   function top() {
     if (busy) return '<p class="muted" role="status">Checking ' + esc(last) + "…</p>";
     if (err) return '<p class="sk-err" role="alert">' + esc(err) + "</p>";
     if (!res) return "";
     if (res.state === "none") return '<p class="sk-err">No Solana coin found for ' + esc(last) + ". Check the name, or paste its address.</p>";
+    if (res.state === "wallet") return walletHtml(res);
     if (res.state === "choose") return "<p>" + res.n + " coins use this name and none is clearly the real one. Pick yours:</p>" + res.rows.map(pick).join("");
     var v = V[res.verdict], c = res.coin, ids = res.verdict === "skip" ? res.bad : res.missing;
     return '<div class="sk-res ' + esc(res.verdict) + '"><div class="sk-top"><b>$' + esc(c.symbol) + '</b><span class="sk-v">' + v[0] + "</span></div>" +
@@ -196,9 +219,9 @@
   function build() {
     var root = document.getElementById("skillsRoot"); if (!root || root.dataset.ready) return;
     root.dataset.ready = "1";
-    root.innerHTML = '<h1>Agent Skills</h1><p class="muted">The checks your bots use when they vote. Type a coin to run them all. It only checks, it never buys.</p>' +
-      '<form class="sk-form" id="skillsForm"><label class="sr" for="skillsQ">Coin name or address</label>' +
-      '<input id="skillsQ" type="text" maxlength="64" placeholder="Coin name or address" autocomplete="off" autocapitalize="off" enterkeyhint="search"><button type="submit">Check</button></form><div id="skillsOut"></div>';
+    root.innerHTML = '<h1>Agent Skills</h1><p class="muted">The checks your bots use when they vote. Type a coin to run them all, or paste a wallet address to check that wallet. It only checks, it never buys.</p>' +
+      '<form class="sk-form" id="skillsForm"><label class="sr" for="skillsQ">Coin name, coin address or wallet address</label>' +
+      '<input id="skillsQ" type="text" maxlength="64" placeholder="Coin name, or address" autocomplete="off" autocapitalize="off" enterkeyhint="search"><button type="submit">Check</button></form><div id="skillsOut"></div>';
     document.getElementById("skillsForm").addEventListener("submit", function (e) { e.preventDefault(); check(document.getElementById("skillsQ").value); });
     root.addEventListener("click", function (e) {
       var g = e.target.closest("[data-skg]"); if (g) { group = g.dataset.skg; paint(); return; }
