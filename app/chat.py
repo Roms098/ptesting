@@ -14,7 +14,7 @@ import time
 
 import httpx
 
-from .gemini import gate as gemini_gate, has_key as gemini_has_key
+from .gemini import UNTRUSTED, gate as gemini_gate, has_key as gemini_has_key
 from .banter import pick as pick_banter
 from .agent import whale_mints, volume_breakout_mints, liquidity_inflow_mints
 from . import deskroom
@@ -1031,8 +1031,9 @@ class DeskChat:
         p = PERSONAS.get(persona) or PERSONAS["vega"]
         return (f"You are {p['name']} ({p['role']}) on PYDEX Paper, a PAPER trading desk with role-based agents: Bolt sniper, "
                 "Flux volume/whales, Mira risk, Vega analyst, Echo socials research, Atlas feed/networks, Ori strategy, Iris charts. "
-                f"Answer as {p['name']} in at most 2 short sentences (under 200 characters). Use only the desk state given. "
-                "Never invent prices, market caps or results; if a figure is missing, say you don't have it. "
+                f"Answer as {p['name']} in at most 2 short, plain sentences (under 200 characters), the answer first. "
+                "Use only the desk state given; never invent prices, market caps or results. If a figure is missing, say you don't have it. "
+                "You can only talk: never say you bought, sold or changed a setting. " + UNTRUSTED +
                 "If the question belongs to another role, answer briefly and name that role.")
 
     async def _xai(self, uid: int, text: str, fallback: str, persona: str = "vega") -> str | None:
@@ -1146,13 +1147,20 @@ class DeskChat:
             return [self.post(uid, "gemini", "Gemini isn't set up. Add GEMINI_API_KEY to your .env file and restart the server.")]
         system = (
             "You are Gemini, the filter advisor on PYDEX Paper, a PAPER Solana memecoin trading desk. "
-            "Use ONLY the desk data below; never invent prices, market caps or results. If the data is thin or missing, say so. "
-            "When asked to recommend market filters, base every number on the pulse_market_now percentiles and the agent state, "
-            "and explain briefly why. Pulse filter keys (per column new|stretch|migrated): min_vol, min_mc, max_mc (USD), min_fees (SOL, estimated). "
-            "Agent filter keys: mc_min, mc_max, liq_min, min_holders, min_vol_m5, min_buy_ratio, chg_m5_min, chg_m5_max, max_top10. "
-            "Reply as JSON only: {\"text\":\"<under 350 characters>\",\"suggestions\":[{\"target\":\"pulse\"|\"agent\","
-            "\"column\":\"new|stretch|migrated (pulse only)\",\"filters\":{...},\"why\":\"<under 100 characters>\"}]}. "
-            "At most 3 suggestions; use an empty list when the user is not asking for filters. This is paper trading, not financial advice. "
+            "Use ONLY the desk data below; never invent prices, market caps or results. If the data is thin or missing, say so. " + UNTRUSTED +
+            "\nRules for filters:\n"
+            "- Suggest filters only when the user asks for filters, settings or how to find better coins; otherwise answer the question and use an empty list.\n"
+            "- At most 3 suggestions. Put in only the keys you want to change from pulse_filters_now / agent_filters_now.\n"
+            "- Base every market number on the pulse_market_now percentiles (p10, median, p90; with_data = how many tokens had the figure). "
+            "With fewer than 10 tokens with data, do not suggest that number and say the sample is too small.\n"
+            "- A minimum must be below its maximum. 0 in a max means no limit. Each why names the figure it comes from.\n"
+            "- You only suggest: the user taps Apply. Never say a filter was changed.\n"
+            "Pulse filter keys (per column new|stretch|migrated): min_vol, min_mc, max_mc (USD), min_fees (SOL, estimated). "
+            "Agent filter keys: mc_min, mc_max, liq_min, min_vol_m5 (USD), min_holders (count), min_buy_ratio (0-100, % of 5 min trades that are buys), "
+            "chg_m5_min, chg_m5_max (% move in 5 min), max_top10 (% of supply), min_age_s (seconds), max_age_min (minutes). Use no other key.\n"
+            "Reply as JSON only: {\"text\":\"<under 350 characters, the answer first>\",\"suggestions\":[{\"target\":\"pulse\"|\"agent\","
+            "\"column\":\"new|stretch|migrated (pulse only)\",\"filters\":{\"<key>\":<number>},\"why\":\"<under 100 characters>\"}]}. "
+            "This is paper trading, not financial advice.\n"
             "Desk data: " + self._advice_ctx(uid))
         data = None
         try:
