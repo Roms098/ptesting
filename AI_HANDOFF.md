@@ -56,6 +56,14 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-22 · Copy buys and the 📘 GMGN Guide preset run together (owner asked)
+- Before: picking any preset silently turned Copy buys off, and with Copy buys on the Agent never scanned. Now `COPY_KEYS` survive a preset picked
+  on the Agent tab (`save_cfg` with only `preset`). Lab "Copy to Agent" and Auto-sync still replace everything.
+- `tick_user`: with `guide_on` the Agent copies first, then scans. Any other preset still only copies (the Log and the Agent header say so).
+- Limits: all trades together up to `slots(cfg)`, the guide's own up to `max_open`; same budget, day loss stop and loss pause.
+- A copied coin under the guide gets no 5-minute exit and no tracked-wallet sell; the saved ladder / strong hold apply (`snap_for(copied=True)`).
+- Tests: tests/test_copy_with_guide.py.
+
 ### 2026-12-22 · Free sniper estimate for the 📘 GMGN Guide preset (GMGN's API key needs a $100 balance, so not used)
 - `app/early.py`: first transaction of each of the 20 biggest token accounts (Helius `getSignaturesForAddress`), within 30 s of launch = sniper.
   Over 20% stops the coin in step 3. 3+ accounts filled in one block = "Same-block buyers", shown only. Dev and pools left out.

@@ -1755,3 +1755,4 @@ body:has(#view-agent.on .ag-savebar) :is(.gd-fab, .gd-tab) { bottom: calc(var(--
 .jr-rec summary { cursor: pointer; padding: 8px 0; font-size: 13px; }
 .jr-row { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 12px; }
 .jr-row time { color: var(--faint); } .jr-row small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.ag-copyline { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
