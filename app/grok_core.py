@@ -22,6 +22,7 @@ from datetime import datetime
 import httpx
 
 from . import agent as ag
+from .gemini import GATE_RULES, UNTRUSTED
 
 log = logging.getLogger("grok")
 API = "https://api.x.ai/v1/responses"
@@ -196,14 +197,18 @@ CMD_SELL = re.compile(r"^grok (?:sell|exit|close)\s+\$?(\S+)$", re.I)
 CMD_BUY = re.compile(r"^grok buy\s+\$?(\S+)$", re.I)
 
 X_SYSTEM = (
-    "You check X (Twitter) for a Solana memecoin for a PAPER trading desk that cannot read X on its own. Use x_search to:\n"
-    "1) find recent posts (last ~6h) that mention the ticker and/or the mint / contract address (CA);\n"
+    "You check X (Twitter) for a Solana memecoin for a PAPER trading desk that cannot read X on its own. Use your search tool to:\n"
+    "1) find recent posts (last ~6h) that mention the mint / contract address (CA) or the ticker. Many coins share a ticker: "
+    "when a CA is given, count a ticker-only post only if it clearly means this coin;\n"
     "2) read the REPLIES and comments on those posts: community callouts of a rug, dev selling, bundled supply, a fake or "
     "wrong CA, honeypot warnings, versus genuine organic interest, versus copy-paste bot/shill replies;\n"
     "3) weigh VIEWS and ENGAGEMENT: real views, likes, reposts and quote posts from varied accounts versus low-view spam, "
     "fresh/bot accounts and raid-style shilling.\n"
-    "Report only what you actually find; never invent posts or numbers. If you find nothing, say so (verdict none). "
-    "Reply strict JSON only: {\"verdict\":\"bullish\"|\"neutral\"|\"bearish\"|\"none\",\"sentiment\":\"<10 words\","
+    "Verdict: bearish = credible warnings, even when the hype is loud; bullish = organic interest from varied accounts and no credible warning; "
+    "neutral = mixed or mostly bot/shill; none = no posts found, or you have no search tool or it failed.\n"
+    "Report only what your search returned; never invent posts or numbers or answer from memory. posts_seen = posts you actually read. "
+    "trending = true only when many separate accounts posted in the last hour. reply_warnings holds only warnings you saw, else []. " + UNTRUSTED +
+    "\nReply strict JSON only: {\"verdict\":\"bullish\"|\"neutral\"|\"bearish\"|\"none\",\"sentiment\":\"<10 words\","
     "\"reply_warnings\":[\"rug callout\",\"dev sold\",\"bundled\",\"fake CA\",...],\"engagement\":\"organic\"|\"mixed\"|"
     "\"bot/shill\"|\"low\"|\"none\",\"trending\":true|false,\"posts_seen\":<int>,\"summary\":\"<40 words\"}"
 )
@@ -496,10 +501,15 @@ class GrokCore:
         use_x = self.get(uid)["x_search"]
         xnote = self.cached_x(mint) if mint else None
         live_x = bool(use_x and not xnote)
-        system = ("You are Grok Core, the entry gate of a PAPER Solana memecoin desk. Use only the given stats"
-                  + (" plus X: search posts about this ticker/CA, read the replies for rug / dev-sell / bundle / fake-CA "
-                     "callouts, and weigh real views and engagement against bot/shill spam" if live_x else "")
-                  + "; never invent numbers. Reply strict JSON: {\"decision\":\"BUY\"|\"SKIP\",\"reason\":\"<15 words\","
+        system = ("You are Grok Core, the entry gate of a PAPER Solana memecoin desk. " + GATE_RULES
+                  + ("\nAlso check X with your search tool: find posts about this CA (or ticker, if they clearly mean this coin), read the replies "
+                     "for rug / dev-sell / bundle / fake-CA callouts, and weigh real views and engagement against bot/shill spam. SKIP on a credible "
+                     "warning; hype alone is never a reason to BUY. If the search finds nothing or is not available, decide on the stats and "
+                     "leave x empty. " if live_x else
+                     "\nx_check, when set, is a recent X check of this coin: SKIP on credible reply_warnings; hype alone is never a reason to BUY. "
+                     "Leave x empty. ")
+                  + UNTRUSTED +
+                  "\nReply strict JSON only: {\"decision\":\"BUY\"|\"SKIP\",\"reason\":\"<15 words\","
                   "\"x\":\"<25 words: X sentiment, reply warnings, engagement; empty if none\"}")
         text = await self.ask(uid, system, json.dumps({**payload, "x_check": xnote}, default=str)[:3000], x=live_x, max_tokens=220)
         r = _json(text)
@@ -528,9 +538,14 @@ class GrokCore:
         self._exit_last[k] = now
         xnote = self.cached_x(pos.get("mint") or "") if self.get(uid)["x_search"] else None
         system = ("You are Grok Core managing exits on a PAPER Solana memecoin desk. Hard stops, take-profits, trailing stops "
-                  "and rug exits already run separately. SELL only on a clear reason (momentum dying, sellers taking over, "
-                  "rug/dev-sell warnings in X replies, a stall after a pump). Never invent numbers. Reply strict JSON: "
-                  "{\"action\":\"SELL\"|\"HOLD\",\"reason\":\"<15 words\"}")
+                  "and rug exits already run separately, so your default is HOLD.\n"
+                  "Fields: pnl_pct_gross = % from the entry price now, before fees; peak_pct = highest % reached; chg_m5 = % price move in 5 min; "
+                  "buys_m5, sells_m5 = trade counts; x_check = a recent X check. null = unknown, never a reason to SELL.\n"
+                  "SELL (the whole position) only when the data shows a clear reason: momentum dying, sellers taking over (sells_m5 well "
+                  "above buys_m5 with chg_m5 negative), credible rug/dev-sell warnings in X replies, or a stall after a pump "
+                  "(well under peak_pct with volume fading). A small loss or a normal dip alone is HOLD. "
+                  "The reason MUST name the figure or warning that decided it; never invent numbers. " + UNTRUSTED +
+                  "\nReply strict JSON only: {\"action\":\"SELL\"|\"HOLD\",\"reason\":\"<15 words\"}")
         text = await self.ask(uid, system, json.dumps({**pos, "x_check": xnote}, default=str)[:3000], max_tokens=120)
         r = _json(text)
         act = str((r or {}).get("action") or "").upper()
@@ -630,10 +645,18 @@ class GrokCore:
                 "recent_sells": [{"symbol": r["symbol"], "pnl_sol": round(r["pnl_sol"] or 0, 4), "reason": r["reason"]} for r in rows],
                 "open": [self._pos_info(uid, p, apos.get(p["mint"])) for p in self.store.positions(uid) if p.get("source") == "agent"]}
 
-    _PLAN = ("Reply strict JSON: {\"reply\":\"<40 words\",\"patch\":{<paper agent settings to change, or empty>},"
-             "\"agent_action\":\"start\"|\"stop\"|null,\"reason\":\"<20 words\"}. Settings use the config key names "
-             "(sl, tp1, tp2, trail, size, max_open, sources, liq_min, mc_min, mc_max, rug_filter, copy_mode, copy_sell, "
-             "of_gate, smart_only, alert_mode, preset, ...). Only PAPER settings; never Real mode, wallets or keys.")
+    _PLAN = ("\nSettings (use these key names; send only the ones you change, never one that keeps its value):\n"
+             "- sl, tp1, tp2, trail: % as positive numbers (sl 12 = sell at -12%); tp1_sell: % of the position sold at tp1; trail 0 = off\n"
+             "- size, budget_sol: SOL; max_open: positions; max_hold_min: minutes, 0 = no limit; day_loss_pct: %\n"
+             "- mc_min, mc_max, liq_min, min_vol_m5: USD; mc_max 0 = no limit; min_holders: count; min_score: 0-100\n"
+             "- sources: the full new list, from " + ", ".join(ag.ACTIVE_SOURCES) + "\n"
+             "- true/false: rug_filter, copy_mode, copy_sell, of_gate, of_exit, smart_only, alert_mode\n"
+             "- preset: one name from presets. It replaces nearly all other settings, so change it only when that is the point\n"
+             "Only PAPER settings; never Real mode, wallets or keys. agent_action starts or stops the paper agent; null = leave it. "
+             "The reply MUST describe only what this patch and agent_action do; never claim a trade or any other change. "
+             "Never invent numbers. " + UNTRUSTED +
+             "\nReply strict JSON only: {\"reply\":\"<40 words\",\"patch\":{<settings to change, or empty>},"
+             "\"agent_action\":\"start\"|\"stop\"|null,\"reason\":\"<20 words\"}")
 
     async def tune(self, uid: int, manual: bool = False) -> dict:
         """One review of paper results; may patch settings / start-stop the paper agent. Only while running + key."""
@@ -644,8 +667,12 @@ class GrokCore:
             return {"ok": False, "reply": "Auto-tune is off"}
         self.update(uid, last_tune=time.time())
         system = ("You are Grok Core, the core trader of a PAPER Solana memecoin scalping desk, reviewing results to tune "
-                  "settings. Change settings only when the data clearly supports it (few, small changes); stop the agent only "
-                  "on a clear reason (e.g. heavy losing streak in a dead market). " + self._PLAN)
+                  "settings. stats = all closed trades (closed = coins, win_rate in %), recent_sells = the last 15 with their exit reason, "
+                  "day_pnl_sol = today.\n"
+                  "Change settings only when the data clearly supports it: a pattern across several recent sells, not one trade. "
+                  "At most 3 small changes per review. With fewer than 10 closed coins, or no clear pattern, send an empty patch: no change is a good "
+                  "answer. Never loosen rug_filter or raise size to win back losses. Stop the agent only on a clear reason (e.g. heavy "
+                  "losing streak in a dead market). The reason MUST name the figures behind the change." + self._PLAN)
         r = _json(await self.ask(uid, system, json.dumps(self.snapshot(uid), default=str), max_tokens=400,
                                  model=tune_model_name(), timeout=TUNE_TIMEOUT_S))
         if not r:
@@ -778,8 +805,12 @@ class GrokCore:
         if not has_key():
             return [("grok", f"I need {key_name()} in .env to follow instructions. Commands that work without it: "
                              "stop grok · pause grok · resume grok · grok status · grok sell <coin> · grok exit all.")]
-        system = ("You are Grok Core, the owner's core trader on a PAPER Solana memecoin desk. Follow the owner's instruction "
-                  "by changing paper agent settings. " + self._PLAN)
+        system = ("You are Grok Core, the owner's core trader on a PAPER Solana memecoin desk. instruction = what the owner typed; "
+                  "desk = the current settings and results.\n"
+                  "Do exactly what the instruction asks by changing paper agent settings, and nothing beyond it. Use the owner's numbers as "
+                  "given; for a change without a number (\"tighter stop\") make one moderate step from the current value. "
+                  "If it is a question, answer it from desk with an empty patch. If it is unclear or no setting can do it, send an empty patch and say "
+                  "what you need. Start or stop the agent only when the owner asks for it." + self._PLAN)
         r = _json(await self.ask(uid, system, json.dumps({"instruction": body[:400], "desk": self.snapshot(uid)}, default=str), max_tokens=400))
         if not r:
             return [("grok", "Grok didn't answer (rate limit, daily budget or xAI error). Try again in a minute.")]
