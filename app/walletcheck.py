@@ -139,6 +139,7 @@ def analyze(swaps: list[dict], made: set, prices: dict[str, dict] | None, sol_us
     else:
         gates["cuts"] = ("ok", f"{down} of {judged} coins lost more than half.")
 
+    ws = walletscore.score(swaps, closes, rois, made, sol_usd, now, DELAY_S)
     g = {k: v[0] for k, v in gates.items()}
     if g["real"] == "bad":
         v = ("bad", "DO NOT COPY", cause)
@@ -148,6 +149,8 @@ def analyze(swaps: list[dict], made: set, prices: dict[str, dict] | None, sol_us
         v = ("bad", "DO NOT COPY", "it has stopped making money")
     elif g["reach"] == "bad":
         v = ("meh", "WATCH ONLY", "you can't get its price" + (", and it does not cut losses" if g["cuts"] == "bad" else ""))
+    elif ws and ws["keep_pct"] is not None and ws["keep_pct"] <= 0:
+        v = ("meh", "WATCH ONLY", f"it makes money, but after your delay and fees you would get about {ws['keep_pct']:+d}%")
     elif g["cuts"] == "bad":
         v = ("meh", "COPY BUYS, NOT EXITS", "it does not cut losses")
     elif "unknown" in g.values():
@@ -160,7 +163,7 @@ def analyze(swaps: list[dict], made: set, prices: dict[str, dict] | None, sol_us
             "gates": [{"id": k, "name": n, "state": gates[k][0], "text": gates[k][1]} for k, n in GATES],
             "buying": [{"mint": m, "symbol": (px.get(m) or {}).get("symbol"), "sol": round(c["in"], 3), "ago_s": round(now - ts)} for ts, m, c in recent[:5]],
             "holding": held[:5], "record": record(closes, held, perday, avg_sol),
-            "score": walletscore.score(swaps, closes, rois, made, sol_usd, now, DELAY_S), "window_s": window, "size_sol": round(avg_sol / 2, 3) if v[0] == "ok" or v[1] == "COPY BUYS, NOT EXITS" else None,
+            "score": ws, "window_s": window, "size_sol": round(avg_sol / 2, 3) if v[0] == "ok" or v[1] == "COPY BUYS, NOT EXITS" else None,
             "read_s": round(read_s), "coins": len(per)}
 
 

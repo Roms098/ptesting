@@ -52,7 +52,7 @@ def score(swaps: list[dict], closes: list[dict], rois: dict[str, float], made: s
         copy.update(entry=_clamp(1.12 - early), edge=_clamp(1 - .6 * early - .6 * flip))
     dealer = len(made & live) > len(live) / 2
     k = 100 * (SELF_DEAL if dealer else 1)
-    keep = roi - delay_s * DRIFT_S * (.3 + .7 * (1 if early is None else early)) - 2 * SLIP - GAS_USD / buy_usd      # entry not known: worst case
+    keep = None if early is None else max(-1, roi - delay_s * DRIFT_S * (.3 + .7 * early) - 2 * SLIP - GAS_USD / buy_usd)      # entry not known: no guess
 
     tags = [t for t, yes in (
         ("mostly trades its own launches", dealer), ("bot speed", trades >= 2000), ("flips in seconds", flip >= .3),
@@ -63,7 +63,7 @@ def score(swaps: list[dict], closes: list[dict], rois: dict[str, float], made: s
         ("slow and steady", trades < 60 and profit > 0 and flip < .1)) if yes]
     return {"track": round(k * sum(TRACK_W[x] * v for x, v in track.items())),
             "copy": round(k * sum(COPY_W[x] * v for x, v in copy.items()) / sum(COPY_W[x] for x in copy)),
-            "roi_pct": round(roi * 100), "keep_pct": round(max(-1, keep) * 100), "delay_s": round(delay_s), "coins": n, "tags": tags[:3],
+            "roi_pct": round(roi * 100), "keep_pct": None if keep is None else round(keep * 100), "delay_s": round(delay_s), "coins": n, "tags": tags[:3],
             "dealer": dealer, "entry_known": early is not None}
 
 
@@ -73,9 +73,11 @@ def words(s: dict | None) -> str:
     out = f"Trader {s['track']}/100, copy {s['copy']}/100 (last 7 days, {s['coins']} coins)."
     if s["tags"]:
         out += " " + ", ".join(s["tags"]).capitalize() + "."
-    out += f" It made {s['roi_pct']:+d}%. With a {s['delay_s']}s delay, slippage and fees you would get about {s['keep_pct']:+d}%, an estimate."
-    if not s["entry_known"]:
-        out += " Its entry market cap is not known, so that part is not scored."
+    out += f" It made {s['roi_pct']:+d}%."
+    if s["entry_known"]:
+        out += f" With a {s['delay_s']}s delay, slippage and fees you would get about {s['keep_pct']:+d}%, an estimate."
+    else:
+        out += " Its entry market cap is not known, so what you would get can't be estimated and that part is not scored."
     if s["dealer"]:
         out += " Scores are cut because it trades its own coins." + (f" As a dev: {s['dev']}/100." if s.get("dev") is not None else " Its Dev Score is not known.")
     return out

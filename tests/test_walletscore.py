@@ -16,7 +16,7 @@ def test_scores_follow_the_weights():
     assert s["track"] == round(100 * (.34 + .28 * 6 / 9 + .16 * (.2111 + .05) / .35 + .10)) and s["coins"] == 9 and s["roi_pct"] == 21
     hold, feas = 3600 / (2 * DAY) + .15, 1 - 18 / (3 / 7) / 2500
     assert abs(s["copy"] - 100 * (.22 * min(1, 3.8 / 9 * 200 / 80) + .20 * hold + .18 * feas) / .60) < 1
-    assert not s["entry_known"] and "not scored" in ws.words(s) and "high win rate" in s["tags"] and "slow and steady" in s["tags"]
+    assert not s["entry_known"] and s["keep_pct"] is None and "can't be estimated" in ws.words(s) and "not scored" in ws.words(s) and "high win rate" in s["tags"] and "slow and steady" in s["tags"]
 
 
 def test_early_entries_and_flips_lower_the_copy_score_and_the_estimate():
@@ -25,6 +25,10 @@ def test_early_entries_and_flips_lower_the_copy_score_and_the_estimate():
     flip = look([trade(i, 1.3, tokens=2e7, mint=f"c{i}pump", hold=3) for i in range(9)])[0]["score"]
     assert big["entry_known"] and big["copy"] > small["copy"] > flip["copy"] and big["track"] == small["track"] == flip["track"]
     assert big["keep_pct"] == 11 and small["keep_pct"] == -10 and small["roi_pct"] == 30             # 20s delay, 10% slippage, $0.2
+    mid = [trade(i, 1.3, tokens=5e6, mint=f"c{i}pump") for i in range(9)]                              # $80K: every gate passes
+    r, g = look(mid)
+    assert set(g.values()) == {"ok"} and r["verdict"] == "WATCH ONLY" and "-10%" in r["why"] and r["size_sol"] is None     # never "copy" on a loss
+    assert look([trade(i, 1.3, tokens=1e6, mint=f"c{i}pump") for i in range(9)])[0]["verdict"] == "COPY SMALL"
     assert "flips in seconds" in flip["tags"] and any("sniper" in t for t in small["tags"])
 
 
