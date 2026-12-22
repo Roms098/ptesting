@@ -164,12 +164,12 @@ def test_chat_posts_signal_threads_once_and_answers_by_role():
             ch = DeskChat(st, f, eng)
             f.tokens["M1"] = tok(whale_sol=9.0, whale_n=1, whale_last_ts=time.time())
             f.tokens["M2"] = tok(mint="M2", symbol="PLAIN", twitter=None, created_ms=None)   # plain token: no thread
-            ch._tick_feed()
+            await ch._tick_feed()
             texts = [m["text"] for m in ch.messages(1)]
             assert any("9.0 SOL" in t for t in texts) and not any("PLAIN" in t for t in texts), texts
             n = len(texts)
             ch._last_sig = 0
-            ch._tick_feed()
+            await ch._tick_feed()
             assert len(ch.messages(1)) == n                  # same token + same signal: not repeated
             r = await ch.ask(1, "any whale buys?")
             assert r[0]["who"] == "flux" and "$ABC" in r[0]["text"]

@@ -19,11 +19,14 @@ from .banter import pick as pick_banter
 from .agent import whale_mints, volume_breakout_mints, liquidity_inflow_mints
 from . import deskroom
 from .deskroom import signal_kinds, noteworthy, signal_thread, agent_thread
+from .feeds import GT_SPARE_TOKENS
+from .orderflow import tf_for_token
 
 log = logging.getLogger("chat")
 TICK_S = 8
 KEEP = 200
 GLOBAL = 0  # user_id for feed-wide messages
+AUTO_TAPE_S = 8        # an automatic post waits at most this long for Flow's swaps
 SIGNAL_GAP_S = 12      # at most one signal thread per this many seconds
 SIGNAL_REPEAT_S = 1800  # same token + same signals is not repeated within this window
 RECENT_LOG_S = 600     # agent log lines older than this are not announced (e.g. after a restart)
@@ -184,7 +187,7 @@ class DeskChat:
         for who, text in self._pair_lines(t, where):
             self.post(uid, who, text, mint, t.get("symbol"))
 
-    def _tick_feed(self):
+    async def _tick_feed(self):
         """Only real signals get a thread (whale buy, volume spike, liquidity inflow, smart wallets, or fresh + socials).
         A plain new listing is not announced."""
         now = time.time()
@@ -202,12 +205,14 @@ class DeskChat:
         for _, m, t, kinds in found:
             if self._posted(f"sig:{m}:{'+'.join(sorted(kinds))}:{int(now // SIGNAL_REPEAT_S)}"):
                 continue
-            lines = signal_thread(t, kinds, now)
+            self._last_sig = now
+            flow = await self._auto_tape(t)
+            now = time.time()
+            lines = signal_thread(t, kinds, now, flow=flow)
             for who, text in lines:
                 self.post(GLOBAL, who, text, m, t.get("symbol"))
             for uid in (self.engine.running_uids() if hasattr(self.engine, "running_uids") else []):
                 self._vote(uid, m, t, lines)
-            self._last_sig = now
             return
 
     def _vote(self, uid: int, mint: str, t: dict, lines: list, asked: bool = False) -> list[dict]:
@@ -260,7 +265,7 @@ class DeskChat:
 
     async def tick(self):
         try:
-            self._tick_feed()
+            await self._tick_feed()
             self._tick_users()
             self._tick_banter()
         except Exception:  # noqa: BLE001
@@ -404,6 +409,21 @@ class DeskChat:
         except Exception:  # noqa: BLE001
             log.warning("flow footprint failed")
         return deskroom.flow_read(fp, t.get("symbol") or "?", now)
+
+    async def _auto_tape(self, t: dict) -> tuple[str, bool] | None:
+        """Flow's vote for an automatic post, or None (no vote) when the swaps could not be read. Takes a GeckoTerminal call only
+        when the shared budget has some to spare: the Agent's sell checks and the charts come first."""
+        src, m = getattr(self.engine, "orderflow_fp", None), t.get("mint")
+        if not src or not m:
+            return None
+        lim = getattr(self.feed, "gt_limit", None)
+        kw = {} if lim is None or lim.background_ok(GT_SPARE_TOKENS) else {"net": False}
+        try:
+            fp = await asyncio.wait_for(src(m, tf_for_token(t), 3, **kw), AUTO_TAPE_S)
+        except Exception as e:  # noqa: BLE001  (includes the timeout)
+            log.warning("auto flow: %s", type(e).__name__)
+            return None
+        return deskroom.flow_read(fp, t.get("symbol") or "?") if fp else None
 
     async def _flow(self, uid: int, text: str) -> list[dict] | None:
         m = FLOW_RE.search(text)

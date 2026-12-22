@@ -1,4 +1,5 @@
 """Rule-based Agent chat: answers and event lines use only provided numbers."""
+import asyncio
 import os, tempfile, time
 os.environ.setdefault("DESK_SKIP_DOTENV", "1")
 os.environ["RUN_BOT"] = "0"
@@ -34,9 +35,8 @@ def test():
         who, text, mint, sym = ch.rule_answer(1, "what is ABC")
         assert who == "iris" and mint == "MintABC" and "$ABC" in text and "$12.3K" in text and "liq" not in text.lower(), text
         # a plain new listing is no longer announced (that was the spam)
-        ch._tick_feed()
+        asyncio.run(ch._tick_feed())
         assert not any("ABC" in m["text"] for m in ch.messages(1))
-        import asyncio
         asyncio.run(ch.ask(1, "what's my balance?"))
         ms = ch.messages(1)
         assert ms[-2]["who"] == "you" and "10" in ms[-1]["text"]

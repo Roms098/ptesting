@@ -168,12 +168,13 @@ def test_at_most_five_and_each_keeps_its_ten_minutes(desk):
 
 def test_automatic_and_asked_votes_both_reach_the_agent(desk, monkeypatch):
     d = desk()
-    monkeypatch.setattr("app.chat.signal_thread", lambda t, k, n: [("ori", deskroom.BUY_TAIL)])
+    monkeypatch.setattr("app.chat.signal_thread", lambda t, k, n, flow=None: [("ori", deskroom.BUY_TAIL)])
     monkeypatch.setattr("app.chat.signal_kinds", lambda *a: ["whale"])
     monkeypatch.setattr("app.chat.noteworthy", lambda k: True)
     for m in [m for m in d.f.tokens if m != M]:
         d.f.tokens.pop(m)
-    d.chat._tick_feed()
+    d.chat._auto_tape = lambda t: asyncio.sleep(0)              # swaps not read: no Flow vote
+    asyncio.run(d.chat._tick_feed())
     assert [x["mint"] for x in d.eng.buynow_view(1)] == [M]
     d.eng.buynow_watch(1, M, False)
     monkeypatch.setattr(deskroom, "signal_thread", lambda *a, **k: [("ori", deskroom.BUY_TAIL)])
