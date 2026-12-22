@@ -56,6 +56,19 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-22 · 📘 GMGN Guide preset + Journal (owner sent a Medium article, approved the design)
+- New Agent preset `gmgn` (`guide_on`). `app/guide.py` `walk()` checks a coin in order: Find, Safety, Crowd, Smart money (bonus only, owner's
+  choice), then the desk's own rails as step 5. `evaluate()` returns only the first stop plus `steps`. Other presets are unchanged.
+- Missing safety data = WAIT, never a pass; a known failure beats a wait. Bundlers / snipers unknown do not block (sources rarely report them).
+- `AgentEngine.guide_fetch` looks up one coin at a time in the background. Sell tax and "can't sell" settings come from the mint account
+  (`rugfilter._parse_extensions`); top wallet, top 10 and LP lock from RugCheck's full report (`coin.report_facts`, pools left out).
+  Do not fall back to `whale_pct` / `top10` there: the quick check guesses which wallet is the pool and can hide a whale.
+- Exits on price: +60%, -25%, `bleed_pct` 15% within `bleed_min` 5 min, tracked wallet sells, rug exits. The saved ladder and strong-coin hold
+  are paused in the snapshot of trades this preset opens (`snap_for`); trades opened before keep their own exits.
+- `app/journal.py` (table `guide_journal`, 14 days): one row per coin and rule, and whether market cap hit +60% or -25% first within 6 h.
+- Not checked against live RugCheck / Solana answers (no network in the sandbox). If every coin stays on "not known yet", look at `guide_fetch`.
+- Tests: tests/test_guide.py, tests/test_journal.py, tests/test_guide_ui.py. Design and plan in docs/superpowers/.
+
 ### 2026-12-22 · Copy buys: coin check, smart take profit, more trades; fake profit guard (owner asked)
 - `app/copycheck.py`: before a copy buy the coin is rated clean / careful / bad. Bad (up >100% in 5m, liquidity <$5K, sell-off, unconfirmed
   price, hard rug sign) = skipped. Careful = `mirror_risky_x` size. Limits come from lab_seed.db (143 trades, 48 coins: small sample).

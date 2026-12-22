@@ -65,7 +65,7 @@ def test_copy_preset_defaults_and_sanitize():
     for p in PRESETS:
         if p != "copy":
             o = default_cfg(p)
-            assert o["copy_mode"] is False and o["copy_sell"] is False, p
+            assert o["copy_mode"] is False and o["copy_sell"] is (p == "gmgn"), p     # the GMGN guide also sells with the smart wallets
     s = sanitize({"preset": "copy", "copy_min_wallets": 0, "copy_max_age_s": 1, "copy_sell": 0, "copy_mode": "1"})
     assert s["copy_min_wallets"] == 1 and s["copy_max_age_s"] == 15 and s["copy_sell"] is False and s["copy_mode"] is True
     assert sanitize({"preset": "copy", "copy_min_wallets": 99, "copy_max_age_s": 10 ** 9})["copy_max_age_s"] == 86400

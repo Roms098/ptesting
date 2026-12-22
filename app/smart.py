@@ -383,6 +383,16 @@ class SmartTracker:
             out.append({"wallet": r["wallet"], "label": labels.get(r["wallet"]) or short_addr(r["wallet"]), "ts": float(r["ts"])})
         return out
 
+    def holding_counts(self, now: float | None = None, hours: float = 24) -> dict[str, int]:
+        """mint -> how many tracked wallets bought it in the last `hours` and have not sold any since their last buy."""
+        now = time.time() if now is None else now
+        with self.store.lock:
+            rows = self.store.db.execute(
+                "SELECT b.mint, COUNT(*) n FROM (SELECT wallet, mint, MAX(ts) ts FROM smart_buys WHERE ts >= ? GROUP BY wallet, mint) b "
+                "JOIN smart_wallets w ON w.address=b.wallet WHERE NOT EXISTS (SELECT 1 FROM smart_trades s WHERE s.wallet=b.wallet "
+                "AND s.mint=b.mint AND s.side='sell' AND s.ts >= b.ts) GROUP BY b.mint", (now - hours * 3600,)).fetchall()
+        return {r["mint"]: r["n"] for r in rows}
+
     def buys_by(self, wallets: list[str], since_ts: float) -> list[str]:
         """Mints the given wallets bought at or after since_ts, newest buy first. No side effects on the feed."""
         if not wallets:
