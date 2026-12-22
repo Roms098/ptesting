@@ -307,8 +307,8 @@ async def lab_apply(body: LabApplyReq, cu=Depends(current_user)):
     trader = (body.trader or "").strip().lower()
     if trader not in labsim.SPECS:
         raise HTTPException(400, f"Unknown lab trader: {trader}")
-    if trader == "fomocrowd":
-        raise HTTPException(400, "The Agent can't see FOMO traders. Use Copy buys for this bot")
+    if trader in labsim.COPY_ONLY:
+        raise HTTPException(400, labsim.COPY_ONLY[trader] + ". Use Copy buys for this bot")
     champ = lab_live.engine.champion(trader)
     mapped = labpresets.map_lab_trader(trader, champ.params)
     saved = engine.save_cfg(cu["id"], mapped)
@@ -374,8 +374,8 @@ async def lab_autosync_set(body: LabAutosyncReq, cu=Depends(current_user)):
         return {"ok": True, "paper_only": True, "trader": trader, "label": SYNC_EXTRA[trader], "last_pid": None}
     if trader not in labsim.SPECS:
         raise HTTPException(400, f"Unknown lab trader: {trader}")
-    if trader == "fomocrowd":
-        raise HTTPException(400, "The Agent can't see FOMO traders. Use Copy buys for this bot")
+    if trader in labsim.COPY_ONLY:
+        raise HTTPException(400, labsim.COPY_ONLY[trader] + ". Use Copy buys for this bot")
     last_pid = None
     if lablive.enabled() and lab_live.engine is not None:
         try:

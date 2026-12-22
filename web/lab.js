@@ -43,7 +43,7 @@
     if (s < 5400) return Math.round(s / 60) + "m";
     return (s / 3600).toFixed(1) + "h";
   }
-  var ICON = { quality: "🧪", momentum: "📈", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎", of1m: "📊", of15m: "📊", of1h: "📊", dip: "🪂", runner: "🚀", grad: "🎓", safe: "🛡", dexlab: "🧬", dexearly: "🌱", dexfinal: "🎯", dexmig: "🚚", fomo: "🔥", fomocrowd: "👥" };
+  var ICON = { quality: "🧪", momentum: "📈", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎", of1m: "📊", of15m: "📊", of1h: "📊", dip: "🪂", runner: "🚀", grad: "🎓", safe: "🛡", dexlab: "🧬", dexearly: "🌱", dexfinal: "🎯", dexmig: "🚚", fomo: "🔥", fomocrowd: "👥", nextup: "👀" };
   var ABOUT = {
     dip: "Buys a coin that is up in the last hour but just dropped, once the price turns up again.",
     runner: "Buys strong coins and has no fixed profit target. It sells when the price falls back from its top.",
@@ -54,8 +54,10 @@
     dexfinal: "The Final stretch page from your screenshots: coins close to leaving Pump.fun. Sells half at +35%, the rest at +90% or 14 points under its top, stop loss 16%, 20 min at most. Its settings never change by themselves.",
     dexmig: "The Migration page from your screenshots: coins that moved to a real pool 2 min to 10 h ago. Sells half at +25%, the rest at +70% or 10 points under its top, stop loss 12%, 45 min at most. Its settings never change by themselves.",
     fomo: "Buys when a crowd suddenly rushes in: price up fast in 5 min, volume at least double its usual, far more buyers than sellers. Starts with +25% profit, 12% stop loss, 10 min at most. It buys late, so it can lose often.",
-    fomocrowd: "Buys when 3 or more traders in the FOMO app bought the same coin within 10 min and the rug check is not RED. Starts with +25% profit, 12% stop loss, 15 min at most. It needs your FOMO key. The feed shows only big buys, so it may trade rarely."
+    fomocrowd: "Buys when 3 or more traders in the FOMO app bought the same coin within 10 min and the rug check is not RED. Starts with +25% profit, 12% stop loss, 15 min at most. It needs your FOMO key. The feed shows only big buys, so it may trade rarely.",
+    nextup: "Buys early: when 2 or more other Lab bots are about to buy the same coin and it keeps getting closer to their rules. The rug check must be OK. Starts with +25% profit, 12% stop loss, 15 min at most. The other bots may never buy the coin, so an early buy can lose."
   };
+  var COPY_ONLY = { fomocrowd: "the Agent can't see FOMO traders", nextup: "the Agent can't see how close the other Lab bots are" };
   var REASON = { "of-sell": "SELL NOW (orderflow)", tp: "take profit", sl: "stop loss", time: "max hold", trail: "trailing stop", "copy-sell": "copy sell", stale: "no price (stale)", rug: "rug", drop: "dropped", retired: "variant retired" };
   function reason(r) { return REASON[r] || String(r || "—").replace(/_/g, " "); }
 
@@ -115,10 +117,10 @@
     var h = '<section class="lab-card" id="lab-' + esc(t.trader) + '"><header class="lab-head"><div class="lab-head-left"><h2>' + ico + " " + esc(t.label) + "</h2>" + pnlTag(st.pnl_sol) + staleWarn + "</div>" +
       '<div class="lab-head-right"><span class="lab-champ">champion <b>#' + esc(t.champion_pid == null ? "—" : t.champion_pid) + "</b>" +
       (t.challenger_pid ? ' · challenger #' + esc(t.challenger_pid) : " · no challenger") + "</span>" +
-      '<div class="lab-acts">' + (t.trader === "fomocrowd" ? "" : '<button type="button" class="lab-apply" data-labapply="' + esc(t.trader) + '">Copy to Agent</button>' +
+      '<div class="lab-acts">' + (COPY_ONLY[t.trader] ? "" : '<button type="button" class="lab-apply" data-labapply="' + esc(t.trader) + '">Copy to Agent</button>' +
       '<button type="button" class="lab-sync' + (isSync ? " on" : "") + '" data-labsync="' + esc(t.trader) + '" aria-pressed="' + (isSync ? "true" : "false") + '" title="Auto-apply newly promoted champions to Paper Agent">' + (isSync ? "Auto-sync: ON" : "Auto-sync") + "</button>") +
       labMirrorBtn(t.trader) + "</div></div></header>";
-    if (ABOUT[t.trader]) h += '<p class="lab-about">' + ABOUT[t.trader] + (t.trader === "fomocrowd" ? " Copy buys follows it exactly. It has no Copy to Agent, because the Agent can't see FOMO traders.</p>" : " Copy buys follows it exactly. Copy to Agent is only close, because the Agent does not have all of its rules.</p>");
+    if (ABOUT[t.trader]) h += '<p class="lab-about">' + ABOUT[t.trader] + (COPY_ONLY[t.trader] ? " Copy buys follows it exactly. It has no Copy to Agent, because " + COPY_ONLY[t.trader] + ".</p>" : " Copy buys follows it exactly. Copy to Agent is only close, because the Agent does not have all of its rules.</p>");
     h += statStrip(st, t.champion_balance);
     if (t.low_wr && !t.removed) h += '<p class="lab-about"><b class="down">Low win rate</b>: ' + Math.round(st.win_rate) + "% after " + st.trades + " trades. You can remove this bot below.</p>";
     h += '<p class="lab-note muted">Champion stats since it was promoted. All variants of this trader: ' + (all.trades || 0) +
@@ -452,7 +454,7 @@
         .then(function (r) {
           if (data) data.mirror_lab = (r.cfg && r.cfg.mirror_lab) || nextL;
           render();
-          var nm = { of1m: "Orderflow 1m", of15m: "Orderflow 15m", of1h: "Orderflow 1h", arenarug: "Arena #1 + rug", quality: "Quality", momentum: "Alert momentum", scalper: "Scalper", copy: "Copy Trade", heaters: "Heaters", early: "Early", dip: "Dip Bounce", runner: "Runner", grad: "New Graduate", safe: "Safe & Slow", dexlab: "DexLab", dexearly: "Dex Early", dexfinal: "Dex Final", dexmig: "Dex Migration", fomo: "FOMO", fomocrowd: "FOMO Crowd" }[tr] || tr;
+          var nm = { of1m: "Orderflow 1m", of15m: "Orderflow 15m", of1h: "Orderflow 1h", arenarug: "Arena #1 + rug", quality: "Quality", momentum: "Alert momentum", scalper: "Scalper", copy: "Copy Trade", heaters: "Heaters", early: "Early", dip: "Dip Bounce", runner: "Runner", grad: "New Graduate", safe: "Safe & Slow", dexlab: "DexLab", dexearly: "Dex Early", dexfinal: "Dex Final", dexmig: "Dex Migration", fomo: "FOMO", fomocrowd: "FOMO Crowd", nextup: "Next Up" }[tr] || tr;
           if (DD().toast) DD().toast(wantL ? "Copy buys ON for " + nm + ". The Agent copies its next buys and sells" + (r.cfg && r.cfg.guide_on ? " and keeps looking for GMGN Guide coins" : " instead of scanning") + ". Make sure the Agent is started." : "Copy buys OFF for " + nm);
         })
         .catch(function (ex) { lb.disabled = false; if (DD().toast) DD().toast("Copy buys failed: " + (ex.message || "error")); });

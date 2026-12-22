@@ -591,7 +591,7 @@ def default_cfg(preset: str = DEFAULT_PRESET) -> dict:
     return cfg
 
 
-LAB_MIRROR_KEYS = ("of1m", "of15m", "of1h", "arenarug", "quality", "momentum", "scalper", "copy", "heaters", "early", "dip", "runner", "grad", "safe", "dexlab", "dexearly", "dexfinal", "dexmig", "fomo", "fomocrowd")
+LAB_MIRROR_KEYS = ("of1m", "of15m", "of1h", "arenarug", "quality", "momentum", "scalper", "copy", "heaters", "early", "dip", "runner", "grad", "safe", "dexlab", "dexearly", "dexfinal", "dexmig", "fomo", "fomocrowd", "nextup")
 
 def sanitize(cfg: dict) -> dict:
     if cfg.get("preset") in REMOVED_PRESETS:   # saved config on a removed preset: back to the default preset's settings
@@ -1014,6 +1014,7 @@ class AgentEngine:
         self._suspect_log: dict[tuple, float] = {}
         self._sellerr_log: dict[tuple, float] = {}
         self.mirror_source = None           # callable -> the Lab arena (set by main); used by mirror_arena mode
+        self._near_track = copyview.Track()   # "getting closer" on the Copy Lab card
         self.lab_cands = None               # callable -> the coins of the Lab's last look (set by main); used by the Copy Lab card
         self.lab_source = None              # callable -> the Lab engine (set by main); used by mirror_lab (Orderflow bots)
         self._mlab_seq: dict[int, int] = {}
@@ -2308,7 +2309,7 @@ class AgentEngine:
             return copyview.view(self._mirror_slots(cfg) if cfg.get("mirror_arena") else [], list(cfg.get("mirror_lab") or ()),
                                  self.mirror_source() if self.mirror_source else None, self.lab_source() if self.lab_source else None,
                                  (self.lab_cands() if self.lab_cands else None) or {}, self.feed.tokens, mine, time.time(),
-                                 lambda n: self.LAB_NAMES.get(n, n))
+                                 lambda n: self.LAB_NAMES.get(n, n), track=self._near_track)
         except Exception:  # noqa: BLE001  the card must never take the Agent page down
             log.exception("copy card")
             return None
@@ -3249,7 +3250,7 @@ class AgentEngine:
                  "heaters": "Heaters", "early": "Early", "dip": "Dip Bounce", "runner": "Runner", "grad": "New Graduate",
                  "safe": "Safe & Slow", "dexlab": "DexLab", "dexearly": "Dex Early", "dexfinal": "Dex Final",
                  "dexmig": "Dex Migration", "fomo": "FOMO",
-                 "fomocrowd": "FOMO Crowd"}
+                 "fomocrowd": "FOMO Crowd", "nextup": "Next Up"}
 
     async def _mirror_lab(self, uid: int, cfg: dict) -> None:
         """Paper-copy the Lab's 📊 Bot #11 + Orderflow champions (mirror_lab): buy when one buys, sell when it sells. Same

@@ -29,7 +29,7 @@ def test_seeding_fresh_and_existing_3_trader_db():
     st1 = labsim.Store(sqlite3.connect(":memory:"))
     e1 = labsim.Engine(st1, random.Random(1))
     assert set(v.trader for v in e1.variants(role="champion")) == set(labsim.ORDER)
-    assert len(labsim.ORDER) == 19
+    assert len(labsim.ORDER) == 20
 
     # Existing 3-trader DB (like user's data/lab.db) keeps existing champions/trades and adds copy/heaters/early
     conn = sqlite3.connect(":memory:")
@@ -264,7 +264,7 @@ def test_api_lab_apply_copies_all_6_traders_without_auto_reset(monkeypatch):
         for tr in labsim.ORDER:
             champ = lab.engine.champion(tr)
             r = client.post("/api/lab/apply", json={"trader": tr})
-            if tr == "fomocrowd":        # the Agent has no filter for FOMO traders: only Copy buys can follow this bot
+            if tr in labsim.COPY_ONLY:      # the Agent has no filter for these signals: only Copy buys can follow the bot
                 assert r.status_code == 400 and "Copy buys" in r.text
                 assert client.post("/api/lab/autosync", json={"trader": tr}).status_code == 400
                 continue

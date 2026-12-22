@@ -14,6 +14,31 @@ SIGNAL_GAP = 0.25    # sort place of a coin that waits for a signal (an alert, B
 NEXT_MAX = 20        # the picture draws all of these, the list under it shows the first 8
 
 
+TREND_KEEP_S = 150   # how far back "getting closer" looks
+TREND_MIN_S = 20     # and the least time between the two looks it compares
+TREND_STEP = 0.02    # a smaller change of the gap is noise
+
+
+class Track:
+    """Is a coin getting closer to a bot's rules? Remembers the gap of each bot + coin for TREND_KEEP_S."""
+
+    def __init__(self):
+        self.seen: dict[tuple, list] = {}
+
+    def move(self, bot: str, mint: str, gap: float, now: float) -> str:
+        """"closer", "away", or "" (no real change, or not watched long enough)."""
+        h = self.seen.setdefault((bot, mint), [])
+        h[:] = [x for x in h if now - x[0] <= TREND_KEEP_S]
+        old = next((g for ts, g in h if now - ts >= TREND_MIN_S), None)
+        if not h or now - h[-1][0] >= 5:
+            h.append((now, gap))
+        return "" if old is None or abs(old - gap) < TREND_STEP else "closer" if gap < old else "away"
+
+    def sweep(self, now: float) -> None:
+        for k in [k for k, h in list(self.seen.items()) if not h or now - h[-1][0] > TREND_KEEP_S]:
+            self.seen.pop(k, None)
+
+
 def _usd(v: float) -> str:
     return f"${v / 1e6:.1f}M" if v >= 1e6 else f"${v / 1e3:.1f}K" if v >= 1e3 else f"${v:.0f}"
 
@@ -90,6 +115,9 @@ def _fix(trader: str, p: dict, c: dict, why: str):
         n, need = labsim.fomo_buyers(c, p["window_m"]), int(p["buyers_min"])
         return ({"fomo_buys": [{"who": str(i), "age_s": 0.0} for i in range(need)]}, f"{n} FOMO trader{'' if n == 1 else 's'} bought, needs {need}",
                 SIGNAL_GAP) if n else None
+    if why == "few bots close":
+        n, need = labsim.near_bots(c, p["gap_max"]), int(p["bots_min"])
+        return ({"near": [{"gap": 0.0, "move": ""}] * need}, f"{n} Lab bot{' is' if n == 1 else 's are'} about to buy, needs {need}", SIGNAL_GAP) if n else None
     if why == "no volume jump":
         now, need = labsim.vol_surge(c), p["vol_surge_min"]
         if now is None:
@@ -169,7 +197,41 @@ def _lab_bots(lab, name: str) -> list:
     return out
 
 
-def view(seats: list[int], names: list[str], arena, lab, cands: dict, tokens: dict, mine: set, now: float, label) -> dict:
+def _state(lab, name: str, trader: str, b, rugs, now: float) -> tuple[bool, str]:
+    """(can it buy a new coin now, why not)."""
+    gone = lab is not None and rugs is lab.rugs and trader in getattr(lab, "off", ()) and name[:5] != "Bot #"
+    rest = lab.hold_why(b, now) if trader in labsim.DEX and hasattr(lab, "hold_why") else ""
+    full, broke = len(b.positions) >= labsim.max_open(trader), b.balance < labsim.SIZE_SOL
+    return not (gone or rest or full or broke) and getattr(b, "entries", True), \
+        "removed in the Lab" if gone else "full" if full else "no play SOL left" if broke else rest
+
+
+def near_map(lab, arena, cands: dict, track: Track, now: float) -> int:
+    """👀 For the Next Up bot: puts near = [{bot, gap, move}] on each coin worth asking about. Only bots that can buy it now count.
+    Bot #11 speaks for the arena: its 16 seats are near copies of each other. Returns how many coins were asked about."""
+    bots = [(t, t, b) for t in labsim.ORDER if t != "nextup" for b in lab.variants(t, "champion")]
+    seat = arena.bots.get(labarena.PINNED_SLOT) if arena is not None else None
+    bots += [(f"Bot #{labarena.PINNED_SLOT}", arena.TRADER, seat)] if seat is not None else []
+    bots = [x for x in bots if _state(lab, *x, lab.rugs, now)[0]]
+    n = 0
+    for m, c in cands.items():
+        if not labsim.nextup_worth(c) or not labsim.quote_plausible(c):
+            continue
+        n += 1
+        c["near"] = []
+        for name, trader, b in bots:
+            if _blocked(b, trader, m, lab.rugs, now):
+                continue
+            near = nearly(trader, b.params, c)
+            gap = near[1] if near else 1.0                     # remembered too, so a coin that comes into reach counts as closing in
+            move = track.move(name, m, gap, now)
+            if near:
+                c["near"].append({"bot": name, "gap": gap, "move": move})
+    track.sweep(now)
+    return n
+
+
+def view(seats: list[int], names: list[str], arena, lab, cands: dict, tokens: dict, mine: set, now: float, label, track: Track | None = None) -> dict:
     """The card. seats = copied arena bots, names = copied Lab traders, mine = coins the owner's Agent holds as copies."""
     rows = [(f"Bot #{s}", arena.TRADER, arena.bots.get(s), arena.rugs) for s in seats] if arena is not None else []
     rows += [(label(n), "quality" if n == "arenarug" else n, b, lab.rugs) for n in names for b in _lab_bots(lab, n)] if lab is not None else []
@@ -178,12 +240,8 @@ def view(seats: list[int], names: list[str], arena, lab, cands: dict, tokens: di
         if b is None:
             continue
         open_ = list(b.positions.items())
-        gone = lab is not None and rugs is lab.rugs and trader in getattr(lab, "off", ()) and name[:5] != "Bot #"
-        cap = labsim.max_open(trader)
-        rest = lab.hold_why(b, now) if trader in labsim.DEX and hasattr(lab, "hold_why") else ""
-        full, broke = len(open_) >= cap, b.balance < labsim.SIZE_SOL
-        bots.append({"name": name, "open": len(open_), "max": cap, "can_buy": not (gone or rest or full or broke) and getattr(b, "entries", True),
-                     "why": "removed in the Lab" if gone else "full" if full else "no play SOL left" if broke else rest})
+        can, why_not = _state(lab, name, trader, b, rugs, now)
+        bots.append({"name": name, "open": len(open_), "max": labsim.max_open(trader), "can_buy": can, "why": why_not})
         for m, pos in open_:
             h = holds.setdefault(m, {"mint": m, "symbol": pos.get("symbol") or "?", "bots": [], "pnl_pct": None, "since": pos.get("entry_ts"),
                                      "mine": m in mine})
@@ -196,11 +254,15 @@ def view(seats: list[int], names: list[str], arena, lab, cands: dict, tokens: di
             near = nearly(trader, b.params, c)
             if near is None:
                 continue
-            old = nxt.get(m)
+            move = track.move(name, m, near[1], now) if track is not None else ""
+            old, n = nxt.get(m), (nxt[m]["n"] if m in nxt else 0) + 1
             if old is None or near[1] < old["gap"]:
                 nxt[m] = {"mint": m, "symbol": c.get("symbol") or "?", "bot": name, "why": near[0], "ready": not near[0],
-                          "gap": near[1]}
+                          "gap": near[1], "move": move}
+            nxt[m]["n"] = n
+    if track is not None:
+        track.sweep(now)
     free = {b["name"]: b["can_buy"] for b in bots}
-    order = sorted(nxt.values(), key=lambda x: (not free[x["bot"]], x["gap"], x["symbol"]))
+    order = sorted(nxt.values(), key=lambda x: (not free[x["bot"]], not x["ready"], x["gap"] + {"closer": -0.1, "away": 0.1}.get(x["move"], 0), x["symbol"]))
     return {"bots": bots, "holds": [{**h, **_more(h["mint"], tokens)} for h in sorted(holds.values(), key=lambda h: -(h["since"] or 0))], "next": [{**x, **_more(x["mint"], tokens)} for x in order[:NEXT_MAX]], "next_total": len(order),
             "scanned": len(cands), "lab_on": arena is not None or lab is not None}

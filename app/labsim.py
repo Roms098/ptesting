@@ -168,6 +168,13 @@ SPECS["fomocrowd"] = {
     "liq_min": (15000, 8000, 60000, 2500), "mc_min": (30000, 10000, 200000, 5000), "mc_max": (20000000, 1000000, 100000000, 1000000),
     "tp_pct": (25, 20, 60, 5), "sl_pct": (12, 6, 25, 2), "max_hold_m": (15, 5, 60, 5),
 }
+# 👀 Next Up (owner asked, Dec 23): buys what the other Lab bots might buy next, before they do. near = copyview.near_map, set in Engine.tick:
+# the bots one small step from buying the coin. bots_min of them must pass already, or be within gap_max of their last rule and closing in.
+SPECS["nextup"] = {
+    "bots_min": (2, 1, 5, 1), "gap_max": (0.15, 0.05, 0.40, 0.05), "chg_m5_max": (60, 30, 120, 10), "min_tx_m5": (20, 5, 80, 5),
+    "buy_ratio_min": (0.52, 0.46, 0.70, 0.02), "liq_min": (15000, 8000, 60000, 2500), "mc_min": (15000, 8000, 100000, 5000),
+    "mc_max": (5000000, 300000, 20000000, 500000), "tp_pct": (25, 20, 60, 5), "sl_pct": (12, 6, 25, 2), "max_hold_m": (15, 5, 60, 5),
+}
 # 🧬 DexLab: the settings in the owner's DualDex screenshots (Dec 22). Read there: TP / SL / trail / hold, score, MC, liquidity, top 10,
 # dev, socials, 7 open, cooldown, loss limits. Folded shut there: age, holders, 5m volume, buyers, 5m move, snipers, insiders and
 # bundlers = the owner's later DualDex screenshots (Apex page), which match every visible filter. Never tuned (LOCKED).
@@ -238,7 +245,8 @@ def cand_score(c: dict) -> float:
                       c.get("vol_usd"), c.get("bonding"), c.get("complete"))
 
 
-STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED + ("fomo", "fomocrowd")     # these learn only from their own param sets, and no older bot learns from them
+STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED + ("fomo", "fomocrowd", "nextup")     # these learn only from their own param sets, and no older bot learns from them
+COPY_ONLY = {"fomocrowd": "The Agent can't see FOMO traders", "nextup": "The Agent can't see how close the other Lab bots are"}   # no Copy to Agent
 OF_COPY_KEYS = {"of1m": OF_B11_FLOW + OF_B11_SIZE, "of15m": OF_B11_FLOW, "of1h": ("tp_pct", "sl_pct")}
 OF_SEED_TAG = "SEEDED from Bot #11"
 OF1H_LOOSE_TAG = "1h band: filters on the last hour"
@@ -251,7 +259,7 @@ LABELS = {
     "of1m": "Bot #11 + Orderflow 1m (< 30 min)", "of15m": "Bot #11 + Orderflow 15m (30 min - 6 h)",
     "of1h": "Bot #11 + Orderflow 1h (older than 6 h)",
     "dip": "Dip Bounce", "runner": "Runner", "grad": "New Graduate", "safe": "Safe & Slow", "dexlab": "DexLab",
-    "dexearly": "Dex Early", "dexfinal": "Dex Final", "dexmig": "Dex Migration", "fomo": "FOMO", "fomocrowd": "FOMO Crowd",
+    "dexearly": "Dex Early", "dexfinal": "Dex Final", "dexmig": "Dex Migration", "fomo": "FOMO", "fomocrowd": "FOMO Crowd", "nextup": "Next Up",
 }
 ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h") + STYLE_BOTS
 OF_FRESH_EXIT_S = 60      # a SELL NOW call older than this is not acted on
@@ -625,6 +633,19 @@ def fomo_buyers(c: dict, window_m: float) -> int:
     return sum(b["age_s"] <= window_m * 60 for b in c.get("fomo_buys") or ())
 
 
+def near_bots(c: dict, gap_max: float) -> int:
+    """How many other Lab bots are about to buy it: they pass every rule, or are within gap_max of the last one and closing in."""
+    return sum(n["gap"] <= 0 or (n["gap"] <= gap_max and n["move"] == "closer") for n in c.get("near") or ())
+
+
+NEXTUP_LOOSE = {k: v[2] if k.endswith("_max") else v[1] for k, v in SPECS["nextup"].items()}
+
+
+def nextup_worth(c: dict) -> bool:
+    """Could any Next Up settings buy it? Only then are the other bots asked about it (their rules on every coin are slow on the phone)."""
+    return entry_check("nextup", NEXTUP_LOOSE, {**c, "near": None})[1] == "few bots close"
+
+
 def age_key(trader: str, c: dict) -> str:
     """The age a bot's limits count: 🚚 Dex Migration counts from the move to a pool (as that app shows it), the rest from launch."""
     return "mig_age_s" if trader == "dexmig" and c.get("mig_age_s") is not None else "age_s"
@@ -689,6 +710,15 @@ def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
             return False, "no momentum"
         if low("ret60", 0):
             return False, "turning down"
+    if trader == "nextup":
+        if c.get("rug_level") != "ok":
+            return False, "rug badge"
+        if c.get("chg_m5") is None:
+            return False, "no momentum"
+        if low("ret60", 0):
+            return False, "turning down"
+        if near_bots(c, p["gap_max"]) < p["bots_min"]:        # keep last: nextup_worth relies on it
+            return False, "few bots close"
     if trader == "fomo":
         if no_badge:
             return False, "rug badge"
@@ -883,6 +913,8 @@ def entry_score(trader: str, c: dict) -> float:
         return c["chg_m5"] or 0
     if trader == "fomocrowd":                  # most traders first
         return len(c.get("fomo_buys") or ())
+    if trader == "nextup":                     # most bots first
+        return near_bots(c, NEXTUP_LOOSE["gap_max"])
     if trader == "fomo":                       # biggest rush first
         return vol_surge(c) or 0
     if trader in ("dip", "runner"):            # strongest hour first
@@ -1163,7 +1195,7 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
             return [(1.0, "of-sell")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
-    elif trader in ("scalper", "heaters", "early", "dip", "grad", "safe", "fomo", "fomocrowd"):
+    elif trader in ("scalper", "heaters", "early", "dip", "grad", "safe", "fomo", "fomocrowd", "nextup"):
         if gain <= -p["sl_pct"]:
             return [(1.0, "sl")]
         if gain >= p["tp_pct"]:
@@ -1280,6 +1312,7 @@ class Engine:
         self.rugs = RugBook()
         self.events: list[dict] = []    # 📊 Orderflow champions' buys / sells, for the Agent's "Copy buys" (mirror_lab)
         self.event_seq = 0
+        self.near = None                # optional fn(cands, now) that sets c["near"] for the Next Up bot (set by lablive)
         self.rugs.load(store.q("SELECT mint, exit_ts FROM trades WHERE pnl_pct <= ? AND exit_ts > ?", RUG_LOSS_PCT, time.time() - RUG_BAN_S))
         self.off = frozenset(r["trader"] for r in store.q("SELECT trader FROM off_traders"))   # bots the owner removed
         self._load()
@@ -1448,6 +1481,11 @@ class Engine:
         self._hist(now, cands)
         for v in list(self.v.values()):
             self._exits(v, now, cands)
+        if self.near and "nextup" not in self.off:
+            try:
+                self.near(cands, now)
+            except Exception as e:  # noqa: BLE001  one bot's signal must never stop the others
+                self.log(f"[nextup] {type(e).__name__}: {e}")
         for v in list(self.v.values()):
             if v.entries and v.trader not in self.off:
                 self._entries(v, now, cands)
@@ -1760,7 +1798,7 @@ STRICT_DIR = {
                 "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
     "early": {"alert_max_age_s": -1, "vol_m5_min": 1, "buys_m5_min": 1, "buy_ratio_min": 1, "rise_min_pct": 1,
               "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
-    **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "vol_surge_min": 1, "buyers_min": 1, "window_m": -1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1, "chg_h1_min": 1,
+    **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "vol_surge_min": 1, "buyers_min": 1, "window_m": -1, "bots_min": 1, "gap_max": -1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1, "chg_h1_min": 1,
            "drop_min": 1, "drop_max": -1, "rise_min_pct": 1, "mig_min_m": 1, "mig_max_m": -1, "age_min_m": 1, "holders_min": 1,
            "top10_max": -1, "dev_max": -1, "score_min": 1, "age_max_m": -1, "chg_m5_max": -1} for t in STYLE_BOTS},                      # their other params are exits (0)
     **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1,
