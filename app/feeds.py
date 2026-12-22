@@ -16,6 +16,8 @@ If everything is down the feed falls back to clearly labeled SAMPLE data.
 from __future__ import annotations
 
 import asyncio
+import contextvars
+import itertools
 import logging
 import os
 import random
@@ -117,17 +119,31 @@ def on_curve(t: dict) -> bool:
     return str(t.get("mint") or "").endswith("pump")
 
 
+# Who is asking GeckoTerminal: 0 = sell checks and prices of held coins, 1 = the chart open on the Trade page, 2 = the rest.
+# The value is a one-item list so a request that is already waiting can be moved up (see CoinData._share).
+GT_SELL, GT_PAGE, GT_REST = 0, 1, 2
+GT_PRIO: contextvars.ContextVar = contextvars.ContextVar("gt_prio", default=(GT_REST,))
+GT_AGE_S = 45                           # a background request that waited this long counts as a page request
+
+
+def set_gt_prio(n: int) -> None:
+    GT_PRIO.set([n])
+
+
 class RateLimiter:
     """Token bucket for GeckoTerminal (free tier ~30 calls/min). Capacity allows a small burst, refills at
     `per_minute` per minute, and a 429 sets a global cooldown (Retry-After if sent, else exponential backoff) that
-    every caller respects, so a rate-limited IP is not hammered."""
+    every caller respects, so a rate-limited IP is not hammered. Waiting callers are served by GT_PRIO, then oldest first;
+    background ones (GT_REST) leave `reserve` tokens so an opened chart can start at once."""
 
-    def __init__(self, per_minute: int, burst: int | None = None):
+    def __init__(self, per_minute: int, burst: int | None = None, reserve: float = 0):
         self.per_minute = max(1, per_minute)
         self.capacity = float(burst if burst is not None else max(2, per_minute // 5))
         self.tokens = self.capacity
         self.updated = time.monotonic()
-        self.lock = asyncio.Lock()
+        self.reserve = min(float(reserve), self.capacity - 1)
+        self.line: list[tuple] = []        # waiting callers: (number, joined at, priority cell)
+        self._seq = itertools.count()
         self.cooldown_until = 0.0          # monotonic
         self.strikes = 0
         self.stats = {"calls": 0, "n429": 0, "skipped_cooldown": 0, "backoff_s": 0.0}
@@ -152,20 +168,38 @@ class RateLimiter:
         self.tokens = min(self.capacity, self.tokens + (now - self.updated) * self.per_minute / 60.0)
         self.updated = now
 
+    @staticmethod
+    def _rank(w: tuple, now: float) -> tuple:
+        p = w[2][0]
+        return (GT_PAGE if p >= GT_REST and now - w[1] >= GT_AGE_S else p, w[0])
+
     async def wait(self) -> bool:
         """Wait for a token. Returns False when a 429 cooldown is active (caller should skip the request)."""
-        async with self.lock:
+        me = (next(self._seq), time.monotonic(), GT_PRIO.get())
+        self.line.append(me)
+        try:
             while True:
                 now = time.monotonic()
                 if now < self.cooldown_until:
                     self.stats["skipped_cooldown"] += 1
                     return False
                 self._refill()
-                if self.tokens >= 1:
-                    self.tokens -= 1
-                    self.stats["calls"] += 1
-                    return True
-                await asyncio.sleep(max(0.05, (1 - self.tokens) * 60.0 / self.per_minute))
+                nap = 0.25
+                if min(self.line, key=lambda w: self._rank(w, now)) is me:
+                    need = 1 + (self.reserve if self._rank(me, now)[0] >= GT_REST else 0)
+                    if self.tokens >= need:
+                        self.tokens -= 1
+                        self.stats["calls"] += 1
+                        return True
+                    nap = min(nap, (need - self.tokens) * 60.0 / self.per_minute)
+                await asyncio.sleep(max(0.02, nap))
+        finally:
+            self.line.remove(me)               # served, refused, timed out or cancelled: never block the others
+
+    def paused_s(self) -> int:
+        """Whole seconds left of the 429 cooldown (0 = not paused)."""
+        left = self.cooldown_until - time.monotonic()
+        return int(left) + 1 if left > 0 else 0
 
     def headroom(self) -> float:
         """Spare tokens right now (0 during a 429 cooldown). Background discovery only spends spare tokens."""
@@ -353,7 +387,7 @@ class Feed:
     def __init__(self):
         self.client = httpx.AsyncClient(timeout=15, headers=UA, follow_redirects=True)
         # 6/min by default (was 12): the free tier hit 429 at 12/min on the phone's IP. Override with GT_CALLS_PER_MIN.
-        self.gt_limit = RateLimiter(int(os.environ.get("GT_CALLS_PER_MIN") or os.environ.get("GT_PER_MIN") or "6"))   # was 20/min, then 12
+        self.gt_limit = RateLimiter(int(os.environ.get("GT_CALLS_PER_MIN") or os.environ.get("GT_PER_MIN") or "6"), reserve=1)   # was 20/min, then 12
         self.tokens: dict[str, dict] = {}       # mint -> token record
         self.lists: dict[str, list[str]] = {"new": [], "stretch": [], "migrated": [], "trending": []}
         self.sol_usd: float = 0.0

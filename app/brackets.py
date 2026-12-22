@@ -10,6 +10,7 @@ import logging
 import re
 import time
 
+from .feeds import GT_SELL, set_gt_prio
 from .store import TradeError
 
 log = logging.getLogger("ddp.brackets")
@@ -137,6 +138,7 @@ class Brackets:
             self.store.db.commit()
 
     async def tick(self) -> None:
+        set_gt_prio(GT_SELL)                 # take profit / stop loss prices go first in the GeckoTerminal line
         for b in self.list():
             try:
                 await self._one(b)

@@ -112,7 +112,7 @@
 
   // ------------------------------------------------------------ data
   function load(force) {
-    var s = st(); if (!s.mint || !inTrade() || document.hidden || s.view === "gt") return;
+    var s = st(); if (!s.mint || !inTrade() || document.hidden || s.view === "gt" || s.ready === false) return;   // coin.js calls reload() once the timeframe is known
     if (!pref.fp && !pref.ov) return;
     var tf = ofTf(s.tf), kk = s.mint + "|" + tf;
     if (kk !== key) { data = null; key = kk; draw(); }

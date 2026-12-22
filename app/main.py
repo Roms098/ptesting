@@ -21,7 +21,7 @@ from . import devhistory, shield
 from . import auth, secretslog
 secretslog.install()
 from .auth import BOT_TOKEN, DEV_AUTH, current_user
-from .feeds import Feed, dedupe_pulse, public_token
+from .feeds import GT_PAGE, Feed, dedupe_pulse, public_token, set_gt_prio
 from .skillgate import SkillGate
 from .store import MAX_BALANCE, REFILL_SOL, Store, TradeError, price_problem
 
@@ -645,9 +645,14 @@ async def coin_overview(mint: str, cu=Depends(current_user)):
 
 @app.get("/api/coin/{mint}/chart")
 async def coin_chart(mint: str, tf: str = "15", cu=Depends(current_user)):
-    d = await coin.candles(_coin_mint(mint), tf)
+    m = _coin_mint(mint)
+    if tf == "auto":                       # first load: the timeframe for the coin's age, so nothing is loaded twice
+        from . import orderflow as _oft
+        tf = _oft.tf_for_token(feed.tokens.get(m))
+    set_gt_prio(GT_PAGE)
+    d = await coin.candles(m, tf, ui=True)
     try:
-        d["signals"] = await coin.signals(_coin_mint(mint), tf, d)
+        d["signals"] = await coin.signals(m, d["tf"], d)
     except Exception as e:  # noqa: BLE001
         log.warning("chart signals: %s", e)
         d["signals"] = []
@@ -656,7 +661,8 @@ async def coin_chart(mint: str, tf: str = "15", cu=Depends(current_user)):
 
 @app.get("/api/coin/{mint}/trades")
 async def coin_trades(mint: str, cu=Depends(current_user)):
-    return await coin.trades(_coin_mint(mint))
+    set_gt_prio(GT_PAGE)
+    return await coin.trades(_coin_mint(mint), ui=True)
 
 
 @app.get("/api/agent/scan/{mint}")
@@ -754,6 +760,7 @@ async def coin_orderflow(mint: str, tf: str = "1", bars: int = 30, cu=Depends(cu
     m = _coin_mint(mint)
     if tf == "auto":
         tf = _of.tf_for_token(feed.tokens.get(m))
+    set_gt_prio(GT_PAGE)
     d = await coin.orderflow(m, tf, bars)
     d["position"] = None
     try:

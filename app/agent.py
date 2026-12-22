@@ -20,6 +20,7 @@ from . import rugrisk, rugready, shield
 from . import socials as soc
 from . import guide, labpresets, labarena, snipers
 from .coin import report_facts, report_pools
+from .feeds import GT_REST, GT_SELL, set_gt_prio
 from .journal import Journal
 from . import orderflow as _of
 from . import winrate as wr
@@ -2565,6 +2566,7 @@ class AgentEngine:
 
     async def tick_user(self, uid: int):
         """One pass: sells first, then buys. Stopped (by the user or the day loss limit) = no buys, but open trades still sell."""
+        set_gt_prio(GT_SELL)                   # sell checks go first in the GeckoTerminal line ...
         cfg, running = self.cfg(uid)
         apos = self._apos(uid)
         positions = [p for p in self.store.positions(uid) if p["source"] == "agent"]
@@ -2858,6 +2860,7 @@ class AgentEngine:
                     await sell(100, "timeout", f"Max hold {ecfg['max_hold_min']}m")
                     continue
                 self._pos_update(uid, m, upd)
+        set_gt_prio(GT_REST)                   # ... looking for buys waits behind the open chart
         if not running:
             return
         # ---- day loss stop
@@ -3501,6 +3504,8 @@ class AgentEngine:
                 await self.tick_user(uid)
             except Exception:  # noqa: BLE001
                 log.exception("agent tick failed for %s", uid)
+            finally:
+                set_gt_prio(GT_REST)
 
     def _prune_logs(self, now: float) -> None:
         """Log/skip throttle tables got one entry per coin forever; forget entries older than an hour (expired skips at once)."""
