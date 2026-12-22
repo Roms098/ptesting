@@ -69,7 +69,7 @@
         .catch(function (err) { if (DD().toast) DD().toast(err.message, "bad"); });
     }
   }
-  var TALLY = /\b(BUY|SKIP)(?: \(paper[^)]*\))?\.$/;     // Ori's closing vote line (app/deskroom.py)
+  var TALLY = /\b(BUY MORE|BUY|SKIP|HOLD|EXIT)(?: \([^)]*\))?\.$/;     // Ori's closing vote line (app/deskroom.py)
   var GROUP_S = 300, pending = "", lastHtml = "";
   // Quick questions: data-chatq sends as is, data-chatfill puts the start in the box so the coin can be typed
   var QUICK = [["My balance", "what is my balance?"], ["My positions", "my open positions"], ["Agent status", "is the agent running?"]];

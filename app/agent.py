@@ -295,10 +295,11 @@ COMMON = {# 📘 guide.py's ordered filters, and "sell if down bleed_pct within 
           # socials, buyers ahead, volume rising, uptrend, deep liquidity, many holders, near its high) skips the
           # max-hold / flat / stale / fade exits and trails hold_trail_pct % off the peak, for at most hold_max_h hours.
           "hold_strong": False, "hold_min_net": 30, "hold_trail_pct": 35, "hold_max_h": 24, "hold_keep_pct": 25,
-          "chat_watch": True}     # 💬 a BUY vote in the chat starts a 🔔 BUY NOW watch on that coin
+          "chat_watch": True,     # 💬 a BUY vote in the chat starts a 🔔 BUY NOW watch on that coin
+          "chat_manage": True}    # 💬 the chat votes on held coins: EXIT twice in a row sells, BUY MORE adds once
 # Win-rate shield settings the owner picks once: a preset switch keeps them (like the budget).
 KEEP_ON_PRESET = ("tp_ladder", "ladder_lock", "guard_all", "min_liq_mc_pct", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct",
-                  "chat_watch")
+                  "chat_watch", "chat_manage")
 # Copy buys settings: kept when the owner picks a preset. A Lab "Copy to Agent" / Auto-sync still replaces everything.
 COPY_KEYS = ("mirror_arena", "mirror_slot", "mirror_slots", "mirror_lab", "mirror_gate", "mirror_risky_x", "mirror_rug_ban_h",
              "copy_check", "copy_smart_tp", "copy_split", "copy_manage")
@@ -595,7 +596,7 @@ def sanitize(cfg: dict) -> dict:
                    "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
                    "of_gate", "of_exit", "of_absorb", "of_exhaust",
                    "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard", "pg_warn", "mirror_gate", "copy_check", "copy_smart_tp", "copy_manage",
-                   "ladder_lock", "guard_all", "hold_strong", "guide_on", "chat_watch"):
+                   "ladder_lock", "guard_all", "hold_strong", "guide_on", "chat_watch", "chat_manage"):
             out[k] = bool(v)
         elif k == "tp_ladder":
             out[k] = wr.parse_ladder(v)
@@ -1074,6 +1075,7 @@ class AgentEngine:
         self._alert_scan_ts = 0.0
         self._of_last: dict[str, float] = {}
         self.of_calls: dict[str, dict] = {}   # mint -> last 📊 sell/hold call on a held coin {action, why, ts}
+        self._hv: dict[tuple, dict] = {}     # 💬 (uid, mint) -> the chat's last vote on a held coin
         self.orderflow_fp = None     # set by main: async (mint, tf, bars) -> footprint of real swaps (CoinData.orderflow_fp)
         self._bal_log: dict[int, float] = {}
         for uid, sym, fake in getattr(store, "voided", ()):
@@ -1259,7 +1261,7 @@ class AgentEngine:
             self.store.db.execute("DELETE FROM agent_log WHERE user_id=? AND id NOT IN "
                                   "(SELECT id FROM agent_log WHERE user_id=? ORDER BY id DESC LIMIT 300)", (uid, uid))
             self.store.db.commit()
-        if self.notifier and kind in ("enter", "tp1", "tp2", "tpusd", "sl", "trail", "timeout", "stop", "rug", "rug_early", "rug_guard", "free_ride", "fade", "stale", "of_exit"):
+        if self.notifier and kind in ("enter", "tp1", "tp2", "tpusd", "sl", "trail", "timeout", "stop", "rug", "rug_early", "rug_guard", "free_ride", "fade", "stale", "of_exit", "chat_exit", "chat_add"):
             try:
                 asyncio.get_running_loop().create_task(self.notifier(uid, f"🤖 Paper agent: {msg}"))
             except RuntimeError:
@@ -1569,15 +1571,155 @@ class AgentEngine:
         stop = guide.walk(t, cfg, cfg.get("_sol_usd", SOL_REF_USD))["stop"] if cfg.get("guide_on") else None
         return ("wait" if stop and stop["status"] == "wait" else "fail"), why
 
-    def chat_vote(self, uid: int, mint: str, buy: bool) -> bool:
+    # ---- 💬 the chat votes on held coins (chat_manage). Votes live in memory: a restart starts counting again.
+    HOLD_FIRST_S = 120       # no vote in the first 2 minutes
+    HOLD_EVERY_S = 180       # then every 3 minutes ...
+    HOLD_SOON_S = 60         # ... but a first EXIT, or live swaps turning to SELL, asks again after 1 minute
+    HOLD_ACT_S = 120         # a vote older than this is not acted on
+    HOLD_FORGET_S = 600      # a first EXIT older than this no longer counts
+
+    def _hold_vote(self, uid: int, mint: str, opened: float) -> dict:
+        v = self._hv.get((uid, mint))
+        if not v or v["opened"] != opened:           # new position on this coin: start over
+            v = self._hv[(uid, mint)] = {"opened": opened, "ts": 0.0, "exits": 0, "act": None}
+        return v
+
+    def chat_held(self, uid: int, now: float | None = None) -> list[dict]:
+        """Held coins the chat may vote on now, longest waiting first. A coin without a fresh, confirmed price is left out."""
+        now = now or time.time()
+        if not self.cfg(uid)[0].get("chat_manage"):
+            return []
+        apos, out = self._apos(uid), []
+        held = {p["mint"]: p for p in self.store.positions(uid) if p["source"] == "agent"}
+        for k in [k for k in self._hv if k[0] == uid and k[1] not in held]:
+            self._hv.pop(k)
+        for m, p in held.items():
+            a, t = apos.get(m), self.feed.tokens.get(m)
+            if not a or not t or t.get("suspect") or not t.get("price_sol") or now - (t.get("price_ts") or 0) > EXIT_STALE_S:
+                continue
+            opened = a.get("opened_at") or now
+            net = Store.estimate_net_pct(p["tokens"], p["cost_sol"], t["price_sol"], t.get("liq_usd"), self.feed.sol_usd or 0)
+            if net is None or now - opened < self.HOLD_FIRST_S:
+                continue
+            v = self._hold_vote(uid, m, opened)
+            ago, exits = now - v["ts"], v["exits"] if now - v["ts"] <= self.HOLD_FORGET_S else 0
+            out.append({"mint": m, "t": {**t, "mint": m}, "exits": exits, "soon": ago >= self.HOLD_SOON_S,
+                        "due": ago >= (self.HOLD_SOON_S if exits else self.HOLD_EVERY_S), "ago": ago,
+                        "pos": {"net": net, "opened_at": opened, "high_ts": a.get("new_high_ts")}})
+        return sorted(out, key=lambda h: -h["ago"])
+
+    def chat_hold_vote(self, uid: int, mint: str, result: str, now: float | None = None) -> bool:
+        """Keep the chat's vote on a held coin. False when it is no longer held. The Agent acts on it in its own tick."""
+        now = now or time.time()
+        a = self._apos(uid).get(mint)
+        if not a or not self.store.position(uid, mint):
+            return False
+        v = self._hold_vote(uid, mint, a.get("opened_at") or now)
+        before = v["exits"] if now - v["ts"] <= self.HOLD_FORGET_S else 0
+        v["exits"] = before + 1 if result == "exit" else 0
+        v.update(ts=now, act="exit" if v["exits"] >= 2 else "more" if result == "more" else None)
+        return True
+
+    def _hold_act(self, uid: int, mint: str, cfg: dict, now: float) -> str | None:
+        v = self._hv.get((uid, mint))
+        a = self._apos(uid).get(mint) or {}
+        ok = v and cfg.get("chat_manage") and v["opened"] == a.get("opened_at") and now - v["ts"] <= self.HOLD_ACT_S
+        return v["act"] if ok else None
+
+    def _add_size(self, uid: int, mint: str, cfg: dict) -> float:
+        return self._copy_size(cfg)[1] if self._src_of(uid, mint) == "mirror" else float(cfg["size"])
+
+    def chat_add_block(self, uid: int, mint: str) -> str | None:
+        """Why the chat's BUY MORE can't be done now (None = it can). Same limits as buying more on a copied coin."""
+        cfg, running = self.cfg(uid)
+        a, p, t = self._apos(uid).get(mint), self.store.position(uid, mint), self.feed.tokens.get(mint) or {}
+        if not a or not p:
+            return "it is not held"
+        if not running:
+            return "the Agent is stopped"
+        if int(a.get("adds") or 0) >= COPY_ADD_MAX:
+            return "it was already bought more once"
+        if self._exit_cfg(uid, mint, a, cfg).get("held_on"):
+            return "its bot already sold"
+        if self.pause_state(uid, cfg):
+            return "the Agent is paused after losses"
+        last = a.get("last_fill_usd") or a["entry_usd"]
+        gain = (t["price_usd"] / last - 1) * 100 if last and t.get("price_usd") else 0
+        if not COPY_ADD_GAIN <= gain <= COPY_ADD_TOP:
+            return f"the price is {gain:+.0f}% from the last buy (I add only between +{COPY_ADD_GAIN:g}% and +{COPY_ADD_TOP:g}%)"
+        size = self._add_size(uid, mint, cfg)
+        if sum(x["cost_sol"] for x in self.store.positions(uid) if x["source"] == "agent") + size > cfg["budget_sol"] + 1e-9:
+            return f"the {cfg['budget_sol']:g} SOL budget is in use"
+        if float(self.store.user(uid).get("balance_sol") or 0) - 0.003 < size:
+            return "the paper balance is too low"
+        return None
+
+    async def _chat_more(self, uid: int, cfg: dict, now: float) -> None:
+        """💬 The chat voted BUY MORE on a held coin: add once, after the rug checks answer clean on fresh data."""
+        for p in [x for x in self.store.positions(uid) if x["source"] == "agent"]:
+            m, sym = p["mint"], p["symbol"] or "?"
+            if self._hold_act(uid, m, cfg, now) != "more":
+                continue
+            tok = await self.feed.quote(m, max_age=10)
+            why = self.chat_add_block(uid, m)
+            if not why and (not tok or not tok.get("price_sol")):
+                why = "there is no fresh price"
+            if not why:
+                tok = {**tok, "mint": m}
+                if m in self.rugged_mints() or rugrisk.assess_tok(tok, now)["level"] != "ok":
+                    why = "the rug badge is not clean"
+                elif cfg.get("verify_entry", True):
+                    why = eg.price_check(tok, (getattr(self.feed, "gt_px", None) or {}).get(m), {**cfg, "liq_min": 0}, time.time())[0]
+            if why and why.startswith("wait:"):
+                continue                                     # the second price source is on its way: try again next tick
+            self._hv[(uid, m)]["act"] = None                 # one try per vote
+            why = why or await self._chat_rug_no(m, tok, cfg)
+            if why:
+                self.log(uid, "skip", f"💬 Chat said BUY MORE on {sym}, not done: {why}")
+                continue
+            a = self._apos(uid)[m]
+            try:
+                r = self._add_fill(uid, cfg, p, a, tok, self._add_size(uid, m, cfg), "chat add")
+            except TradeError as er:
+                self.log(uid, "skip", f"💬 Chat said BUY MORE on {sym}, not done: {er}")
+                continue
+            self._pos_update(uid, m, {"be_armed": 0})
+            self.log(uid, "chat_add", f"💬 Chat voted BUY MORE on {sym}: added {r['sol']:.4f} SOL (once per coin)")
+
+    async def _chat_rug_no(self, mint: str, tok: dict, cfg: dict) -> str | None:
+        """The rug filter's no for a coin the chat wants (None = clean). No answer = no."""
+        try:
+            info = await self.rugs.inspect(mint, tok, max_age=120)
+        except Exception:  # noqa: BLE001
+            return "the rug check did not answer"
+        if info.get("mint_auth") is None and info.get("rugcheck") is None:
+            return "the rug check did not answer"
+        return self.rugs.verdict(info, cfg)
+
+    def _add_fill(self, uid: int, cfg: dict, p: dict, a: dict, tok: dict, size: float, reason: str) -> dict:
+        """Buy more of a held coin (paper) and re-arm its take profits from the new average. Raises TradeError."""
+        m, last_fill = p["mint"], a.get("last_fill_usd") or a["entry_usd"]
+        r = self.store.buy(uid, tok, size, float(cfg.get("slippage") or 5), self.feed.sol_usd, source="agent", reason=reason)
+        fill = r["fill_price_usd"]
+        pos2 = self.store.position(uid, m) or p
+        sol_usd = self.feed.sol_usd or 0
+        blended = (pos2["cost_sol"] * sol_usd / pos2["tokens"]) if pos2.get("tokens") and sol_usd else fill
+        self._pos_update(uid, m, {"adds": int(a.get("adds") or 0) + 1, "last_fill_usd": fill, "ladder_ref_usd": blended,
+                                  "tp1_done": 0, "tp_steps": 0, "last_tp_px": None,
+                                  "stop_floor_usd": max(a.get("stop_floor_usd") or 0, last_fill)})
+        return r
+
+    def chat_vote(self, uid: int, mint: str, buy: bool, half: bool = False) -> bool:
         """💬 The desk chat voted on a coin. BUY on a coin that passes the chosen preset's filters: put it on the 🔔 BUY NOW list
         (True when it was added). SKIP: take it off again, unless the owner put it there. The vote itself never buys. Works
-        next to Copy buys: _buynow runs before the copying."""
+        next to Copy buys: _buynow runs before the copying. half = a yellow (risky) coin the chat still wants, at half size."""
         w = self._bn.setdefault(uid, {})
         if not buy:
             if (w.get(mint) or {}).get("chat"):
                 w.pop(mint)
             return False
+        if (w.get(mint) or {}).get("chat"):
+            w[mint]["half"] = half                 # a newer vote: the coin turned yellow, or is clean again
         cfg, running = self.cfg(uid)
         if not running or not cfg.get("chat_watch") or mint in self.buynow_list(uid) or self.store.position(uid, mint) or mint in self.rugged_mints():
             return False
@@ -1596,9 +1738,9 @@ class AgentEngine:
                 return False
             w.pop(mine[0][1])
         self.buynow_watch(uid, mint, True)
-        w[mint]["chat"] = True
+        w[mint].update(chat=True, half=half)
         self.log(uid, "watch", f"💬 Chat said BUY on {sym} and " + ("it passes your filters" if state == "ok" else f"your filters wait for data ({why})")
-                 + ": waiting for order flow BUY NOW (up to 2 h)")
+                 + ": waiting for order flow BUY NOW (up to 2 h)" + (", half size because it is risky" if half else ""))
         return True
 
     def buynow_list(self, uid: int) -> list[str]:
@@ -1637,7 +1779,7 @@ class AgentEngine:
                 self.log(uid, "skip", f"🔔 Stopped watching {sym} for BUY NOW: it was sold as a rug")
                 continue
             lvl = rugrisk.assess_tok(dict(tok, mint=m), now)["level"] if tok else "ok"
-            if lvl == "rug" or (e.get("chat") and lvl != "ok"):
+            if lvl == "rug" or (e.get("chat") and lvl != "ok" and not e.get("half")):
                 e.update(call="blocked", why="rug badge is red" if lvl == "rug" else "rug badge is not clean")
                 continue
             if e.get("chat"):                       # the preset's own filters again, on today's numbers
@@ -1660,23 +1802,25 @@ class AgentEngine:
             if self._entries_paused(uid, cfg, now):
                 e["why"] += " (BUY NOW, but the Agent is paused after losses)"
                 continue
-            if sum(p["cost_sol"] for p in self.store.positions(uid) if p["source"] == "agent") + float(cfg["size"]) > cfg["budget_sol"] + 1e-9:
+            size = float(cfg["size"]) * (0.5 if e.get("half") else 1)
+            if sum(p["cost_sol"] for p in self.store.positions(uid) if p["source"] == "agent") + size > cfg["budget_sol"] + 1e-9:
                 e["why"] += f" (BUY NOW, but the {cfg['budget_sol']:g} SOL budget is in use)"
                 continue
             if cfg.get("rug_filter", True) or e.get("chat"):      # a coin from the chat is always checked, whatever the preset
                 try:
-                    info = await self.rugs.inspect(m, tok)
-                    bad = self.rugs.verdict(info, cfg)
-                    if not bad and e.get("chat") and info.get("mint_auth") is None and info.get("rugcheck") is None:
-                        bad = "the check did not answer"
+                    bad = await self._chat_rug_no(m, tok, cfg) if e.get("chat") else self.rugs.verdict(await self.rugs.inspect(m, tok), cfg)
                 except Exception:  # noqa: BLE001
-                    bad = "the check did not answer" if e.get("chat") else None
+                    bad = None
+                if not bad and e.get("chat"):                 # the check just filled in new facts: look at the badge again
+                    lvl = rugrisk.assess(dict(tok, mint=m), time.time())["level"] if e.get("half") else "ok"
+                    bad = "red" if lvl == "rug" else None
                 if bad:
                     e.update(call="blocked", why=f"BUY NOW, but the rug filter says no ({bad})")
                     continue
             try:
-                await self._direct_buy(uid, m, cfg, src="buynow", reason="buynow",
-                                       why=("💬 Chat said BUY, then " if e.get("chat") else "") + f"🔔 BUY NOW on {sym} ({e['why']})")
+                await self._direct_buy(uid, m, cfg, src="buynow", reason="buynow", size=size,
+                                       why=("💬 Chat said BUY, then " if e.get("chat") else "") + f"🔔 BUY NOW on {sym} ({e['why']})"
+                                       + (", half size because it is risky" if e.get("half") else ""))
             except TradeError as er:
                 e["why"] += f" (BUY NOW, but could not buy: {er})"
                 continue
@@ -2642,6 +2786,11 @@ class AgentEngine:
                         self._pos_update(uid, m, upd)
                         await sell(100, "of_exit", f"Orderflow exit ({why})", "orderflow")
                         continue
+                # 3c) 💬 the chat voted EXIT twice in a row (stop loss, take profit and rug exits above never wait for it)
+                if self._hold_act(uid, m, cfg, now) == "exit":
+                    self._pos_update(uid, m, upd)
+                    if await sell(100, "chat_exit", f"💬 Chat voted EXIT twice (net {net:+.0f}%)", "chat_exit"):
+                        continue
                 # 4) flat / stale exit
                 if ecfg.get("flat_exit") and not strong:
                     fref, fsince = a.get("flat_ref"), a.get("flat_since")
@@ -2677,6 +2826,10 @@ class AgentEngine:
             await self._buynow(uid, cfg, time.time())
         except Exception:  # noqa: BLE001  (never let a watch break the tick)
             log.exception("buynow watch")
+        try:
+            await self._chat_more(uid, cfg, time.time())
+        except Exception:  # noqa: BLE001
+            log.exception("chat buy more")
         # ---- mirror mode: copy the arena's pinned bot instead of scanning (exits above keep running as the safety net)
         if self.copying(cfg):
             if cfg.get("mirror_arena"):
@@ -3140,7 +3293,7 @@ class AgentEngine:
         return await self._direct_buy(uid, mint, cfg, src="grok", reason="grok", why=None, grok_why=why)
 
     async def _direct_buy(self, uid: int, mint: str, cfg: dict, src: str, reason: str, why: str | None,
-                          grok_why: str | None = None) -> dict:
+                          grok_why: str | None = None, size: float | None = None) -> dict:
         """Agent entry outside the scan (Grok command, 🔔 BUY NOW watch): preset size and slippage, exit snapshot of the
         current config, so the normal exits manage it. Raises TradeError when it can't buy. PAPER only."""
         if self.store.position(uid, mint):
@@ -3154,7 +3307,7 @@ class AgentEngine:
             raise TradeError("no fresh price for this coin")
         tok = dict(tok)
         tok.setdefault("mint", mint)
-        r = self.store.buy(uid, tok, float(cfg["size"]), float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd,
+        r = self.store.buy(uid, tok, float(size or cfg["size"]), float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd,
                            source="agent", reason=reason)
         entry_usd = r["fill_price_usd"]
         now = time.time()
@@ -3245,18 +3398,10 @@ class AgentEngine:
                 if self.rugs.verdict(info, cfg):
                     continue
             try:
-                r = self.store.buy(uid, tok, size, float(cfg.get("slippage") or 5), self.feed.sol_usd, source="agent",
-                                   reason=f"add {adds + 1}/{most}")
+                r = self._add_fill(uid, cfg, p, a, tok, size, f"add {adds + 1}/{most}")
             except TradeError as e:
                 self.log(uid, "skip", f"Add on strength skipped {sym}: {e}")
                 continue
-            fill = r["fill_price_usd"]
-            pos2 = self.store.position(uid, m) or p
-            sol_usd = self.feed.sol_usd or 0
-            blended = (pos2["cost_sol"] * sol_usd / pos2["tokens"]) if pos2.get("tokens") and sol_usd else fill
-            self._pos_update(uid, m, {"adds": adds + 1, "last_fill_usd": fill, "ladder_ref_usd": blended,
-                                      "tp1_done": 0, "tp_steps": 0, "last_tp_px": None,
-                                      "stop_floor_usd": max(a.get("stop_floor_usd") or 0, last_fill)})
             if copied:                        # the breakeven stop belongs to the first buy: re-arm it from the new average
                 self._pos_update(uid, m, {"be_armed": 0})
             deployed += r["sol"]

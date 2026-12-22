@@ -89,6 +89,7 @@ class DeskChat:
         self._next_banter: dict[int, float] = {}
         self._last_banter: dict[int, int] = {}
         self._last_sig = 0.0
+        self._hold_said: dict[tuple, tuple] = {}     # (uid, mint) -> (result, ts) of the last posted vote on a held coin
         self._last_skip_post: dict[int, float] = {}
         self._last_review: dict[int, tuple] = {}
         self._topic: str | None = None
@@ -208,7 +209,7 @@ class DeskChat:
             self._last_sig = now
             flow = await self._auto_tape(t)
             now = time.time()
-            lines = signal_thread(t, kinds, now, flow=flow)
+            lines = signal_thread(t, kinds, now, flow=flow, trending=self._trending(m))
             for who, text in lines:
                 self.post(GLOBAL, who, text, m, t.get("symbol"))
             for uid in (self.engine.running_uids() if hasattr(self.engine, "running_uids") else []):
@@ -220,13 +221,43 @@ class DeskChat:
         if not mint or not hasattr(self.engine, "chat_vote"):
             return []
         buy = deskroom.says_buy(lines)
-        if not self.engine.chat_vote(uid, mint, buy):
+        half = deskroom.says_half(lines)
+        if not self.engine.chat_vote(uid, mint, buy, half):
             cfg, running = self.engine.cfg(uid)
             state, why = self.engine.chat_filters(uid, mint, cfg) if buy and asked and running and cfg.get("chat_watch") else ("ok", "")
             return [] if state != "fail" else [self.post(uid, "ori", f"The chat likes ${t.get('symbol') or '?'}, but your preset's filters say no: {why}. "
                                                          "Your Agent leaves it.", mint, t.get("symbol"))]
-        return [self.post(uid, "flow", f"Your Agent now watches ${t.get('symbol') or '?'} for up to 2 h. It buys only if order flow says BUY NOW and the "
+        return [self.post(uid, "flow", f"Your Agent now watches ${t.get('symbol') or '?'} for up to 2 h{' at half size, because it is risky' if half else ''}. It buys only if order flow says BUY NOW and the "
                           "rug checks pass, and your preset's filters still agree. Switch: Agent, Strategy, Watch coins chat says BUY.", mint, t.get("symbol"))]
+
+    def _trending(self, mint: str | None) -> bool:
+        return mint in ((getattr(self.feed, "lists", None) or {}).get("trending") or [])
+
+    async def _tick_positions(self) -> None:
+        """💼 The desk votes on one held coin per tick: every few minutes, again after a first EXIT, or at once when the live swaps turn
+        to SELL. The engine keeps the result and the Agent acts on it in its own tick. Posted when the result changes."""
+        if not hasattr(self.engine, "chat_held"):
+            return
+        for uid in self.engine._tick_uids():
+            for h in self.engine.chat_held(uid):
+                t, m, flow = h["t"], h["mint"], None
+                if not h["due"]:
+                    flow = await self._auto_tape(t, live_only=True) if h["soon"] else None
+                    if not flow or ": SELL." not in flow[0]:
+                        continue
+                flow = flow or await self._auto_tape(t)
+                tr = getattr(self.engine, "smart_tracker", None)
+                sells = len({x["wallet"] for x in tr.recent_sells(m, h["pos"]["opened_at"])}) if tr else 0
+                lines, result = deskroom.hold_thread(t, h["pos"], time.time(), flow=flow, trending=self._trending(m), smart_sells=sells,
+                                                     add_block=self.engine.chat_add_block(uid, m), exits=h["exits"])
+                if not self.engine.chat_hold_vote(uid, m, result):
+                    return                                   # sold while the swaps were read
+                last = self._hold_said.get((uid, m))
+                if result != "hold" or not last or last[0] != "hold" or time.time() - last[1] >= SIGNAL_REPEAT_S:
+                    self._hold_said[(uid, m)] = (result, time.time())
+                    for who, text in lines:
+                        self.post(uid, who, text, m, t.get("symbol"))
+                return
 
     def _tick_users(self):
         with self.store.lock:
@@ -235,7 +266,7 @@ class DeskChat:
             now = time.time()
             for l in reversed(self.engine.logs(uid, 20)):
                 is_rug_skip = l["kind"] == "skip" and "rug filter" in (l["msg"] or "")
-                if l["kind"] not in ("enter", "tp1", "tp2", "sl", "trail", "timeout", "rug") and not is_rug_skip:
+                if l["kind"] not in ("enter", "tp1", "tp2", "sl", "trail", "timeout", "rug", "chat_exit", "chat_add") and not is_rug_skip:
                     continue
                 k = f"alog:{uid}:{l['ts']}:{l['kind']}:{l['msg'][:40]}"
                 if self._posted(k) or now - l["ts"] > RECENT_LOG_S:
@@ -266,6 +297,7 @@ class DeskChat:
     async def tick(self):
         try:
             await self._tick_feed()
+            await self._tick_positions()
             self._tick_users()
             self._tick_banter()
         except Exception:  # noqa: BLE001
@@ -410,14 +442,14 @@ class DeskChat:
             log.warning("flow footprint failed")
         return deskroom.flow_read(fp, t.get("symbol") or "?", now)
 
-    async def _auto_tape(self, t: dict) -> tuple[str, bool] | None:
+    async def _auto_tape(self, t: dict, live_only: bool = False) -> tuple[str, bool] | None:
         """Flow's vote for an automatic post, or None (no vote) when the swaps could not be read. Takes a GeckoTerminal call only
         when the shared budget has some to spare: the Agent's sell checks and the charts come first."""
         src, m = getattr(self.engine, "orderflow_fp", None), t.get("mint")
         if not src or not m:
             return None
         lim = getattr(self.feed, "gt_limit", None)
-        kw = {} if lim is None or lim.background_ok(GT_SPARE_TOKENS) else {"net": False}
+        kw = {"net": False} if live_only else {} if lim is None or lim.background_ok(GT_SPARE_TOKENS) else {"net": False}
         try:
             fp = await asyncio.wait_for(src(m, tf_for_token(t), 3, **kw), AUTO_TAPE_S)
         except Exception as e:  # noqa: BLE001  (includes the timeout)
@@ -448,7 +480,7 @@ class DeskChat:
                 return None          # "should we buy more?": not a coin, answer normally
             return [self.post(uid, "vega", f"I can't find ${m.group('sym').upper()} on the desk feed right now.")]
         now = time.time()
-        lines = deskroom.signal_thread(t, deskroom.debate_kinds(t, now), now, flow=await self._tape(t, now, uid))
+        lines = deskroom.signal_thread(t, deskroom.debate_kinds(t, now), now, flow=await self._tape(t, now, uid), trending=self._trending(t.get("mint")))
         return [self.post(uid, who, x, t.get("mint"), t.get("symbol")) for who, x in lines] + self._vote(uid, t.get("mint"), t, lines, asked=True)
 
     def _find(self, q: str) -> dict | None:

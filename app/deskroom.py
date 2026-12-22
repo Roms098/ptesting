@@ -14,6 +14,7 @@ import random
 import time
 
 from . import rugrisk
+from . import socials
 
 from .agent import ZERO_HINT
 
@@ -195,11 +196,31 @@ def flow_read(fp: dict | None, sym: str, now: float | None = None, cfg: dict | N
 
 
 BUY_TAIL = "BUY (paper, small size)."
+BUY_HALF = "BUY (paper, half size)."          # a yellow (risky) coin with a strong vote and a good narrative
 
 
 def says_buy(lines: list[tuple[str, str]]) -> bool:
     """True when a desk debate ended in BUY (Ori counts the votes last)."""
-    return bool(lines) and lines[-1][0] == "ori" and lines[-1][1].endswith(BUY_TAIL)
+    return bool(lines) and lines[-1][0] == "ori" and lines[-1][1].endswith((BUY_TAIL, BUY_HALF))
+
+
+def says_half(lines: list[tuple[str, str]]) -> bool:
+    return says_buy(lines) and lines[-1][1].endswith(BUY_HALF)
+
+
+NARRATIVE_GOOD = 3
+
+
+def narrative(t: dict, trending: bool = False, now: float | None = None) -> tuple[int, str]:
+    """(score 0-4, words): X profile, website, Telegram, trending. Nobody reads the story itself. Links reused from another
+    coin, or changed after launch, are a copycat sign: at most 1."""
+    s = socials.summary(t, now)
+    p = s["parsed"]
+    have = [w for w, ok in (("X profile", (p["x"] or {}).get("kind") == "profile"), ("website", p["web"] and s["web_ok"] is not False),
+                            ("Telegram", p["tg"]), ("trending", trending)) if ok]
+    if s["recycled"] or s["changed"]:
+        return min(1, len(have)), "links reused or changed"
+    return len(have), ", ".join(have) or "nothing found"
 
 
 FAST_PCT = 100           # up more than this in 5 minutes = too late to chase
@@ -272,11 +293,13 @@ def _iris_vote(t: dict) -> tuple[str, bool] | None:
     return line + "Going up, buy.", True
 
 
-def signal_thread(t: dict, kinds: list[str], now: float | None = None, flow: tuple[str, bool] | None = None) -> list[tuple[str, str]]:
+def signal_thread(t: dict, kinds: list[str], now: float | None = None, flow: tuple[str, bool] | None = None,
+                  trending: bool = False) -> list[tuple[str, str]]:
     """Desk debate on one coin, from real data only. Each speaker votes buy or skip on its own job and can say no:
     Bolt (still early?), Flux (money coming in?), Iris (price direction), Vega (smart wallets), Flow (orderflow, when it could be read),
     Echo (the dev, socials), Mira (safety; unchecked is never a yes). Ori decides: BUY needs Mira's yes, a majority, and at
-    least one yes about the market (Flux, Iris, Flow); Flow saying SELL stops it. A BUY never buys by itself: with chat_watch on, the
+    least one yes about the market (Flux, Iris, Flow); Flow saying SELL stops it. A yellow (risky, never red) coin can get a BUY at
+    half size when two thirds vote buy, the dev is fine and the narrative is good. A BUY never buys by itself: with chat_watch on, the
     Agent starts a 🔔 BUY NOW watch (AgentEngine.chat_vote) and buys only when orderflow and the rug checks agree."""
     now = time.time() if now is None else now
     rng = random.Random(f"{t.get('mint')}:{'+'.join(sorted(kinds))}")
@@ -311,8 +334,8 @@ def signal_thread(t: dict, kinds: list[str], now: float | None = None, flow: tup
         say("flow", flow[0], bool(flow[1]))
     rr = rugrisk.assess(t, now)
     dev_line, dev_ok = _dev_vote(rr)
-    have = [label for k, label in (("twitter", "X"), ("telegram", "Telegram"), ("website", "website")) if t.get(k)]
-    say("echo", dev_line + (f" Links: {', '.join(have)}." if have else " No links found yet."), dev_ok)
+    story, words = narrative(t, trending, now)
+    say("echo", f"{dev_line} Narrative {story}/4: {words}.", dev_ok)
     level, score = rr.get("level"), rr.get("score")
     why = [r for r in rr.get("reasons") or [] if "dev/creator" not in r.lower() and "dev wallet" not in r.lower() and "dev made" not in r.lower() and not r.startswith(("Not checked", "No red flags", "Socials look"))][:2]
     unk = rr.get("not_checked") or []
@@ -335,8 +358,12 @@ def signal_thread(t: dict, kinds: list[str], now: float | None = None, flow: tup
     say("mira", verdict, level == "ok" and not blind)
     b, s_ = sum(votes.values()), len(votes) - sum(votes.values())
     market = [votes[k] for k in ("flux", "iris", "flow") if k in votes]
+    half = (level == "risky" and not blind and dev_ok and story >= NARRATIVE_GOOD and b * 3 >= len(votes) * 2 and any(market)
+            and not (flow is not None and ": SELL." in flow[0]))
     if level == "rug":
         tally = f"Mira's veto on ${sym}: rug filter says not safe to buy. SKIP."
+    elif half:
+        tally = f"Vote {b}-{s_}: ${sym} is risky (yellow), but the vote is strong and the narrative is good. Enter only on BUY NOW. {BUY_HALF}"
     elif level != "ok":
         tally = f"Vote {b}-{s_}, but the safety check says risky: ${sym} is not safe enough. SKIP."
     elif blind:
@@ -377,6 +404,89 @@ def agent_thread(kind: str, msg: str, cfg: dict, stats: dict | None = None, stre
             out.append(("vega", f"Mira, {streak} loss{'es' if streak > 1 else ''} in a row; entries pause at {pause}."))
         return out
     return [("vega", msg)]
+
+
+# ------------------------------------------------------------ votes on a held coin
+STALE_HIGH_MIN = 20      # Bolt: no new high for this long and little profit = the move is over
+SOFT = ("echo", "mira")  # they count for EXIT only when they see a danger: "nothing wrong" is no reason to stay
+
+
+def hold_thread(t: dict, pos: dict, now: float | None = None, flow: tuple[str, bool] | None = None, trending: bool = False,
+                smart_sells: int = 0, add_block: str | None = None, exits: int = 0) -> tuple[list[tuple[str, str]], str]:
+    """The desk votes on a coin the Agent holds: (lines, "hold" | "more" | "exit"). pos: net (%), opened_at, high_ts.
+    EXIT = more than half of the market bots (Bolt, Flux, Iris, Vega, Flow, plus Echo / Mira when they see a danger), at least 2,
+    and Flow does not say BUY. It counts on the second vote in a row (exits = EXIT votes so far). BUY MORE = more than half of all
+    votes, Flow says BUY, Mira says safe, in profit, and nothing blocks it (add_block). Missing data = that bot stays silent."""
+    now = time.time() if now is None else now
+    sym, net = t.get("symbol") or "?", float(pos.get("net") or 0)
+    out: list[tuple[str, str]] = []
+    votes: dict[str, str] = {}
+
+    def say(who, line, vote):
+        word = vote.capitalize() if vote != "more" else "OK to add" if who in SOFT else "Buy more"
+        out.append((who, f"{line} {word}."))
+        votes[who] = vote
+    high = (now - (pos.get("high_ts") or pos.get("opened_at") or now)) / 60
+    if high >= STALE_HIGH_MIN and net < 10:
+        say("bolt", f"${sym}: no new high for {high:.0f}m, the move looks finished.", "exit")
+    elif pos.get("high_ts") and high <= 5 and net > 0:
+        say("bolt", f"${sym} made a new high {high:.0f}m ago, still moving.", "more")
+    else:
+        say("bolt", f"${sym}: last high {high:.0f}m ago, giving it time.", "hold")
+    b, s = t.get("buys_m5"), t.get("sells_m5")
+    hist = [x for x in t.get("liq_hist") or [] if now - x[0] <= 900]
+    ch = (hist[-1][1] / hist[0][1] - 1) * 100 if len(hist) >= 2 and hist[0][1] > 0 else None
+    if ch is not None and ch <= -15:
+        say("flux", f"Liquidity {ch:+.0f}%, money is leaving the pool.", "exit")
+    elif b is not None and s is not None and b + s >= 8:
+        nums = f"{b:.0f} buys, {s:.0f} sells in 5m."
+        say("flux", nums + (" Money is going out." if s > 1.3 * b else " Money still comes in." if b > 1.3 * s else " About even."),
+            "exit" if s > 1.3 * b else "more" if b > 1.3 * s else "hold")
+    m5, h1 = t.get("chg_m5"), t.get("chg_h1")
+    if m5 is not None:
+        line = f"Price {m5:+.0f}% in 5m" + (f", {h1:+.0f}% in 1h" if h1 is not None else "") + "."
+        say("iris", line, "exit" if m5 <= -10 else "more" if 0 < m5 <= FAST_PCT and (h1 is None or h1 > 0) else "hold")
+    ts = t.get("smart_last_ts")
+    if smart_sells:
+        say("vega", f"{smart_sells} tracked smart wallet sell(s) since we bought.", "exit")
+    elif t.get("smart") and ts and now - ts <= SMART_FRESH_S:
+        fresh = ts > (pos.get("opened_at") or now)
+        say("vega", "Smart wallets bought after us." if fresh else "Smart wallets bought before us, no sell seen.", "more" if fresh else "hold")
+    if flow is not None:
+        sell = ": SELL." in flow[0]
+        text = flow[0].removesuffix(" Buy.").removesuffix(" Skip.").removesuffix(" Skip for now.").removesuffix(" Skip until it trades.")
+        say("flow", text, "more" if flow[1] else "exit" if sell else "hold")
+    rr = rugrisk.assess(t, now)
+    dev = next((x for x in rr.get("signals") or [] if x.get("k") == "dev_sell" and x.get("status") == "bad"), None)
+    story, words = narrative(t, trending, now)
+    if dev:
+        say("echo", "The dev is selling.", "exit")
+    else:
+        say("echo", f"No dev sell seen. Narrative {story}/4: {words}.", "more" if story >= NARRATIVE_GOOD else "hold")
+    level = rr.get("level")
+    blind = t.get("top10") is None or any(u in ("RugCheck / authorities", "holders", "all") for u in rr.get("not_checked") or [])
+    if level == "rug":
+        say("mira", f"Rug signs (score {rr.get('score')}).", "exit")
+    elif level == "risky" or blind:
+        say("mira", "Safety checks are not complete." if blind else f"Risky (score {rr.get('score')}), nothing to add.", "hold")
+    else:
+        say("mira", f"No rug sign (score {rr.get('score')}).", "more")
+    n = {v: sum(x == v for x in votes.values()) for v in ("hold", "more", "exit")}
+    voters = [w for w in votes if w not in SOFT or votes[w] == "exit"]
+    count = f"Exit {n['exit']}, hold {n['hold']}, buy more {n['more']} on ${sym} ({net:+.0f}%)."
+    if n["exit"] >= 2 and n["exit"] * 2 > len(voters):
+        if votes.get("flow") == "more":
+            result, end = "hold", "Order flow still says BUY, so no exit yet. HOLD."
+        elif exits:
+            result, end = "exit", "Second time in a row, your Agent sells. EXIT."
+        else:
+            result, end = "exit", "I ask again in about a minute before selling. EXIT (1 of 2)."
+    elif n["more"] * 2 > len(votes) and votes.get("flow") == "more" and votes["mira"] == "more" and net > 0:
+        result, end = ("hold", f"I would buy more, but {add_block}. HOLD.") if add_block else ("more", "Your Agent buys once more. BUY MORE.")
+    else:
+        result, end = "hold", "HOLD."
+    out.append(("ori", f"{count} {end}"))
+    return out, result
 
 
 # ------------------------------------------------------------------ review

@@ -1689,6 +1689,8 @@ body.vz-lock { overflow: hidden; }
 .chat-v { flex: none; font-size: 12px; padding: 2px 8px; border-radius: 6px; }
 .verdict.buy { border-color: rgba(34,197,94,.45); } .verdict.buy .chat-v { background: rgba(34,197,94,.16); color: var(--green); }
 .verdict.skip { border-color: rgba(240,86,86,.4); } .verdict.skip .chat-v { background: rgba(240,86,86,.14); color: #f6a3a3; }
+.verdict.exit { border-color: rgba(240,86,86,.4); } .verdict.exit .chat-v { background: rgba(240,86,86,.14); color: #f6a3a3; }
+.verdict.hold .chat-v { background: rgba(148,163,184,.16); color: var(--text); }
 .chat-empty { margin: auto; max-width: 270px; }
 .chat-empty b { display: block; font-size: 15px; color: var(--text); margin-bottom: 4px; }
 .chat-empty p { margin: 0; color: var(--muted); line-height: 1.45; }

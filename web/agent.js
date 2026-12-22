@@ -542,7 +542,7 @@
   }
   function renderLog() {
     if (!data.log.length) return journalCard() + '<div class="ag-card"><div class="ag-empty">No decisions yet. Press Start.</div></div>';
-    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down", pause: "down", resume: "up", balance: "down", rug_early: "down", rug_guard: "down", free_ride: "up", hold: "up", fade: "", stale: "", preset: "", of_exit: "down", copy_sell: "" };
+    var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down", pause: "down", resume: "up", balance: "down", rug_early: "down", rug_guard: "down", free_ride: "up", hold: "up", fade: "", stale: "", preset: "", of_exit: "down", chat_exit: "down", chat_add: "up", copy_sell: "" };
     return journalCard() + '<div class="ag-card ag-log">' + data.log.map(function (l) {
       var parts = String(l.msg || "").split("\n"), body = esc(parts[0]);
       if (parts.length > 1)   // compact SCAN line: tap to expand per-source counts, top rejects, near misses
@@ -771,7 +771,8 @@
       '<label>Runner trail %<input type="number" inputmode="decimal" step="any" min="5" data-aaln="hold_trail_pct" value="' + esc(c.hold_trail_pct) + '"><em>off the peak</em></label>' +
       '<label>Runner max hours<input type="number" inputmode="decimal" step="any" min="1" data-aaln="hold_max_h" value="' + esc(c.hold_max_h) + '"><em>hard limit</em></label>' +
       '<label>Runner keep %<input type="number" inputmode="decimal" step="any" min="5" max="90" data-aaln="hold_keep_pct" value="' + esc(c.hold_keep_pct) + '"><em>not sold at the last TP</em></label></div>' +
-      pmToggle(c, "chat_watch", "💬 Watch coins chat says BUY", "Steps: 1) the coin passes the filters of the preset you chose, 2) the chat votes BUY, 3) order flow says BUY NOW and the rug checks pass. Then the running Agent buys it once. Works while Copy buys is on too. Watches a coin for up to 2 h; your size, budget and trade limit apply. At most 5 chat coins at a time. Off = chat is only an opinion") +
+      pmToggle(c, "chat_watch", "💬 Watch coins chat says BUY", "Steps: 1) the coin passes the filters of the preset you chose, 2) the chat votes BUY, 3) order flow says BUY NOW and the rug checks pass. Then the running Agent buys it once. Works while Copy buys is on too. Watches a coin for up to 2 h; your size, budget and trade limit apply. At most 5 chat coins at a time. A yellow (risky) coin can be bought at half size with a strong vote and a good narrative; a red one never. Off = chat is only an opinion") +
+      pmToggle(c, "chat_manage", "💼 Chat votes on coins I hold", "Every few minutes the bots vote HOLD, BUY MORE or EXIT on each open trade. EXIT twice in a row sells it, unless order flow says BUY. BUY MORE adds once, only when the price is 15 to 40% above your last buy, the rug checks pass and the budget allows it. Stop loss, take profit and rug exits never wait for a vote") +
       bnList() +
       '<small class="ag-muted">Saves as you change it. Applies to new positions; open ones keep the rules they were bought with.</small></div>';
   }
@@ -870,7 +871,7 @@
       '<div class="psf-act"><button type="button" class="btn" data-pfx="1">Cancel</button><button type="button" class="btn solid" data-pfgo="' + k + '">Use this preset</button></div>');
   }
   // what the Agent would really run with: the preset, plus the owner's own choices that a preset never changes
-  var KEEP_KEYS = ["budget_sol", "tp_ladder", "ladder_lock", "guard_all", "min_liq_mc_pct", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct", "chat_watch"];
+  var KEEP_KEYS = ["budget_sol", "tp_ladder", "ladder_lock", "guard_all", "min_liq_mc_pct", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct", "chat_watch", "chat_manage"];
   function presetCfg(k) {
     var p = JSON.parse(JSON.stringify(data.presets[k]));
     p.preset = k;
