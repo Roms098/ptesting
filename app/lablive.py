@@ -241,7 +241,7 @@ class LabLive:
         held = [m for v in vs for m in v.positions]
         oa = list(self.ofarena.bots.values()) if self.ofarena is not None else []
         held += [m for b in oa for m in b.positions]
-        entry = [v for v in vs if v.entries and v.role in ("champion", "challenger")]
+        entry = [v for v in vs if v.entries and v.trader not in self.engine.off and v.role in ("champion", "challenger")]
         pre = []
         for m, c in self._last_c.items():
             if m in held or self.engine.rugs.banned(m, now):
@@ -394,6 +394,8 @@ class LabLive:
                 "stats": labsim.stats(ct), "stats_all_variants": labsim.stats(tt), "exit_reasons": reasons,
                 "open": sorted(opens, key=lambda o: o["entry_ts"]), "recent": closed,
             })
+            out[-1].update(removed=t in self.engine.off, low_wr=out[-1]["stats"]["trades"] >= labsim.BAD_STREAK_N
+                           and (out[-1]["stats"]["win_rate"] or 0) <= labsim.BAD_STREAK_WR)
         return {"paper_only": True, "enabled": True, "now": now, "status": self.status, "traders": out,
                 "arena_rug": self._arena_rug_view(psets), "rug_guard": self.engine.rugs.view(now), "db": os.path.basename(self.path)}
 

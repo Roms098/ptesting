@@ -325,6 +325,23 @@ async def lab_autosync_get(cu=Depends(current_user)):
     }
 
 
+class LabBotReq(BaseModel):
+    trader: str
+    on: bool
+
+
+@app.post("/api/lab/bot")
+async def lab_bot_set(body: LabBotReq, cu=Depends(current_user)):
+    """Remove a Lab bot (on=false) or bring it back. Paper only. Its trades stay saved."""
+    if not lablive.enabled() or lab_live.engine is None:
+        raise HTTPException(503, "The Lab is not running")
+    from . import labsim
+    if body.trader not in labsim.ORDER or body.trader == "quality":       # Arena #1 + rug lives inside Quality
+        raise HTTPException(400, "This bot can't be removed")
+    lab_live.engine.set_bot(body.trader, body.on)
+    return {"ok": True, "paper_only": True, "trader": body.trader, "on": body.on, "label": labsim.LABELS[body.trader]}
+
+
 class LabRugGuardReq(BaseModel):
     on: bool
 

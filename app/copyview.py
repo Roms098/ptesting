@@ -39,7 +39,12 @@ def _fix(trader: str, p: dict, c: dict, why: str):
     if why == "age":
         lo = labsim.OF_BANDS[trader][0] if trader in labsim.OF_BANDS else p["age_min_m"]
         age = c["age_s"] / 60 if c.get("age_s") is not None else None
-        return _low("age", age, lo, {"age_s": lo * 60 + 1}, lambda v: f"{math.floor(v)} min") if age is not None and age < lo else None
+        return _low("age", age, lo, {"age_s": lo * 60 + 1}, lambda v: f"{v / 60:.0f} h" if lo >= 180 else f"{math.floor(v)} min") if age is not None and age < lo else None
+    if why == "pool age":
+        age, lo = c["mig_age_s"] / 60, p["mig_min_m"]
+        return _low("time in the pool", age, lo, {"mig_age_s": lo * 60 + 1}, lambda v: f"{math.floor(v)} min") if age < lo else None
+    if why == "no dip" and c.get("chg_m5") is not None:
+        return {"chg_m5": -p["drop_min"]}, f"5m move {c['chg_m5']:+.0f}%, waits for a dip to -{p['drop_min']:.0f}%", (c["chg_m5"] + p["drop_min"]) / 20
     if why == "mc":
         if c["mc"] < p["mc_min"]:
             return _low("market cap", c["mc"], p["mc_min"], {"mc": p["mc_min"]}, _usd)
@@ -48,6 +53,8 @@ def _fix(trader: str, p: dict, c: dict, why: str):
         return _low("liquidity", c.get("liq"), p["liq_min"], {"liq": p["liq_min"]}, _usd)
     if why == "holders":
         return _low("holders", c.get("holders"), p["holders_min"], {"holders": p["holders_min"]})
+    if why == "top10" and c.get("top10") is None:
+        return None
     if why == "top10":
         return {"top10": p["top10_max"]}, f"top 10 hold {pct(c['top10'])}, needs {pct(p['top10_max'])} or less", c["top10"] / p["top10_max"] - 1
     if why == "buys":
@@ -56,6 +63,12 @@ def _fix(trader: str, p: dict, c: dict, why: str):
         return br
     if why == "volume":
         return _low("5m volume", c.get("vol_m5") or 0, p["vol_m5_min"], {"vol_m5": p["vol_m5_min"]}, _usd)
+    if why == "traction" and trader in labsim.STYLE_BOTS and any(c.get(k) is None for k, n in (("vol_m5", "vol_m5_min"), ("tx_m5", "min_tx_m5")) if n in p):
+        return None                                 # not known is not "nearly"
+    if why == "traction" and "min_tx_m5" not in p and "buys_m5_min" not in p:
+        return _low("5m volume", c["vol_m5"], p["vol_m5_min"], {"vol_m5": p["vol_m5_min"]}, _usd)
+    if why == "traction" and "vol_m5_min" not in p:
+        return _low("5m trades", c["tx_m5"], p["min_tx_m5"], {"tx_m5": p["min_tx_m5"]})
     if why == "traction":
         k, n, need = ("tx_m5", "5m trades", p["min_tx_m5"]) if "min_tx_m5" in p else ("buys_m5", "5m buys", p["buys_m5_min"])
         return _two(_low("5m volume", c.get("vol_m5") or 0, p["vol_m5_min"], {"vol_m5": p["vol_m5_min"]}, _usd),
@@ -74,6 +87,10 @@ def _fix(trader: str, p: dict, c: dict, why: str):
         return {"buy_ratio": p["buy_ratio_max"]}, f"buyers {share(c['buy_ratio'])}, needs {share(p['buy_ratio_max'])} or less", c["buy_ratio"] - p["buy_ratio_max"]
     if why == "turning down":
         return {"ret60": 0.0}, "price dipped in the last minute", SIGNAL_GAP
+    if why == "not rising" and trader == "dip" and c.get("ret60") is None:
+        return None
+    if why == "not rising" and trader == "dip":
+        return {"ret60": max(0.01, p["rise_min_pct"])}, "waiting for the price to turn up", SIGNAL_GAP
     if why == "not rising":
         return {"ret60": p["rise_min_pct"]}, f"price must rise {p['rise_min_pct']:.0f}% in a minute", SIGNAL_GAP
     if why.startswith(("no BUY NOW", "stale BUY NOW")):
@@ -148,9 +165,10 @@ def view(seats: list[int], names: list[str], arena, lab, cands: dict, tokens: di
         if b is None:
             continue
         open_ = list(b.positions.items())
+        gone = lab is not None and rugs is lab.rugs and trader in getattr(lab, "off", ()) and name[:5] != "Bot #"
         full, broke = len(open_) >= labsim.MAX_OPEN, b.balance < labsim.SIZE_SOL
-        bots.append({"name": name, "open": len(open_), "max": labsim.MAX_OPEN, "can_buy": not (full or broke) and getattr(b, "entries", True),
-                     "why": "full" if full else "no play SOL left" if broke else ""})
+        bots.append({"name": name, "open": len(open_), "max": labsim.MAX_OPEN, "can_buy": not (gone or full or broke) and getattr(b, "entries", True),
+                     "why": "removed in the Lab" if gone else "full" if full else "no play SOL left" if broke else ""})
         for m, pos in open_:
             h = holds.setdefault(m, {"mint": m, "symbol": pos.get("symbol") or "?", "bots": [], "pnl_pct": None, "since": pos.get("entry_ts"),
                                      "mine": m in mine})

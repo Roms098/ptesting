@@ -141,6 +141,20 @@ def map_lab_trader(trader: str, p: dict) -> dict:
         return out
     out = {**PURE_LAB, "copy_mode": False, "copy_sell": False, "smart_only": False,
            "of_gate": False, "of_exit": False}
+    if trader in ("dip", "runner", "grad", "safe"):
+        # Close, not exact: the Agent has no "rising again in the last minute" and no "minutes since the move to a pool" filter.
+        out.update(map_params(trader, p), preset="balanced", copy_mode=False, copy_sell=False, smart_only=False, of_gate=False, of_exit=False,
+                   lab_unknown_fails=True, chg_h1_min=num("chg_h1_min") if num("chg_h1_min") is not None else -100.0)
+        if trader == "dip":
+            out.update(chg_m5_min=-num("drop_max"), chg_m5_max=-num("drop_min"))
+        elif trader == "grad":
+            out.update(sources=["migrated"])
+        elif trader == "safe":
+            out.update(rug_filter=True)
+        elif trader == "runner":
+            act = num("trail_activate")
+            out.update(trail=num("trail_pct"), tp1=max(50.0, act * 2.0), tp1_sell=50, tp2=max(200.0, act * 8.0), flat_exit=True, flat_min=int(num("flat_exit_m")))
+        return out
     if trader == "copy":
         tp = num("tp_pct") if num("tp_pct") is not None else 35.0
         out.update(
