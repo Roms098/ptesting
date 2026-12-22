@@ -771,6 +771,7 @@
       '<label>Runner trail %<input type="number" inputmode="decimal" step="any" min="5" data-aaln="hold_trail_pct" value="' + esc(c.hold_trail_pct) + '"><em>off the peak</em></label>' +
       '<label>Runner max hours<input type="number" inputmode="decimal" step="any" min="1" data-aaln="hold_max_h" value="' + esc(c.hold_max_h) + '"><em>hard limit</em></label>' +
       '<label>Runner keep %<input type="number" inputmode="decimal" step="any" min="5" max="90" data-aaln="hold_keep_pct" value="' + esc(c.hold_keep_pct) + '"><em>not sold at the last TP</em></label></div>' +
+      pmToggle(c, "chat_watch", "💬 Watch coins chat says BUY", "Steps: 1) the coin passes the filters of the preset you chose, 2) the chat votes BUY, 3) order flow says BUY NOW and the rug checks pass. Then the running Agent buys it once. Works while Copy buys is on too. Watches a coin for up to 2 h; your size, budget and trade limit apply. At most 5 chat coins at a time. Off = chat is only an opinion") +
       bnList() +
       '<small class="ag-muted">Saves as you change it. Applies to new positions; open ones keep the rules they were bought with.</small></div>';
   }
@@ -779,7 +780,7 @@
     var L = (data && data.buynow) || [];
     var rows = L.map(function (x) {
       var st = x.call === "buy" ? "BUY NOW" : x.call === "blocked" ? "blocked" : x.call === "held" ? "held" : "waiting";
-      return '<div class="ag-toggle" style="margin-top:6px"><span>' + esc(x.symbol) + ' <small class="ag-muted">' + esc(st) + " · " + Math.ceil(x.left_s / 60) + " min left</small>" +
+      return '<div class="ag-toggle" style="margin-top:6px"><span>' + esc(x.symbol) + ' <small class="ag-muted">' + (x.chat ? "💬 from chat · " : "") + esc(st) + " · " + Math.ceil(x.left_s / 60) + " min left</small>" +
         '<small class="ag-muted" style="display:block">' + esc(x.why || "") + "</small></span>" +
         '<button type="button" data-agbn="' + esc(x.mint) + '">Stop</button></div>';
     }).join("");
@@ -869,7 +870,7 @@
       '<div class="psf-act"><button type="button" class="btn" data-pfx="1">Cancel</button><button type="button" class="btn solid" data-pfgo="' + k + '">Use this preset</button></div>');
   }
   // what the Agent would really run with: the preset, plus the owner's own choices that a preset never changes
-  var KEEP_KEYS = ["budget_sol", "tp_ladder", "ladder_lock", "guard_all", "min_liq_mc_pct", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct"];
+  var KEEP_KEYS = ["budget_sol", "tp_ladder", "ladder_lock", "guard_all", "min_liq_mc_pct", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct", "chat_watch"];
   function presetCfg(k) {
     var p = JSON.parse(JSON.stringify(data.presets[k]));
     p.preset = k;

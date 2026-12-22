@@ -21,7 +21,7 @@ def test_flow_votes_inside_the_debate():
     lines = dr.signal_thread(tok(whale_sol=8.0), ["new", "whale"], NOW, flow=dr.flow_read(fp(SELL), "ABC", NOW))
     who = [w for w, _ in lines]
     assert "flow" in who and all(a != b for a, b in zip(who, who[1:]))
-    assert "4-1" in lines[-1][1]          # Bolt, Flux, Echo, Mira buy; Flow says sell
+    assert "4-1" in lines[-1][1] and "SELL" in lines[-1][1] and not dr.says_buy(lines)      # 4 buys, but the tape says sell
 
 
 def test_chat_flow_and_debate_read_the_tape():

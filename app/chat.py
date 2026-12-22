@@ -202,10 +202,26 @@ class DeskChat:
         for _, m, t, kinds in found:
             if self._posted(f"sig:{m}:{'+'.join(sorted(kinds))}:{int(now // SIGNAL_REPEAT_S)}"):
                 continue
-            for who, text in signal_thread(t, kinds, now):
+            lines = signal_thread(t, kinds, now)
+            for who, text in lines:
                 self.post(GLOBAL, who, text, m, t.get("symbol"))
+            for uid in (self.engine.running_uids() if hasattr(self.engine, "running_uids") else []):
+                self._vote(uid, m, t, lines)
             self._last_sig = now
             return
+
+    def _vote(self, uid: int, mint: str, t: dict, lines: list, asked: bool = False) -> list[dict]:
+        """Hands the desk's BUY / SKIP to the Agent (chat_watch) and says so in the chat when it starts watching the coin."""
+        if not mint or not hasattr(self.engine, "chat_vote"):
+            return []
+        buy = deskroom.says_buy(lines)
+        if not self.engine.chat_vote(uid, mint, buy):
+            cfg, running = self.engine.cfg(uid)
+            state, why = self.engine.chat_filters(uid, mint, cfg) if buy and asked and running and cfg.get("chat_watch") else ("ok", "")
+            return [] if state != "fail" else [self.post(uid, "ori", f"The chat likes ${t.get('symbol') or '?'}, but your preset's filters say no: {why}. "
+                                                         "Your Agent leaves it.", mint, t.get("symbol"))]
+        return [self.post(uid, "flow", f"Your Agent now watches ${t.get('symbol') or '?'} for up to 2 h. It buys only if order flow says BUY NOW and the "
+                          "rug checks pass, and your preset's filters still agree. Switch: Agent, Strategy, Watch coins chat says BUY.", mint, t.get("symbol"))]
 
     def _tick_users(self):
         with self.store.lock:
@@ -341,6 +357,8 @@ class DeskChat:
             return []
         counts = getattr(eng, "_src_counts", {}).get(uid, {})
         sources = cfg.get("sources", [])
+        if (cfg.get("mirror_arena") or cfg.get("mirror_lab")) and not cfg.get("guide_on"):
+            counts, sources = {}, []             # only copying: its own sources are not scanned, so they are not "silent"
         last_skip = next((l["msg"] for l in eng.logs(uid, 30) if l["kind"] == "skip"), None)
         facts = {"running": running, "sources": sources, "counts": counts,
                  "stats": eng.src_stats(uid, sources) if hasattr(eng, "src_stats") else [],
@@ -411,7 +429,7 @@ class DeskChat:
             return [self.post(uid, "vega", f"I can't find ${m.group('sym').upper()} on the desk feed right now.")]
         now = time.time()
         lines = deskroom.signal_thread(t, deskroom.debate_kinds(t, now), now, flow=await self._tape(t, now, uid))
-        return [self.post(uid, who, x, t.get("mint"), t.get("symbol")) for who, x in lines]
+        return [self.post(uid, who, x, t.get("mint"), t.get("symbol")) for who, x in lines] + self._vote(uid, t.get("mint"), t, lines, asked=True)
 
     def _find(self, q: str) -> dict | None:
         q = q.lower().lstrip("$")
@@ -453,6 +471,12 @@ class DeskChat:
             parts = [(f"{x['src']} {x['trades']} closed, {x['win_rate']}% win, {x['pnl_sol']:+.3f} SOL" if x["trades"]
                       else f"{x['src']} no closed trades yet") for x in stats if x["active"]]
             return "ori", deskroom.short(msg + (" " + "; ".join(parts) + "." if parts else ""), 300), None, None
+        if "smart" in t or "wallet" in t:
+            now = time.time()
+            hot = sorted((x for x in self.feed.tokens.values() if x.get("source") != "sample" and now - (x.get("smart_last_ts") or 0) <= deskroom.SMART_FRESH_S),
+                         key=lambda x: -x["smart_last_ts"])[:4]
+            return "vega", ("Smart wallets bought in the last 2 h: " + ", ".join(f"${x.get('symbol') or '?'} ({(now - x['smart_last_ts']) / 60:.0f}m ago)" for x in hot) + "."
+                            if hot else "No tracked smart wallet bought anything in the last 2 h."), None, None
         if any(w in t for w in ("whale", "volume", "liquidity", "inflow", "breakout")):
             toks = {m: tk for m, tk in self.feed.tokens.items() if tk.get("source") != "sample"}
 
@@ -476,7 +500,7 @@ class DeskChat:
             return "atlas", ", ".join(parts) + ".", None, None
         if "agent" in t or "running" in t or "started" in t:
             st = "running" if running else "stopped"
-            return "mira", f"The paper agent is {st} ({cfg['preset']}), {len([p for p in pos if p['source']=='agent'])}/{cfg['max_open']} open, size {cfg['size']:g} SOL, TP1 {cfg['tp1']:g}% / TP2 {cfg['tp2']:g}% / SL {cfg['sl']:g}%.", None, None
+            return "vega", f"The paper agent is {st} ({cfg['preset']}), {len([p for p in pos if p['source']=='agent'])}/{cfg['max_open']} open, size {cfg['size']:g} SOL, TP1 {cfg['tp1']:g}% / TP2 {cfg['tp2']:g}% / SL {cfg['sl']:g}%.", None, None
         if "position" in t or re.search(r"\bopen\b", t):
             if not pos:
                 return "vega", "No open paper positions. Use quick buy on Pulse or start the agent.", None, None
@@ -484,7 +508,7 @@ class DeskChat:
             return "vega", f"{len(pos)} open: " + ", ".join(bits) + ".", None, None
         if any(w in t for w in ("mover", "trending", "new pair", "what's moving", "whats moving", "top")):
             rows = []
-            for src in ("new", "stretch", "migrated"):
+            for src in (("trending",) if "trend" in t else ("trending", "new", "stretch", "migrated")):
                 for m in self.feed.lists.get(src, [])[:4]:
                     tok = _tok(self.feed, m)
                     if not tok:
@@ -499,7 +523,13 @@ class DeskChat:
                 return "flux", "No live tokens in the feed yet.", None, None
             return "flux", "On the board: " + "; ".join(rows) + ".", None, None
         if any(w in t for w in ("tp1", "tp2", "take profit", "stop loss", "trailing")):
-            return "mira", f"TP1 is the first exit ({cfg['tp1']:g}%, sell {cfg['tp1_sell']:g}% of the bag). TP2 ({cfg['tp2']:g}%) sells the rest. Stop is {cfg['sl']:g}% below entry. After TP1 a {cfg['trail']:g}% trail off the peak is used.", None, None
+            if cfg.get("tp_ladder") and not cfg.get("guide_on"):
+                tp = "Take profit in steps: " + ", ".join(f"+{g:g}% sell {p:g}%" for g, p in cfg["tp_ladder"]) + "."
+            elif cfg["tp1_sell"] >= 100:
+                tp = f"Take profit sells everything at +{cfg['tp1']:g}%."
+            else:
+                tp = f"TP1 +{cfg['tp1']:g}% sells {cfg['tp1_sell']:g}%, TP2 +{cfg['tp2']:g}% the rest."
+            return "mira", f"{tp} Stop loss -{cfg['sl']:g}%." + (f" After a take profit it trails {cfg['trail']:g}% under the high." if cfg.get("trail") else ""), None, None
         if any(w in t for w in ("risk", "rug", "safe", "filter")):
             bits = [f"Rug filter {'on' if cfg.get('rug_filter', True) else 'off'}"]
             for k, label in (("max_top10", "max top 10"), ("max_dev", "max dev"), ("min_score", "min score")):

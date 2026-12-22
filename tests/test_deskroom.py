@@ -19,7 +19,7 @@ NOW = time.time()
 
 def tok(**kw):
     t = {"mint": "M1", "symbol": "ABC", "mc_usd": 12000, "liq_usd": 20000, "created_ms": (NOW - 120) * 1000,
-         "twitter": "x", "source": "live", "top10": 20, "dev_pct": 2}
+         "twitter": "x", "source": "live", "top10": 20, "dev_pct": 2, "mint_auth": False, "freeze_auth": False}
     t.update(kw)
     return t
 
@@ -79,6 +79,33 @@ def test_echo_checks_the_dev():
     assert "unchecked" in echo(dev_pct=None).lower() and "skip" in echo(dev_pct=None).lower()
     t = dr.signal_thread(tok(whale_sol=5.0, dev_sold=True), ["new", "whale"], NOW)
     assert "SKIP" in t[-1][1] and "dev/creator" not in [x for w, x in t if w == "mira"][0]   # Mira doesn't repeat Echo
+
+
+def vote(**kw):
+    t = tok(**{"vol_m5": 9000, "vol_h1": 40000, "buys_m5": 60, "sells_m5": 30, "chg_m5": 8, "chg_h1": 40, **kw})
+    lines = dr.signal_thread(t, dr.debate_kinds(t, NOW), NOW)
+    return dict(lines), dr.says_buy(lines)
+
+
+def test_every_bot_can_say_no_on_its_own_job():
+    says, buy = vote()
+    assert buy and set(says) == {"bolt", "flux", "iris", "echo", "mira", "ori"}
+    for kw, who, word in (
+            (dict(chg_m5=400), "bolt", "too late"), (dict(snipers=25), "bolt", "Snipers already hold 25%"),
+            (dict(snipers_est={"snipers": 25}), "bolt", "Snipers"), (dict(buys_m5=10, sells_m5=60), "flux", "more sells than buys"),
+            (dict(liq_hist=[(NOW - 300, 40000), (NOW, 20000)]), "flux", "liquidity -50%"), (dict(vol_m5=300), "flux", "Nothing fresh"),
+            (dict(chg_m5=-35), "iris", "falling"), (dict(chg_m5=0), "iris", "Flat"), (dict(chg_m5=400), "iris", "chasing"),
+            (dict(smart_n=2, smart_last_ts=NOW - 9 * 3600), "vega", "Too old"), (dict(dev_sold=True), "echo", "Not safe"),
+            (dict(mint_auth=None, freeze_auth=None), "mira", "unchecked"), (dict(bundlers=40), "mira", "bundlers hold 40%")):
+        line = vote(**kw)[0][who]
+        assert word in line and "skip" in line.lower() and "buy." not in line, (who, line)
+
+
+def test_ori_skips_what_nobody_is_buying_or_nobody_checked():
+    for kw, word in ((dict(chg_m5=-35, buys_m5=10, sells_m5=60), "no money"), (dict(mint_auth=None, freeze_auth=None), "not complete"),
+                     (dict(snipers=45, chg_m5=400), "risky")):
+        says, buy = vote(**kw)
+        assert not buy and says["ori"].endswith("SKIP.") and word in says["ori"], says["ori"]
 
 
 def test_debate_kinds_from_data():
