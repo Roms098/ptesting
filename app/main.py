@@ -261,6 +261,15 @@ async def lab_ofarena_view(cu=Depends(current_user)):
     return v
 
 
+@app.get("/api/lab/featuretest")
+async def lab_featuretest_view(cu=Depends(current_user)):
+    """Read-only 🧬 Feature of the day pair: today's feature, control vs test today, and past days. PAPER only."""
+    fa = getattr(lab_live, "featarena", None) if lablive.enabled() else None
+    if fa is None:
+        return {"paper_only": True, "enabled": False}
+    return await asyncio.to_thread(fa.view)
+
+
 class ArenaApplyReq(BaseModel):
     slot: int | None = None
 

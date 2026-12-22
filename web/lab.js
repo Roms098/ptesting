@@ -5,6 +5,7 @@
   var data = null, err = null, timer = null, sub = {};
   var arena = null;
   var ofarena = null, ofShowAll = false, ofShowBest = false;    // 📊 20-bot Orderflow arena
+  var feat = null;                                                // 🧬 Feature of the day pair (control vs test)
   var REFRESH_MS = 8000;
   var lastLabHtml = "";   // last Lab HTML written (skip identical redraws)
   function DD() { return window.DD || {}; }
@@ -342,6 +343,45 @@
       miniTrades("arena" + r.bot, d ? d.open : [], d ? d.recent : []) + "</section>";
   }
 
+  // 🧬 Feature of the day: 2 bots on a frozen copy of bot #11; the test bot adds one feature of the Agent's own strategy per day
+  function featLine(name, b) {
+    if (!b) return "";
+    return '<div class="arena-round"><b>' + name + "</b> · " + (b.trades || 0) + " trades · " +
+      (b.win_rate == null ? "—" : b.win_rate.toFixed(0) + "% win") + ' · <span class="' + cls(b.pnl_sol) + '">' + sol(b.pnl_sol, true) + "</span>" +
+      " · " + (b.open || 0) + " open</div>";
+  }
+  function featVerdict(c, t) {
+    if (!c || !t) return "";
+    if ((c.trades || 0) < 30 || (t.trades || 0) < 30) return "too few trades";
+    var better = (t.pnl_sol || 0) > (c.pnl_sol || 0) && (t.win_rate || 0) >= (c.win_rate || 0);
+    return better ? "✅ helped" : "❌ didn't help";
+  }
+  function featCard() {
+    var f = feat;
+    if (!f || f.enabled === false) return "";
+    var bots = f.bots || {};
+    var h = '<section class="lab-card arena featcard"><header class="lab-head"><div class="lab-head-left"><h2>🧬 Feature of the day</h2>' +
+      '<span class="lab-pill">paper only</span></div><div class="lab-head-right"><span class="lab-champ">' + esc(f.day) + "</span></div></header>";
+    h += '<div class="arena-best"><b>' + esc(f.label) + "</b> · " + esc(f.about) + "</div>";
+    h += '<p class="lab-note muted">Two bots, 1 SOL each, on a frozen copy of bot #11 (' + esc(f.base) + "). The test bot adds today's feature. " +
+      "Both restart at " + esc(f.switch_hour) + ":00 Manila when the feature changes. A day counts with 30+ trades on each bot: the feature helped when the test bot made more and its win rate was not lower.</p>";
+    h += featLine("Control", bots.control) + featLine("Test", bots.test);
+    if (f.next && f.next.length) h += '<div class="arena-round muted">Next: ' + f.next.map(function (n) { return esc(n.label); }).join(" → ") + "</div>";
+    var hist = f.history || [];
+    if (hist.length) {
+      h += '<table class="lab-tbl"><thead><tr><th>Day</th><th>Feature</th><th>Control</th><th>Test</th><th></th></tr></thead><tbody>';
+      hist.forEach(function (r) {
+        var c = r.control || {}, t = r.test || {};
+        h += "<tr><td>" + esc((r.day || "").slice(5)) + "</td><td>" + esc(r.label) + "</td>" +
+          '<td class="' + cls(c.pnl_sol) + '">' + sol(c.pnl_sol, true) + "<br><small>" + (c.trades || 0) + " · " + (c.win_rate == null ? "—" : c.win_rate.toFixed(0) + "%") + "</small></td>" +
+          '<td class="' + cls(t.pnl_sol) + '">' + sol(t.pnl_sol, true) + "<br><small>" + (t.trades || 0) + " · " + (t.win_rate == null ? "—" : t.win_rate.toFixed(0) + "%") + "</small></td>" +
+          "<td>" + featVerdict(r.control, r.test) + "</td></tr>";
+      });
+      h += "</tbody></table>";
+    }
+    return h + "</section>";
+  }
+
   // long explanations (intro and each card's notes) are hidden until the user taps "Show info"; remembered on this phone
   function notesOn() { try { return localStorage.getItem("ddp_lab_notes") === "1"; } catch (e) { return false; } }
   function render() {
@@ -362,6 +402,7 @@
     var shown = (data.traders || []).filter(function (t) { return HIDE_TRADERS.indexOf(t.trader) < 0; });
     h += overviewCard(shown.filter(function (t) { return !t.removed; }));
     h += removedCard(shown.filter(function (t) { return t.removed; }));
+    h += featCard();
     h += ofArenaCard();
     h += rugGuardCard();
     if (h === lastLabHtml && root.firstChild) return;    // FPS: same data, keep the DOM (and its images) as is
@@ -375,6 +416,7 @@
     api("/api/lab").then(function (d) { data = d; err = null; render(); }).catch(function (e) { err = e.message || "error"; render(); });
     api("/api/lab/arena").then(function (d) { arena = d; render(); }).catch(function () { arena = null; });
     api("/api/lab/ofarena").then(function (d) { ofarena = d; render(); }).catch(function () { ofarena = null; });
+    api("/api/lab/featuretest").then(function (d) { feat = d; render(); }).catch(function () { feat = null; });
   }
   document.addEventListener("click", function (e) {
     var j = e.target.closest && e.target.closest("[data-labtoggle]");

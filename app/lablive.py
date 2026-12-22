@@ -17,7 +17,7 @@ import shutil
 import sqlite3
 import time
 
-from . import copyview, labarena, labsim
+from . import copyview, labarena, labfeature, labsim
 from . import orderflow as _of
 from .feeds import public_token
 from .pricing import pool_empty
@@ -38,6 +38,11 @@ OF_LIVE_MIN_SWAPS = 12     # same "fresh live tape" rule as CoinData.orderflow_f
 OF_LIVE_MAX_AGE_S = 6
 OF_GT_SPARE = 4
 LABELS = labsim.LABELS
+
+
+def featuretest_on() -> bool:
+    """🧬 Feature of the day pair: on by default (2 bots, light); LAB_FEATURE_TEST=0 turns it off."""
+    return os.environ.get("LAB_FEATURE_TEST", "1").strip().lower() not in ("0", "false", "off", "no")
 
 
 def ofarena_on() -> bool:
@@ -85,6 +90,7 @@ class LabLive:
         self.conn = self.store = self.engine = None
         self.arena = None
         self.ofarena = None          # 📊 20-bot Orderflow arena (labarena.OfArena)
+        self.featarena = None        # 🧬 Feature of the day: control + test pair (labfeature.FeatureArena)
         self._alerts: dict[str, dict] = {}
         self._alerts_ts = 0.0
         self._task = None
@@ -115,7 +121,15 @@ class LabLive:
             self.ofarena = labarena.OfArena(self.store, lookup=self.lookup)
             shared.load([{"mint": m, "exit_ts": t} for m, t in self.ofarena.rugs.ban.items()])
             self.ofarena.rugs = shared
-        for e in (self.engine, self.arena, self.ofarena):
+        if featuretest_on():    # 🧬 2 bots on a frozen copy of bot #11; the test bot adds one Agent feature per day
+            try:
+                b = self.arena.bots.get(labarena.PINNED_SLOT)
+                self.featarena = labfeature.FeatureArena(self.store, dict(b.params) if b else None, lookup=self.lookup)
+                self.featarena.attach_rugs(shared)      # reads the shared bans, never adds to them
+            except Exception:
+                log.exception("feature test start")
+                self.featarena = None
+        for e in (self.engine, self.arena, self.ofarena, self.featarena):
             if e is not None:
                 e.dead_of = lambda m: pool_empty(self.feed.tokens.get(m) or {})
         self.status["seeded_from_snapshot"] = self.seeded
@@ -131,7 +145,8 @@ class LabLive:
         was = labsim.RUG_GUARD
         self.engine.rugs.set_guard(on)
         if on and not was:
-            owners = list(self.engine.v.values()) + list(self.arena.bots.values()) + (list(self.ofarena.bots.values()) if self.ofarena else [])
+            owners = list(self.engine.v.values()) + list(self.arena.bots.values()) + (list(self.ofarena.bots.values()) if self.ofarena else []) \
+                + (list(self.featarena.bots.values()) if self.featarena else [])
             for o in owners:
                 for pos in list(o.positions.values()):
                     if "rg" in pos["state"]:
@@ -338,6 +353,12 @@ class LabLive:
             except Exception as e:  # noqa: BLE001
                 self.status["ofarena_error"] = f"{type(e).__name__}: {e}"[:200]
                 log.exception("orderflow arena step")
+        if self.featarena is not None:
+            try:
+                self.featarena.tick(now, c)  # 🧬 Feature of the day pair (2 bots), same candidates
+            except Exception as e:  # noqa: BLE001
+                self.status["featarena_error"] = f"{type(e).__name__}: {e}"[:200]
+                log.exception("feature test step")
         self.status.update(ticks=self.status["ticks"] + 1, last_tick=int(now), candidates=len(c), error=None)
         if self.on_step is not None:
             try:

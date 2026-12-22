@@ -56,6 +56,18 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-23 · 🧬 Lab "Feature of the day" pair (owner asked; base = frozen copy of bot #11, owner's pick)
+- New `app/labfeature.py` `FeatureArena(labarena.Arena)`: 2 PAPER bots (control = seat 1, test = seat 2), own tables `feat_*`, 1 SOL each,
+  both on a frozen copy of arena bot #11's settings taken at first start (scalper defaults if #11 is missing). Bot #11 itself is never changed.
+- The test bot adds ONE feature of the Agent's own strategy per day (`FEATURES`: pump cap, liquidity floor, dev cap, holder spread, buy share cap,
+  1h trend floor, chase guard, liquidity vs MC, breakeven stop, flat exit, slow rug, tighter rug guard in profit, loss-streak pause; Agent default numbers).
+- Schedule: `app/lab_feature_test.json` (start date, order, per-date overrides). Re-read on mtime; the feature switches by itself at `switch_hour` (9) Manila.
+  At the switch both bots sell everything (reason `day-end`), the day is saved in `feat_days`, balances reset to 1 SOL, coin memory cleared.
+- Rug bans: `SideRugs` reads the Lab's shared ban list but never adds to it, so the pair never changes what other bots buy. No Copy buy / mirror events.
+- Wiring: `lablive.LabLive.featarena` (`LAB_FEATURE_TEST=0` turns it off), `GET /api/lab/featuretest`, Lab card `featCard()` in web/lab.js, guide topic.
+- Not ported (need partial sells): sell half + trail, take profit again, add on strength. Lab gains are gross; breakeven / profit levels use net via `labsim.BREAK_EVEN_X`.
+- Tests: tests/test_lab_feature.py (16). Not run here: anything needing fastapi/httpx (main.py route, lablive wiring). Same 33 failures before and after in what could run.
+
 ### 2026-12-22 · Copy buys and the 📘 GMGN Guide preset run together (owner asked)
 - Before: picking any preset silently turned Copy buys off, and with Copy buys on the Agent never scanned. Now `COPY_KEYS` survive a preset picked
   on the Agent tab (`save_cfg` with only `preset`). Lab "Copy to Agent" and Auto-sync still replace everything.

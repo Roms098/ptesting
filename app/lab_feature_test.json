@@ -1,0 +1,9 @@
+{
+  "_about": "🧬 Lab 'Feature of the day' schedule (app/labfeature.py). The desk re-reads this file when it changes. PAPER only. A date in 'schedule' (YYYY-MM-DD, Manila day that starts at switch_hour) overrides the rotation; otherwise the feature is order[days since start, wrapping].",
+  "start": "2026-12-23",
+  "switch_hour": 9,
+  "utc_offset_h": 8,
+  "order": ["pump_cap", "liq_floor", "dev_cap", "holder_spread", "breakeven", "chase_guard", "flat_exit", "slow_rug",
+            "guard_in_profit", "buy_share_cap", "h1_floor", "liq_vs_mc", "loss_pause"],
+  "schedule": {}
+}
