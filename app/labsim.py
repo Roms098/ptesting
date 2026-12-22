@@ -1077,6 +1077,21 @@ class Engine:
                             "ts": now, "reason": reason})
         del self.events[:-400]
 
+    def copy_holds(self, trader: str, mint: str) -> bool:
+        """Does a bot whose trades _copy_event reports as `trader` hold this coin now?"""
+        for v in list(self.v.values()):
+            pos = v.positions.get(mint)
+            if pos is None:
+                continue
+            role = pos.get("role") or v.role
+            if v.trader == "quality" and getattr(v, "seeded", False) and role in ("champion", "challenger"):
+                name = "arenarug"
+            else:
+                name = v.trader if role == "champion" else None
+            if name == trader:
+                return True
+        return False
+
     def events_since(self, seq: int) -> list[dict]:
         return [e for e in list(self.events) if e["seq"] > seq]
 

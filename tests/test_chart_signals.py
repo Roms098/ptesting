@@ -118,7 +118,7 @@ def test_chart_endpoint_has_signals():
     cs = candles_from(wave())
 
     class FakeCoin:
-        async def candles(self, mint, tf="15"):
+        async def candles(self, mint, tf="15", ui=False):
             return {"tf": tf, "step": STEP, "candles": [list(c) for c in cs]}
 
         def tape(self, mint):

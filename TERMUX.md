@@ -55,7 +55,7 @@ Only the ids in `ALLOWED_TELEGRAM_IDS` can use the bot or the app; everyone else
 In a normal browser, the tunnel URL shows a sign-in page (Telegram Login Widget; needs
 BotFather `/setdomain` set to the tunnel host, which changes each restart, so the Telegram app is the easy path).
 
-Options in `.env`: `PORT`, `GT_CALLS_PER_MIN` (GeckoTerminal budget, default 12), `START_SOL`,
+Options in `.env`: `PORT`, `GT_CALLS_PER_MIN` (GeckoTerminal budget, default 6), `START_SOL`,
 `NO_TUNNEL=1` with your own `WEBAPP_URL`, `ACCESS_PASSWORD` (browser login when no bot token is set).
 
 ## Optional Helius holders

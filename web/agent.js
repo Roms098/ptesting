@@ -3,7 +3,7 @@
   "use strict";
   var lastHtml = "";   // last Agent tab HTML written (skip identical redraws)
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
-  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)", arena1: "🏁 Arena #1 (lab)", arena1rug: "🏁🛡 Arena #1 + rug", orderflow: "📊 Orderflow", copy: "🪞 Copy Trade", gmgn: "📘 GMGN Guide" };
+  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)", arena1: "🏁 Arena #1 (lab)", arena1rug: "🏁🛡 Arena #1 + rug", orderflow: "📊 Orderflow", copy: "🪞 Copy Trade", gmgn: "📘 GMGN Guide", copylab: "🪞 Copy Lab" };
   var SRC_NAMES = { scan: "🔎 Scanned", "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
   var SCAN_SRC = ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "liquidity", "social", "early"];   // chips (alert:* rows are not scan sources)
   var ALERT_SRC = { early: "💎 Early", heaters: "🔥 Heaters", smart: "🧠 Smart" };
@@ -89,6 +89,7 @@
   }
   function copyLine(c) {
     var n = copyNames(c);
+    if (c.mirror_only) return '<p class="ag-copyline">🪞 Copy Lab: ' + (n ? "copying " + esc(n) + " exactly. It sells when the bot sells." : "no Lab bot has Copy buys on. Turn it on in the Lab tab.") + "</p>";
     return n ? '<p class="ag-copyline">🪞 Copy buys is on: ' + esc(n) + (c.guide_on ? ". Also looking for GMGN Guide coins." : ". The Agent only copies, it does not look for its own coins.") + (c.copy_manage === false ? " It sells when the bot sells." : " Your Agent decides when to sell, hold longer or buy more.") + "</p>" : "";
   }
   function putBack(cfg) {
@@ -644,6 +645,7 @@
   try { ADVANCED = localStorage.getItem("ag_adv") === "1"; } catch (e) {}
   function setAdvanced(v) { ADVANCED = v; try { localStorage.setItem("ag_adv", v ? "1" : "0"); } catch (e) {} }
   var PRESET_INFO = {
+    copylab: "Only copies the Lab bots that have Copy buys on. Your Agent buys when the bot buys and sells when the bot sells. Every other setting is ignored: filters, rug checks, stop loss, chat votes and the skills check",
     gmgn: "Filters from the GMGN sniper guide, in order: 1) trending, under 24h old, 30+ SOL liquidity. 2) no mint or freeze authority, no honeypot sign, sell tax ≤ 5%, liquidity ≥ 90% locked, top wallet ≤ 15%. 3) top 10 ≤ 25%, 50+ holders, bundlers < 30%, snipers ≤ 20% of supply (estimated from when the 20 biggest wallets first got the coin). 4) 3+ smart wallets holding = bought first. Missing safety data = wait. Sells at +60%, -25%, -15% in the first 5 minutes, or when a tracked wallet sells. Your take-profit ladder and strong-coin hold pause while this is on. Every decision is in Log → Journal",
     arena1rug: "Arena #1 entries and exits plus the rug filters: mint/freeze + RugCheck, ≥ 50 holders, top-10 ≤ 35%, dev ≤ 10%, entry verification and auto-sell on a rug. Fewer trades; not what the arena measured",
     arena1: "Lab arena top bot #11 (79% win, +5.7 SOL): coins 4-90m old, $5-60K MC, liquidity ≥ $6K, 5m vol ≥ $6.5K, ≥ 80 trades in 5m, buy ratio ≥ 74%, 5m change ≥ +4%; exits on price: TP +30%, SL -14%, 15m max hold",
@@ -792,7 +794,7 @@
   }
 
   // The presets the owner picks from. The others stay in the engine: Lab "Copy to Agent" and old open positions use them
-  var SHOWN_PRESETS = ["arena1", "orderflow", "gmgn"];
+  var SHOWN_PRESETS = ["arena1", "orderflow", "gmgn", "copylab"];
   function presetChips(c) {
     return SHOWN_PRESETS.map(function (k) {
       return '<button type="button" data-agpreset="' + k + '" aria-pressed="' + (c.preset === k) + '" class="' + (c.preset === k ? "on" : "") + '">' + PRESET_NAMES[k] + "</button>";
@@ -806,12 +808,13 @@
     var sz = Number(c.size) || 0, mo = Math.max(1, Number(c.max_open) || 1);
     var line = base ? num(base, 2) + " SOL " + (bud ? "budget" : "balance") + " × " + (sz / base * 100).toFixed(1) + "% = " + num(sz, 3) + " SOL per trade"
                     : num(sz, 3) + " SOL per trade";
+    if (c.mirror_only) mo = Math.max(1, Math.floor((base || sz) / (sz || 1) + 1e-6));     // only the budget limits it
     return '<div class="ag-card ag-simple"><h3>Budget</h3>' +
       '<label class="ag-budget">Budget <input type="number" inputmode="decimal" min="0.1" step="0.1" data-agbudget="1" value="' + esc(String(bud || "")) +
       '" aria-label="Strategy budget in SOL"> SOL <small class="ag-muted">most the Agent puts into trades at once · kept when you switch presets</small></label>' +
       '<p class="ag-line">' + esc(line) + "</p>" +
-      '<p class="ag-muted">Up to ' + num(sz * mo, 3) + " SOL in " + mo + " open trades · take profit +" + esc(String(c.tp1)) + "% · stop loss -" + esc(String(c.sl)) +
-      "%" + (c.day_loss_pct ? " · daily loss limit " + esc(String(c.day_loss_pct)) + "%" : "") + "</p></div>";
+      '<p class="ag-muted">Up to ' + num(sz * mo, 3) + " SOL in " + mo + " open trades · " + (c.mirror_only ? "sells when the Lab bot sells" : "take profit +" + esc(String(c.tp1)) + "% · stop loss -" + esc(String(c.sl)) + "%") +
+      (c.day_loss_pct && !c.mirror_only ? " · daily loss limit " + esc(String(c.day_loss_pct)) + "%" : "") + "</p></div>";
   }
 
   // Tap a preset: every filter it uses, in plain words, before anything changes
@@ -819,6 +822,17 @@
     var usd0 = function (v) { return "$" + num(v, 0); }, off = function (v) { return v == null || Number(v) >= 100; }, R = [];
     var add = function (g, name, val, why) { R.push([g, name, val, why]); };
     var g = "Which coins it buys";
+    if (p.mirror_only) {
+      add(g, "Copies", copyNames(p) || "no bot yet", copyNames(p) ? "The Lab bots with Copy buys on" : "Turn Copy buys on for a bot in the Lab tab first");
+      add(g, "Buys", "when the bot buys", "Skipped only if the price is missing, the buy is over 90 s old or the budget is used up");
+      add("When it sells", "Sells", "when the bot sells", "Also if you were offline and the bot already sold");
+      add("Ignored", "Filters and rug checks", "off", "A coin that rugs can lose the whole trade");
+      add("Ignored", "Stop loss, take profit, rug guard", "off", "Only the bot decides");
+      add("Ignored", "Chat votes and skills check", "off", "They can still talk, but do not trade");
+      add("Ignored", "Daily loss limit and loss pause", "off", "It keeps copying after losses, until you press Stop");
+      add("Money", "Each trade", p.size + " SOL", "Your budget stays the same");
+      return R;
+    }
     add(g, "Looks at", (p.alert_mode ? "alerts: " + (p.alert_sources || []).map(function (s) { return ALERT_SRC[s] || s; }).join(", ") : (p.sources || []).map(function (s) { return SRC_NAMES[s] || s; }).join(", ")) || "none", "Where the coins come from");
     if (p.min_age_s || p.max_age_min) add(g, "Age", (p.min_age_s ? "over " + (p.min_age_s >= 60 ? num(p.min_age_s / 60, 0) + " min" : p.min_age_s + " s") : "") + (p.min_age_s && p.max_age_min ? ", " : "") +
       (p.max_age_min ? "under " + (p.max_age_min >= 120 ? num(p.max_age_min / 60, 0) + " h" : p.max_age_min + " min") : ""), "Skips coins that are too new or too old");
@@ -867,7 +881,7 @@
       return h + '<div class="psf-row"><span>' + esc(r[1]) + "<small>" + esc(r[3]) + "</small></span><b>" + esc(r[2]) + "</b></div>";
     }).join("");
     window.DD.openSheet('<h3 id="sheetTitle">' + PRESET_NAMES[k] + "</h3>" + (draft && draft.preset === k ? '<p class="muted">You are using this preset now. Choosing it again puts back its own values.</p>' : "") +
-      '<div class="psf">' + rows + "</div>" + (copyNames(data.cfg) ? '<p class="muted">Copy buys stays on.' + (p.guide_on ? "" : " While it is on, the Agent only copies and these buy filters are not used.") + "</p>" : "") +
+      '<div class="psf">' + rows + "</div>" + (copyNames(data.cfg) && !p.mirror_only ? '<p class="muted">Copy buys stays on.' + (p.guide_on ? "" : " While it is on, the Agent only copies and these buy filters are not used.") + "</p>" : "") +
       '<p class="muted">' + (ADVANCED ? "This fills in the settings page. Nothing changes until you press Save there." : "This replaces your own Agent settings. You can undo it right after.") + "</p>" +
       '<div class="psf-act"><button type="button" class="btn" data-pfx="1">Cancel</button><button type="button" class="btn solid" data-pfgo="' + k + '">Use this preset</button></div>');
   }
@@ -885,7 +899,18 @@
     window.DD.closeSheet();
     if (go.dataset.pfgo) applyPreset(go.dataset.pfgo);
   });
+  function saveBar(reset) {
+    return '<div class="ag-savebar' + (dirty() ? " dirty" : "") + '"><span role="status">Not saved yet</span><div class="ag-actions"><button type="button" data-ag="adv">Presets only</button>' + (reset ? '<button type="button" data-ag="reset">Reset</button>' : "") + '<button type="button" class="save" data-ag="save">Save</button></div></div>';
+  }
+  function copyLabCard(c) {
+    var n = copyNames(c);
+    return '<div class="ag-card"><h3>🪞 Copying</h3><p class="ag-line">' + (n ? esc(n) : "No Lab bot yet") + '</p><p class="ag-muted">' +
+      (n ? "Change the bots with their Copy buys buttons in the Lab tab." : "Open the Lab tab and tap Copy buys on the bot you want.") +
+      " There is no stop loss or rug check of your own here: a coin that rugs can lose the whole trade.</p></div>";
+  }
   function presetOnly(c) {
+    if (c.mirror_only) return '<div class="ag-card">' + presetHead(c) + '<p class="ag-muted" style="margin:10px 0 0">' + esc(PRESET_INFO.copylab) + "</p></div>" + copyLabCard(c) + shadowCard(c) +
+      '<div class="ag-actions"><button type="button" data-ag="adv">Edit trade size</button></div>';
     var P = (data && data.presets) || {};
     var p = P[c.preset] || {};
     var rows = [
@@ -955,8 +980,10 @@
       field("budget_sol", "Strategy budget (SOL)", "max deployed") + field("day_loss_pct", "Daily loss limit (%)", "of budget, then Stop") + field("pause_losses", "Pause after N losses", "in a row (net); Resume button", "1") + field("pause_resume_min", "Auto-resume after (min)", "0 = only Resume", "1") +
       field("be_arm_pct", "Breakeven stop after net %", "stop moves to breakeven, 0 = only after a TP") + "</div></details>";
     if (!ADVANCED) return simpleCard(c) + presetOnly(c);
+    if (c.mirror_only) return simpleCard(c) + '<div class="ag-card">' + presetHead(c) + "</div>" + copyLabCard(c) + '<div class="ag-card"><h3>Money</h3><div class="ag-fields">' +
+      field("size", "Size (SOL)", "per copied buy") + field("budget_sol", "Strategy budget (SOL)", "max deployed") + "</div></div>" + saveBar();
     return simpleCard(c) + prompt + presets + summary(c) + entries + copyCard(c) + positionCard(c) + winCard(c) + mf + sf + mg + rl +
-      '<p class="ag-muted" style="margin:6px 64px 6px 2px">Everything here applies when you press Save. Preset-only view and the Trade on alerts card save instantly.</p><div class="ag-savebar' + (dirty() ? " dirty" : "") + '"><span role="status">Not saved yet</span><div class="ag-actions"><button type="button" data-ag="adv">Presets only</button><button type="button" data-ag="reset">Reset</button><button type="button" class="save" data-ag="save">Save</button></div></div>';
+      '<p class="ag-muted" style="margin:6px 64px 6px 2px">Everything here applies when you press Save. Preset-only view and the Trade on alerts card save instantly.</p>' + saveBar(true);
   }
 
   function saveDraft() {
@@ -1084,7 +1111,7 @@
     if (!ADVANCED) {
       swap("Switch to " + PRESET_NAMES[k], null, function () {     // null: the preset sheet already asked
         return api("/api/agent/settings", { method: "POST", body: JSON.stringify({ preset: k }) }).then(function (r) {
-          draft = r.cfg; return PRESET_NAMES[r.cfg.preset] + " preset applied." + (copyNames(r.cfg) ? " Copy buys stays on." : "");
+          draft = r.cfg; return PRESET_NAMES[r.cfg.preset] + " preset applied." + (r.cfg.mirror_only ? (copyNames(r.cfg) ? " Copying " + copyNames(r.cfg) + "." : " Now turn Copy buys on for a bot in the Lab tab.") : copyNames(r.cfg) ? " Copy buys stays on." : "");
         });
       }).catch(function (er) { toast(er.message, "bad"); });
       return;

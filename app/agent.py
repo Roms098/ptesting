@@ -20,6 +20,7 @@ from . import rugrisk, rugready, shield
 from . import socials as soc
 from . import guide, labpresets, labarena, snipers
 from .coin import report_facts, report_pools
+from .feeds import GT_REST, GT_SELL, set_gt_prio
 from .journal import Journal
 from . import orderflow as _of
 from . import winrate as wr
@@ -189,6 +190,17 @@ PRESETS["copy"] = {
     "flat_exit": False, "scale_in": False, "no_socials_mode": "off", **_SAFE,
 }
 # Position-management defaults per preset (Romz, Dec 9): scale-in only on Alert; sell-if-flat off on Calm; TP-again on all.
+PRESETS["copylab"] = {
+    # 🪞 Copy Lab: only what the Lab bots with "Copy buys" on do. Buys when the bot buys, sells when the bot sells, and nothing
+    # else: no filters, rug checks, guards, chat votes, skills check, stop loss or loss pauses (mirror_only). The exits below are
+    # only for a coin the owner buys another way (🔔 BUY NOW).
+    "mirror_only": True, "sources": ["trending"], "size": 0.1, "max_open": 10, "tp1": 30, "tp1_sell": 100, "tp2": 30, "sl": 15,
+    "trail": 0, "max_hold_min": 60, "min_score": 0, "cooldown_s": 0, "mc_min": 0, "mc_max": 0, "liq_min": 0, "min_holders": 0,
+    "min_vol_m5": 0, "min_buy_ratio": 0, "chg_m5_min": -100, "chg_m5_max": 1e6, "min_age_s": 0, "max_age_min": 0, "confirm_s": 0,
+    "max_run_pct": 0, "max_drop_pct": 0, "max_top10": 100, "max_dev": 100, "max_snipers": 100, "max_insiders": 100,
+    "max_bundlers": 100, "require_socials": False, "watch_max": 0, "slippage": 10.0, "exit_slippage": 20.0, "tp_again": False,
+    "flat_exit": False, "scale_in": False, "no_socials_mode": "off", **_SAFE,
+}
 PRESETS["calm"]["flat_exit"] = False
 PRESETS["alert"]["scale_in"] = True
 # no_socials_mode (coin has no X, no website, no Telegram): skip | cautious (half size, tighter stop, free ride at +25%) | off
@@ -196,7 +208,7 @@ for _n, _m in (("calm", "skip"), ("balanced", "skip"), ("aggressive", "cautious"
     PRESETS[_n]["no_socials_mode"] = _m
 PRESET_LABELS = {"calm": "Calm", "balanced": "Balanced", "aggressive": "Aggressive", "alert": "⚡ Alert", "scalper": "🧪 Scalper (lab)",
                  "quality": "🧪 Quality (lab)", "arena1": "🏁 Arena #1 (lab)", "arena1rug": "🏁🛡 Arena #1 + rug", "orderflow": "📊 Orderflow",
-                 "copy": "🪞 Copy Trade", "gmgn": "📘 GMGN Guide"}
+                 "copy": "🪞 Copy Trade", "gmgn": "📘 GMGN Guide", "copylab": "🪞 Copy Lab"}
 CAUTIOUS_SIZE_X = float(os.environ.get("NOSOC_SIZE_X", 0.5))
 CAUTIOUS_SL_MAX = float(os.environ.get("NOSOC_SL_MAX", 10))
 CAUTIOUS_SL_FRAC = float(os.environ.get("NOSOC_SL_FRAC", 2 / 3))
@@ -255,6 +267,7 @@ COMMON = {# 📘 guide.py's ordered filters, and "sell if down bleed_pct within 
           # copy_wallets: copy ONLY these tracked wallets (GMGN-style "copy this wallet"); empty = every tracked wallet
           "copy_wallets": [],
           # 🪞 Mirror arena bot #11: buy/sell the same coins as the Lab arena's pinned bot (paper; replaces the Agent's own entries)
+          "mirror_only": False,                     # 🪞 Copy Lab preset: copy the Lab bots exactly, every other rule is ignored
           "mirror_arena": False, "mirror_slot": 11,   # which pinned arena seat to copy (11, or one of the top-5 pins)
           "mirror_slots": [],                       # copy SEVERAL top-5 seats at once (max 5); empty = just mirror_slot
           "mirror_lab": [],                         # 📊 copy the Lab Orderflow bots' champions too: "of1m", "of15m", "of1h"
@@ -597,7 +610,7 @@ def sanitize(cfg: dict) -> dict:
                    "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
                    "of_gate", "of_exit", "of_absorb", "of_exhaust",
                    "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard", "pg_warn", "mirror_gate", "copy_check", "copy_smart_tp", "copy_manage",
-                   "ladder_lock", "guard_all", "hold_strong", "guide_on", "chat_watch", "chat_manage", "skill_check"):
+                   "ladder_lock", "guard_all", "hold_strong", "guide_on", "chat_watch", "chat_manage", "skill_check", "mirror_only"):
             out[k] = bool(v)
         elif k == "tp_ladder":
             out[k] = wr.parse_ladder(v)
@@ -1022,6 +1035,8 @@ class AgentEngine:
         self._mlab_seq: dict[int, int] = {}
         self._mlab_cur: dict[int, tuple] = {}
         self._mirror_seq: dict[int, int] = {}
+        self._gone: dict[tuple, tuple] = {}         # (uid, mint) -> (since, holds): exact copies whose bot does not hold the coin
+        self._no_bot_said: dict[int, float] = {}
         self._mirror_cur: dict[int, tuple] = {}    # uid -> arena seats being copied (a change restarts from now)
         self._mirror_from: dict[tuple, int] = {}   # (uid, mint) -> arena seat we copied that coin from (its sell closes ours)
         self._late_sell: dict[tuple, str] = {}     # (uid, mint) -> why: the copied bot sold, ours waits for a confirmed price
@@ -1164,7 +1179,7 @@ class AgentEngine:
             self.store.db.commit()
         if new_preset in PRESETS and new_preset != old_preset:
             self._preset_switched(uid, old_preset, cfg)
-        if not cfg.get("chat_watch"):            # switched off: the coins the chat put on the 🔔 list go too, the owner's own stay
+        if not cfg.get("chat_watch") or cfg.get("mirror_only"):            # switched off: the coins the chat put on the 🔔 list go too, the owner's own stay
             self._bn[uid] = {m: e for m, e in (self._bn.get(uid) or {}).items() if not e.get("chat")}
         return cfg
 
@@ -1178,7 +1193,9 @@ class AgentEngine:
         label = PRESET_LABELS.get(cfg["preset"], cfg["preset"])
         self.log(uid, "preset", f"Preset → {label}" + (f" (was {PRESET_LABELS.get(old, old)})" if old else "")
                  + (f". {n_open} open position{'s' if n_open != 1 else ''} keep their original exit rules" if n_open else ""))
-        if self.copying(cfg):
+        if cfg.get("mirror_only"):
+            self.log(uid, "preset", "The Agent now only copies the Lab bots that have Copy buys on: it buys and sells when they do")
+        elif self.copying(cfg):
             self.log(uid, "preset", "Copy buys stays on" + (": the Agent copies the Lab bots and also looks for its own GMGN Guide coins" if cfg.get("guide_on")
                                                              else ": the Agent only copies the Lab bots. Turn Copy buys off in the Lab to use this preset's own filters"))
         chat = getattr(self, "chat", None)
@@ -1360,6 +1377,10 @@ class AgentEngine:
     def _entries_paused(self, uid: int, cfg: dict, now: float) -> bool:
         """Loss-streak pause for NEW entries, own scanning and Copy buys alike (exits always keep running).
         Starts after pause_losses losing sells in a row, lifts itself after pause_resume_min (0 = only Resume)."""
+        if cfg.get("mirror_only"):             # 🪞 Copy Lab ignores it (and lifts one that started under another preset)
+            if self.pause_state(uid, cfg):
+                self.resume(uid, auto=True)
+            return False
         ps = self.pause_state(uid, cfg)
         if ps:
             if ps["resume_at"] and now >= ps["resume_at"]:
@@ -1603,6 +1624,8 @@ class AgentEngine:
             self._hv.pop(k)
         for m, p in held.items():
             a, t = apos.get(m), self.feed.tokens.get(m)
+            if self._follows(a) is not None:         # an exact copy: only its bot decides
+                continue
             if not a or not t or t.get("suspect") or not t.get("price_sol") or now - (t.get("price_ts") or 0) > EXIT_STALE_S:
                 continue
             opened = a.get("opened_at") or now
@@ -1671,6 +1694,8 @@ class AgentEngine:
         a, p, t = self._apos(uid).get(mint), self.store.position(uid, mint), self.feed.tokens.get(mint) or {}
         if not a or not p:
             return "it is not held"
+        if self._follows(a) is not None or cfg.get("mirror_only"):
+            return "the Agent copies the Lab bots exactly"
         if not running:
             return "the Agent is stopped"
         if int(a.get("adds") or 0) >= COPY_ADD_MAX:
@@ -1758,7 +1783,7 @@ class AgentEngine:
         if (w.get(mint) or {}).get("chat"):
             w[mint]["half"] = half                 # a newer vote: the coin turned yellow, or is clean again
         cfg, running = self.cfg(uid)
-        if not running or not cfg.get("chat_watch") or mint in self.buynow_list(uid) or self.store.position(uid, mint) or mint in self.rugged_mints():
+        if not running or not cfg.get("chat_watch") or cfg.get("mirror_only") or mint in self.buynow_list(uid) or self.store.position(uid, mint) or mint in self.rugged_mints():
             return False
         with self.store.lock:
             if self.store.db.execute("SELECT 1 FROM trades WHERE user_id=? AND mint=? AND side='buy' AND source='agent' AND ts>?",
@@ -2565,6 +2590,7 @@ class AgentEngine:
 
     async def tick_user(self, uid: int):
         """One pass: sells first, then buys. Stopped (by the user or the day loss limit) = no buys, but open trades still sell."""
+        set_gt_prio(GT_SELL)                   # sell checks go first in the GeckoTerminal line ...
         cfg, running = self.cfg(uid)
         apos = self._apos(uid)
         positions = [p for p in self.store.positions(uid) if p["source"] == "agent"]
@@ -2600,7 +2626,8 @@ class AgentEngine:
                 self._fail.pop(key, None)
                 ecfg = self._exit_cfg(uid, m, a, cfg)     # exit rules this position was opened with
                 is_copy = self._src_of(uid, m) == "mirror"
-                if (cfg.get("post_guard", True) if is_copy else cfg.get("guard_all", False)):
+                follow = self._follows(a) if is_copy else None      # 🪞 Copy Lab: no guard or stop of ours, only the bot's sell
+                if follow is None and (cfg.get("post_guard", True) if is_copy else cfg.get("guard_all", False)):
                     st_pg = self._pg.get(key)
                     if st_pg and st_pg.get("at", 0) < (a.get("opened_at") or 0) - 5:
                         self._pg.pop(key, None)       # samples from an earlier round on this coin: start fresh
@@ -2610,12 +2637,12 @@ class AgentEngine:
                         self._pg.pop(key, None)
                         self._rug_post(uid, m, sym, "post_guard", why)
                         continue
-                why = self._slow_rug(key, tok, cfg, a, Store.estimate_net_pct(p["tokens"], p["cost_sol"], tok.get("price_sol"), tok.get("liq_usd"), sol_usd))
+                why = follow is None and self._slow_rug(key, tok, cfg, a, Store.estimate_net_pct(p["tokens"], p["cost_sol"], tok.get("price_sol"), tok.get("liq_usd"), sol_usd))
                 if why and await self._sell(uid, m, sym, 100, "rug_guard", f"SLOW RUG ({why})", reason="rug_guard", tok=tok):
                     self._top10_base.pop(key, None)
                     self._rug_post(uid, m, sym, "slow_rug", why)
                     continue
-                if ecfg.get("rug_autosell"):
+                if follow is None and ecfg.get("rug_autosell"):
                     hit = rugrisk.early_exit(tok, a, now, rugrisk.assess_tok(tok, now))
                     if hit:
                         code, detail = hit
@@ -2641,6 +2668,14 @@ class AgentEngine:
                 if key in self._late_sell and is_copy:
                     if await self._sell(uid, m, sym, 100, "mirror", self._late_sell[key], reason="mirror", tok=tok):
                         continue
+                if follow is not None:
+                    self._mirror_from.setdefault(key, follow)       # after a restart: this bot's sell closes it
+                    if tok["price_usd"] > (a["peak_usd"] or 0):
+                        self._pos_update(uid, m, {"peak_usd": tok["price_usd"]})
+                    why = self._bot_gone(key, follow, now)
+                    if why:
+                        await self._sell(uid, m, sym, 100, "mirror", why, reason="mirror", tok=tok)
+                    continue
                 px = tok["price_usd"]
                 t = live or {}
                 old_peak = a["peak_usd"] or px
@@ -2858,7 +2893,11 @@ class AgentEngine:
                     await sell(100, "timeout", f"Max hold {ecfg['max_hold_min']}m")
                     continue
                 self._pos_update(uid, m, upd)
+        set_gt_prio(GT_REST)                   # ... looking for buys waits behind the open chart
         if not running:
+            return
+        if cfg.get("mirror_only"):             # 🪞 Copy Lab: the Lab bots with Copy buys on, and nothing else
+            await self._copy_lab(uid, cfg)
             return
         # ---- day loss stop
         day_limit = cfg["budget_sol"] * cfg["day_loss_pct"] / 100
@@ -3109,6 +3148,62 @@ class AgentEngine:
                     log.exception("alert record")
             return  # one entry per tick
 
+    @staticmethod
+    def _follows(a: dict | None):
+        """The Lab bot (arena seat number or trader name) an exact copy came from; None for every other position."""
+        try:
+            return json.loads((a or {}).get("snap") or "{}").get("follow_bot")
+        except (TypeError, ValueError):
+            return None
+
+    BOT_GONE_S = 15            # the bot's own sell normally arrives first; this catches one missed (restart, Agent stopped)
+    NO_LAB_S = 600             # no Lab for this long: nobody is left to say when to sell
+
+    def _bot_holds(self, bot, mint: str) -> bool | None:
+        """Does this Lab bot still hold the coin? None = the Lab is not running."""
+        if isinstance(bot, int):
+            arena = self.mirror_source() if self.mirror_source else None
+            b = arena.bots.get(bot) if arena is not None else None
+            return None if arena is None else bool(b and mint in b.positions)
+        lab = self.lab_source() if self.lab_source else None
+        return lab.copy_holds(bot, mint) if lab is not None and hasattr(lab, "copy_holds") else None
+
+    def _bot_gone(self, key: tuple, bot, now: float) -> str | None:
+        """Why an exact copy must be sold although no sell of its bot was seen, or None."""
+        holds = self._bot_holds(bot, key[1])
+        if holds:
+            self._gone.pop(key, None)
+            return None
+        since, was = self._gone.get(key) or (now, holds)
+        if was is not holds:
+            since = now
+        self._gone[key] = (since, holds)
+        if now - since < (self.NO_LAB_S if holds is None else self.BOT_GONE_S):
+            return None
+        self._gone.pop(key, None)
+        name = f"bot #{bot}" if isinstance(bot, int) else self.LAB_NAMES.get(bot, bot)
+        return "The Lab is off, so no bot can say when to sell" if holds is None else f"Lab {name} no longer holds it"
+
+    async def _copy_lab(self, uid: int, cfg: dict) -> None:
+        self._cands[uid] = []
+        self._guide_uids.discard(uid)
+        now = time.time()
+        try:                                   # only coins the owner put on 🔔 BUY NOW: the chat can't add any in this preset
+            await self._buynow(uid, cfg, now)
+        except Exception:  # noqa: BLE001
+            log.exception("buynow watch")
+        if not self.copying(cfg):
+            if now - self._no_bot_said.get(uid, 0) > 1800:
+                self._no_bot_said[uid] = now
+                self.log(uid, "skip", "🪞 Copy Lab: no Lab bot has Copy buys on, so there is nothing to copy. Turn it on in the Lab tab")
+            return
+        self._no_bot_said.pop(uid, None)
+        if cfg.get("mirror_arena"):
+            await self._mirror(uid, cfg)
+        if cfg.get("mirror_lab"):
+            await self._mirror_lab(uid, cfg)
+        await self._copy_late(uid, cfg)
+
     MIRROR_MAX_AGE_S = 90      # ignore a bot buy older than this (we would be chasing)
 
     async def _mirror(self, uid: int, cfg: dict) -> None:
@@ -3200,6 +3295,8 @@ class AgentEngine:
     def slots(cfg: dict) -> int:
         """How many trades may be open at once. Copy buys are split into more, smaller trades (copy_split)."""
         n = int(cfg.get("max_open") or 1)
+        if cfg.get("mirror_only"):
+            return 50                          # 🪞 Copy Lab: only the budget limits how many coins
         return n * int(cfg.get("copy_split") or 1) if AgentEngine.copying(cfg) else n
 
     def _strength(self, t: dict, net, peak, now: float, min_net: float, was: bool = False) -> tuple[bool, list[str]]:
@@ -3218,7 +3315,7 @@ class AgentEngine:
         and the exit loop sells once the strength is gone. A bot that sold because of a rug sign is always followed."""
         r = str(reason or "").lower()
         a = self._apos(uid).get(mint)
-        if cfg.get("copy_manage", True) and a and not any(x in r for x in ("rug", "liq", "dev")):
+        if cfg.get("copy_manage", True) and a and self._follows(a) is None and not any(x in r for x in ("rug", "liq", "dev")):
             ecfg, now = self._exit_cfg(uid, mint, a, cfg), time.time()
             tok = await self.feed.quote(mint, max_age=10)
             p = self.store.position(uid, mint)
@@ -3279,6 +3376,8 @@ class AgentEngine:
     @staticmethod
     def _copy_size(cfg: dict) -> tuple[float, float]:
         full = float(cfg["size"])
+        if cfg.get("mirror_only"):
+            return full, full
         least = min(full, COPY_MIN_SOL)            # under this the fixed fees eat the trade
         return least, max(least, full / int(cfg.get("copy_split") or 1))
 
@@ -3311,9 +3410,10 @@ class AgentEngine:
         open_now = [p for p in self.store.positions(uid) if p["source"] == "agent"]
         if len(open_now) >= self.slots(cfg):
             raise TradeError(f"max open positions ({self.slots(cfg)}) reached")
-        if mint in self.rugged_mints():
+        exact = bool(cfg.get("mirror_only"))   # 🪞 Copy Lab: no rug flag, ban, gate, check or skills answer stops a copy
+        if not exact and mint in self.rugged_mints():
             raise TradeError("coin is flagged as rugged")
-        ban_h = float(cfg.get("mirror_rug_ban_h") or 0)
+        ban_h = 0 if exact else float(cfg.get("mirror_rug_ban_h") or 0)
         ago = self._rug_exit_age(uid, mint, ban_h * 3600) if ban_h else None
         if ago is not None:
             raise TradeError(f"we sold it as a rug {ago / 60:.0f}m ago (no copy for {ban_h:g}h)")
@@ -3329,12 +3429,12 @@ class AgentEngine:
             raise TradeError("no fresh price for this coin")
         tok = dict(tok)
         tok.setdefault("mint", mint)
-        if cfg.get("mirror_gate", True):
+        if cfg.get("mirror_gate", True) and not exact:
             why = await self._mirror_gate(mint, tok)
             if why:
                 raise TradeError(f"copy gate: {why}")
-        risky_x, note, verdict = float(cfg.get("mirror_risky_x") or 1), "", None
-        if cfg.get("copy_check", True):
+        risky_x, note, verdict = 1 if exact else float(cfg.get("mirror_risky_x") or 1), "", None
+        if cfg.get("copy_check", True) and not exact:
             r = copycheck.check(tok, time.time())
             verdict = r["verdict"]
             if verdict == "bad":
@@ -3348,7 +3448,7 @@ class AgentEngine:
                     size, note = round(size * risky_x, 4), " (risky coin: smaller size)"
             except Exception:  # noqa: BLE001  a failed check must not block trading
                 log.exception("mirror risky size")
-        no = self._skills_no(uid, cfg, mint, sym)
+        no = None if exact else self._skills_no(uid, cfg, mint, sym)
         if no and no.startswith("wait:"):
             raise SkillWait(no)
         if no:
@@ -3359,7 +3459,8 @@ class AgentEngine:
             self.store.db.execute("INSERT OR REPLACE INTO agent_pos(user_id, mint, entry_usd, peak_usd, tp1_done, opened_at, "
                                   "adds, last_fill_usd, ladder_ref_usd, tp_steps, last_tp_px, stop_floor_usd, flat_ref, flat_since) "
                                   "VALUES(?,?,?,?,0,?,0,?,?,0,NULL,NULL,NULL,NULL)", (uid, mint, entry_usd, entry_usd, now, entry_usd, entry_usd))
-            self.store.db.execute("UPDATE agent_pos SET snap=? WHERE user_id=? AND mint=?", (json.dumps({**self.snap_for(cfg, copied=True), "copy_verdict": verdict, "copy_manage": True}), uid, mint))
+            self.store.db.execute("UPDATE agent_pos SET snap=? WHERE user_id=? AND mint=?", (json.dumps({**self.snap_for(cfg, copied=True), "copy_verdict": verdict, "copy_manage": not exact,
+                                                                                   **({"follow_bot": slot} if exact else {})}), uid, mint))
             self.store.db.execute("INSERT OR REPLACE INTO agent_src(user_id, mint, src, opened_at, alert_src, alert_mc, alert_ts) "
                                   "VALUES(?,?,?,?,NULL,NULL,NULL)", (uid, mint, "mirror", now))
             self.store.db.commit()
@@ -3501,6 +3602,8 @@ class AgentEngine:
                 await self.tick_user(uid)
             except Exception:  # noqa: BLE001
                 log.exception("agent tick failed for %s", uid)
+            finally:
+                set_gt_prio(GT_REST)
 
     def _prune_logs(self, now: float) -> None:
         """Log/skip throttle tables got one entry per coin forever; forget entries older than an hour (expired skips at once)."""

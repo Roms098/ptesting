@@ -6,6 +6,7 @@ the desk's own alerts table and smart-wallet list. Everything fails soft: missin
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -20,6 +21,12 @@ REPORT_TTL = 90
 TRADES_TTL = 6
 FP_SRC: dict = {}      # mint -> 'live' (PumpPortal tape) | 'gt' (GeckoTerminal), set by orderflow_fp
 CHART_TTL = 30
+UI_TRADES_TTL = 20        # the Trade page refreshes slower than the Agent: live swaps arrive every 2 s without a request
+UI_CHART_TTL = {"1": 30, "5": 30}   # other timeframes: 60 s
+UI_KEEP_S = 600           # the page may show saved candles / trades up to this old while a refresh runs
+UI_RETRY_S = 20           # after a failed read the page asks again this much later
+VOL_FRESH_S = 45          # 1-minute volume is shown when the trades were read this recently
+GT_TRADES_PAGE = 300      # GeckoTerminal returns at most this many trades
 FRESH_TTL = 3600          # per-wallet "new wallet" lookups
 FRESH_BATCH = 6           # at most this many new Helius wallet lookups per refresh
 FRESH_TX = 10             # fewer than this many lifetime txs = fresh wallet
@@ -71,6 +78,16 @@ def buy_pressure(trades: list[dict], now: float, window_s: float = 300) -> dict 
     tot = buy + sell
     return {"buy_pct": round(100 * buy / tot) if tot else None, "buy_usd": round(buy), "sell_usd": round(sell),
             "n": len(rs), "window_s": window_s}
+
+
+def minute_volume(rows: list[dict], now: float, page: int = GT_TRADES_PAGE) -> tuple[int, int] | None:
+    """(USD traded in the last 60 s, in the 60 s before) from one GeckoTerminal trades read. None when the read is a full
+    page that does not reach back two minutes: part of the volume would be missing."""
+    if not rows or (len(rows) >= page and min(t["ts"] for t in rows) > now - 120):
+        return None
+    def total(a, b):
+        return round(sum(t.get("usd") or 0 for t in rows if a < now - t["ts"] <= b))
+    return total(-60, 60), total(60, 120)
 
 
 def early_buyers(trades: list[dict], created_s: float | None, window_s: float = SNIPER_WINDOW_S) -> set:
@@ -233,6 +250,11 @@ def apply_live(candles: list, mc: float, now: float, step: int) -> list:
 
 
 # ------------------------------------------------------------------ service
+class _Flight:
+    """One request several callers are waiting for."""
+    __slots__ = ("task", "cell", "n")
+
+
 class CoinData:
     def __init__(self, feed, smart=None, store=None):
         self.feed, self.smart, self.store = feed, smart, store
@@ -243,6 +265,8 @@ class CoinData:
         self._gt_base = GT
         self._gt_limit = getattr(feed, "gt_limit", None) or RateLimiter(int(os.environ.get("COIN_GT_CALLS_PER_MIN", "12")))   # shared with the feed: one GT budget for the whole desk
         self._fresh: dict[str, tuple[float, bool]] = {}
+        self._fly: dict[tuple, _Flight] = {}  # requests under way, shared by everyone who wants the same thing
+        self._next: dict[tuple, float] = {}   # key -> when the page may ask again after an empty or failed read
         self._tape: dict[str, dict] = {}      # mint -> {key: trade}: real swaps accumulated across GT fetches (orderflow)
 
     def _cached(self, key, ttl):
@@ -257,6 +281,64 @@ class CoinData:
             for k in sorted(self._c, key=lambda k: self._c[k][0])[:100]:
                 self._c.pop(k, None)
         return val
+
+    # -- one request for everyone who wants the same thing
+    def _start(self, key: tuple, make) -> _Flight:
+        from .feeds import GT_PRIO
+        mine = GT_PRIO.get()[0]
+        fl = self._fly.get(key)
+        if fl and not fl.task.done() and fl.task.get_loop() is asyncio.get_running_loop():
+            fl.cell[0] = min(fl.cell[0], mine)         # a sell check joined a bot's request: move it up
+            return fl
+        fl = _Flight()
+        fl.cell, fl.n = [mine], 0
+
+        async def go():
+            GT_PRIO.set(fl.cell)
+            return await make()
+
+        def done(task):
+            if self._fly.get(key) is fl:
+                self._fly.pop(key)
+            if not task.cancelled() and task.exception():
+                log.warning("coin %s: %s", key[0], task.exception())
+        fl.task = asyncio.get_running_loop().create_task(go())
+        fl.task.add_done_callback(done)
+        self._fly[key] = fl
+        return fl
+
+    async def _share(self, key: tuple, make):
+        fl = self._start(key, make)
+        fl.n += 1
+        try:
+            return await asyncio.shield(fl.task)       # one caller giving up does not stop it for the others
+        finally:
+            fl.n -= 1
+            if fl.n <= 0 and not fl.task.done():       # nobody wants it any more: do not spend a request on it
+                if self._fly.get(key) is fl:
+                    self._fly.pop(key)
+                fl.task.cancel()
+
+    async def _read(self, key: tuple, ttl: float, make, ui: bool):
+        """Fresh saved data, else a (shared) request. ui=True is the Trade page only: it gets the last good data at once
+        while a refresh runs behind it, and None when a read just failed. Everyone else always waits for fresh data."""
+        hit = self._cached(key, ttl)
+        if hit is not None:
+            return hit
+        if ui:
+            due, old = time.time() >= self._next.get(key, 0), self._cached(key, UI_KEEP_S)
+            if old is not None:
+                if due:
+                    self._start(key, make).n += 1      # never given back: it finishes without a waiter
+                return old
+            if not due:
+                return None
+        return await self._share(key, make)
+
+    def _ask_again(self, key: tuple, after: float) -> None:
+        if len(self._next) > 400:
+            self._next.clear()
+        self._next[key] = time.time() + after
 
     async def gt(self, path: str, params: dict | None = None) -> dict | None:
         # shares the feed's global GeckoTerminal budget + 429 cooldown (one mobile IP)
@@ -418,7 +500,7 @@ class CoinData:
         snipers, top = set(), set()
         try:
             created = _f(tok.get("created_ms"))
-            rows = list(self.tape(mint)) + list((await self.trades(mint)).get("trades") or [])
+            rows = list(self.tape(mint)) + list((await self.trades(mint, ui=True)).get("trades") or [])   # launch buyers do not change: saved trades are fine
             snipers = early_buyers(rows, created / 1000 if created else None)
         except Exception as e:  # noqa: BLE001
             log.warning("sniper tags %s: %s", mint, e)
@@ -431,44 +513,34 @@ class CoinData:
         return snipers, top
 
     # -- chart
-    async def candles(self, mint: str, tf: str = "15") -> dict:
+    async def candles(self, mint: str, tf: str = "15", ui: bool = False) -> dict:
+        """Candles as soon as they are read: one request, never waiting for the trades. Newer candles and the 1-minute
+        volume come from swaps the desk already has. ui=True: see _read."""
         tf = tf if tf in TF else "15"
-        unit, agg = TF[tf]
         step = int(tf) * 60
+        key = ("ch", mint, tf)
+        hit = await self._read(key, UI_CHART_TTL.get(tf, 60) if ui else CHART_TTL, lambda: self._fetch_candles(mint, tf), ui)
         now = time.time()
-        hit = self._cached(("ch", mint, tf), CHART_TTL)
-        if hit is None:
-            pool = self.pool(mint)
-            factor = self.factor(mint)
-            out = {"tf": tf, "step": step, "candles": [], "vol1m": None, "vol1m_prev": None, "unit": "1m", "alert": self.alert(mint)}
-            if pool:
-                d = await self.gt(f"/pools/{pool}/ohlcv/{unit}", {"aggregate": agg, "limit": 300, "currency": "usd"})
-                rows = (((d or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
-                if factor:
-                    out["candles"] = [[int(r[0]), round(r[1] * factor), round(r[2] * factor), round(r[3] * factor), round(r[4] * factor), round(r[5])]
-                                      for r in sorted(rows, key=lambda r: r[0]) if len(r) >= 6]
-                if tf == "1":
-                    vols = [c[5] for c in out["candles"]]
-                else:
-                    d1 = await self.gt(f"/pools/{pool}/ohlcv/minute", {"aggregate": 1, "limit": 3, "currency": "usd"})
-                    r1 = sorted((((d1 or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list") or [], key=lambda r: r[0])
-                    vols = [round(r[5]) for r in r1 if len(r) >= 6]
-                if vols:
-                    out["vol1m"] = vols[-1]
-                    out["vol1m_prev"] = vols[-2] if len(vols) > 1 else None
-            if not out["candles"]:
-                t = self.feed.tokens.get(mint) or {}
-                if t.get("vol_m5") is not None:
-                    out["vol1m"], out["unit"] = t["vol_m5"], "5m"
-            if out["candles"]:
-                self._put(("ch", mint, tf), out)
-            hit = out
-        res = dict(hit)
+        res = {"tf": tf, "step": step, "candles": list(hit or []), "vol1m": None, "vol1m_prev": None, "unit": "1m",
+               "alert": self.alert(mint), "paused_s": self._gt_limit.paused_s()}
+        vol = self._cached(("vol", mint), VOL_FRESH_S)
+        if tf == "1" and hit:
+            res["vol1m"], res["vol1m_prev"] = hit[-1][5], hit[-2][5] if len(hit) > 1 else None
+        elif vol:
+            res["vol1m"], res["vol1m_prev"] = vol
+        else:
+            t = self.feed.tokens.get(mint) or {}
+            if t.get("vol_m5") is not None:
+                res["vol1m"], res["unit"] = t["vol_m5"], "5m"
         # pad young tokens: add newer candles built from recent trades + our own price ticks
-        tr = await self.trades(mint)
-        pts = [(t["ts"], t["mc"], t.get("usd") or 0) for t in tr.get("trades") or [] if t.get("mc")]
-        pts += [(ts, mc, 0) for ts, mc in self.live_ticks(mint)]
-        res["candles"] = merge_points(hit["candles"], pts, step)
+        pts = [(ts, mc, 0) for ts, mc in self.live_ticks(mint)]
+        seen = set()
+        for t in self.tape(mint):              # the live feed and GeckoTerminal can both bring the same swap: count it once
+            k = (t.get("tx") or id(t), t["side"])
+            if t.get("mc") and k not in seen:
+                seen.add(k)
+                pts.append((t["ts"], t["mc"], t.get("usd") or 0))
+        res["candles"] = merge_points(res["candles"], pts, step)
         mc, px = self.current_mc(mint)
         if mc:
             res["mc"] = round(mc)
@@ -477,22 +549,54 @@ class CoinData:
         res["ts"] = int(now)
         return res
 
+    async def _fetch_candles(self, mint: str, tf: str) -> list:
+        """GeckoTerminal candles in market cap, saved when there are any. A failed read keeps the last good ones."""
+        (unit, agg), key = TF[tf], ("ch", mint, tf)
+        pool, factor, d, out = self.pool(mint), self.factor(mint), None, []
+        if pool:
+            d = await self.gt(f"/pools/{pool}/ohlcv/{unit}", {"aggregate": agg, "limit": 300, "currency": "usd"})
+            rows = (((d or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
+            factor = factor or self.factor(mint)
+            if factor:
+                out = [[int(r[0]), round(r[1] * factor), round(r[2] * factor), round(r[3] * factor), round(r[4] * factor), round(r[5])]
+                       for r in sorted(rows, key=lambda r: r[0]) if len(r) >= 6]
+        if out:
+            self._next.pop(key, None)
+            self._put(key, out)
+        elif pool:                             # no pool yet = no request was made: look again at the next poll
+            self._ask_again(key, (self._gt_limit.paused_s() or UI_RETRY_S) if d is None else UI_CHART_TTL.get(tf, 60))
+        return out
+
     # -- trades
-    async def trades(self, mint: str) -> dict:
-        hit = self._cached(("tr", mint), TRADES_TTL)
-        if hit is not None:
+    async def trades(self, mint: str, ui: bool = False) -> dict:
+        hit = await self._read(("tr", mint), UI_TRADES_TTL if ui else TRADES_TTL, lambda: self._fetch_trades(mint), ui)
+        if not ui:
             return hit
-        pool = self.pool(mint)
-        rows = []
+        now = time.time()                      # saved rows: ages and buy pressure are worked out again for now
+        rows = (self._cached(("rows", mint), UI_KEEP_S) or []) if hit else []
+        return {"trades": [{**t, "age": max(0, int(now - t["ts"]))} for t in (hit or {}).get("trades") or []],
+                "pressure": buy_pressure(rows, now), "mc": _f((self.feed.tokens.get(mint) or {}).get("mc_usd")), "ts": int(now)}
+
+    async def _fetch_trades(self, mint: str) -> dict:
+        pool, key = self.pool(mint), ("tr", mint)
+        d, rows = None, []
         if pool:
             d = await self.gt(f"/pools/{pool}/trades")
             rows = parse_trades((d or {}).get("data") or [], self.factor(mint))
         now = time.time()
-        if rows:
-            self.remember_trades(mint, rows, now)
         out = {"trades": [{**t, "w": short(t["wallet"]), "age": max(0, int(now - t["ts"]))} for t in rows[:40]],
                "pressure": buy_pressure(rows, now), "mc": _f((self.feed.tokens.get(mint) or {}).get("mc_usd")), "ts": int(now)}
-        return self._put(("tr", mint), out) if rows else out
+        if rows:
+            self.remember_trades(mint, rows, now)
+            self._put(("rows", mint), rows)
+            vol = minute_volume(rows, now)
+            if vol:
+                self._put(("vol", mint), vol)
+            self._next.pop(key, None)
+            return self._put(key, out)
+        if pool:
+            self._ask_again(key, self._gt_limit.paused_s() or UI_RETRY_S)
+        return out
 
     # -- orderflow tape: GT returns only the latest swaps, so keep what we have seen while a coin is watched
     def remember_trades(self, mint: str, rows: list[dict], now: float | None = None) -> int:
@@ -522,16 +626,20 @@ class CoinData:
         return {"trades": [{**v, "w": short(v.get("wallet")), "age": max(0, int(now - v["ts"]))} for v in reversed(rows)],
                 "ts": now}
 
-    async def orderflow(self, mint: str, tf: str = "1", bars: int = 30) -> dict:
+    async def orderflow(self, mint: str, tf: str = "1", bars: int = 30) -> dict:   # the Trade page only
         """Footprint bars, volume profile, large trades and imbalance zones built only from real swaps on the tape.
         Bars with candles but no swaps on the tape come back with no_ticks=True (shown as such, never filled in)."""
         from . import orderflow as of
         tf = tf if tf in ("1", "5", "15", "60") else "1"
         step = int(tf) * 60
         bars = max(4, min(of.MAX_BARS, int(bars or 30)))
-        await self.trades(mint)
+        key = ("tr", mint)
+        if not self.tape(mint):
+            await self.trades(mint, ui=True)
+        elif self._cached(key, UI_TRADES_TTL) is None and time.time() >= self._next.get(key, 0):
+            self._start(key, lambda: self._fetch_trades(mint)).n += 1   # draw from the swaps we have, refresh behind it
+        ch = await self.candles(mint, tf, ui=True)
         tape = self.tape(mint)
-        ch = await self.candles(mint, tf)
         cs = ch.get("candles") or []
         if tape:
             first = int(tape[0]["ts"] // step * step)
@@ -552,7 +660,7 @@ class CoinData:
 
     async def signals(self, mint: str, tf: str, chart: dict) -> list[dict]:
         """BUY/SELL chart signals from the chart's own candles plus the real swap tape already in memory.
-        No extra external calls (candles() has just refreshed the tape via trades())."""
+        No external calls."""
         from . import signals as sg
         tf = tf if tf in TF else "15"
         return sg.chart_signals(chart.get("candles") or [], self.tape(mint), int(tf) * 60, time.time())

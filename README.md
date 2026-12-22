@@ -107,7 +107,7 @@ bash install-termux.sh
 | PORT | 8787 (`start.sh`) | server port |
 | DB_PATH | data/paper.db | SQLite file |
 | START_SOL | 10 | starting paper balance |
-| GT_CALLS_PER_MIN | 12 | GeckoTerminal request budget |
+| GT_CALLS_PER_MIN | 6 | GeckoTerminal request budget |
 | DEV_AUTH | auto | local dev bypass (ignored on Render) |
 | HELIUS_API_KEY | unset | optional; top-10 share via cheap RPCs (never logged) |
 | HELIUS_DAILY_CAP | 20000 | max Helius credits this desk spends per day |
