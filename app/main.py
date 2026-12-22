@@ -72,7 +72,7 @@ feed.on_trade = lambda mint, tr: coin.remember_trades(mint, [tr])  # real-time P
 engine.guide_report = coin.report           # 📘 GMGN Guide preset: top wallet, top 10 and liquidity lock
 engine.orderflow_fp = coin.orderflow_fp     # 📊 Orderflow preset: footprint of real swaps for entry/exit
 from .rugrisk import RugRisk  # noqa: E402
-from . import socials as _socials, rugrisk as _rugrisk, skills as _skills  # noqa: E402
+from . import socials as _socials, rugrisk as _rugrisk, skills as _skills, thesis as _thesis  # noqa: E402
 _socials.BOOK = _socials.SocialBook(store)
 rugrisk_svc = RugRisk(store, feed, engine.rugs, engine, chat)
 engine.chat = chat
@@ -524,6 +524,21 @@ async def api_skills_check(q: str, cu=Depends(current_user)):
     if not q.strip() or len(q) > 64:
         raise HTTPException(400, "Type a coin name or address")
     return await _skills.run(chat, cu["id"], q)
+
+
+class ThesisReq(BaseModel):
+    text: str
+    coin: str = ""
+
+
+@app.post("/api/thesis")
+async def api_thesis(req: ThesisReq, cu=Depends(current_user)):
+    """📝 Bullish or not, next to the coin's real numbers. Information only."""
+    if not req.text.strip() or len(req.text) > _thesis.MAX_TEXT:
+        raise HTTPException(400, f"Paste a thesis, up to {_thesis.MAX_TEXT} letters")
+    if len(req.coin) > 64:
+        raise HTTPException(400, "Type a coin name or address")
+    return await _thesis.run(chat, cu["id"], req.text, req.coin)
 
 
 @app.get("/api/rug/{mint}")

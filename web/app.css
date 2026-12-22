@@ -1776,6 +1776,11 @@ body:has(#view-agent.on .ag-savebar) :is(.gd-fab, .gd-tab) { bottom: calc(var(--
 .sk-wrap p { margin: 4px 0; overflow-wrap: anywhere; }
 .sk-form { display: flex; gap: 8px; margin: 12px 0; }
 .sk-form input { flex: 1; min-width: 0; min-height: 44px; font-size: 16px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.sk-area { display: block; width: 100%; box-sizing: border-box; margin-top: 12px; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); resize: vertical; }
+.sk-res.ok .sk-end { color: var(--green); }
+.sk-res.skip .sk-end { color: var(--red); }
+.sk-res.wait .sk-end { color: var(--yellow); }
+.sk-form button:disabled { opacity: .5; }
 .sk-form button, .sk-open { min-height: 44px; padding: 0 16px; border: 0; border-radius: 10px; background: var(--teal); color: var(--teal-ink); font-weight: 700; }
 .sk-card, .sk-res { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 8px; }
 .sk-card p { color: var(--muted); font-size: 13px; }

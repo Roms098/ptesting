@@ -142,8 +142,8 @@ def map_lab_trader(trader: str, p: dict) -> dict:
     out = {**PURE_LAB, "copy_mode": False, "copy_sell": False, "smart_only": False,
            "of_gate": False, "of_exit": False}
     from .labsim import DEX
-    if trader in ("dip", "runner", "grad", "safe") or trader in DEX:
-        # Close, not exact: the Agent has no "rising again in the last minute" and no "minutes since the move to a pool" filter.
+    if trader in ("dip", "runner", "grad", "safe", "fomo") or trader in DEX:
+        # Close, not exact: the Agent has no "volume jumps against its usual", no "rising again in the last minute" and no "minutes since the move to a pool" filter.
         out.update(map_params(trader, p), preset="balanced", copy_mode=False, copy_sell=False, smart_only=False, of_gate=False, of_exit=False,
                    lab_unknown_fails=True, chg_h1_min=num("chg_h1_min") if num("chg_h1_min") is not None else -100.0)
         if num("tp_pct") is not None:
@@ -157,7 +157,7 @@ def map_lab_trader(trader: str, p: dict) -> dict:
             out.update(chg_m5_min=-num("drop_max"), chg_m5_max=-num("drop_min"))
         elif trader == "grad":
             out.update(sources=["migrated"])
-        elif trader == "safe":
+        elif trader in ("safe", "fomo"):
             out.update(rug_filter=True)
         elif trader == "runner":
             act = num("trail_activate")

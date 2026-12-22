@@ -86,6 +86,14 @@ def _fix(trader: str, p: dict, c: dict, why: str):
         return {"chg_m5": p["chg_m5_max"]}, f"5m move {c['chg_m5']:+.0f}%, needs {p['chg_m5_max']:+.0f}% or less", (c["chg_m5"] - p["chg_m5_max"]) / 100
     if why == "buy share too one-sided":
         return {"buy_ratio": p["buy_ratio_max"]}, f"buyers {share(c['buy_ratio'])}, needs {share(p['buy_ratio_max'])} or less", c["buy_ratio"] - p["buy_ratio_max"]
+    if why == "no volume jump":
+        now, need = labsim.vol_surge(c), p["vol_surge_min"]
+        if now is None:
+            return None
+        blocks = min(12.0, c["age_s"] / 300) - 1
+        return {"vol_m5": 1.001 * need * c["vol_h1"] / (blocks + need)}, f"5m volume {now:.1f} times its usual, needs {need:.1f}", (need - now) / need
+    if why == "turning down" and c.get("ret60") is None:
+        return None
     if why == "turning down":
         return {"ret60": 0.0}, "price dipped in the last minute", SIGNAL_GAP
     if why == "not rising" and trader == "dip" and c.get("ret60") is None:
