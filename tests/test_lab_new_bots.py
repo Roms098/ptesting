@@ -21,7 +21,8 @@ GOOD = {"dip": dict(OK, chg_m5=-12), "runner": dict(OK, chg_m5=6), "grad": dict(
         "dexlab": dict(OK, chg_m5=6, age_s=3600),
         "dexearly": dict(OK, chg_m5=6, age_s=300, mc=20000, tags=["new"], socials=False),
         "dexfinal": dict(OK, chg_m5=6, age_s=3600, mc=60000, tags=["stretch"]),
-        "dexmig": dict(OK, chg_m5=6, age_s=3600, mig_age_s=None, tags=["migrated"])}
+        "dexmig": dict(OK, chg_m5=6, age_s=3600, mig_age_s=None, tags=["migrated"]),
+        "fomo": dict(OK, chg_m5=25, vol_h1=30000)}
 BAD = {
     "dip": dict(chg_h1=5, chg_m5=-2, ret60=-1, buy_ratio=0.4, liq=3000, mc=5000, tx_m5=3),
     "runner": dict(chg_h1=2, chg_m5=-3, buy_ratio=0.5, vol_m5=500, liq=3000, mc=9e6),
@@ -33,6 +34,7 @@ BAD = {
                      vol_m5=2900, mc=75000),
     "dexmig": dict(age_s=601 * 60, liq=24000, holders=249, top10=29, dev_pct=6, tags=["stretch"], socials=False, chg_m5=0, buy_ratio=0.51,
                    vol_m5=4900, mc=74000),
+    "fomo": dict(chg_m5=8, vol_h1=200000, age_s=500, buy_ratio=0.58, vol_m5=2000, liq=14000, mc=3e6, rug_level="rug", ret60=-0.5),
 }
 
 
@@ -73,7 +75,7 @@ def acts(t, gain, held_m=1, state=None):
 
 
 def test_exits():
-    for t in ("dip", "grad", "safe"):
+    for t in ("dip", "grad", "safe", "fomo"):
         p = labsim.default_params(t)
         assert acts(t, 0) == []
         assert acts(t, p["tp_pct"] + 1)[0][1] == "tp" and acts(t, -p["sl_pct"] - 1)[0][1] == "sl"
@@ -309,3 +311,17 @@ def test_dex_bots_read_the_real_pulse_lists():
     ll.feed = types.SimpleNamespace(tokens={MINT: t}, lists={"new": [], "stretch": [MINT], "migrated": [], "trending": []})
     ll.smart, ll.heat_since = None, {}
     assert ll._pulse_lists()["stretch"] == [MINT] and set(ll.feed.lists) >= {d["scan"] for d in labsim.DEX.values()} - {""}
+
+
+def test_fomo_needs_a_real_jump_in_volume_and_not_a_finished_pump():
+    p = labsim.default_params("fomo")
+    s = labsim.vol_surge
+    assert abs(s(dict(vol_m5=9000, vol_h1=31000, age_s=9999)) - 4.5) < 1e-6              # 22000 in the 11 blocks before = 2000 each
+    assert s(dict(vol_m5=9000, vol_h1=12000, age_s=900)) == 6.0                             # 15 min old: two blocks before
+    assert s(dict(vol_m5=9000, vol_h1=9000, age_s=300)) is None and s(dict(vol_m5=9000, vol_h1=5000, age_s=9999)) is None
+    assert s(dict(vol_m5=9000, vol_h1=9000, age_s=9999)) == 99.0 and s(dict(vol_m5=0, vol_h1=0, age_s=9999)) == 0
+    assert labsim.entry_check("fomo", p, good("fomo", chg_m5=61)) == (False, "pumped too hard")
+    near = copyview.nearly("fomo", p, good("fomo", vol_h1=70000))                        # 9000 against 5545 = 1.6 times
+    assert near and "1.6 times its usual, needs 2.0" in near[0]
+    c = setup()[2].save_cfg(1, labpresets.map_lab_trader("fomo", p))
+    assert (c["tp1"], c["tp1_sell"], c["sl"], c["max_hold_min"], c["chg_m5_min"], c["chg_m5_max"], c["min_buy_ratio"], c["rug_filter"]) == (25, 100, 12, 10, 10, 60, 60, True)

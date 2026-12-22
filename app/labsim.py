@@ -156,6 +156,12 @@ SPECS.update({
         "min_tx_m5": (10, 5, 60, 5), "tp_pct": (20, 15, 50, 5), "sl_pct": (10, 6, 20, 2), "max_hold_m": (360, 120, 1440, 60),
     },
 })
+# 🔥 FOMO (owner asked, Dec 22): a sudden rush into a coin, out again within minutes. vol_surge_min = 5m volume against the pace before it.
+SPECS["fomo"] = {
+    "chg_m5_min": (10, 5, 20, 2.5), "chg_m5_max": (60, 40, 120, 10), "vol_surge_min": (2.0, 1.5, 5.0, 0.5), "vol_m5_min": (3000, 1000, 20000, 1000),
+    "buy_ratio_min": (0.60, 0.54, 0.75, 0.02), "liq_min": (15000, 8000, 60000, 2500), "mc_min": (30000, 10000, 100000, 5000),
+    "mc_max": (2000000, 300000, 5000000, 100000), "tp_pct": (25, 20, 60, 5), "sl_pct": (12, 6, 25, 2), "max_hold_m": (10, 3, 30, 2),
+}
 # 🧬 DexLab: the settings in the owner's DualDex screenshots (Dec 22). Read there: TP / SL / trail / hold, score, MC, liquidity, top 10,
 # dev, socials, 7 open, cooldown, loss limits. Folded shut there: age, holders, 5m volume, buyers, 5m move, snipers, insiders and
 # bundlers = the owner's later DualDex screenshots (Apex page), which match every visible filter. Never tuned (LOCKED).
@@ -226,7 +232,7 @@ def cand_score(c: dict) -> float:
                       c.get("vol_usd"), c.get("bonding"), c.get("complete"))
 
 
-STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED     # these learn only from their own param sets, and no older bot learns from them
+STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED + ("fomo",)     # these learn only from their own param sets, and no older bot learns from them
 OF_COPY_KEYS = {"of1m": OF_B11_FLOW + OF_B11_SIZE, "of15m": OF_B11_FLOW, "of1h": ("tp_pct", "sl_pct")}
 OF_SEED_TAG = "SEEDED from Bot #11"
 OF1H_LOOSE_TAG = "1h band: filters on the last hour"
@@ -239,7 +245,7 @@ LABELS = {
     "of1m": "Bot #11 + Orderflow 1m (< 30 min)", "of15m": "Bot #11 + Orderflow 15m (30 min - 6 h)",
     "of1h": "Bot #11 + Orderflow 1h (older than 6 h)",
     "dip": "Dip Bounce", "runner": "Runner", "grad": "New Graduate", "safe": "Safe & Slow", "dexlab": "DexLab",
-    "dexearly": "Dex Early", "dexfinal": "Dex Final", "dexmig": "Dex Migration",
+    "dexearly": "Dex Early", "dexfinal": "Dex Final", "dexmig": "Dex Migration", "fomo": "FOMO",
 }
 ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h") + STYLE_BOTS
 OF_FRESH_EXIT_S = 60      # a SELL NOW call older than this is not acted on
@@ -599,6 +605,15 @@ def ofa_prefilter(p: dict, c: dict) -> tuple[bool, str]:
     return True, ""
 
 
+def vol_surge(c: dict) -> float | None:
+    """5m volume against the average 5 min before it in the last hour (or since launch). None = not known, or under 10 min old."""
+    v, h, age = c.get("vol_m5"), c.get("vol_h1"), c.get("age_s")
+    if v is None or h is None or age is None or age < 600 or h < v:
+        return None
+    before = (h - v) / (min(12.0, age / 300) - 1)
+    return min(99.0, v / before) if before > 0 else 99.0 if v > 0 else 0.0
+
+
 def age_key(trader: str, c: dict) -> str:
     """The age a bot's limits count: 🚚 Dex Migration counts from the move to a pool (as that app shows it), the rest from launch."""
     return "mig_age_s" if trader == "dexmig" and c.get("mig_age_s") is not None else "age_s"
@@ -607,6 +622,7 @@ def age_key(trader: str, c: dict) -> str:
 def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
     """🪂🚀🎓🛡🧬 The style bots' buy rules. Every number they use must be known."""
     low = lambda k, need: c.get(k) is None or c[k] < need  # noqa: E731
+    no_badge = c.get("rug_level") is None or c["rug_level"] == "rug"
     if trader == "grad":
         if c.get("mig_age_s") is None:
             return False, "no move to a pool"
@@ -615,7 +631,7 @@ def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
     if trader == "safe":
         if low("age_s", p["age_min_m"] * 60):
             return False, "age"
-        if c.get("rug_level") is None or c["rug_level"] == "rug":
+        if no_badge:
             return False, "rug badge"
         if low("holders", p["holders_min"]):
             return False, "holders"
@@ -653,6 +669,13 @@ def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
         return False, "1h falling"
     if "chg_m5_min" in p and low("chg_m5", p["chg_m5_min"]):
         return False, "no momentum"
+    if trader == "fomo":
+        if no_badge:
+            return False, "rug badge"
+        if (vol_surge(c) or 0) < p["vol_surge_min"]:
+            return False, "no volume jump"
+        if low("ret60", 0):
+            return False, "turning down"
     if trader == "dip":
         if c.get("chg_m5") is None or c["chg_m5"] > -p["drop_min"]:
             return False, "no dip"
@@ -836,6 +859,8 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
 def entry_score(trader: str, c: dict) -> float:
     if trader in ("scalper", "ofa") or trader in OF_BANDS:      # 📊 Orderflow picks like the scalper: strongest 5m move first
         return c["chg_m5"] or 0
+    if trader == "fomo":                       # biggest rush first
+        return vol_surge(c) or 0
     if trader in ("dip", "runner"):            # strongest hour first
         return c.get("chg_h1") or 0
     if trader in DEX:
@@ -1114,7 +1139,7 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
             return [(1.0, "of-sell")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
-    elif trader in ("scalper", "heaters", "early", "dip", "grad", "safe"):
+    elif trader in ("scalper", "heaters", "early", "dip", "grad", "safe", "fomo"):
         if gain <= -p["sl_pct"]:
             return [(1.0, "sl")]
         if gain >= p["tp_pct"]:
@@ -1711,7 +1736,7 @@ STRICT_DIR = {
                 "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
     "early": {"alert_max_age_s": -1, "vol_m5_min": 1, "buys_m5_min": 1, "buy_ratio_min": 1, "rise_min_pct": 1,
               "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
-    **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1, "chg_h1_min": 1,
+    **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "vol_surge_min": 1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1, "chg_h1_min": 1,
            "drop_min": 1, "drop_max": -1, "rise_min_pct": 1, "mig_min_m": 1, "mig_max_m": -1, "age_min_m": 1, "holders_min": 1,
            "top10_max": -1, "dev_max": -1, "score_min": 1, "age_max_m": -1, "chg_m5_max": -1} for t in STYLE_BOTS},                      # their other params are exits (0)
     **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1,

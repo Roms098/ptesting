@@ -234,7 +234,29 @@
   }
   function paint() {
     var o = document.getElementById("skillsOut"); if (!o) return;
-    o.innerHTML = top() + (!busy && res && res.state === "ok" ? list.map(card).join("") : "") + market();
+    o.innerHTML = top() + (!busy && res && res.state === "ok" ? list.map(card).join("") : "");
+    document.getElementById("skillsMarket").innerHTML = market();
+  }
+  // 📝 Thesis check (app/thesis.py): bullish or not, next to the real numbers. Information only.
+  var TH = { bullish: ["🟢 Bullish", "ok"], neutral: ["⚪ Neutral", "wait"], bearish: ["🔴 Bearish", "skip"] }, thBusy = false;
+  function thesisHtml(d) {
+    var t = d.thesis, v = TH[t.verdict], c = d.coin, h = '<div class="sk-res ' + v[1] + '"><div class="sk-top"><b>The thesis</b><span class="sk-v">' + v[0] + "</span></div><p>" + esc(t.reason) + "</p>" +
+      (t.facts === false ? "<p>It gives no facts you can check, only hype.</p>" : "") + (t.note ? '<p class="muted">' + esc(t.note) + "</p>" : "") + "</div>";
+    if (!c) return h + '<p class="muted">Add the coin to compare it with the real numbers.</p>';
+    if (c.state === "none") return h + '<p class="sk-err">No Solana coin found with that name. Check it, or paste its address.</p>';
+    if (c.state === "choose") return h + "<p>" + c.n + " coins use this name. Pick yours:</p>" + c.rows.map(function (r) { return pick(r).replace("data-skq", "data-thq"); }).join("");
+    return h + '<div class="sk-res ' + esc(c.end.state) + '"><div class="sk-top"><b>$' + esc(c.coin.symbol) + '</b></div><p><b class="sk-end">' + esc(c.end.title) + "</b></p><p>" + esc(c.end.text) + "</p>" + (c.note ? "<p>" + esc(c.note) + "</p>" : "") +
+      '<button type="button" class="sk-open" data-open="' + esc(c.coin.mint) + '">Open coin</button></div>' + c.rows.map(function (r) {
+        return '<div class="sk-card"><div class="sk-top"><b>' + esc(r.name) + '</b><span class="sk-m ' + esc(r.state) + '">' + MARK[r.state] + "</span></div><p>" + esc(r.text) + "</p></div>";
+      }).join("");
+  }
+  function thesis() {
+    var o = document.getElementById("thesisOut"), b = document.getElementById("thesisGo"), text = document.getElementById("thesisText").value.trim();
+    if (thBusy) return;
+    if (!text) { o.innerHTML = '<p class="sk-err" role="alert">Paste a thesis first.</p>'; return; }
+    thBusy = b.disabled = true; o.innerHTML = '<p class="muted" role="status">Reading… with a coin this can take up to 30 seconds.</p>';
+    DD().api("/api/thesis", { method: "POST", body: JSON.stringify({ text: text, coin: document.getElementById("thesisCoin").value.trim() }) }).then(function (d) { o.innerHTML = thesisHtml(d); })
+      .catch(function (e) { o.innerHTML = '<p class="sk-err" role="alert">' + esc(e.message || "The check failed. Try again.") + "</p>"; }).then(function () { thBusy = b.disabled = false; });
   }
   function check(q) {
     q = String(q || "").trim(); if (!q || busy) return;
@@ -247,13 +269,18 @@
     root.dataset.ready = "1";
     root.innerHTML = '<h1>Agent Skills</h1><p class="muted">The checks your bots use when they vote. Type a coin to run them all, or paste a wallet address to check that wallet. It only checks, it never buys. To run them before each Agent buy, turn on Agent Skills check in the Agent settings.</p>' +
       '<form class="sk-form" id="skillsForm"><label class="sr" for="skillsQ">Coin name, coin address or wallet address</label>' +
-      '<input id="skillsQ" type="text" maxlength="64" placeholder="Coin name, or address" autocomplete="off" autocapitalize="off" enterkeyhint="search"><button type="submit">Check</button></form><div id="skillsOut"></div>';
+      '<input id="skillsQ" type="text" maxlength="64" placeholder="Coin name, or address" autocomplete="off" autocapitalize="off" enterkeyhint="search"><button type="submit">Check</button></form><div id="skillsOut"></div>' +
+      '<section id="thesisBox"><h2>📝 Thesis check</h2><p class="muted">Paste what traders wrote about a coin. It says bullish, neutral or bearish, then looks at the real numbers. People who write a thesis often hold the coin. It never buys. With a Gemini key, the text is sent to Google Gemini.</p>' +
+      '<form id="thesisForm"><label class="sr" for="thesisText">Thesis text</label><textarea id="thesisText" class="sk-area" rows="4" maxlength="4000" placeholder="Paste one or more theses"></textarea>' +
+      '<div class="sk-form"><label class="sr" for="thesisCoin">Coin name or address</label><input id="thesisCoin" type="text" maxlength="64" placeholder="Coin name, or address" autocomplete="off" autocapitalize="off"><button type="submit" id="thesisGo">Read</button></div></form><div id="thesisOut"></div></section><div id="skillsMarket"></div>';
+    document.getElementById("thesisForm").addEventListener("submit", function (e) { e.preventDefault(); thesis(); });
     document.getElementById("skillsForm").addEventListener("submit", function (e) { e.preventDefault(); check(document.getElementById("skillsQ").value); });
     root.addEventListener("click", function (e) {
       var g = e.target.closest("[data-skg]"); if (g) { group = g.dataset.skg; paint(); return; }
       var c = e.target.closest("[data-skcopy]"); if (c) { copy(prompt(c.dataset.skcopy)); return; }
       var s = e.target.closest("[data-sksay]"); if (s) { sayIt(s.dataset.sksay); return; }
       if (e.target.closest("[data-skbox]")) { var i = document.getElementById("skillsQ"); i.scrollIntoView({ block: "center" }); i.focus(); return; }
+      var h = e.target.closest("[data-thq]"); if (h) { document.getElementById("thesisCoin").value = h.dataset.thq; thesis(); return; }
       var b = e.target.closest("[data-skq]"); if (!b) return;
       document.getElementById("skillsQ").value = b.dataset.skq; check(b.dataset.skq);
     });
