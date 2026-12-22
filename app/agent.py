@@ -1109,6 +1109,12 @@ class AgentEngine:
             old["tp_ladder"] = []
         return {**cfg, **old, **snap}
 
+    @staticmethod
+    def is_custom(cfg: dict) -> bool:
+        """True when choosing a preset would lose the user's own edits (budget and KEEP_ON_PRESET survive a switch)."""
+        base = default_cfg(cfg.get("preset", DEFAULT_PRESET))
+        return any(cfg.get(k) != v for k, v in base.items() if k != "budget_sol" and k not in KEEP_ON_PRESET)
+
     def reset_cfg(self, uid: int) -> dict:
         cur, _ = self.cfg(uid)
         cfg = default_cfg(cur.get("preset", DEFAULT_PRESET))
@@ -1132,6 +1138,12 @@ class AgentEngine:
     def running_users(self) -> list[int]:
         with self.store.lock:
             return [r[0] for r in self.store.db.execute("SELECT user_id FROM agent_cfg WHERE running=1")]
+
+    def _tick_uids(self) -> list[int]:
+        """Everyone the loop must visit: running Agents, plus stopped ones that still hold Agent trades (sells only)."""
+        with self.store.lock:
+            return [r[0] for r in self.store.db.execute(
+                "SELECT user_id FROM agent_cfg WHERE running=1 UNION SELECT user_id FROM positions WHERE source='agent'")]
 
     # ------------------------------------------------------------- log
     def log(self, uid: int, kind: str, msg: str):
@@ -1811,7 +1823,7 @@ class AgentEngine:
                         "alert": (asrc.get(p["mint"]) or (None, None))[0], "alert_mc": (asrc.get(p["mint"]) or (None, None))[1]})
         cs = self.closed_stats(uid)
         cands = self._cands.get(uid) or self.candidates(uid, scaled_cfg(cfg, self.feed.sol_usd))
-        return {"cfg": cfg, "running": running, "presets": {k: default_cfg(k) for k in PRESETS}, "positions": pos,
+        return {"cfg": cfg, "running": running, "custom": self.is_custom(cfg), "presets": {k: default_cfg(k) for k in PRESETS}, "positions": pos,
                 "candidates": cands[:25], "shield": shield.view(uid), "dev_record": _dev_record(), "watchlist": self.watchlist(uid), "log": self.logs(uid), "src_stats": self.src_stats(uid, list(cfg["sources"]) + (["alert:" + x for x in cfg.get("alert_sources") or []] if cfg.get("alert_mode") else [])),
                 "stats": {"pnl_sol": cs["realized_sol"] + unreal, "realized_sol": cs["realized_sol"], "unrealized_sol": unreal,
                           "win_rate": cs["win_rate"], "closed": cs["closed"], "open": len(pos), "max_open": cfg["max_open"],
@@ -2094,9 +2106,8 @@ class AgentEngine:
                              "tp1": cfg.get("tp1"), "tp2": cfg.get("tp2"), "sl": cfg.get("sl")}}
 
     async def tick_user(self, uid: int):
+        """One pass: sells first, then buys. Stopped (by the user or the day loss limit) = no buys, but open trades still sell."""
         cfg, running = self.cfg(uid)
-        if not running:
-            return
         apos = self._apos(uid)
         positions = [p for p in self.store.positions(uid) if p["source"] == "agent"]
         # ---- exits: decide and fill on the same fresh quote, on NET PnL (fees, impact, priority fee included)
@@ -2351,6 +2362,8 @@ class AgentEngine:
                     await sell(100, "timeout", f"Max hold {ecfg['max_hold_min']}m")
                     continue
                 self._pos_update(uid, m, upd)
+        if not running:
+            return
         # ---- day loss stop
         day_limit = cfg["budget_sol"] * cfg["day_loss_pct"] / 100
         if self.day_pnl(uid) <= -day_limit:
@@ -2857,7 +2870,7 @@ class AgentEngine:
 
 
     async def tick(self):
-        for uid in self.running_users():
+        for uid in self._tick_uids():
             try:
                 await self.tick_user(uid)
             except Exception:  # noqa: BLE001
