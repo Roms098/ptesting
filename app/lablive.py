@@ -17,7 +17,7 @@ import shutil
 import sqlite3
 import time
 
-from . import copyview, labarena, labfeature, labsim
+from . import copyview, labarena, labfeature, labsim, labwatch
 from . import orderflow as _of
 from .feeds import public_token
 from .pricing import pool_empty
@@ -90,6 +90,7 @@ class LabLive:
         self.conn = self.store = self.engine = None
         self.arena = None
         self.ofarena = None          # 📊 20-bot Orderflow arena (labarena.OfArena)
+        self.watch = None            # ⏱ watch before buying (labwatch), all bots but #11 and the feature pair
         self.featarena = None        # 🧬 Feature of the day: control + test pair (labfeature.FeatureArena)
         self._alerts: dict[str, dict] = {}
         self._alerts_ts = 0.0
@@ -129,6 +130,11 @@ class LabLive:
             except Exception:
                 log.exception("feature test start")
                 self.featarena = None
+        if labwatch.on():
+            self.watch = labwatch.Watch(self.store)
+            for e in (self.engine, self.arena, self.ofarena):
+                if e is not None:
+                    e.watch = self.watch
         for e in (self.engine, self.arena, self.ofarena, self.featarena):
             if e is not None:
                 e.dead_of = lambda m: pool_empty(self.feed.tokens.get(m) or {})
@@ -246,6 +252,28 @@ class LabLive:
                 out[m] = c
         return out
 
+    def watching(self) -> set[str]:
+        """Coins a Lab bot watches before it buys: the feed refreshes these first."""
+        return self.watch.mints(time.time()) if self.watch is not None else set()
+
+    def _watch_step(self, now: float) -> None:
+        if self.watch is None:
+            return
+        try:
+            self.watch.check(now, self._price_of)
+            if hasattr(self.feed, "watch_mints"):
+                self.feed.watch_mints = set(self.feed.watch_mints) | self.watch.mints(now)       # now, not at the next 10 s refill
+        except Exception as e:  # noqa: BLE001
+            self.status["watch_error"] = f"{type(e).__name__}: {e}"[:200]
+            log.exception("lab watch step")
+
+    def _price_of(self, mint: str) -> float | None:
+        t = self.feed.tokens.get(mint) or {}
+        if pool_empty(t):
+            return 0.0
+        fresh = t.get("price_ts") and time.time() - t["price_ts"] <= 60
+        return t.get("price_usd") if fresh and not t.get("suspect") else None
+
     def crowd_held(self) -> set[str]:
         """Coins the FOMO Crowd bot holds. They may be on no desk list, so their price is kept fresh until it sells."""
         return {m for v in list(self.engine.v.values()) if v.trader == "fomocrowd" for m in list(v.positions)} if self.engine is not None else set()
@@ -359,6 +387,7 @@ class LabLive:
             except Exception as e:  # noqa: BLE001
                 self.status["featarena_error"] = f"{type(e).__name__}: {e}"[:200]
                 log.exception("feature test step")
+        self._watch_step(now)
         self.status.update(ticks=self.status["ticks"] + 1, last_tick=int(now), candidates=len(c), error=None)
         if self.on_step is not None:
             try:
@@ -437,7 +466,7 @@ class LabLive:
             })
             out[-1].update(removed=t in self.engine.off, low_wr=out[-1]["stats"]["trades"] >= labsim.BAD_STREAK_N
                            and (out[-1]["stats"]["win_rate"] or 0) <= labsim.BAD_STREAK_WR)
-        return {"paper_only": True, "enabled": True, "now": now, "status": self.status, "traders": out, "left_out": self.engine.left_out,
+        return {"paper_only": True, "enabled": True, "now": now, "status": self.status, "traders": out, "left_out": self.engine.left_out, "watch": self.watch.view(now) if self.watch is not None else None,
                 "arena_rug": self._arena_rug_view(psets), "rug_guard": self.engine.rugs.view(now), "db": os.path.basename(self.path)}
 
     def sync_source(self, trader: str):

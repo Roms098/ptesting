@@ -250,6 +250,22 @@
   // Hidden from the Lab tab on purpose (display only; the simulator still runs them)
   var HIDE_TRADERS = ["quality", "copy"];
 
+  // ⏱ Watch before buying: which coins wait now, and what bought and skipped coins did 5 minutes later
+  function watchCard() {
+    var w = data && data.watch;
+    if (!w) return "";
+    var res = w.result || {}, cell = function (label, r) {
+      return "<div><span>" + label + '</span><b class="' + (r && r.n ? cls(r.avg) : "") + '">' + (r && r.n ? pct(r.avg, true) : "—") + "</b><small>" + (r && r.n ? r.n + " coins · " + r.up + "% went up" : "no results yet") + "</small></div>";
+    };
+    var h = '<section class="lab-card" id="lab-watch"><header class="lab-head"><div class="lab-head-left"><h2>⏱ Watch before buying</h2></div><div class="lab-head-right"><span class="lab-champ">watching <b>' + (w.total || 0) + "</b></span></div></header>" +
+      '<p class="lab-about">When a coin passes a bot\'s rules, the bot watches its price for at least ' + esc(w.min_s) + " seconds. It buys once the price holds or rises, and skips the coin if it falls, jumps too fast or loses its pool. Bot #11 and the feature test bots buy at once, as before.</p>" +
+      '<div class="lab-stats">' + cell("Bought, " + w.check_m + " min later", res.buy) + cell("Skipped, " + w.check_m + " min later", res.skip) + "</div>";
+    if ((w.now || []).length) h += '<table class="lab-tbl"><thead><tr><th>Coin</th><th>Watched</th><th>Move</th><th>Bots</th></tr></thead><tbody>' + w.now.map(function (r) {
+      return "<tr><td>" + coin(r.mint, r.symbol) + "</td><td>" + r.age_s + 's</td><td class="' + cls(r.move_pct) + '">' + pct(r.move_pct, true) + "</td><td>" + r.bots + "</td></tr>";
+    }).join("") + "</tbody></table>";
+    return h + '<p class="lab-note muted">The watch helps only if bought coins do better than skipped ones. Wait for 50 or more of each. Fees are not taken off here.</p></section>';
+  }
+
   // 🛡 Rug guard: what the Lab does AFTER a buy when a coin starts to rug (exits at the first sign, then bans the coin for every bot)
   function rugGuardCard() {
     var g = data && data.rug_guard;
@@ -404,6 +420,7 @@
     h += removedCard(shown.filter(function (t) { return t.removed; }));
     h += featCard();
     h += ofArenaCard();
+    h += watchCard();
     h += rugGuardCard();
     if (h === lastLabHtml && root.firstChild) return;    // FPS: same data, keep the DOM (and its images) as is
     lastLabHtml = h;

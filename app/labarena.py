@@ -147,6 +147,7 @@ class Arena:
         self.events: list[dict] = []        # trades of the pinned bot, for the Agent's mirror mode (in memory, newest last)
         self.event_seq = 0
         self.rugs = labsim.RugBook()          # shared with the Lab engine by lablive; own book when run alone
+        self.watch = None                   # ⏱ labwatch.Watch for every seat but the pinned one (set by lablive)
         self.dead_of = None                 # optional fn(mint) -> True when the pool is known to be drained (set by lablive)
         self.buy_hook = None                # optional fn(slot, event) called on a BUY of any pinned seat (Lab "Copy buys")
         self.db.executescript(self._sql(SCHEMA))
@@ -330,10 +331,15 @@ class Arena:
             if good:
                 ok.append(c)
         ok.sort(key=lambda c: -labsim.entry_score(self.TRADER, c))
+        watch = self.watch if b.slot != self.PINNED else None
+        if watch is not None:
+            ok = watch.ready(f"{self.PREFIX}{b.id}", ok, now)
         for c in ok:
             if len(b.positions) >= labsim.MAX_OPEN or b.balance < labsim.SIZE_SOL:
                 break
             self._buy(b, c, now)
+            if watch is not None:
+                watch.bought(f"{self.PREFIX}{b.id}", c, now)
 
     def _buy(self, b: Bot, c, now):
         mark = c["price"]
