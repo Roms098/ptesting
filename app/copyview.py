@@ -166,9 +166,11 @@ def view(seats: list[int], names: list[str], arena, lab, cands: dict, tokens: di
             continue
         open_ = list(b.positions.items())
         gone = lab is not None and rugs is lab.rugs and trader in getattr(lab, "off", ()) and name[:5] != "Bot #"
-        full, broke = len(open_) >= labsim.MAX_OPEN, b.balance < labsim.SIZE_SOL
-        bots.append({"name": name, "open": len(open_), "max": labsim.MAX_OPEN, "can_buy": not (gone or full or broke) and getattr(b, "entries", True),
-                     "why": "removed in the Lab" if gone else "full" if full else "no play SOL left" if broke else ""})
+        cap = labsim.max_open(trader)
+        rest = lab.hold_why(b, now) if trader == "dexlab" and hasattr(lab, "hold_why") else ""
+        full, broke = len(open_) >= cap, b.balance < labsim.SIZE_SOL
+        bots.append({"name": name, "open": len(open_), "max": cap, "can_buy": not (gone or rest or full or broke) and getattr(b, "entries", True),
+                     "why": "removed in the Lab" if gone else "full" if full else "no play SOL left" if broke else rest})
         for m, pos in open_:
             h = holds.setdefault(m, {"mint": m, "symbol": pos.get("symbol") or "?", "bots": [], "pnl_pct": None, "since": pos.get("entry_ts"),
                                      "mine": m in mine})

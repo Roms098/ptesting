@@ -156,7 +156,54 @@ SPECS.update({
         "min_tx_m5": (10, 5, 60, 5), "tp_pct": (20, 15, 50, 5), "sl_pct": (10, 6, 20, 2), "max_hold_m": (360, 120, 1440, 60),
     },
 })
-STYLE_BOTS = ("dip", "runner", "grad", "safe")     # these learn only from their own param sets, and no older bot learns from them
+# 🧬 DexLab: the settings in the owner's DualDex screenshots (Dec 22). Read there: TP / SL / trail / hold, score, MC, liquidity, top 10,
+# dev, socials, 7 open, cooldown, loss limits. Folded shut there: age, holders, 5m volume, buyers and 5m move = the desk's own
+# Balanced preset before Dec 9, which matches every visible filter. Never tuned (LOCKED).
+SPECS["dexlab"] = {
+    "mc_min": (30000, 30000, 30000, 1), "mc_max": (3000000, 3000000, 3000000, 1), "liq_min": (15000, 15000, 15000, 1),
+    "top10_max": (32, 32, 32, 1), "dev_max": (6, 6, 6, 1), "score_min": (62, 62, 62, 1),
+    "age_min_m": (0.5, 0.5, 0.5, 1), "age_max_m": (360, 360, 360, 1), "holders_min": (80, 80, 80, 1), "vol_m5_min": (2500, 2500, 2500, 1),
+    "buy_ratio_min": (0.52, 0.52, 0.52, 1), "chg_m5_min": (-5, -5, -5, 1), "chg_m5_max": (80, 80, 80, 1),
+    "tp1_pct": (36, 36, 36, 1), "tp1_frac": (0.5, 0.5, 0.5, 1), "tp2_pct": (100, 100, 100, 1), "sl_pct": (18, 18, 18, 1),
+    "trail_pct": (15, 15, 15, 1), "max_hold_m": (320, 320, 320, 1),
+}
+LOCKED = ("dexlab",)
+DEX_OPEN, DEX_COOLDOWN_S, DEX_DAY_LOSS, DEX_LOSSES, DEX_PAUSE_S = 7, 15, 0.20 * START_SOL, 4, 1800   # pause length = the desk's own 30 min
+
+
+def max_open(trader: str) -> int:
+    return DEX_OPEN if trader == "dexlab" else MAX_OPEN
+
+
+def desk_score(soc, ratio, top, dev, h, c5, vol, bond, complete) -> float:
+    """The desk's 0-100 coin score before its bonuses (ratio = buyers in %). Unknown numbers add nothing."""
+    score = 50.0
+    if soc:
+        score += 8
+    if ratio is not None:
+        score += max(-10, min(15, (ratio - 50) * 0.5))
+    if top is not None:
+        score += 10 if top < 25 else 4 if top < 35 else -12
+    if dev is not None:
+        score += 4 if dev < 3 else -6 if dev > 8 else 0
+    if h is not None:
+        score += 6 if h >= 50 else 3 if h >= 20 else -4
+    if c5 is not None:
+        score += 8 if 0 < c5 < 80 else -10 if c5 < -15 else 0
+    if vol:
+        score += 5 if vol >= 2000 else 0
+    if bond is not None and not complete:
+        score += 4 if 10 <= bond <= 90 else 0
+    return score
+
+
+def cand_score(c: dict) -> float:
+    br = c.get("buy_ratio")
+    return desk_score(c.get("socials"), None if br is None else br * 100, c.get("top10"), c.get("dev_pct"), c.get("holders"), c.get("chg_m5"),
+                      c.get("vol_usd"), c.get("bonding"), c.get("complete"))
+
+
+STYLE_BOTS = ("dip", "runner", "grad", "safe", "dexlab")     # these learn only from their own param sets, and no older bot learns from them
 OF_COPY_KEYS = {"of1m": OF_B11_FLOW + OF_B11_SIZE, "of15m": OF_B11_FLOW, "of1h": ("tp_pct", "sl_pct")}
 OF_SEED_TAG = "SEEDED from Bot #11"
 OF1H_LOOSE_TAG = "1h band: filters on the last hour"
@@ -168,7 +215,7 @@ LABELS = {
     "copy": "Copy Trade", "heaters": "Heaters", "early": "Early",
     "of1m": "Bot #11 + Orderflow 1m (< 30 min)", "of15m": "Bot #11 + Orderflow 15m (30 min - 6 h)",
     "of1h": "Bot #11 + Orderflow 1h (older than 6 h)",
-    "dip": "Dip Bounce", "runner": "Runner", "grad": "New Graduate", "safe": "Safe & Slow",
+    "dip": "Dip Bounce", "runner": "Runner", "grad": "New Graduate", "safe": "Safe & Slow", "dexlab": "DexLab",
 }
 ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h") + STYLE_BOTS
 OF_FRESH_EXIT_S = 60      # a SELL NOW call older than this is not acted on
@@ -456,6 +503,8 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         "copy_wallets": copy_wallets, "copy_n": copy_n, "copy_age_s": copy_age_s,
         # 📊 the desk's live BUY NOW / SELL NOW / WAIT call on this coin's footprint (lablive fills it for a few coins)
         "mig_age_s": max(0.0, now - moved / 1000.0) if moved and tok.get("complete") else None,
+        "socials": bool(tok.get("twitter") or tok.get("website") or tok.get("telegram")), "vol_usd": _f(tok.get("vol_usd")),
+        "bonding": _f(tok.get("bonding")), "complete": bool(tok.get("complete")), "snipers": _f(tok.get("snipers")),
         "rug_level": badge.get("level") if isinstance(badge, dict) else None,
         "of": tok.get("of_now"), "of_why": tok.get("of_why"),
         "of_age_s": (max(0.0, now - float(tok["of_ts"])) if tok.get("of_ts") else None),
@@ -526,7 +575,7 @@ def ofa_prefilter(p: dict, c: dict) -> tuple[bool, str]:
 
 
 def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
-    """🪂🚀🎓🛡 The four style bots' buy rules. Every number they use must be known."""
+    """🪂🚀🎓🛡🧬 The style bots' buy rules. Every number they use must be known."""
     low = lambda k, need: c.get(k) is None or c[k] < need  # noqa: E731
     if trader == "grad":
         if c.get("mig_age_s") is None:
@@ -542,6 +591,21 @@ def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
             return False, "holders"
         if c.get("top10") is None or c["top10"] > p["top10_max"]:
             return False, "top10"
+    if trader == "dexlab":
+        if not c.get("socials"):
+            return False, "no socials"
+        if low("age_s", p["age_min_m"] * 60):
+            return False, "age"
+        if c["age_s"] > p["age_max_m"] * 60:
+            return False, "too old"
+        if low("holders", p["holders_min"]):
+            return False, "holders"
+        if c.get("top10") is None or c["top10"] > p["top10_max"]:
+            return False, "top10"
+        if c.get("dev_pct") is None or c["dev_pct"] > p["dev_max"]:
+            return False, "dev"
+        if (c.get("snipers") or 0) > 12:       # rarely known here, so unknown does not block
+            return False, "snipers"
     if "mc_min" in p and not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
         return False, "mc"
     if low("liq", p["liq_min"]):
@@ -561,6 +625,11 @@ def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
             return False, "falling too hard"
         if low("ret60", max(0.01, p["rise_min_pct"])):
             return False, "not rising"
+    if trader == "dexlab":
+        if c["chg_m5"] > p["chg_m5_max"]:
+            return False, "pumped too hard"
+        if cand_score(c) < p["score_min"]:
+            return False, "score"
     return True, ""
 
 
@@ -734,6 +803,8 @@ def entry_score(trader: str, c: dict) -> float:
         return c["chg_m5"] or 0
     if trader in ("dip", "runner"):            # strongest hour first
         return c.get("chg_h1") or 0
+    if trader == "dexlab":
+        return cand_score(c)
     if trader == "safe":                       # deepest pool first
         return c.get("liq") or 0
     if trader == "copy":
@@ -958,6 +1029,20 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
             return [(p["tp1_frac"], "tp1")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
+    elif trader == "dexlab":
+        peak_gain = (st.get("peak", pos["entry_mark"]) / pos["entry_mark"] - 1) * 100
+        if gain >= p["tp2_pct"]:
+            return [(1.0, "tp2")]
+        if st.get("tp1"):
+            if gain <= peak_gain - p["trail_pct"]:     # points, as in the screenshot: TP1 at +36% -> sells at +21% or better
+                return [(1.0, "trail")]
+        elif gain <= -p["sl_pct"]:
+            return [(1.0, "sl")]
+        elif gain >= p["tp1_pct"]:
+            st["tp1"] = True
+            return [(p["tp1_frac"], "tp1")]
+        if held_m >= p["max_hold_m"]:
+            return [(1.0, "time")]
     elif trader in ("momentum", "runner"):
         peak_gain = (st.get("peak", pos["entry_mark"]) / pos["entry_mark"] - 1) * 100
         if gain <= -p["sl_pct"]:
@@ -1094,6 +1179,7 @@ class Variant:
         self.loss_n: dict[str, int] = {}       # losing trades per coin (the 1h Orderflow bot may re-buy)
         self.last_exit: dict[str, float] = {}
         self.n_closed = 0
+        self.last_buy = 0.0
 
 
 class Engine:
@@ -1164,7 +1250,7 @@ class Engine:
         self.store.event(now, "quality", v.pid, f"CHALLENGER #{v.pid}: arena top-1 bot #11 entries + rug checks (holders>=50, top10<=35%)")
         self.log(f"[quality] seeded challenger #{v.pid}: arena bot #11 + rug checks")
 
-    def _copy_event(self, v: Variant, kind: str, mint: str, symbol: str, now: float, reason=None, role=None):
+    def _copy_event(self, v: Variant, kind: str, mint: str, symbol: str, now: float, reason=None, role=None, frac=None):
         """Champion trades of every Lab trader (and every trade of the 🏁🛡 Arena #1 + rug variant, as "arenarug"),
         kept in memory (last 400) for the Agent's Copy buys."""
         role = role or v.role
@@ -1176,7 +1262,7 @@ class Engine:
             return
         self.event_seq += 1
         self.events.append({"seq": self.event_seq, "kind": kind, "trader": trader, "mint": mint, "symbol": symbol,
-                            "ts": now, "reason": reason})
+                            "ts": now, "reason": reason, **({"frac": frac} if frac else {})})
         del self.events[:-400]
 
     def copy_holds(self, trader: str, mint: str) -> bool:
@@ -1286,7 +1372,7 @@ class Engine:
                 self.store.x("UPDATE param_sets SET status='closed', closed_ts=? WHERE pid=? AND status!='closed'", now, v.pid)
                 self.v.pop(v.pid, None)
         for t in ORDER:
-            if t not in self.off:
+            if t not in self.off and t not in LOCKED:
                 self._evolve(t, now)
 
     def _hist(self, now, cands):
@@ -1350,6 +1436,8 @@ class Engine:
         if pos["tokens"] > 1e-12:
             self.store.x("UPDATE positions SET tokens=?, realized=? WHERE id=?", pos["tokens"], pos["realized"], pos["id"])
             self.store.event(now, v.trader, v.pid, f"PARTIAL {pos['symbol']} {reason} {frac:.0%}")
+            if v.trader == "dexlab":            # the Agent's Copy buys sells the same part
+                self._copy_event(v, "part", pos["mint"], pos["symbol"], now, reason, pos.get("role"), sell_tokens / remaining)
             return
         pnl = pos["realized"] - pos["cost"]
         role = v.role if v.role in ("champion", "challenger") else pos.get("role", "champion")
@@ -1369,8 +1457,20 @@ class Engine:
         self.store.event(now, v.trader, v.pid, f"CLOSE {pos['symbol']} {reason} pnl {pnl:+.4f} SOL ({pnl / pos['cost'] * 100:+.1f}%)")
         self.log(f"[{v.trader}#{v.pid}] CLOSE {pos['symbol']} {reason} {pnl:+.4f} SOL")
 
+    def hold_why(self, v: Variant, now: float) -> str:
+        """Why 🧬 DexLab takes no new coin now: its day loss limit or its pause after 4 losses in a row. "" = it may buy."""
+        if v.trader != "dexlab":
+            return ""
+        day = time.mktime(time.localtime(now)[:3] + (0, 0, 0, 0, 0, -1))
+        if (self.store.q("SELECT SUM(pnl) s FROM trades WHERE pid=? AND exit_ts>=?", v.pid, day)[0]["s"] or 0) <= -DEX_DAY_LOSS:
+            return "day loss limit reached"
+        last = self.store.q("SELECT pnl, exit_ts FROM trades WHERE pid=? ORDER BY exit_ts DESC, id DESC LIMIT 200", v.pid)
+        n = next((i for i, r in enumerate(last) if r["pnl"] >= 0), len(last))
+        return "paused after 4 losses in a row" if n and n % DEX_LOSSES == 0 and now - last[0]["exit_ts"] < DEX_PAUSE_S else ""
+
     def _entries(self, v: Variant, now, cands):
-        if len(v.positions) >= MAX_OPEN or v.balance < SIZE_SOL:
+        cap = max_open(v.trader)
+        if len(v.positions) >= cap or v.balance < SIZE_SOL:
             return
         ok = []
         style = v.trader in STYLE_BOTS          # few coins fit these: check their rules first, it is the cheapest test
@@ -1390,9 +1490,12 @@ class Engine:
             if good:
                 ok.append(c)
         ok.sort(key=lambda c: -entry_score(v.trader, c))
+        if v.trader == "dexlab" and ok:         # one buy, then 15 s wait
+            ok = [] if now - v.last_buy < DEX_COOLDOWN_S or self.hold_why(v, now) else ok[:1]
         for c in ok:
-            if len(v.positions) >= MAX_OPEN or v.balance < SIZE_SOL:
+            if len(v.positions) >= cap or v.balance < SIZE_SOL:
                 break
+            v.last_buy = now
             self._buy(v, c, now)
 
     def _buy(self, v, c, now):
@@ -1575,7 +1678,7 @@ STRICT_DIR = {
               "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
     **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1, "chg_h1_min": 1,
            "drop_min": 1, "drop_max": -1, "rise_min_pct": 1, "mig_min_m": 1, "mig_max_m": -1, "age_min_m": 1, "holders_min": 1,
-           "top10_max": -1} for t in STYLE_BOTS},                      # their other params are exits (0)
+           "top10_max": -1, "dev_max": -1, "score_min": 1, "age_max_m": -1, "chg_m5_max": -1} for t in STYLE_BOTS},                      # their other params are exits (0)
     **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1,
            "vol_h1_min": 1, "tx_h1_min": 1, "chg_h1_min": 1, "reentry_m": 1, "copy_buy": 0, "copy_max_age_s": -1, "of_max_age_s": -1, "of_exit": 0, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0} for t in ("of1m", "of15m", "of1h")},
 }

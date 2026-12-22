@@ -15,13 +15,16 @@ from tests.test_rug_guard import cand, mk, pos
 
 NOW = time.time()
 OK = dict(vol_m5=9000, tx_m5=80, buys_m5=60, sells_m5=20, buy_ratio=0.75, liq=80000, mc=100000, holders=900, top10=20, chg_h1=40,
-          ret60=2, mig_age_s=600, rug_level="ok", age_s=2 * 86400)
-GOOD = {"dip": dict(OK, chg_m5=-12), "runner": dict(OK, chg_m5=6), "grad": dict(OK, chg_m5=6), "safe": dict(OK, chg_m5=1)}
+          ret60=2, mig_age_s=600, rug_level="ok", age_s=2 * 86400,
+          socials=True, dev_pct=2, vol_usd=9000)
+GOOD = {"dip": dict(OK, chg_m5=-12), "runner": dict(OK, chg_m5=6), "grad": dict(OK, chg_m5=6), "safe": dict(OK, chg_m5=1),
+        "dexlab": dict(OK, chg_m5=6, age_s=3600)}
 BAD = {
     "dip": dict(chg_h1=5, chg_m5=-2, ret60=-1, buy_ratio=0.4, liq=3000, mc=5000, tx_m5=3),
     "runner": dict(chg_h1=2, chg_m5=-3, buy_ratio=0.5, vol_m5=500, liq=3000, mc=9e6),
     "grad": dict(mig_age_s=30, chg_m5=-9, buy_ratio=0.5, vol_m5=500, liq=3000, tx_m5=3),
     "safe": dict(age_s=3600, liq=20000, holders=90, top10=60, rug_level="rug", chg_h1=-5, buy_ratio=0.4, tx_m5=2),
+    "dexlab": dict(age_s=9 * 3600, liq=12000, holders=40, top10=33, dev_pct=7, socials=False, chg_m5=-6, buy_ratio=0.5, vol_m5=900, mc=20000),
 }
 
 
@@ -159,8 +162,93 @@ def test_copy_buys_and_copy_to_agent(t):
     assert not st.position(1, MINT)
     p = labsim.default_params(t)
     c = eng.save_cfg(2, labpresets.map_lab_trader(t, p))
+    if "tp_pct" in p:                      # was +50% / +100% for these bots
+        assert (c["tp1"], c["tp2"], c["tp1_sell"]) == (p["tp_pct"], p["tp_pct"], 100)
+    if t == "dexlab":
+        assert (c["tp1"], c["tp1_sell"], c["tp2"], c["trail"], c["max_open"], c["min_score"], c["max_dev"], c["require_socials"]) == \
+            (36, 50, 100, 15, 7, 62, 6, True)
     assert c["preset"] == "balanced" and c["sl"] == p["sl_pct"] and c["max_hold_min"] == p["max_hold_m"] and c["liq_min"] == p["liq_min"]
     if t == "dip":
         assert (c["chg_m5_min"], c["chg_m5_max"]) == (-25, -8)
     if t == "runner":
         assert c["trail"] == p["trail_pct"]
+
+
+def test_dexlab_exits_follow_the_screenshot():
+    half = {"tp1": True}
+    assert acts("dexlab", 35) == [] and acts("dexlab", 36.1) == [(0.5, "tp1")] and acts("dexlab", 101) == [(1.0, "tp2")]
+    assert acts("dexlab", -18.1) == [(1.0, "sl")] and acts("dexlab", 0, 321) == [(1.0, "time")] and acts("dexlab", 0, 319) == []
+    peak = {**half, "peak": 0.000136}                       # top was +36%: sells at +21%, not before
+    assert acts("dexlab", 22, state=peak) == [] and acts("dexlab", 20.9, state=peak) == [(1.0, "trail")]
+
+
+def test_dexlab_score_and_too_hot():
+    p = labsim.default_params("dexlab")
+    weak = good("dexlab", buy_ratio=0.52, top10=30, dev_pct=5, chg_m5=-1, vol_usd=None, socials=True)
+    assert labsim.cand_score(weak) == 69 and labsim.entry_check("dexlab", dict(p, score_min=70), weak) == (False, "score")
+    assert not labsim.entry_check("dexlab", p, good("dexlab", chg_m5=90))[0]
+    assert not labsim.entry_check("dexlab", p, good("dexlab", snipers=13))[0]
+
+
+def test_dexlab_limits_cooldown_pause_and_day_loss():
+    e = labsim.Engine(mk())
+    b = e.champion("dexlab")
+    many = {f"m{i}": cand(f"m{i}", **GOOD["dexlab"]) for i in range(12)}
+    e.tick(NOW, many)
+    e.tick(NOW + 6, many)
+    assert len(b.positions) == 1                            # one buy per 15 s
+    for i in range(1, 12):
+        e.tick(NOW + 16 * i, many)
+    assert len(b.positions) == 7 and len(e.champion("safe").positions) == 0
+
+    def lose(n, pnl, ts):
+        for _ in range(n):
+            e.store.x("INSERT INTO trades(pid,trader,pnl,hold_s,exit_ts,reason) VALUES(?,?,?,?,?,?)", b.pid, "dexlab", pnl, 5, ts, "sl")
+    noon = time.mktime(time.localtime(NOW)[:3] + (12, 0, 0, 0, 0, -1))
+    lose(3, -0.01, noon)
+    assert e.hold_why(b, noon + 5) == ""
+    lose(1, -0.01, noon + 1)
+    assert "4 losses" in e.hold_why(b, noon + 5) and e.hold_why(b, noon + 1900) == ""
+    v = copyview.view([], ["dexlab"], None, e, {}, {}, set(), noon + 5, str)["bots"][0]
+    assert v["max"] == 7 and not v["can_buy"]
+    lose(1, -0.17, noon + 2)
+    assert "day loss" in e.hold_why(b, noon + 5) and "day loss" not in e.hold_why(b, noon + 86400)
+
+
+def test_dexlab_is_never_tuned():
+    e = labsim.Engine(mk())
+    b, p = e.champion("dexlab"), labsim.default_params("dexlab")
+    for i in range(30):
+        e.store.x("INSERT INTO trades(pid,trader,pnl,hold_s,exit_ts,reason) VALUES(?,?,?,?,?,?)", b.pid, "dexlab", -0.001, 5, NOW + i, "sl")
+    b.n_closed = 30
+    e.tick(NOW + 40, {})
+    assert e.champion("dexlab").params == p and e.challenger("dexlab") is None
+
+
+def test_agent_copies_the_half_sale():
+    e = labsim.Engine(mk())
+    e.tick(NOW, {"aaa": good("dexlab")})
+    e.tick(NOW + 6, {"aaa": good("dexlab", price=0.00014, mc=140000)})
+    ev = [x for x in e.events if x["trader"] == "dexlab"]
+    assert [x["kind"] for x in ev] == ["buy", "part"] and abs(ev[1]["frac"] - 0.5) < 1e-6
+    st, f, eng, _ = setup()
+    f.tokens[MINT] = tok(MINT)
+    lab = FakeLab()
+    eng.lab_source = lambda: lab
+    eng.save_cfg(1, {"mirror_lab": ["dexlab"]})
+    eng.save_cfg(1, {"preset": "copylab"})
+    eng.set_running(1, True)
+    tick(eng)
+    lab.add("part", "dexlab", reason="tp1")                 # a coin the Agent does not hold: nothing happens
+    tick(eng)
+    assert not st.position(1, MINT)
+    lab.add("buy", "dexlab")
+    tick(eng)
+    n = st.position(1, MINT)["tokens"]
+    lab.add("part", "dexlab", reason="tp1")
+    lab.add("part", "dexlab", reason="tp1")                 # never twice
+    tick(eng)
+    assert abs(st.position(1, MINT)["tokens"] / n - 0.5) < 0.01
+    lab.add("sell", "dexlab", reason="trail")
+    tick(eng)
+    assert not st.position(1, MINT)

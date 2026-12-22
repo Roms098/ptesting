@@ -24,7 +24,7 @@ from .feeds import GT_REST, GT_SELL, set_gt_prio
 from .journal import Journal
 from . import orderflow as _of
 from . import winrate as wr
-from . import copycheck, copyview
+from . import copycheck, copyview, labsim
 from .rugfilter import RugFilter
 from .smart import check_address
 from .heaters import rank_heaters
@@ -591,7 +591,7 @@ def default_cfg(preset: str = DEFAULT_PRESET) -> dict:
     return cfg
 
 
-LAB_MIRROR_KEYS = ("of1m", "of15m", "of1h", "arenarug", "quality", "momentum", "scalper", "copy", "heaters", "early", "dip", "runner", "grad", "safe")
+LAB_MIRROR_KEYS = ("of1m", "of15m", "of1h", "arenarug", "quality", "momentum", "scalper", "copy", "heaters", "early", "dip", "runner", "grad", "safe", "dexlab")
 
 def sanitize(cfg: dict) -> dict:
     if cfg.get("preset") in REMOVED_PRESETS:   # saved config on a removed preset: back to the default preset's settings
@@ -864,24 +864,7 @@ def evaluate(t: dict, cfg: dict) -> dict:
         else:
             chk("rugbadge", "Rug risk", ra["score"], True)
 
-    score = 50.0
-    if soc:
-        score += 8
-    if ratio is not None:
-        score += max(-10, min(15, (ratio - 50) * 0.5))
-    if top is not None:
-        score += 10 if top < 25 else 4 if top < 35 else -12
-    if dev is not None:
-        score += 4 if dev < 3 else -6 if dev > 8 else 0
-    if h is not None:
-        score += 6 if h >= 50 else 3 if h >= 20 else -4
-    if c5 is not None:
-        score += 8 if 0 < c5 < 80 else -10 if c5 < -15 else 0
-    if t.get("vol_usd"):
-        score += 5 if t["vol_usd"] >= 2000 else 0
-    bond = t.get("bonding")
-    if bond is not None and not t.get("complete"):
-        score += 4 if 10 <= bond <= 90 else 0
+    score = labsim.desk_score(soc, ratio, top, dev, h, c5, t.get("vol_usd"), t.get("bonding"), t.get("complete"))
     if t.get("smart"):
         score += cfg.get("smart_bonus", 10)
         chk("smart", "Smart wallets", t["smart"], True)
@@ -3264,7 +3247,7 @@ class AgentEngine:
     LAB_NAMES = {"of1m": "Orderflow 1m", "of15m": "Orderflow 15m", "of1h": "Orderflow 1h", "arenarug": "Arena #1 + rug",
                  "quality": "Quality", "momentum": "Alert momentum", "scalper": "Scalper", "copy": "Copy Trade",
                  "heaters": "Heaters", "early": "Early", "dip": "Dip Bounce", "runner": "Runner", "grad": "New Graduate",
-                 "safe": "Safe & Slow"}
+                 "safe": "Safe & Slow", "dexlab": "DexLab"}
 
     async def _mirror_lab(self, uid: int, cfg: dict) -> None:
         """Paper-copy the Lab's 📊 Bot #11 + Orderflow champions (mirror_lab): buy when one buys, sell when it sells. Same
@@ -3296,6 +3279,14 @@ class AgentEngine:
                     if self._src_of(uid, mint) == "mirror" and self.store.position(uid, mint) and self._mirror_from.get((uid, mint)) in (None, t):
                         await self._copy_exit(uid, cfg, mint, sym, f"Copied {name} sell ({ev.get('reason')})", ev.get("reason"))
                         self._mirror_from.pop((uid, mint), None)
+                elif ev["kind"] == "part":
+                    a = self._apos(uid).get(mint)
+                    if a and not a.get("tp1_done") and self._src_of(uid, mint) == "mirror" and self._mirror_from.get((uid, mint)) in (None, t):
+                        tok = await self.feed.quote(mint, max_age=10)
+                        pct = round(100 * float(ev.get("frac") or 0.5), 1)
+                        if tok and not tok.get("suspect") and await self._sell(uid, mint, sym, pct, "tp1", f"Copied {name}: sold {pct:g}% at take profit 1",
+                                                                               reason="tp1", tok=tok):
+                            self._pos_update(uid, mint, {"tp1_done": 1})
                 elif now - ev["ts"] <= self.MIRROR_MAX_AGE_S:
                     if paused:
                         self.log(uid, "skip", f"Copy {name}: skipped {sym} (paused after {cfg.get('pause_losses')} losses in a row)")
