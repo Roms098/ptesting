@@ -19,6 +19,8 @@ from .banter import pick as pick_banter
 from .agent import whale_mints, volume_breakout_mints, liquidity_inflow_mints
 from . import deskroom
 from .deskroom import signal_kinds, noteworthy, signal_thread, agent_thread
+from . import brackets as orders
+from .store import TradeError
 from . import chartread, copycat, devscore, pools, rugrisk, screen, walletcheck
 from .feeds import GT_SPARE_TOKENS
 from .orderflow import tf_for_token
@@ -65,6 +67,9 @@ CHART_RE = re.compile(r"\b(?:chart|pattern)\s+(?:of |for )?(?P<cash>\$?)(?P<sym>
 DEV_RES = (re.compile(r"\b(?:score the dev (?:behind|of)|dev score(?: of| for)?|score dev)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I),
            re.compile(r"\bhas\s+(?:the dev (?:behind|of)\s+)?(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+(?:on sol\s+)?dumped\b", re.I))
 CLUSTER_RE = re.compile(r"\bcluster[- ]?buy|\bsmart money buy signal", re.I)
+MIGRATED_RE = re.compile(r"\b(?:show|list|which|what)\b.*\bmigrated\b|\bjust migrated\b", re.I)
+ORDERS_RE = re.compile(r"\b(?:my|open|show|query)\b.*\borders\b", re.I)
+CANCEL_RE = re.compile(r"^\s*cancel\s+(?:my\s+)?(?:all\s+)?(?:strategy\s+)?orders?\b(?:\s+(?:for|on|of))?(?:\s+\$?(?P<sym>[A-Za-z0-9]{2,44}))?", re.I)
 SCREEN_RE = re.compile(r"\b(?:screen|filter|scan)\b.*\bmigrated\b", re.I)
 EXIT_RE = re.compile(r"\bsmart (?:money|wallets?)\b.*\b(?:sell|sells|selling|sold|exit|exits|exiting|dump|dumping)\b", re.I)
 WATCH_RE = re.compile(r"\b(?:scan|show|check|query)\b.*\bwatch ?list\b", re.I)
@@ -116,6 +121,7 @@ class DeskChat:
         self.coin = None       # CoinData, set by main: candles for Iris
         self.finder = copycat.Finder(feed)
         self._charts: dict[str, tuple] = {}
+        self.brackets = None  # set by main: paper buys with take profit and stop loss
         self.leaders = None    # set by main: reads a wallet's own transactions (Dev Score)
         self.grok = None   # GrokCore, set by main: owner commands (stop/pause/resume grok, grok status, grok x <coin>, ...)
         with store.lock:
@@ -552,6 +558,93 @@ class DeskChat:
         rr = rugrisk.assess_tok(t, time.time()) if t else {}
         miss = [u for u in rr.get("not_checked") or [] if u in ("RugCheck / authorities", "holders", "all")]
         return "safety not checked" if not t or (miss and rr.get("level") == "ok") else {"ok": "looks safe", "risky": "RISKY", "rug": "RUG"}.get(rr.get("level"), "safety not checked")
+
+    async def _ask_order(self, uid: int, text: str) -> list[dict] | None:
+        """Ori: 🦺 paper buy with levels, the open orders, and cancel."""
+        br = self.brackets
+        if br is None:
+            return None
+        def name(b):
+            return f"${(b['symbol'] or b['mint'][:4]).lstrip('$')}"
+        c = CANCEL_RE.match(text)
+        if c or ORDERS_RE.search(text):
+            open_ = [b for b in br.list(uid) if self.store.position(uid, b["mint"])]
+            if not c:
+                return [self.post(uid, "ori", "Paper orders: " + ". ".join(f"{name(b)}: {orders.level_text(b['levels'])}" for b in open_) + "." if open_
+                                  else "No paper order is waiting. Your Agent's trades have their own take profit and stop loss.")]
+            q = (c["sym"] or "").lower()
+            hit = [b for b in open_ if not q or q in (b["mint"].lower(), (b["symbol"] or "").lower().lstrip("$"))]
+            for b in hit:
+                br.drop(uid, b["mint"])
+            return [self.post(uid, "ori", f"Cancelled the paper order on {', '.join(map(name, hit))}. You still hold the coin{'s' if len(hit) > 1 else ''}, with no stop loss." if hit
+                              else "I found no paper order to cancel.")]
+        tr = orders.parse_trail(text)
+        if tr:
+            q = tr["sym"].lower()
+            pos = next((p for p in self.store.positions(uid) if q in (p["mint"].lower(), (p["symbol"] or "").lower().lstrip("$"))), None)
+            if pos is None:
+                return [self.post(uid, "ori", "You do not hold that coin on paper, so there is nothing to protect.")]
+            if tr["level"] is None:
+                return [self.post(uid, "ori", "Tell me the drop, like: sell all when it drops 30% from the peak.")]
+            try:
+                tok = await self.feed.quote(pos["mint"], max_age=3)
+                if not tok or not tok.get("price_sol"):
+                    raise TradeError("I have no live price for it right now, try again")
+                br.trail(uid, {**tok, "mint": pos["mint"]}, tr["level"])
+            except TradeError as e:
+                return [self.post(uid, "ori", f"No trailing stop was set. {e}.".replace("..", "."), pos["mint"], pos["symbol"])]
+            return [self.post(uid, "ori", f"Set on ${(pos['symbol'] or '?').lstrip('$')}, on paper: {orders.level_text([tr['level']])}. The peak starts at the price now. Your desk must be running to sell.",
+                              pos["mint"], pos["symbol"])]
+        o = orders.parse(text)
+        if o is None:
+            return None
+        if re.search(r"\bon (?:bsc|bnb|base|eth)\b", text, re.I):
+            return [self.post(uid, "ori", "This desk trades Solana coins only, on paper.")]
+        why = orders.bad(o["levels"])
+        if why:
+            return [self.post(uid, "ori", "Nothing was bought. " + why)]
+        q = o["sym"]
+        t = {"mint": q} if len(q) >= 32 else await self._find_any(q)
+        try:
+            tok = await self.feed.quote(t["mint"], max_age=3) if t else None
+        except Exception:  # noqa: BLE001
+            tok = None
+        if not tok or not tok.get("price_sol"):
+            return [self.post(uid, "ori", f"Nothing was bought. I have no live price for {q if len(q) < 32 else q[:4] + '…' + q[-4:]}. Paste the coin's address.")]
+        tok.setdefault("mint", t["mint"])
+        sym, safe = (tok.get("symbol") or tok["mint"][:4]).lstrip("$"), self._safe_word(tok)
+        if safe == "RUG":
+            return [self.post(uid, "ori", f"Nothing was bought. ${sym} looks like a rug.", tok["mint"], sym)]
+        u = self.store.user(uid)
+        try:
+            r = br.buy(uid, tok, o["sol"], o["levels"], float(u["settings"]["presets"][u["settings"]["preset"]]["slippage"]))
+        except TradeError as e:
+            return [self.post(uid, "ori", f"Nothing was bought. {e}.".replace("..", "."), tok["mint"], sym)]
+        return [self.post(uid, "ori", f"PAPER buy: ${sym} ({tok['mint'][:4]}…{tok['mint'][-4:]}) for {r['sol']:.3f} SOL of play money, {safe}. Waiting: {orders.level_text(o['levels'])}. "
+                          f"Your desk must be running to sell. To stop it: cancel order ${sym}.", tok["mint"], sym)]
+
+    async def _ask_migrated(self, uid: int, text: str) -> list[dict] | None:
+        """Flow: 🎓 the newest coins that left their launch curve."""
+        if not MIGRATED_RE.search(text):
+            return None
+        if re.search(r"\bon (?:bsc|bnb|base|eth)\b|\b(?:fourmeme|clanker)\b", text, re.I):
+            return [self.post(uid, "flow", "This desk reads Solana only.")]
+        now = time.time()
+        got = [t for t in (self.feed.tokens.get(m) for m in self.feed.lists.get("migrated") or []) if t and t.get("complete") and t.get("source") != "sample"]
+        got.sort(key=lambda t: -(t.get("migrated_ms") or t.get("created_ms") or 0))
+        if not got:
+            return [self.post(uid, "flow", "No migrated coin on Pulse yet. Wait for it to load.")]
+        lines = []
+        for t in got[:5]:
+            s = f"${(t.get('symbol') or t['mint'][:4]).lstrip('$')}"
+            s += f" {walletcheck.span(max(0, now - t['migrated_ms'] / 1000))} ago" if t.get("migrated_ms") else ""
+            for k, word in (("mc_usd", "cap"), ("liq_usd", "liquidity"), ("vol_h1", "volume 1h")):
+                s += f", ${pools._k(t[k])} {word}" if t.get(k) else ""
+            s += f", {t['tx_h1']:.0f} trades 1h" if t.get("tx_h1") else ""
+            s += f", {t['holders']:.0f} holders" if t.get("holders") else ""
+            s += f", dev {t['dev_pct']:.0f}%" if isinstance(t.get("dev_pct"), (int, float)) else ""
+            lines.append(f"{s}, {t['smart_n']} smart wallets" if t.get("smart_n") else s)
+        return [self.post(uid, "flow", f"Newest of {len(got)} migrated coins: " + ". ".join(lines) + ". To filter them, say: screen migrated tokens.", got[0]["mint"], got[0].get("symbol"))]
 
     async def _ask_screen(self, uid: int, text: str) -> list[dict] | None:
         """Flow: 🎓 migrated coins inside five limits."""
@@ -1065,7 +1158,7 @@ class DeskChat:
             fl = await self._flow(uid, text)
             if fl is not None:
                 return fl
-            for answer in (self._ask_screen, self._ask_exit, self._ask_watch, self._ask_cluster, self._ask_pool, self._ask_wallet, self._ask_dev, self._real, self._ask_chart, self._debate):
+            for answer in (self._ask_order, self._ask_screen, self._ask_migrated, self._ask_exit, self._ask_watch, self._ask_cluster, self._ask_pool, self._ask_wallet, self._ask_dev, self._real, self._ask_chart, self._debate):
                 out = await answer(uid, text)
                 if out is not None:
                     return out

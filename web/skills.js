@@ -48,11 +48,11 @@
     ["⏳", "Limit Buy", "Trading", "real", "GMGN's places a real order. The desk has no paper version yet."],
     ["🤖", "Limit Buy with TP/SL", "Trading", "real", "GMGN's places a real order. The desk has no paper version yet."],
     ["🎯", "Limit Sell", "Trading", "part", "The Agent's take profit does this on paper.", "agent"],
-    ["🦺", "Buy with TP/SL", "Trading", "desk", "Every Agent trade has take profit and stop loss, on paper.", "agent"],
+    ["🦺", "Buy with TP/SL", "Trading", "desk", "Say it in Chat: it buys with play money and sells at your levels. Your Agent has its own.", "chat"],
     ["📈", "Trailing Take Profit", "Trading", "part", "The Agent's trailing stop follows the price up, on paper.", "agent"],
-    ["📉", "Trailing Stop Loss", "Trading", "desk", "The Agent's trailing stop, on paper.", "agent"],
-    ["📋", "Query Open Orders", "Trading", "part", "Open positions, on paper. There are no waiting orders.", "portfolio"],
-    ["⛔", "Cancel Strategy Order", "Trading", "real", "For real GMGN orders only."],
+    ["📉", "Trailing Stop Loss", "Trading", "desk", "Set it in Chat on a coin you bought, on paper. Your Agent has its own.", "chat"],
+    ["📋", "Query Open Orders", "Trading", "part", "Your paper take profit and stop loss orders, in Chat.", "chat"],
+    ["⛔", "Cancel Strategy Order", "Trading", "part", "Cancels your paper orders, in Chat.", "chat"],
     ["❤️", "Tracked Wallets", "Monitor", "desk", "Buys and sells of the wallets you track.", "agent"],
     ["📡", "KOL Trades", "Monitor", "key", NOKEY],
     ["👁️", "Smart Money Trades", "Monitor", "part", "Only the wallets you track, not all of GMGN's.", "agent"],
@@ -64,7 +64,7 @@
     ["💹", "Price Surge Signal", "Monitor", "desk", "Heaters on Pulse.", "pulse"],
     ["🚀", "Price Surge, Solana", "Monitor", "desk", "Heaters on Pulse.", "pulse"],
     ["🚨", "Smart Money Exit", "Monitor", "part", "Group sells by your tracked wallets, any coin. Vega also votes EXIT on coins you hold. Not all of GMGN's wallets.", "chat"],
-    ["🕊️", "OpenTwitter", "News", "key", "Reading X posts needs its own key."],
+    ["🕊️", "OpenTwitter", "News", "key", "X profiles and posts. Needs a free token from 6551.io."],
     ["📰", "OpenNews", "News", "key", "Crypto news and exchange listings. Needs a free token from 6551.io."],
     ["🐦", "Twitter Following Posts", "News", "key", "Posts from people you follow. Needs X's paid access."],
     ["🗂️", "Launchpad Stats", "Cooking", "key", NOKEY],
@@ -86,6 +86,10 @@
   var T = " --chain sol --address <token_address>", W = " --chain sol --wallet <wallet_address>", G = "gmgn-cli ", TR = "market trenches --chain ";
   // Pasted prompts with their own layout (no GMGN tool).
   var FULL = {
+    "Trailing Stop Loss": "Learn the Trailing Stop Loss skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli order strategy create --chain sol --from <wallet_address> --base-token <token_address> --quote-token So11111111111111111111111111111111111111112 --order-type limit_order --sub-order-type stop_loss --check-price <initial_price> --amount-in-percent 100 --condition-orders '[{\"order_type\":\"loss_stop_trace\",\"side\":\"sell\",\"sell_ratio\":\"100\",\"drawdown_rate\":\"30\"}]'\n```\nKey parameters: drawdown_rate (pullback % from peak to trigger stop-loss, e.g. 30 = trigger at -30% from peak), amount-in-percent (stop-loss sell percentage, 100 = sell all)",
+    "OpenTwitter": "Learn the OpenTwitter MCP skill.\n\nFirst, install the OpenTwitter Skill:\n```\nnpx skills add 6551Team/opentwitter-mcp\n```\nAfter installation, check whether the environment variable TWITTER_TOKEN exists. If not, prompt me to visit https://6551.io/mcp to register and get a free API Token.",
+    "Buy with TP/SL": "Learn the Buy with Take Profit & Stop Loss skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli swap --chain sol --from <wallet_address> --input-token So11111111111111111111111111111111111111112 --output-token <token_address> --amount 100000000 --slippage 0.3 --anti-mev --condition-orders '[{\"order_type\":\"profit_stop\",\"side\":\"sell\",\"price_scale\":\"100\",\"sell_ratio\":\"50\"},{\"order_type\":\"profit_stop\",\"side\":\"sell\",\"price_scale\":\"300\",\"sell_ratio\":\"100\"},{\"order_type\":\"loss_stop\",\"side\":\"sell\",\"price_scale\":\"65\",\"sell_ratio\":\"100\"}]' --sell-ratio-type hold_amount\n```\nKey parameters: In --condition-orders, price_scale (trigger % change, e.g. 100 = triggers at +100%, 65 = triggers at -65%), sell_ratio (sell percentage on trigger, 100 = sell all)",
+    "Migrated Tokens": "Learn the Migrated Tokens skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli market trenches --chain sol --type completed\n```\nReplace --chain with sol/bsc/base to query other chains.",
     "Migrated, Filtered": "Learn the Migrated Token Quality Screener skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli market trenches --chain sol --type completed --min-marketcap 50000 --max-marketcap 200000 --min-liquidity 10000 --max-top-holder-rate 0.2 --max-bundler-rate 0.2 --max-fresh-wallet-rate 0.2\n```\nKey parameters: --min-marketcap / --max-marketcap (market cap range in USD), --min-liquidity (minimum pool liquidity in USD), --max-top-holder-rate (top-10 concentration cap, 0.2 = 20%), --max-bundler-rate (bundle rate cap), --max-fresh-wallet-rate (fresh wallet holding rate cap)",
     "Smart Money Exit": "Learn the Smart Money Exit Signal skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli track smartmoney --chain sol --side sell\n```\nKey parameters: --side (sell = sells only), --chain (chain: sol/bsc/base/eth)",
     "Scan Watchlist": "Learn the Scan Watchlist Price Swings skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately follow these three steps:\n\n**Step 1: Fetch watchlist tokens and filter by price swing**\n```\ngmgn-cli track follow-tokens --chain sol --wallet <wallet_address> --interval <time_window> --order-by market_cap --direction desc --raw\n```\nKey parameters: --interval (price change time window: 1m / 5m / 1h / 6h / 24h), --group-id (optional, specify group ID; omit to query all watchlist tokens)\n\nEach token in the response includes a price_change_percent field (price change % for the specified --interval window). Filter tokens where the absolute value is ≥ <threshold>%, e.g. ≥ 20%.\n\n**Step 2: Fetch token info for each flagged token**\n```\ngmgn-cli token info --chain sol --address <token_address>\n```\n\n**Step 3: Run security check for each swing token**\n```\ngmgn-cli token security --chain sol --address <token_address>\n```",
@@ -103,7 +107,7 @@
     "Pump.fun New": TR + "sol --type new_creation --launchpad-platform Pump.fun", "Hot Searches": "market hot-searches --chain sol --interval 5m",
     "Bankr New Tokens": TR + "base --type new_creation --launchpad-platform bankr", "Fourmeme New Tokens": TR + "bsc --type new_creation --launchpad-platform fourmeme",
     "Newly Created Tokens": TR + "sol --type new_creation", "KOL-Bought New Tokens": TR + "sol --type new_creation --min-renowned-count 1",
-    "Migrated Tokens": TR + "sol --type completed", "Near Completion": TR + "sol --type near_completion",
+    "Near Completion": TR + "sol --type near_completion",
     "Token Security Check": "token security" + T, "Token Kline Data": "market kline" + T + " --resolution 1h", "Dev Info Analysis": "token info" + T + "|token holders" + T + " --tag dev",
     "Top 100 Holders": "token holders" + T + " --limit 100", "Top 100 Traders": "token traders" + T + " --limit 100",
     "Dev Created Tokens": "portfolio created-tokens" + W, "Smart Money Holders": "token holders" + T + " --tag smart_degen", "KOL Holders Analysis": "token holders" + T + " --tag renowned",
@@ -127,7 +131,10 @@
     "Smart Money Exit": ["Show smart money sell activity on SOL"],
     "Query Watchlist": ["Show my watchlist"],
     "Scan Watchlist": ["Scan all my SOL watchlist tokens and find those with a 1h price change over 20%, then run info and security checks on each", "Scan my watchlist for a 5m price change over 30%"],
-    "Query Open Orders": ["my open positions"]
+    "Query Open Orders": ["Show my open orders"], "Cancel Strategy Order": ["cancel order $NAME"],
+    "Trailing Stop Loss": ["Set a trailing stop loss on my $NAME on SOL: sell all when it drops 30% from the peak"],
+    "Buy with TP/SL": ["Buy $NAME on SOL with 0.1 SOL: sell 50% at +100%, sell remaining at +300%, stop-loss all at -65%"],
+    "Migrated Tokens": ["Show tokens that have just migrated to a DEX on SOL"]
   };
   function prompt(name) {
     if (FULL[name]) return FULL[name];
@@ -139,8 +146,8 @@
   }
   function extras(m) {
     var say = (SAY[m[1]] || []).map(function (x) { return '<button type="button" class="sk-say" data-sksay="' + esc(x) + '">💬 ' + esc(x) + "</button>"; }).join(""), p = prompt(m[1]);
-    return (say ? '<p class="muted">Just say in Chat:</p>' + say : "") +
-      (p ? '<details class="sk-pr"><summary>Prompt</summary><p class="muted">' + (OWN[m[1]] || FULL[m[1]] ? "GMGN's own prompt." : "Same layout, commands from GMGN's guide.") + (p.indexOf("PRIVATE_KEY") > 0 ? " Never paste a private key into a chat." : p.indexOf("cooking create") > 0 ? " Real money: it launches a coin and spends your SOL right away. Your desk never runs it." : p.indexOf("CLIENT_SECRET") > 0 ? " For a computer. X charges for this, and the Client Secret is private." : "") + '</p><pre>' + esc(p) + '</pre></details><button type="button" class="sk-go" data-skcopy="' + esc(m[1]) + '">Copy prompt</button>'
+    return (say ? '<p class="muted">Just say in Chat' + (/^(Buy with TP|Trailing Stop|Cancel)/.test(m[1]) ? " (paper, play money)" : "") + ':</p>' + say : "") +
+      (p ? '<details class="sk-pr"><summary>Prompt</summary><p class="muted">' + (OWN[m[1]] || FULL[m[1]] ? "GMGN's own prompt." : "Same layout, commands from GMGN's guide.") + (p.indexOf("PRIVATE_KEY") > 0 ? " Never paste a private key into a chat." : p.indexOf("cooking create") > 0 ? " Real money: it launches a coin and spends your SOL right away. Your desk never runs it." : /gmgn-cli (swap|order strategy create)/.test(p) ? " Real money: another AI would trade with your wallet right away. The Chat line above is play money." : p.indexOf("CLIENT_SECRET") > 0 ? " For a computer. X charges for this, and the Client Secret is private." : "") + '</p><pre>' + esc(p) + '</pre></details><button type="button" class="sk-go" data-skcopy="' + esc(m[1]) + '">Copy prompt</button>'
         : '<p class="muted">' + (m[2] === "News" ? "Prompt not added yet." : "No prompt: GMGN's uses real money.") + "</p>");
   }
   function toast(m, k) { if (DD().toast) DD().toast(m, k); }

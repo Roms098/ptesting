@@ -66,6 +66,7 @@ async def _more(coin, t: dict) -> dict:
     hs = [h for h in rep.get("topHolders") or [] if isinstance(h, dict) and h.get("owner") and h["owner"] not in pools and h.get("address") not in pools][:10]
     out = {"top10": coindata.report_facts(rep, t)["top10"]}
     if hs:
+        await coin.check_fresh([h["owner"] for h in hs])          # reads a few wallets per call, the rest on the second
         new = await coin.check_fresh([h["owner"] for h in hs])
         if all(walletage.info(h["owner"]) for h in hs):
             out["fresh"] = round(sum(_f(h.get("pct")) or 0 for h in hs if h["owner"] in new), 1)

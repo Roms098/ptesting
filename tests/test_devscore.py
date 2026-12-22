@@ -118,6 +118,12 @@ def test_every_card_has_a_prompt_or_says_why_not():
             assert "gmgn-cli" not in p and p.startswith("Learn the Get X Following Posts skill.\n\n**Step 1") and p.endswith("needed afterwards.")
         elif name == "Launch on Pump.fun":                                              # pasted by the owner, shown with a real-money warning
             assert "cooking create --chain sol --dex pump" in p
+        elif name == "Buy with TP/SL":                                                   # pasted by the owner, shown with a real-money warning
+            assert "gmgn-cli swap --chain sol" in p and p.endswith("100 = sell all)")
+        elif name == "Trailing Stop Loss":
+            assert "order strategy create" in p and p.endswith("100 = sell all)")
+        elif name == "OpenTwitter":
+            assert p.startswith("Learn the OpenTwitter MCP skill.") and p.endswith("get a free API Token.")
         elif name == "OpenNews":
             assert p.startswith("Learn the OpenNews MCP skill.\n\nFirst") and p.endswith("get a free API Token.")
         elif p:
