@@ -177,7 +177,7 @@ async def _prices(feed, mints: list[str]) -> dict[str, dict] | None:
                 continue
             if b.get("address") and sol and liq >= best.get(b["address"], -1):
                 best[b["address"]] = liq
-                out[b["address"]] = {"sol": usd / sol, "symbol": b.get("symbol")}
+                out[b["address"]] = {"sol": usd / sol, "symbol": (b.get("symbol") or "").lstrip("$") or None}
     return out
 
 

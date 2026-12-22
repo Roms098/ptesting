@@ -65,7 +65,7 @@
     ["🚀", "Price Surge, Solana", "Monitor", "desk", "Heaters on Pulse.", "pulse"],
     ["🚨", "Smart Money Exit", "Monitor", "part", "Vega votes EXIT when tracked wallets sell a coin you hold.", "chat"],
     ["🕊️", "OpenTwitter", "News", "key", "Reading X posts needs its own key."],
-    ["📰", "OpenNews", "News", "key", "News feed with its own key."],
+    ["📰", "OpenNews", "News", "key", "Crypto news and exchange listings. Needs a free token from 6551.io."],
     ["🐦", "Twitter Following Posts", "News", "key", "Posts from people you follow. Needs X's paid access."],
     ["🗂️", "Launchpad Stats", "Cooking", "key", NOKEY],
     ["💊", "Launch on Pump.fun", "Cooking", "real", REAL],
@@ -76,7 +76,7 @@
     ["🏷️", "Launch Tax Token, Flap", "Cooking", "real", REAL]
   ];
   // Prompts for an outside AI that has GMGN's tool and the owner's own key. OWN = GMGN's words, pasted by the owner. The others use the same
-  // layout with the commands from GMGN's public guide. Skills that spend real money have none on purpose.
+  // layout with the commands from GMGN's public guide. Skills that spend real money have one only if the owner pasted it, with a warning.
   var OWN = {
     "Buy by Token Name": ["gmgn-cli market search -q <token_name> --order-by weight", "-q (token name, symbol, or contract address), --order-by weight (rank by weighted relevance and drop honeypots), --chain (optional, scope to one chain). Once a single contract is locked, run gmgn-cli token info, gmgn-cli token security and gmgn-cli gas-price, then show me the order card. Never place the order without my explicit confirmation."],
     "Wallet Analysis": ["gmgn-cli portfolio stats --chain sol --wallet <wallet_address> --period 7d\ngmgn-cli portfolio profits --chain sol --wallet <wallet_address> --period 30d\ngmgn-cli portfolio activity --chain sol --wallet <wallet_address>\ngmgn-cli portfolio holdings --chain sol --wallet <wallet_address>", "--wallet (wallet address), --period (stats: 7d / 30d; profits: 1d / 7d / 30d / all), --chain (chain). The holdings command additionally needs GMGN_PRIVATE_KEY configured for signature auth; the other three run on the API key alone."],
@@ -86,6 +86,8 @@
   var T = " --chain sol --address <token_address>", W = " --chain sol --wallet <wallet_address>", G = "gmgn-cli ", TR = "market trenches --chain ";
   // Pasted prompts with their own layout (no GMGN tool).
   var FULL = {
+    "Launch on Pump.fun": "Learn the Launch on Pump.fun skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli cooking create --chain sol --dex pump --from <wallet_address> --name <token_name> --symbol <SYMBOL> --buy-amt 0.1 --image-url <logo_url> --auto-slippage\n```\nKey parameters: --buy-amt (initial buy amount in SOL, e.g. 0.1 = 0.1 SOL), --image-url (logo image URL)",
+    "OpenNews": "Learn the OpenNews MCP skill.\n\nFirst, install the OpenNews Skill:\n```\nnpx skills add 6551Team/opennews-mcp\n```\nAfter installation, check whether the environment variable OPENNEWS_TOKEN exists. If not, prompt me to visit https://6551.io/mcp to register and get a free API Token.",
     "Twitter Following Posts": "Learn the Get X Following Posts skill.\n\n**Step 1: Create an X developer app and get OAuth 2.0 credentials**\n\n1. Go to https://developer.x.com and log in with your X account\n2. Click \"Apps\" on the left sidebar\n3. Click \"Create App\" in the top right, enter an Application Name (e.g. my-mcp-app), select Development as environment, click \"Create New Client Application\"\n4. The credentials popup (Consumer Key / Secret Key / Bearer Token) are OAuth 1.0a credentials — xurl does not use these, close it\n5. Click the newly created app, go to \"Keys & Tokens\", find \"User authentication settings\" at the bottom, click \"Set up\":\n   - App permissions: select \"Read\"\n   - Type of App: select \"Native App\" (Public client)\n   - Callback URI / Redirect URL: enter http://localhost:8080/callback\n   - Website URL: enter any URL, e.g. https://example.com\n   - Click \"Save Changes\"\n6. After saving, a popup shows Client ID and Client Secret — copy and save both, they cannot be viewed again after closing\n\n**Step 2:** Once the user provides Client ID and Client Secret, run the following command to complete setup:\n```\nclaude mcp add xapi -s user -e CLIENT_ID=<Client_ID> -e CLIENT_SECRET=<Client_Secret> -- npx -y @xdevplatform/xurl mcp https://api.x.com/mcp\n```\n\n**Step 3:** Ask the user to restart Claude for the config to take effect:\n- VS Code: close the current window and reopen it\n- Claude CLI: close the terminal and open a new one\n\nOn first use after restart, a browser will open automatically for X OAuth authorization — no re-authorization needed afterwards."
   };
   var CMD = {
@@ -129,7 +131,7 @@
   function extras(m) {
     var say = (SAY[m[1]] || []).map(function (x) { return '<button type="button" class="sk-say" data-sksay="' + esc(x) + '">💬 ' + esc(x) + "</button>"; }).join(""), p = prompt(m[1]);
     return (say ? '<p class="muted">Just say in Chat:</p>' + say : "") +
-      (p ? '<details class="sk-pr"><summary>Prompt</summary><p class="muted">' + (OWN[m[1]] || FULL[m[1]] ? "GMGN's own prompt." : "Same layout, commands from GMGN's guide.") + (p.indexOf("PRIVATE_KEY") > 0 ? " Never paste a private key into a chat." : p.indexOf("CLIENT_SECRET") > 0 ? " For a computer. X charges for this, and the Client Secret is private." : "") + '</p><pre>' + esc(p) + '</pre></details><button type="button" class="sk-go" data-skcopy="' + esc(m[1]) + '">Copy prompt</button>'
+      (p ? '<details class="sk-pr"><summary>Prompt</summary><p class="muted">' + (OWN[m[1]] || FULL[m[1]] ? "GMGN's own prompt." : "Same layout, commands from GMGN's guide.") + (p.indexOf("PRIVATE_KEY") > 0 ? " Never paste a private key into a chat." : p.indexOf("cooking create") > 0 ? " Real money: it launches a coin and spends your SOL right away. Your desk never runs it." : p.indexOf("CLIENT_SECRET") > 0 ? " For a computer. X charges for this, and the Client Secret is private." : "") + '</p><pre>' + esc(p) + '</pre></details><button type="button" class="sk-go" data-skcopy="' + esc(m[1]) + '">Copy prompt</button>'
         : '<p class="muted">' + (m[2] === "News" ? "Prompt not added yet." : "No prompt: GMGN's uses real money.") + "</p>");
   }
   function toast(m, k) { if (DD().toast) DD().toast(m, k); }

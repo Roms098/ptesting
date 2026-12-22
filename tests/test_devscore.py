@@ -116,6 +116,10 @@ def test_every_card_has_a_prompt_or_says_why_not():
     for name, group, status, p in rows:
         if name == "Twitter Following Posts":
             assert "gmgn-cli" not in p and p.startswith("Learn the Get X Following Posts skill.\n\n**Step 1") and p.endswith("needed afterwards.")
+        elif name == "Launch on Pump.fun":                                              # pasted by the owner, shown with a real-money warning
+            assert "cooking create --chain sol --dex pump" in p
+        elif name == "OpenNews":
+            assert p.startswith("Learn the OpenNews MCP skill.\n\nFirst") and p.endswith("get a free API Token.")
         elif p:
             assert "gmgn-cli " in p.split("run the following")[1], name
             assert not re.search(r"gmgn-cli (swap|order|cooking create|multi)", p), name                # never a command that spends money

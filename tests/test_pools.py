@@ -25,6 +25,10 @@ def test_reads_every_solana_pool_and_judges_it():
     assert "Supply 1.00B" in s and "about 2.0%" in s and "100% locked" in s
     assert pools.judge(rows, None)[0] == "meh" and pools.judge(rows, 10)[0] == "bad"
     assert pools.judge(pools.parse([pool(3000)], M), 100)[0] == "bad" and pools.judge(pools.parse([pool(8000)], M), 100)[0] == "meh"
+    fake, busy = {**pool(800000, "meteora"), "priceUsd": "0.5"}, {**pool(40000), "volume": {"h24": 9000}}      # seen live on BONK: one dead pool, price 5000x too high
+    got = pools.parse([fake, busy], M)
+    assert got[0]["dex"] == "PumpSwap" and round(got[1]["usd"]) == 160
+    assert "30+ pools" in pools.judge(pools.parse([pool(40000)] * 30, M), 100)[1]
     assert pools.judge(None, 100)[0] == "unknown" and pools.judge([], 100)[0] == "unknown"
 
 
