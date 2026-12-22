@@ -167,13 +167,35 @@ SPECS["dexlab"] = {
     "tp1_pct": (36, 36, 36, 1), "tp1_frac": (0.5, 0.5, 0.5, 1), "tp2_pct": (100, 100, 100, 1), "sl_pct": (18, 18, 18, 1),
     "trail_pct": (15, 15, 15, 1), "max_hold_m": (320, 320, 320, 1),
 }
-LOCKED = ("dexlab",)
-DEX_CAPS = {"snipers": 12, "insiders": 14, "bundlers": 18}      # %, rarely known here, so unknown does not block
-DEX_OPEN, DEX_COOLDOWN_S, DEX_DAY_LOSS, DEX_LOSSES, DEX_PAUSE_S = 7, 15, 0.20 * START_SOL, 4, 1800   # pause length = the desk's own 30 min
+
+
+def _fixed(**kw) -> dict:
+    return {k: (v, v, v, 1) for k, v in kw.items()}
+
+
+# The Early / Final stretch / Migration pages of the same app, every number as shown there (Dec 22).
+SPECS["dexearly"] = _fixed(mc_min=5520, mc_max=45000, liq_min=6000, top10_max=38, dev_max=9, score_min=60, age_min_m=8 / 60, age_max_m=12,
+                           holders_min=12, vol_m5_min=700, buy_ratio_min=0.56, chg_m5_min=0, chg_m5_max=250,
+                           tp1_pct=60, tp1_frac=0.5, tp2_pct=160, sl_pct=25, trail_pct=22, max_hold_m=8)
+SPECS["dexfinal"] = _fixed(mc_min=37500, mc_max=74250, liq_min=15000, top10_max=30, dev_max=6, score_min=62, age_min_m=1, age_max_m=120,
+                           holders_min=90, vol_m5_min=3000, buy_ratio_min=0.54, chg_m5_min=-3, chg_m5_max=90,
+                           tp1_pct=35, tp1_frac=0.5, tp2_pct=90, sl_pct=16, trail_pct=14, max_hold_m=20)
+SPECS["dexmig"] = _fixed(mc_min=75000, mc_max=2500000, liq_min=25000, top10_max=28, dev_max=5, score_min=64, age_min_m=2, age_max_m=600,
+                         holders_min=250, vol_m5_min=5000, buy_ratio_min=0.52, chg_m5_min=1, chg_m5_max=60,
+                         tp1_pct=25, tp1_frac=0.5, tp2_pct=70, sl_pct=12, trail_pct=10, max_hold_m=45)
+# scan = the desk list the coin must be in ("" = any). caps in %: rarely known here, so unknown does not block.
+DEX = {
+    "dexlab": {"scan": "", "open": 7, "cooldown_s": 15, "socials": True, "caps": {"snipers": 12, "insiders": 14, "bundlers": 18}},
+    "dexearly": {"scan": "new", "open": 5, "cooldown_s": 8, "socials": False, "caps": {"snipers": 16, "insiders": 18, "bundlers": 22}},
+    "dexfinal": {"scan": "stretch", "open": 4, "cooldown_s": 15, "socials": True, "caps": {"snipers": 12, "insiders": 14, "bundlers": 18}},
+    "dexmig": {"scan": "migrated", "open": 4, "cooldown_s": 20, "socials": True, "caps": {"snipers": 10, "insiders": 12, "bundlers": 15}},
+}
+LOCKED = tuple(DEX)
+DEX_DAY_LOSS, DEX_LOSSES, DEX_PAUSE_S = 0.20 * START_SOL, 4, 1800   # pause length = the desk's own 30 min
 
 
 def max_open(trader: str) -> int:
-    return DEX_OPEN if trader == "dexlab" else MAX_OPEN
+    return DEX[trader]["open"] if trader in DEX else MAX_OPEN
 
 
 def desk_score(soc, ratio, top, dev, h, c5, vol, bond, complete) -> float:
@@ -204,7 +226,7 @@ def cand_score(c: dict) -> float:
                       c.get("vol_usd"), c.get("bonding"), c.get("complete"))
 
 
-STYLE_BOTS = ("dip", "runner", "grad", "safe", "dexlab")     # these learn only from their own param sets, and no older bot learns from them
+STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED     # these learn only from their own param sets, and no older bot learns from them
 OF_COPY_KEYS = {"of1m": OF_B11_FLOW + OF_B11_SIZE, "of15m": OF_B11_FLOW, "of1h": ("tp_pct", "sl_pct")}
 OF_SEED_TAG = "SEEDED from Bot #11"
 OF1H_LOOSE_TAG = "1h band: filters on the last hour"
@@ -217,6 +239,7 @@ LABELS = {
     "of1m": "Bot #11 + Orderflow 1m (< 30 min)", "of15m": "Bot #11 + Orderflow 15m (30 min - 6 h)",
     "of1h": "Bot #11 + Orderflow 1h (older than 6 h)",
     "dip": "Dip Bounce", "runner": "Runner", "grad": "New Graduate", "safe": "Safe & Slow", "dexlab": "DexLab",
+    "dexearly": "Dex Early", "dexfinal": "Dex Final", "dexmig": "Dex Migration",
 }
 ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h") + STYLE_BOTS
 OF_FRESH_EXIT_S = 60      # a SELL NOW call older than this is not acted on
@@ -576,6 +599,11 @@ def ofa_prefilter(p: dict, c: dict) -> tuple[bool, str]:
     return True, ""
 
 
+def age_key(trader: str, c: dict) -> str:
+    """The age a bot's limits count: 🚚 Dex Migration counts from the move to a pool (as that app shows it), the rest from launch."""
+    return "mig_age_s" if trader == "dexmig" and c.get("mig_age_s") is not None else "age_s"
+
+
 def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
     """🪂🚀🎓🛡🧬 The style bots' buy rules. Every number they use must be known."""
     low = lambda k, need: c.get(k) is None or c[k] < need  # noqa: E731
@@ -593,12 +621,16 @@ def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
             return False, "holders"
         if c.get("top10") is None or c["top10"] > p["top10_max"]:
             return False, "top10"
-    if trader == "dexlab":
-        if not c.get("socials"):
+    if trader in DEX:
+        d = DEX[trader]
+        if d["scan"] and d["scan"] not in (c.get("tags") or ()):
+            return False, "other stage"
+        if d["socials"] and not c.get("socials"):
             return False, "no socials"
-        if low("age_s", p["age_min_m"] * 60):
+        age = c.get(age_key(trader, c))
+        if age is None or age < p["age_min_m"] * 60:
             return False, "age"
-        if c["age_s"] > p["age_max_m"] * 60:
+        if age > p["age_max_m"] * 60:
             return False, "too old"
         if low("holders", p["holders_min"]):
             return False, "holders"
@@ -606,7 +638,7 @@ def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
             return False, "top10"
         if c.get("dev_pct") is None or c["dev_pct"] > p["dev_max"]:
             return False, "dev"
-        for k, cap in DEX_CAPS.items():
+        for k, cap in d["caps"].items():
             if (c.get(k) or 0) > cap:
                 return False, k
     if "mc_min" in p and not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
@@ -628,7 +660,7 @@ def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
             return False, "falling too hard"
         if low("ret60", max(0.01, p["rise_min_pct"])):
             return False, "not rising"
-    if trader == "dexlab":
+    if trader in DEX:
         if c["chg_m5"] > p["chg_m5_max"]:
             return False, "pumped too hard"
         if cand_score(c) < p["score_min"]:
@@ -806,7 +838,7 @@ def entry_score(trader: str, c: dict) -> float:
         return c["chg_m5"] or 0
     if trader in ("dip", "runner"):            # strongest hour first
         return c.get("chg_h1") or 0
-    if trader == "dexlab":
+    if trader in DEX:
         return cand_score(c)
     if trader == "safe":                       # deepest pool first
         return c.get("liq") or 0
@@ -1032,7 +1064,7 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
             return [(p["tp1_frac"], "tp1")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
-    elif trader == "dexlab":
+    elif trader in DEX:
         peak_gain = (st.get("peak", pos["entry_mark"]) / pos["entry_mark"] - 1) * 100
         if gain >= p["tp2_pct"]:
             return [(1.0, "tp2")]
@@ -1439,7 +1471,7 @@ class Engine:
         if pos["tokens"] > 1e-12:
             self.store.x("UPDATE positions SET tokens=?, realized=? WHERE id=?", pos["tokens"], pos["realized"], pos["id"])
             self.store.event(now, v.trader, v.pid, f"PARTIAL {pos['symbol']} {reason} {frac:.0%}")
-            if v.trader == "dexlab":            # the Agent's Copy buys sells the same part
+            if v.trader in DEX:            # the Agent's Copy buys sells the same part
                 self._copy_event(v, "part", pos["mint"], pos["symbol"], now, reason, pos.get("role"), sell_tokens / remaining)
             return
         pnl = pos["realized"] - pos["cost"]
@@ -1461,8 +1493,8 @@ class Engine:
         self.log(f"[{v.trader}#{v.pid}] CLOSE {pos['symbol']} {reason} {pnl:+.4f} SOL")
 
     def hold_why(self, v: Variant, now: float) -> str:
-        """Why 🧬 DexLab takes no new coin now: its day loss limit or its pause after 4 losses in a row. "" = it may buy."""
-        if v.trader != "dexlab":
+        """Why a 🧬 Dex bot takes no new coin now: its day loss limit or its pause after 4 losses in a row. "" = it may buy."""
+        if v.trader not in DEX:
             return ""
         day = time.mktime(time.localtime(now)[:3] + (0, 0, 0, 0, 0, -1))
         if (self.store.q("SELECT SUM(pnl) s FROM trades WHERE pid=? AND exit_ts>=?", v.pid, day)[0]["s"] or 0) <= -DEX_DAY_LOSS:
@@ -1493,8 +1525,8 @@ class Engine:
             if good:
                 ok.append(c)
         ok.sort(key=lambda c: -entry_score(v.trader, c))
-        if v.trader == "dexlab" and ok:         # one buy, then 15 s wait
-            ok = [] if now - v.last_buy < DEX_COOLDOWN_S or self.hold_why(v, now) else ok[:1]
+        if v.trader in DEX and ok:         # one buy, then its cooldown
+            ok = [] if now - v.last_buy < DEX[v.trader]["cooldown_s"] or self.hold_why(v, now) else ok[:1]
         for c in ok:
             if len(v.positions) >= cap or v.balance < SIZE_SOL:
                 break

@@ -141,16 +141,18 @@ def map_lab_trader(trader: str, p: dict) -> dict:
         return out
     out = {**PURE_LAB, "copy_mode": False, "copy_sell": False, "smart_only": False,
            "of_gate": False, "of_exit": False}
-    if trader in ("dip", "runner", "grad", "safe", "dexlab"):
+    from .labsim import DEX
+    if trader in ("dip", "runner", "grad", "safe") or trader in DEX:
         # Close, not exact: the Agent has no "rising again in the last minute" and no "minutes since the move to a pool" filter.
         out.update(map_params(trader, p), preset="balanced", copy_mode=False, copy_sell=False, smart_only=False, of_gate=False, of_exit=False,
                    lab_unknown_fails=True, chg_h1_min=num("chg_h1_min") if num("chg_h1_min") is not None else -100.0)
         if num("tp_pct") is not None:
             out.update(tp1=num("tp_pct"), tp2=num("tp_pct"), tp1_sell=100)
-        if trader == "dexlab":                  # the Agent's trail is 15% off the top, the bot's is 15 points
-            out.update(max_open=7, trail=num("trail_pct"), min_score=int(num("score_min")), max_dev=num("dev_max"), require_socials=True,
-                       max_snipers=12, max_insiders=14, max_bundlers=18,
-                       cooldown_s=15, day_loss_pct=20, pause_losses=4)
+        if trader in DEX:                       # the Agent's trail is a % off the top, the bot's is in points
+            d = DEX[trader]
+            out.update(max_open=d["open"], **({"sources": [d["scan"]]} if d["scan"] else {}), trail=num("trail_pct"), min_score=int(num("score_min")), max_dev=num("dev_max"), require_socials=d["socials"],
+                       **{"max_" + k: cap for k, cap in d["caps"].items()},
+                       cooldown_s=d["cooldown_s"], day_loss_pct=20, pause_losses=4)
         elif trader == "dip":
             out.update(chg_m5_min=-num("drop_max"), chg_m5_max=-num("drop_min"))
         elif trader == "grad":

@@ -43,13 +43,16 @@
     if (s < 5400) return Math.round(s / 60) + "m";
     return (s / 3600).toFixed(1) + "h";
   }
-  var ICON = { quality: "🧪", momentum: "📈", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎", of1m: "📊", of15m: "📊", of1h: "📊", dip: "🪂", runner: "🚀", grad: "🎓", safe: "🛡", dexlab: "🧬" };
+  var ICON = { quality: "🧪", momentum: "📈", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎", of1m: "📊", of15m: "📊", of1h: "📊", dip: "🪂", runner: "🚀", grad: "🎓", safe: "🛡", dexlab: "🧬", dexearly: "🌱", dexfinal: "🎯", dexmig: "🚚" };
   var ABOUT = {
     dip: "Buys a coin that is up in the last hour but just dropped, once the price turns up again.",
     runner: "Buys strong coins and has no fixed profit target. It sells when the price falls back from its top.",
     grad: "Buys coins that moved from Pump.fun to a real pool a short time ago, while buyers are still strong.",
     safe: "Buys only older coins with a big pool, many holders and no RED rug check. Few trades. It can still lose.",
-    dexlab: "Uses the settings from your screenshot: sells half at +36%, the rest at +100% or 15 points under its top, stop loss 18%, 320 min at most. Up to 7 coins. Its settings never change by themselves."
+    dexlab: "Uses the settings from your screenshot: sells half at +36%, the rest at +100% or 15 points under its top, stop loss 18%, 320 min at most. Up to 7 coins. Its settings never change by themselves.",
+    dexearly: "The Early page from your screenshots: brand-new coins up to 12 min old. Sells half at +60%, the rest at +160% or 22 points under its top, stop loss 25%, 8 min at most. Very risky coins. Its settings never change by themselves.",
+    dexfinal: "The Final stretch page from your screenshots: coins close to leaving Pump.fun. Sells half at +35%, the rest at +90% or 14 points under its top, stop loss 16%, 20 min at most. Its settings never change by themselves.",
+    dexmig: "The Migration page from your screenshots: coins that moved to a real pool 2 min to 10 h ago. Sells half at +25%, the rest at +70% or 10 points under its top, stop loss 12%, 45 min at most. Its settings never change by themselves."
   };
   var REASON = { "of-sell": "SELL NOW (orderflow)", tp: "take profit", sl: "stop loss", time: "max hold", trail: "trailing stop", "copy-sell": "copy sell", stale: "no price (stale)", rug: "rug", drop: "dropped", retired: "variant retired" };
   function reason(r) { return REASON[r] || String(r || "—").replace(/_/g, " "); }
@@ -341,7 +344,7 @@
     var h = '<div class="lab-top"><h1>🧪 Lab</h1><span class="lab-pill">paper only</span>' +
       '<button type="button" class="lab-notes-btn" data-labnotes="1" aria-pressed="' + (notesOn() ? "true" : "false") + '">' +
       (notesOn() ? "ℹ️ Hide info" : "ℹ️ Show info") + "</button></div>" +
-      '<p class="muted lab-intro">📊 Orderflow 1m / 15m / 1h (Bot #11 rules + BUY NOW or copy buy, by coin age), Quality, Alert momentum, Scalper, Copy Trade, Heaters, Early, Dip Bounce, Runner, New Graduate, Safe and Slow &amp; DexLab traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
+      '<p class="muted lab-intro">📊 Orderflow 1m / 15m / 1h (Bot #11 rules + BUY NOW or copy buy, by coin age), Quality, Alert momentum, Scalper, Copy Trade, Heaters, Early, Dip Bounce, Runner, New Graduate, Safe and Slow &amp; Dex traders with champion/challenger auto-tuning (promotes only &gt;40% WR, PF ≥ 1.2 &amp; ≤35% stale exits after 10 trades). ' +
       "1 SOL each · 0.1 SOL per entry · 1% fee + 3% slippage. Tap Copy to Agent or enable Auto-sync on one trader for your paper agent.</p>";
     if (!data && err) { lastLabHtml = ""; root.innerHTML = h + '<p class="muted">Lab unavailable: ' + esc(err) + "</p>"; return; }
     if (!data) { lastLabHtml = ""; root.innerHTML = h + '<p class="muted">Loading…</p>'; return; }
@@ -447,7 +450,7 @@
         .then(function (r) {
           if (data) data.mirror_lab = (r.cfg && r.cfg.mirror_lab) || nextL;
           render();
-          var nm = { of1m: "Orderflow 1m", of15m: "Orderflow 15m", of1h: "Orderflow 1h", arenarug: "Arena #1 + rug", quality: "Quality", momentum: "Alert momentum", scalper: "Scalper", copy: "Copy Trade", heaters: "Heaters", early: "Early", dip: "Dip Bounce", runner: "Runner", grad: "New Graduate", safe: "Safe & Slow", dexlab: "DexLab" }[tr] || tr;
+          var nm = { of1m: "Orderflow 1m", of15m: "Orderflow 15m", of1h: "Orderflow 1h", arenarug: "Arena #1 + rug", quality: "Quality", momentum: "Alert momentum", scalper: "Scalper", copy: "Copy Trade", heaters: "Heaters", early: "Early", dip: "Dip Bounce", runner: "Runner", grad: "New Graduate", safe: "Safe & Slow", dexlab: "DexLab", dexearly: "Dex Early", dexfinal: "Dex Final", dexmig: "Dex Migration" }[tr] || tr;
           if (DD().toast) DD().toast(wantL ? "Copy buys ON for " + nm + ". The Agent copies its next buys and sells" + (r.cfg && r.cfg.guide_on ? " and keeps looking for GMGN Guide coins" : " instead of scanning") + ". Make sure the Agent is started." : "Copy buys OFF for " + nm);
         })
         .catch(function (ex) { lb.disabled = false; if (DD().toast) DD().toast("Copy buys failed: " + (ex.message || "error")); });

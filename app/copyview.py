@@ -37,9 +37,10 @@ def _fix(trader: str, p: dict, c: dict, why: str):
     share = lambda v: f"{v * 100:.0f}%"  # noqa: E731
     br = _low("buyers", c.get("buy_ratio"), p.get("buy_ratio_min"), {"buy_ratio": p.get("buy_ratio_min")}, share)
     if why == "age":
+        key = labsim.age_key(trader, c)
         lo = labsim.OF_BANDS[trader][0] if trader in labsim.OF_BANDS else p["age_min_m"]
-        age = c["age_s"] / 60 if c.get("age_s") is not None else None
-        return _low("age", age, lo, {"age_s": lo * 60 + 1}, lambda v: f"{v / 60:.0f} h" if lo >= 180 else f"{math.floor(v)} min") if age is not None and age < lo else None
+        age = c[key] / 60 if c.get(key) is not None else None
+        return _low("age", age, lo, {key: lo * 60 + 1}, lambda v: f"{v / 60:.0f} h" if lo >= 180 else f"{v * 60:.0f} sec" if lo < 2 else f"{math.floor(v)} min") if age is not None and age < lo else None
     if why == "pool age":
         age, lo = c["mig_age_s"] / 60, p["mig_min_m"]
         return _low("time in the pool", age, lo, {"mig_age_s": lo * 60 + 1}, lambda v: f"{math.floor(v)} min") if age < lo else None
@@ -167,7 +168,7 @@ def view(seats: list[int], names: list[str], arena, lab, cands: dict, tokens: di
         open_ = list(b.positions.items())
         gone = lab is not None and rugs is lab.rugs and trader in getattr(lab, "off", ()) and name[:5] != "Bot #"
         cap = labsim.max_open(trader)
-        rest = lab.hold_why(b, now) if trader == "dexlab" and hasattr(lab, "hold_why") else ""
+        rest = lab.hold_why(b, now) if trader in labsim.DEX and hasattr(lab, "hold_why") else ""
         full, broke = len(open_) >= cap, b.balance < labsim.SIZE_SOL
         bots.append({"name": name, "open": len(open_), "max": cap, "can_buy": not (gone or rest or full or broke) and getattr(b, "entries", True),
                      "why": "removed in the Lab" if gone else "full" if full else "no play SOL left" if broke else rest})
