@@ -557,10 +557,10 @@ class CoinData:
         tf = tf if tf in TF else "15"
         return sg.chart_signals(chart.get("candles") or [], self.tape(mint), int(tf) * 60, time.time())
 
-    async def orderflow_fp(self, mint: str, tf: str = "1", bars: int = 3) -> dict | None:
+    async def orderflow_fp(self, mint: str, tf: str = "1", bars: int = 3, net: bool = True) -> dict | None:
         """Light footprint for the agent (no candle call): the last few bars of the real swap tape plus the last
         swap's MC. Uses fresh live swaps already on the tape (e.g. PumpPortal) before calling GeckoTerminal. None when
-        the tape is empty."""
+        the tape is empty. net=False never calls out: only fresh live swaps count, otherwise None."""
         from . import orderflow as of
         step = int(tf if tf in ("1", "5", "15", "60") else "1") * 60
         now = time.time()
@@ -568,6 +568,8 @@ class CoinData:
         tape = self.tape(mint)
         recent = [t for t in tape if t["ts"] >= start]
         fresh_live = len(recent) >= 12 and (now - recent[-1]["ts"]) <= TRADES_TTL
+        if not fresh_live and not net:
+            return None
         if len(FP_SRC) > 2000:
             FP_SRC.clear()
         FP_SRC[mint] = "live" if fresh_live else "gt"

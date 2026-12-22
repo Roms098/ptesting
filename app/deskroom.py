@@ -274,7 +274,7 @@ def _iris_vote(t: dict) -> tuple[str, bool] | None:
 
 def signal_thread(t: dict, kinds: list[str], now: float | None = None, flow: tuple[str, bool] | None = None) -> list[tuple[str, str]]:
     """Desk debate on one coin, from real data only. Each speaker votes buy or skip on its own job and can say no:
-    Bolt (still early?), Flux (money coming in?), Iris (price direction), Vega (smart wallets), Flow (orderflow, owner-asked only),
+    Bolt (still early?), Flux (money coming in?), Iris (price direction), Vega (smart wallets), Flow (orderflow, when it could be read),
     Echo (the dev, socials), Mira (safety; unchecked is never a yes). Ori decides: BUY needs Mira's yes, a majority, and at
     least one yes about the market (Flux, Iris, Flow); Flow saying SELL stops it. A BUY never buys by itself: with chat_watch on, the
     Agent starts a 🔔 BUY NOW watch (AgentEngine.chat_vote) and buys only when orderflow and the rug checks agree."""
@@ -307,7 +307,7 @@ def signal_thread(t: dict, kinds: list[str], now: float | None = None, flow: tup
             say("vega", f"{txt}, but {(now - ts) / 3600:.0f}h ago. Too old to follow, skip.", False)
         else:
             say("vega", f"{txt}. I follow them, buy.", True)
-    if flow is not None:                 # owner-asked debate: Flow reads the real footprint and votes too
+    if flow is not None:                 # Flow read the real footprint and votes too
         say("flow", flow[0], bool(flow[1]))
     rr = rugrisk.assess(t, now)
     dev_line, dev_ok = _dev_vote(rr)
