@@ -296,10 +296,11 @@ COMMON = {# 📘 guide.py's ordered filters, and "sell if down bleed_pct within 
           # max-hold / flat / stale / fade exits and trails hold_trail_pct % off the peak, for at most hold_max_h hours.
           "hold_strong": False, "hold_min_net": 30, "hold_trail_pct": 35, "hold_max_h": 24, "hold_keep_pct": 25,
           "chat_watch": True,     # 💬 a BUY vote in the chat starts a 🔔 BUY NOW watch on that coin
-          "chat_manage": True}    # 💬 the chat votes on held coins: EXIT twice in a row sells, BUY MORE adds once
+          "chat_manage": True,    # 💬 the chat votes on held coins: EXIT twice in a row sells, BUY MORE adds once
+          "skill_check": False}   # 🧠 Agent Skills check before every buy (skillgate.py): can only say no; a group sell by tracked wallets counts as one EXIT
 # Win-rate shield settings the owner picks once: a preset switch keeps them (like the budget).
 KEEP_ON_PRESET = ("tp_ladder", "ladder_lock", "guard_all", "min_liq_mc_pct", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct",
-                  "chat_watch", "chat_manage")
+                  "chat_watch", "chat_manage", "skill_check")
 # Copy buys settings: kept when the owner picks a preset. A Lab "Copy to Agent" / Auto-sync still replaces everything.
 COPY_KEYS = ("mirror_arena", "mirror_slot", "mirror_slots", "mirror_lab", "mirror_gate", "mirror_risky_x", "mirror_rug_ban_h",
              "copy_check", "copy_smart_tp", "copy_split", "copy_manage")
@@ -596,7 +597,7 @@ def sanitize(cfg: dict) -> dict:
                    "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
                    "of_gate", "of_exit", "of_absorb", "of_exhaust",
                    "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard", "pg_warn", "mirror_gate", "copy_check", "copy_smart_tp", "copy_manage",
-                   "ladder_lock", "guard_all", "hold_strong", "guide_on", "chat_watch", "chat_manage"):
+                   "ladder_lock", "guard_all", "hold_strong", "guide_on", "chat_watch", "chat_manage", "skill_check"):
             out[k] = bool(v)
         elif k == "tp_ladder":
             out[k] = wr.parse_ladder(v)
@@ -994,6 +995,10 @@ def _dev_record() -> dict | None:
             log.exception("dev record failed")
     return _DEV_REC["v"]
 
+class SkillWait(TradeError):
+    """The 🧠 skills check has not answered yet: try the buy again soon."""
+
+
 class AgentEngine:
     def __init__(self, store: Store, feed):
         self.store, self.feed = store, feed
@@ -1037,6 +1042,9 @@ class AgentEngine:
         self._gate_why: dict[tuple, str] = {}
         self.rugs = RugFilter()
         self.smart_tracker = None
+        self.skill_gate = None        # 🧠 SkillGate (skillgate.py), set by main
+        self._skill_said: dict[tuple, float] = {}
+        self._copy_wait: dict[tuple, dict] = {}      # copied buys waiting for the skills check
         self.guide_report = None      # set by main: async (mint) -> RugCheck full report (CoinData.report)
         self._guide_task: asyncio.Task | None = None
         self._guide_uids: set[int] = set()
@@ -1601,9 +1609,9 @@ class AgentEngine:
             net = Store.estimate_net_pct(p["tokens"], p["cost_sol"], t["price_sol"], t.get("liq_usd"), self.feed.sol_usd or 0)
             if net is None or now - opened < self.HOLD_FIRST_S:
                 continue
-            v = self._hold_vote(uid, m, opened)
+            v, group = self._hold_vote(uid, m, opened), self._group_sold(uid, m, opened, now)
             ago, exits = now - v["ts"], v["exits"] if now - v["ts"] <= self.HOLD_FORGET_S else 0
-            out.append({"mint": m, "t": {**t, "mint": m}, "exits": exits, "soon": ago >= self.HOLD_SOON_S,
+            out.append({"mint": m, "t": {**t, "mint": m}, "exits": exits, "group": group, "soon": ago >= self.HOLD_SOON_S,
                         "due": ago >= (self.HOLD_SOON_S if exits else self.HOLD_EVERY_S), "ago": ago,
                         "pos": {"net": net, "opened_at": opened, "high_ts": a.get("new_high_ts")}})
         return sorted(out, key=lambda h: -h["ago"])
@@ -1616,9 +1624,37 @@ class AgentEngine:
             return False
         v = self._hold_vote(uid, mint, a.get("opened_at") or now)
         before = v["exits"] if now - v["ts"] <= self.HOLD_FORGET_S else 0
-        v["exits"] = before + 1 if result == "exit" else 0
+        group = self._group_sold(uid, mint, v["opened"], now) if result == "exit" and not before else 0
+        v["exits"] = before + 1 + bool(group) if result == "exit" else 0
+        v["why"] = f"💬 Chat voted EXIT and {group} tracked wallets sold it together" if group else "💬 Chat voted EXIT twice"
         v.update(ts=now, act="exit" if v["exits"] >= 2 else "more" if result == "more" else None)
         return True
+
+    def _group_sold(self, uid: int, mint: str, since: float, now: float) -> int:
+        """🧠 How many tracked wallets sold this held coin together, lately and after we bought. 0 = no group, or the skills check is off."""
+        tr = self.smart_tracker
+        if tr is None or not self.cfg(uid)[0].get("skill_check"):
+            return 0
+        c = tr.cfg()
+        n = len({x["wallet"] for x in tr.recent_sells(mint, max(since, now - c["window_min"] * 60))})
+        return n if n >= max(2, c["min_wallets"]) else 0
+
+    def _skills_no(self, uid: int, cfg: dict, mint: str, sym: str) -> str | None:
+        """🧠 The skills check before a paper buy: None = go on, "wait: ..." = still checking, else why not to buy. It never says buy."""
+        if not cfg.get("skill_check") or self.skill_gate is None:
+            return None
+        r = self.skill_gate.ask(uid, mint)
+        if r is None:
+            return "wait: the Agent Skills check is running"
+        if r["no"]:
+            return f"Agent Skills check: {r['no']}"
+        now = time.time()
+        if now - self._skill_said.get((uid, mint), 0) > 600:
+            if len(self._skill_said) > 500:
+                self._skill_said.clear()
+            self._skill_said[(uid, mint)] = now
+            self.log(uid, "watch", f"🧠 Agent Skills on {sym}: {r['note']}")
+        return None
 
     def _hold_act(self, uid: int, mint: str, cfg: dict, now: float) -> str | None:
         v = self._hv.get((uid, mint))
@@ -1670,6 +1706,7 @@ class AgentEngine:
                     why = "the rug badge is not clean"
                 elif cfg.get("verify_entry", True):
                     why = eg.price_check(tok, (getattr(self.feed, "gt_px", None) or {}).get(m), {**cfg, "liq_min": 0}, time.time())[0]
+            why = why or self._skills_no(uid, cfg, m, sym)
             if why and why.startswith("wait:"):
                 continue                                     # the second price source is on its way: try again next tick
             self._hv[(uid, m)]["act"] = None                 # one try per vote
@@ -1817,6 +1854,13 @@ class AgentEngine:
                 if bad:
                     e.update(call="blocked", why=f"BUY NOW, but the rug filter says no ({bad})")
                     continue
+            no = self._skills_no(uid, cfg, m, sym)
+            if no and no.startswith("wait:"):
+                e.update(call="wait", why="BUY NOW, but first the Agent Skills check has to finish", last=now - self.CHAT_EVERY_S)
+                continue
+            if no:
+                e.update(call="blocked", why=f"BUY NOW, but the {no}")
+                continue
             try:
                 await self._direct_buy(uid, m, cfg, src="buynow", reason="buynow", size=size,
                                        why=("💬 Chat said BUY, then " if e.get("chat") else "") + f"🔔 BUY NOW on {sym} ({e['why']})"
@@ -2789,7 +2833,7 @@ class AgentEngine:
                 # 3c) 💬 the chat voted EXIT twice in a row (stop loss, take profit and rug exits above never wait for it)
                 if self._hold_act(uid, m, cfg, now) == "exit":
                     self._pos_update(uid, m, upd)
-                    if await sell(100, "chat_exit", f"💬 Chat voted EXIT twice (net {net:+.0f}%)", "chat_exit"):
+                    if await sell(100, "chat_exit", f"{self._hv[(uid, m)].get('why') or '💬 Chat voted EXIT twice'} (net {net:+.0f}%)", "chat_exit"):
                         continue
                 # 4) flat / stale exit
                 if ecfg.get("flat_exit") and not strong:
@@ -2836,6 +2880,7 @@ class AgentEngine:
                 await self._mirror(uid, cfg)
             if cfg.get("mirror_lab"):
                 await self._mirror_lab(uid, cfg)
+            await self._copy_late(uid, cfg)
             if cfg.get("copy_manage", True) and not self._entries_paused(uid, cfg, time.time()):
                 await self._scale_in(uid, cfg, [p for p in self.store.positions(uid) if p["source"] == "agent"], time.time(), copied=True)
             if not cfg.get("guide_on"):       # 📘 GMGN Guide looks for its own coins as well; other presets only copy
@@ -2987,6 +3032,13 @@ class AgentEngine:
                     self._skip(uid, m, c["symbol"], why, OF_SKIP_S)
                     continue
                 self.log(uid, "watch", f"{c['symbol']} orderflow OK: {why}")
+            no = self._skills_no(uid, cfg, m, c["symbol"])
+            if no and no.startswith("wait:"):
+                continue                                     # asked again next tick, with fresh price and order flow
+            if no:
+                self._skip(uid, m, c["symbol"], no, VERIFY_SKIP_S)
+                self._watch.pop((uid, m), None)
+                continue
             if cfg.get("ask_before"):
                 self.log(uid, "skip", f"{c['symbol']} passes (score {c['score']}), but 'Ask before each entry' is on")
                 self.store.agent_seen(uid, m)
@@ -3084,6 +3136,8 @@ class AgentEngine:
             mint, sym = ev["mint"], ev["symbol"] or "?"
             try:
                 if ev["kind"] == "sell":
+                    if (self._copy_wait.get((uid, mint)) or {}).get("slot") == slot:
+                        self._copy_wait.pop((uid, mint))             # the bot sold before we bought
                     src_slot = self._mirror_from.get((uid, mint))     # unknown after a restart: any copied bot's sell closes it
                     if self._src_of(uid, mint) == "mirror" and self.store.position(uid, mint) and src_slot in (None, slot):
                         await self._copy_exit(uid, cfg, mint, sym, f"Mirrored bot #{slot} sell ({ev.get('reason')})", ev.get("reason"))
@@ -3092,7 +3146,7 @@ class AgentEngine:
                     if paused:
                         self.log(uid, "skip", f"Mirror: skipped {sym} (paused after {cfg.get('pause_losses')} losses in a row)")
                         continue
-                    await self._mirror_buy(uid, cfg, mint, sym, slot)
+                    await self._mirror_try(uid, cfg, mint, sym, slot, ev["ts"])
                 else:
                     self.log(uid, "skip", f"Mirror: skipped {sym} (bot bought it {int(now - ev['ts'])}s ago, too late)")
             except TradeError as e:
@@ -3127,6 +3181,8 @@ class AgentEngine:
             mint, sym, name = ev["mint"], ev["symbol"] or "?", self.LAB_NAMES.get(t, t)
             try:
                 if ev["kind"] == "sell":
+                    if (self._copy_wait.get((uid, mint)) or {}).get("slot") == t:
+                        self._copy_wait.pop((uid, mint))             # the bot sold before we bought
                     if self._src_of(uid, mint) == "mirror" and self.store.position(uid, mint) and self._mirror_from.get((uid, mint)) in (None, t):
                         await self._copy_exit(uid, cfg, mint, sym, f"Copied {name} sell ({ev.get('reason')})", ev.get("reason"))
                         self._mirror_from.pop((uid, mint), None)
@@ -3134,7 +3190,7 @@ class AgentEngine:
                     if paused:
                         self.log(uid, "skip", f"Copy {name}: skipped {sym} (paused after {cfg.get('pause_losses')} losses in a row)")
                         continue
-                    await self._mirror_buy(uid, cfg, mint, sym, t)
+                    await self._mirror_try(uid, cfg, mint, sym, t, ev["ts"])
                 else:
                     self.log(uid, "skip", f"Copy {name}: skipped {sym} (bot bought it {int(now - ev['ts'])}s ago, too late)")
             except TradeError as e:
@@ -3226,6 +3282,29 @@ class AgentEngine:
         least = min(full, COPY_MIN_SOL)            # under this the fixed fees eat the trade
         return least, max(least, full / int(cfg.get("copy_split") or 1))
 
+    async def _mirror_try(self, uid: int, cfg: dict, mint: str, sym: str, slot, ts: float) -> None:
+        try:
+            await self._mirror_buy(uid, cfg, mint, sym, slot)
+        except SkillWait:                            # still being checked: _copy_late buys it when the answer is good and in time
+            self._copy_wait.setdefault((uid, mint), {"sym": sym, "slot": slot, "ts": ts})
+
+    async def _copy_late(self, uid: int, cfg: dict) -> None:
+        """Copied buys that waited for the skills check. Same age limit as every copy: later than that would be chasing."""
+        for k, w in [(k, w) for k, w in self._copy_wait.items() if k[0] == uid]:
+            m, late = k[1], time.time() - w["ts"] > self.MIRROR_MAX_AGE_S
+            copied = w["slot"] in (self._mirror_slots(cfg) if cfg.get("mirror_arena") else []) or w["slot"] in (cfg.get("mirror_lab") or ())
+            if late or not copied or self._entries_paused(uid, cfg, time.time()):
+                self._copy_wait.pop(k, None)
+                self.log(uid, "skip", f"Copy: skipped {w['sym']} (" + ("the Agent Skills check took too long" if late else "copying is off or paused") + ")")
+                continue
+            try:
+                await self._mirror_buy(uid, cfg, m, w["sym"], w["slot"])
+            except SkillWait:
+                continue
+            except TradeError as e:
+                self.log(uid, "skip", f"Copy: buy {w['sym']} not done: {e}")
+            self._copy_wait.pop(k, None)
+
     async def _mirror_buy(self, uid: int, cfg: dict, mint: str, sym: str, slot: int = labarena.PINNED_SLOT) -> None:
         if self.store.position(uid, mint):
             raise TradeError("already holding this coin")
@@ -3269,6 +3348,11 @@ class AgentEngine:
                     size, note = round(size * risky_x, 4), " (risky coin: smaller size)"
             except Exception:  # noqa: BLE001  a failed check must not block trading
                 log.exception("mirror risky size")
+        no = self._skills_no(uid, cfg, mint, sym)
+        if no and no.startswith("wait:"):
+            raise SkillWait(no)
+        if no:
+            raise TradeError(no)
         r = self.store.buy(uid, tok, size, float(cfg.get("slippage") or SLIPPAGE), self.feed.sol_usd, source="agent", reason="mirror")
         entry_usd, now = r["fill_price_usd"], time.time()
         with self.store.lock:
@@ -3397,6 +3481,8 @@ class AgentEngine:
                 info = await self.rugs.inspect(m, tok, max_age=120)
                 if self.rugs.verdict(info, cfg):
                     continue
+            if self._skills_no(uid, cfg, m, sym):            # still checking, or no: asked again on the next tick
+                continue
             try:
                 r = self._add_fill(uid, cfg, p, a, tok, size, f"add {adds + 1}/{most}")
             except TradeError as e:

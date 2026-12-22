@@ -245,7 +245,7 @@
   function build() {
     var root = document.getElementById("skillsRoot"); if (!root || root.dataset.ready) return;
     root.dataset.ready = "1";
-    root.innerHTML = '<h1>Agent Skills</h1><p class="muted">The checks your bots use when they vote. Type a coin to run them all, or paste a wallet address to check that wallet. It only checks, it never buys.</p>' +
+    root.innerHTML = '<h1>Agent Skills</h1><p class="muted">The checks your bots use when they vote. Type a coin to run them all, or paste a wallet address to check that wallet. It only checks, it never buys. To run them before each Agent buy, turn on Agent Skills check in the Agent settings.</p>' +
       '<form class="sk-form" id="skillsForm"><label class="sr" for="skillsQ">Coin name, coin address or wallet address</label>' +
       '<input id="skillsQ" type="text" maxlength="64" placeholder="Coin name, or address" autocomplete="off" autocapitalize="off" enterkeyhint="search"><button type="submit">Check</button></form><div id="skillsOut"></div>';
     document.getElementById("skillsForm").addEventListener("submit", function (e) { e.preventDefault(); check(document.getElementById("skillsQ").value); });

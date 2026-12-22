@@ -445,7 +445,7 @@ SOFT = ("echo", "mira")  # they count for EXIT only when they see a danger: "not
 
 
 def hold_thread(t: dict, pos: dict, now: float | None = None, flow: tuple[str, bool] | None = None, trending: bool = False,
-                smart_sells: int = 0, add_block: str | None = None, exits: int = 0, chart: dict | None = None) -> tuple[list[tuple[str, str]], str]:
+                smart_sells: int = 0, add_block: str | None = None, exits: int = 0, chart: dict | None = None, group: int = 0) -> tuple[list[tuple[str, str]], str]:
     """The desk votes on a coin the Agent holds: (lines, "hold" | "more" | "exit"). pos: net (%), opened_at, high_ts.
     EXIT = more than half of the market bots (Bolt, Flux, Iris, Vega, Flow, plus Echo / Mira when they see a danger), at least 2,
     and Flow does not say BUY. It counts on the second vote in a row (exits = EXIT votes so far). BUY MORE = more than half of all
@@ -513,6 +513,8 @@ def hold_thread(t: dict, pos: dict, now: float | None = None, flow: tuple[str, b
     if n["exit"] >= 2 and n["exit"] * 2 > len(voters):
         if votes.get("flow") == "more":
             result, end = "hold", "Order flow still says BUY, so no exit yet. HOLD."
+        elif group and not exits:
+            result, end = "exit", f"{group} tracked wallets sold it together, so one vote is enough. Your Agent sells. EXIT."
         elif exits:
             result, end = "exit", "Second time in a row, your Agent sells. EXIT."
         else:

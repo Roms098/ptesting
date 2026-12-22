@@ -58,13 +58,19 @@ async def _c15(chat, m: str) -> list:
     return (await chat.coin.candles(m, "15")).get("candles") or []
 
 
-async def run(chat, uid: int, q: str) -> dict:
-    """{"state": "none" | "choose" | "wallet" | "ok", ...}. choose = several coins share the name and none is clearly the real one."""
+async def _none() -> None:
+    return None
+
+
+async def run(chat, uid: int, q: str, quick: bool = False) -> dict:
+    """{"state": "none" | "choose" | "wallet" | "ok", ...}. quick = for the Agent: no pattern and order flow reads (it has its own). choose = several coins share the name and none is clearly the real one."""
     q = q.strip().lstrip("$").strip()
     feed, note, rows = chat.feed, "", None
     if MINT.fullmatch(q):
         t = feed.tokens.get(q) or await feed.quote(q)
         t = {**t, "mint": q} if t and not t.get("mint") else t
+        if not t and quick:
+            return {"state": "none"}
         if not t:                                        # not a coin: a wallet
             r = None if walletcheck.check_address(q) else await _soft(walletcheck.run(chat.leaders, feed, q), "wallet", DEV_WAIT_S)
             return {"state": "wallet", "wallet": q, "report": r}
@@ -86,8 +92,8 @@ async def run(chat, uid: int, q: str) -> dict:
     m, now = t["mint"], time.time()
     t = dict(t)                                          # the checks below fill this copy, not the desk feed
     _, copy, chart, flow, pl, c15, ds = await asyncio.gather(
-        _soft(chat.engine.rugs.inspect(m, t, max_age=120), "safety"), _soft(chat._copy(t), "copy"), _soft(chat._chart(t, asked=True), "chart"),
-        _soft(chat._tape(t, now, uid), "flow"),
+        _soft(chat.engine.rugs.inspect(m, t, max_age=120), "safety"), _soft(chat._copy(t), "copy"), _none() if quick else _soft(chat._chart(t, asked=True), "chart"),
+        _none() if quick else _soft(chat._tape(t, now, uid), "flow"),
         _soft(pools.look(feed, m), "pools"), _soft(_c15(chat, m), "15m candles"), _soft(_dev(chat, t), "dev score", DEV_WAIT_S))
     out = {}
 
