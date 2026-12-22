@@ -1761,6 +1761,8 @@ body:has(#view-agent.on .ag-savebar) :is(.gd-fab, .gd-tab) { bottom: calc(var(--
 .jr-rec summary { cursor: pointer; padding: 8px 0; font-size: 13px; }
 .jr-row { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 12px; }
 .jr-row time { color: var(--faint); } .jr-row small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.ag-move.closer { color: #3dd68c; }
+.ag-move.away { color: #e5a04b; }
 .ag-copyline { margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
 .psf h4 { margin: 14px 0 2px; font-size: 13px; color: var(--teal); }
 .psf-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }

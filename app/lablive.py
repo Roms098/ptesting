@@ -17,7 +17,7 @@ import shutil
 import sqlite3
 import time
 
-from . import labarena, labsim
+from . import copyview, labarena, labsim
 from . import orderflow as _of
 from .feeds import public_token
 
@@ -103,6 +103,8 @@ class LabLive:
         self.store = labsim.Store(self.conn)
         self.engine = labsim.Engine(self.store, lookup=self.lookup, seed_arena_challenger=True)
         self.arena = labarena.Arena(self.store, lookup=self.lookup)
+        track = copyview.Track()
+        self.engine.near = lambda cands, now: self.status.update(near_checked=copyview.near_map(self.engine, self.arena, cands, track, now))
         shared = self.engine.rugs                 # one rug book: a coin that rugged one bot is banned for all of them
         shared.creator_of = self.feed.tokens.get   # dev check: a coin whose dev rugged before is banned before any buy
         shared.attach_db(self.conn)                # the rug card (counters, rows, dev bans) survives restarts
