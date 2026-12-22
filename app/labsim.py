@@ -667,7 +667,8 @@ def entry_score(trader: str, c: dict) -> float:
 # ---------------------------------------------------------------- rug guard (after a buy)
 # Every open position is watched tick by tick. A rug usually shows a few signs BEFORE the price hits zero: liquidity
 # draining, a fast dump, sells flooding in, holders leaving. Any one of them sells the whole position at once.
-# Off switch: LAB_RUG_GUARD=0 (all), or the param rug_guard=False on one param set. PAPER only.
+# Switch: the Lab tab's Rug guard card (RugBook.set_guard, saved in the lab DB). LAB_RUG_GUARD=0 only sets the start value until the
+# card is tapped once. The param rug_guard=False turns it off on one param set. PAPER only.
 RUG_GUARD = os.environ.get("LAB_RUG_GUARD", "1").strip().lower() not in ("0", "false", "off", "no")
 RG = {"liq_drop_pct": 25.0,      # liquidity fell this much vs the first look after the buy
       "dump_pct": 25.0,          # market cap fell this much from its high of the last dump_s seconds
@@ -738,6 +739,10 @@ class RugBook:
             conn.execute("CREATE TABLE IF NOT EXISTS rug_book (k TEXT PRIMARY KEY, v TEXT)")
             conn.commit()
             row = conn.execute("SELECT v FROM rug_book WHERE k='state'").fetchone()
+            saved = conn.execute("SELECT v FROM rug_book WHERE k='guard'").fetchone()
+            if saved:                      # the owner's choice on the Lab card wins over LAB_RUG_GUARD
+                global RUG_GUARD
+                RUG_GUARD = saved[0] == "1"
         except Exception:  # noqa: BLE001
             return
         if not row:
@@ -758,6 +763,14 @@ class RugBook:
         for e in reversed(st.get("events") or []):
             if (e.get("mint"), e.get("ts")) not in have:
                 self.events.appendleft(e)
+
+    def set_guard(self, on: bool) -> None:
+        """Rug guard after a buy on / off for every Lab bot, kept across restarts. Raises when it can't be saved."""
+        global RUG_GUARD
+        if self._conn is not None:
+            self._conn.execute("INSERT INTO rug_book (k, v) VALUES ('guard', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", ("1" if on else "0",))
+            self._conn.commit()
+        RUG_GUARD = bool(on)
 
     def _save(self, now: float) -> None:
         if self._conn is None:

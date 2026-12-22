@@ -324,6 +324,18 @@ async def lab_autosync_get(cu=Depends(current_user)):
     }
 
 
+class LabRugGuardReq(BaseModel):
+    on: bool
+
+
+@app.post("/api/lab/rugguard")
+async def lab_rug_guard_set(body: LabRugGuardReq, cu=Depends(current_user)):
+    """🛡 Rug guard after a buy, on / off for every Lab bot (paper only). The dev ban before a buy is separate and always on."""
+    if not lablive.enabled() or lab_live.engine is None:
+        raise HTTPException(503, "The Lab is not running")
+    return {"ok": True, "paper_only": True, "enabled": lab_live.set_rug_guard(body.on)}
+
+
 @app.post("/api/lab/autosync")
 async def lab_autosync_set(body: LabAutosyncReq, cu=Depends(current_user)):
     """Enable (for one Lab trader) or disable (trader=null) PAPER-only Lab auto-sync."""
