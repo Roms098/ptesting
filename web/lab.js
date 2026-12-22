@@ -409,7 +409,7 @@
           if (data) data.mirror_lab = (r.cfg && r.cfg.mirror_lab) || nextL;
           render();
           var nm = { of1m: "Orderflow 1m", of15m: "Orderflow 15m", of1h: "Orderflow 1h", arenarug: "Arena #1 + rug", quality: "Quality", momentum: "Alert momentum", scalper: "Scalper", copy: "Copy Trade", heaters: "Heaters", early: "Early" }[tr] || tr;
-          if (DD().toast) DD().toast(wantL ? "Copy buys ON for " + nm + ". The Agent now copies its buys and sells instead of scanning. Make sure the Agent is started." : "Copy buys OFF for " + nm);
+          if (DD().toast) DD().toast(wantL ? "Copy buys ON for " + nm + ". The Agent copies its next buys and sells" + (r.cfg && r.cfg.guide_on ? " and keeps looking for GMGN Guide coins" : " instead of scanning") + ". Make sure the Agent is started." : "Copy buys OFF for " + nm);
         })
         .catch(function (ex) { lb.disabled = false; if (DD().toast) DD().toast("Copy buys failed: " + (ex.message || "error")); });
       return;

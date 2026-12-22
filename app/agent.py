@@ -297,6 +297,9 @@ COMMON = {# 📘 guide.py's ordered filters, and "sell if down bleed_pct within 
           "hold_strong": False, "hold_min_net": 30, "hold_trail_pct": 35, "hold_max_h": 24, "hold_keep_pct": 25}
 # Win-rate shield settings the owner picks once: a preset switch keeps them (like the budget).
 KEEP_ON_PRESET = ("tp_ladder", "ladder_lock", "guard_all", "min_liq_mc_pct", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct")
+# Copy buys settings: kept when the owner picks a preset. A Lab "Copy to Agent" / Auto-sync still replaces everything.
+COPY_KEYS = ("mirror_arena", "mirror_slot", "mirror_slots", "mirror_lab", "mirror_gate", "mirror_risky_x", "mirror_rug_ban_h",
+             "copy_check", "copy_smart_tp", "copy_split")
 INT_KEYS = {"copy_split", "mirror_slot", "mirror_rug_ban_h", "copy_min_wallets", "copy_max_age_s", "of_bars", "of_min_trades", "of_min_buy_imb", "of_exit_sell_imb", "of_exit_flip_bars", "pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
 NUM_KEYS = {"copy_split": (1, 4), "mirror_slot": (1, 16), "copy_min_wallets": (1, 20), "copy_max_age_s": (15, 86400), "of_bars": (1, 10), "of_min_trades": (1, 1000), "of_min_delta_pct": (0, 100), "of_min_buy_imb": (0, 50), "of_exit_sell_imb": (1, 50), "of_exit_delta_pct": (0, 100), "of_exit_flip_bars": (1, 5), "of_poc_break_pct": (0, 50),
             "alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
@@ -1121,6 +1124,8 @@ class AgentEngine:
             # with a switch are the caller's explicit new values on top of the fresh preset.
             budget = cur.get("budget_sol")
             keep = {k: cur[k] for k in KEEP_ON_PRESET if k in cur}
+            if len(patch) == 1:                  # picked on the Agent tab: Copy buys stays as it is
+                keep.update({k: cur[k] for k in COPY_KEYS if k in cur})
             cur = default_cfg(new_preset)
             if budget is not None:
                 cur["budget_sol"] = budget       # the budget is the owner's money, not part of a strategy: keep it
@@ -1148,6 +1153,9 @@ class AgentEngine:
         label = PRESET_LABELS.get(cfg["preset"], cfg["preset"])
         self.log(uid, "preset", f"Preset → {label}" + (f" (was {PRESET_LABELS.get(old, old)})" if old else "")
                  + (f". {n_open} open position{'s' if n_open != 1 else ''} keep their original exit rules" if n_open else ""))
+        if self.copying(cfg):
+            self.log(uid, "preset", "Copy buys stays on" + (": the Agent copies the Lab bots and also looks for its own GMGN Guide coins" if cfg.get("guide_on")
+                                                             else ": the Agent only copies the Lab bots. Turn Copy buys off in the Lab to use this preset's own filters"))
         chat = getattr(self, "chat", None)
         if chat is not None:
             try:
@@ -1156,9 +1164,15 @@ class AgentEngine:
             except Exception:  # noqa: BLE001
                 log.exception("preset chat note")
 
-    def snap_for(self, cfg: dict, cautious: bool = False) -> dict:
+    @staticmethod
+    def copying(cfg: dict) -> bool:
+        return bool(cfg.get("mirror_arena") or cfg.get("mirror_lab"))
+
+    def snap_for(self, cfg: dict, cautious: bool = False, copied: bool = False) -> dict:
         snap = {k: cfg.get(k) for k in SNAP_KEYS}
-        if cfg.get("guide_on"):           # the guide's own exits: the saved ladder / strong-coin hold pause for its trades
+        if cfg.get("guide_on") and copied:        # a Lab bot's coin: not the guide's early exits; the owner's ladder / strong hold apply
+            snap.update(bleed_pct=0, copy_sell=False)
+        elif cfg.get("guide_on"):           # the guide's own exits: the saved ladder / strong-coin hold pause for its trades
             snap.update(tp_ladder=[], hold_strong=False)
         if cautious:
             snap["sl"] = min(CAUTIOUS_SL_MAX, float(cfg["sl"]) * CAUTIOUS_SL_FRAC)
@@ -2573,12 +2587,13 @@ class AgentEngine:
         except Exception:  # noqa: BLE001  (never let a watch break the tick)
             log.exception("buynow watch")
         # ---- mirror mode: copy the arena's pinned bot instead of scanning (exits above keep running as the safety net)
-        if cfg.get("mirror_arena") or cfg.get("mirror_lab"):
+        if self.copying(cfg):
             if cfg.get("mirror_arena"):
                 await self._mirror(uid, cfg)
             if cfg.get("mirror_lab"):
                 await self._mirror_lab(uid, cfg)
-            return
+            if not cfg.get("guide_on"):       # 📘 GMGN Guide looks for its own coins as well; other presets only copy
+                return
         # ---- entries
         cfg = scaled_cfg(cfg, self.feed.sol_usd)   # USD limits follow the SOL price (see usd_scale)
         cands = self.candidates(uid, cfg)
@@ -2636,7 +2651,8 @@ class AgentEngine:
         apos_all = self._apos(uid)
         if open_now and any(self._exit_cfg(uid, p["mint"], apos_all[p["mint"]], cfg).get("scale_in") for p in open_now if p["mint"] in apos_all):
             await self._scale_in(uid, cfg, open_now, now)
-        if len(open_now) >= cfg["max_open"]:
+        own = [p for p in open_now if self._src_of(uid, p["mint"]) != "mirror"]      # copies have their own share of the slots
+        if len(open_now) >= self.slots(cfg) or len(own) >= cfg["max_open"]:
             return
         with self.store.lock:
             last = self.store.db.execute("SELECT last_entry FROM agent_cfg WHERE user_id=?", (uid,)).fetchone()
@@ -2882,7 +2898,7 @@ class AgentEngine:
     def slots(cfg: dict) -> int:
         """How many trades may be open at once. Copy buys are split into more, smaller trades (copy_split)."""
         n = int(cfg.get("max_open") or 1)
-        return n * int(cfg.get("copy_split") or 1) if cfg.get("mirror_arena") or cfg.get("mirror_lab") else n
+        return n * int(cfg.get("copy_split") or 1) if AgentEngine.copying(cfg) else n
 
     async def _copy_sell(self, uid: int, mint: str, sym: str, why: str) -> None:
         """Sell because the copied bot sold. When the price is unconfirmed or the sell fails, the exit loop retries it."""
@@ -2976,7 +2992,7 @@ class AgentEngine:
             self.store.db.execute("INSERT OR REPLACE INTO agent_pos(user_id, mint, entry_usd, peak_usd, tp1_done, opened_at, "
                                   "adds, last_fill_usd, ladder_ref_usd, tp_steps, last_tp_px, stop_floor_usd, flat_ref, flat_since) "
                                   "VALUES(?,?,?,?,0,?,0,?,?,0,NULL,NULL,NULL,NULL)", (uid, mint, entry_usd, entry_usd, now, entry_usd, entry_usd))
-            self.store.db.execute("UPDATE agent_pos SET snap=? WHERE user_id=? AND mint=?", (json.dumps({**self.snap_for(cfg), "copy_verdict": verdict}), uid, mint))
+            self.store.db.execute("UPDATE agent_pos SET snap=? WHERE user_id=? AND mint=?", (json.dumps({**self.snap_for(cfg, copied=True), "copy_verdict": verdict}), uid, mint))
             self.store.db.execute("INSERT OR REPLACE INTO agent_src(user_id, mint, src, opened_at, alert_src, alert_mc, alert_ts) "
                                   "VALUES(?,?,?,?,NULL,NULL,NULL)", (uid, mint, "mirror", now))
             self.store.db.commit()

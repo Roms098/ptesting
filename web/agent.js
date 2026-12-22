@@ -80,6 +80,17 @@
       });
     });
   }
+  // 🪞 Copy buys, chosen on the Lab tab: which bots, and whether the Agent also looks for its own coins
+  var COPY_KEYS = ["mirror_arena", "mirror_slot", "mirror_slots", "mirror_lab", "mirror_gate", "mirror_risky_x", "mirror_rug_ban_h", "copy_check", "copy_smart_tp", "copy_split"];
+  var LAB_NAMES = { of1m: "Orderflow 1m", of15m: "Orderflow 15m", of1h: "Orderflow 1h", arenarug: "Arena #1 + rug", quality: "Quality", momentum: "Alert momentum", scalper: "Scalper", copy: "Copy Trade", heaters: "Heaters", early: "Early" };
+  function copyNames(c) {
+    var seats = !c.mirror_arena ? [] : (c.mirror_slots && c.mirror_slots.length) ? c.mirror_slots : [c.mirror_slot || 11];
+    return seats.map(function (s) { return "arena bot #" + s; }).concat((c.mirror_lab || []).map(function (k) { return LAB_NAMES[k] || k; })).join(", ");
+  }
+  function copyLine(c) {
+    var n = copyNames(c);
+    return n ? '<p class="ag-copyline">🪞 Copy buys is on: ' + esc(n) + (c.guide_on ? ". Also looking for GMGN Guide coins." : ". The Agent only copies, it does not look for its own coins.") + "</p>" : "";
+  }
   function putBack(cfg) {
     var save = function () { return api("/api/agent/settings", { method: "POST", body: JSON.stringify(cfg) }); };
     save().then(function (r) { return cfg.prompt ? save() : r; })     // the first save re-picks sources from the prompt; the second sets yours
@@ -206,7 +217,7 @@
       "<div><span>Win rate</span><b>" + (s.win_rate == null ? "—" : Math.round(s.win_rate) + "%") + "<i>" + (s.closed || 0) + " closed</i></b></div>" +
       '<div><span>Open</span><b class="' + (s.open >= s.max_open ? "full" : "") + '">' + s.open + "/" + s.max_open + "</b></div>" +
       '<div><span>Day loss</span><b class="' + (dayLim && dayUsed >= dayLim * 0.8 ? "down" : "") + '">' + (dayLim ? Math.round(dayUsed / dayLim * 100) + "%" : "—") + "<i>of " + num(dayLim, 2) + "</i></b></div></div>" +
-      '<div class="agh-sub">Today ' + sol(s.day_pnl_sol) + " · closed " + sol(s.realized_sol) + " · open " + sol(s.unrealized_sol) + " SOL</div>" +
+      '<div class="agh-sub">Today ' + sol(s.day_pnl_sol) + " · closed " + sol(s.realized_sol) + " · open " + sol(s.unrealized_sol) + " SOL</div>" + copyLine(data.cfg) +
       (offline ? '<div class="ag-warn bad" role="status">Can’t reach the desk. Showing data from ' + t(okAt) + ", trying again…</div>" : "") + "</div>" +
       '<div class="ag-tabs">' + ["live", "strategy", "log", "hitrate", "traders"].map(function (k) {
         return '<button type="button" data-agtab="' + k + '" class="' + (tab === k ? "on" : "") + '">' + (k === "traders" ? "🏆 Top" : k === "hitrate" ? "💎 Alerts" : k[0].toUpperCase() + k.slice(1)) + "</button>";
@@ -655,7 +666,7 @@
     }
     return '<div class="ag-card"><h3>🪞 Copy Trade <small>paper · smart wallets</small></h3>' +
       pmToggle(c, "copy_mode", "Copy tracked smart-wallet buys", "Buy a coin when tracked wallets bought it recently (works with 1 wallet)") +
-      pmToggle(c, "mirror_arena", "🪞 Mirror Lab arena bot #11", "Paper-buy a coin when the arena's bot #11 buys it and sell when it sells (stop loss / take profit stay as a backstop). The Agent's own scanning is off while this is on") +
+      pmToggle(c, "mirror_arena", "🪞 Mirror Lab arena bot #11", "Paper-buy a coin when the arena's bot #11 buys it and sell when it sells (stop loss / take profit stay as a backstop). The Agent's own scanning is off while this is on, except with the GMGN Guide preset, which does both") +
       pmToggle(c, "mirror_gate", "🛡 Copy gate (skip the worst coins)", "Before copying a bot buy, skip coins with a high rug level or mint/freeze authority on. Trading stays frequent. Off = copy everything.") +
       pmToggle(c, "copy_check", "Check the coin before copying", "Clean coins get the full copy size, doubtful ones a smaller size, bad ones are skipped (up over 100% in 5 min, liquidity under $5K, a sell-off, or a price that is not confirmed). The Log shows the reason.") +
       pmToggle(c, "copy_smart_tp", "Smart take profit on copies", "A doubtful coin, or one that is losing its buyers, gives your whole cost back at the first take profit. Clean coins follow your own steps.") +
@@ -1012,7 +1023,7 @@
     if (!ADVANCED) {
       swap("Switch to " + PRESET_NAMES[k], false, function () {
         return api("/api/agent/settings", { method: "POST", body: JSON.stringify({ preset: k }) }).then(function (r) {
-          draft = r.cfg; return PRESET_NAMES[r.cfg.preset] + " preset applied.";
+          draft = r.cfg; return PRESET_NAMES[r.cfg.preset] + " preset applied." + (copyNames(r.cfg) ? " Copy buys stays on." : "");
         });
       }).catch(function (er) { toast(er.message, "bad"); });
       return;
@@ -1021,6 +1032,7 @@
     var p = data.presets[k];
     // a preset replaces EVERY setting (server sends its complete values): nothing from the old preset or manual edits survives
     draft = JSON.parse(JSON.stringify(p)); draft.preset = k;
+    COPY_KEYS.forEach(function (x) { if (data.cfg[x] !== undefined) draft[x] = data.cfg[x]; });     // Copy buys stays as it is
     render();
   }
   document.addEventListener("change", function (e) {
