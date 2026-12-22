@@ -162,6 +162,25 @@ def signal_counts(buys: list[tuple[str, str, float]], min_wallets: int, window_s
     return {m: len(w) for m, w in seen.items() if len(w) >= max(1, min_wallets)}
 
 
+def find_clusters(trades: list[dict], min_wallets: int, window_s: float) -> list[dict]:
+    """Coins that min_wallets different wallets bought within window_s, newest signal first. trades: {wallet, side, mint, ts, sol_amount, token_amount}.
+    ts/price are from the buy that completed the group; sold = how many of its buyers sold any after that."""
+    by: dict[str, list[dict]] = {}
+    for r in sorted(trades, key=lambda r: r["ts"]):
+        by.setdefault(r["mint"], []).append(r)
+    out, need = [], max(2, min_wallets)
+    for mint, rows in by.items():
+        buys = [r for r in rows if r["side"] == "buy"]
+        hit = next((b for i, b in enumerate(buys) if len({x["wallet"] for x in buys[:i + 1] if b["ts"] - x["ts"] <= window_s}) >= need), None)
+        if hit is None:
+            continue
+        who = {b["wallet"] for b in buys}
+        px = [r["sol_amount"] / r["token_amount"] for r in buys if r["ts"] <= hit["ts"] and r["sol_amount"] and r["token_amount"]]
+        out.append({"mint": mint, "ts": hit["ts"], "wallets": len(who), "price_sol": px[-1] if px else None,
+                    "sold": len({r["wallet"] for r in rows if r["side"] == "sell" and r["ts"] >= hit["ts"] and r["wallet"] in who})})
+    return sorted(out, key=lambda x: -x["ts"])
+
+
 class SmartTracker:
     def __init__(self, store, feed, engine=None):
         self.store, self.feed, self.engine = store, feed, engine
@@ -367,6 +386,15 @@ class SmartTracker:
                 need.append(x["mint"])
         self._need_enrich = need
         return out
+
+    def clusters(self) -> list[dict]:
+        """Group buys by the tracked wallets in the last 24 hours, with the desk's own signal settings."""
+        c = self.cfg()
+        with self.store.lock:
+            rows = [dict(r) for r in self.store.db.execute(
+                "SELECT s.wallet, s.side, s.mint, s.ts, s.sol_amount, s.token_amount FROM smart_trades s JOIN smart_wallets w ON w.address=s.wallet "
+                "WHERE s.ts >= ?", (time.time() - 86400,))]
+        return find_clusters(rows, c["min_wallets"], c["window_min"] * 60)
 
     def recent_sells(self, mint: str, since_ts: float, wallets: list[str] | None = None) -> list[dict]:
         """Sells of mint by currently tracked smart wallets strictly AFTER since_ts, newest first.

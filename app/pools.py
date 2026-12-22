@@ -37,6 +37,20 @@ async def look(feed, mint: str) -> list[dict] | None:
     return parse(j, mint) if isinstance(j, list) else None
 
 
+async def caps(feed, mints: list[str]) -> dict[str, dict]:
+    """mint -> {"mc", "supply", "liq", "chg", "symbol"} from each coin's busiest pool, for up to 30 coins. Empty when DexScreener did not answer."""
+    j = await feed._get_json("DexScreener caps", f"https://api.dexscreener.com/tokens/v1/solana/{','.join(mints[:30])}") if mints else None
+    out, vol = {}, {}
+    for p in j if isinstance(j, list) else []:
+        b, price, mc = p.get("baseToken") or {}, _n(p.get("priceUsd")), _n(p.get("marketCap")) or _n(p.get("fdv"))
+        v = _n((p.get("volume") or {}).get("h24")) or 0
+        if price and mc and v >= vol.get(b.get("address"), 0):
+            vol[b.get("address")] = v
+            out[b.get("address")] = {"mc": mc, "supply": mc / price, "liq": _n((p.get("liquidity") or {}).get("usd")),
+                                     "chg": {k: float(x) for k, x in (p.get("priceChange") or {}).items() if isinstance(x, (int, float))}, "symbol": (b.get("symbol") or "").lstrip("$") or None}
+    return out
+
+
 def _k(v: float) -> str:
     if v >= 1e12:
         return f"{v / 1e12:.1f}T"

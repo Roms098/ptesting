@@ -19,7 +19,7 @@ from .banter import pick as pick_banter
 from .agent import whale_mints, volume_breakout_mints, liquidity_inflow_mints
 from . import deskroom
 from .deskroom import signal_kinds, noteworthy, signal_thread, agent_thread
-from . import chartread, copycat, devscore, pools, walletcheck
+from . import chartread, copycat, devscore, pools, rugrisk, walletcheck
 from .feeds import GT_SPARE_TOKENS
 from .orderflow import tf_for_token
 
@@ -64,6 +64,9 @@ CHART_RE = re.compile(r"\b(?:chart|pattern)\s+(?:of |for )?(?P<cash>\$?)(?P<sym>
 # GMGN's "Just say to your Agent" lines for Dev Score, with a coin name, a coin address or the dev's own wallet
 DEV_RES = (re.compile(r"\b(?:score the dev (?:behind|of)|dev score(?: of| for)?|score dev)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I),
            re.compile(r"\bhas\s+(?:the dev (?:behind|of)\s+)?(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+(?:on sol\s+)?dumped\b", re.I))
+CLUSTER_RE = re.compile(r"\bcluster[- ]?buy|\bsmart money buy signal", re.I)
+WATCH_RE = re.compile(r"\b(?:scan|show|check|query)\b.*\bwatch ?list\b", re.I)
+WATCH_WIN = {"5m": "m5", "1h": "h1", "6h": "h6", "24h": "h24"}      # DexScreener has no 1-minute change
 POOL_RE = re.compile(r"\b(?:liquidity pool|liquidity|pool)\s+(?:for|of)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I)
 # GMGN's "Just say to your Agent" lines for Wallet Analysis: a wallet address, or the name of a tracked wallet
 WALLET_RES = (re.compile(r"\bcan i copy\s+(?P<w>[A-Za-z0-9_]{2,44})", re.I),
@@ -541,6 +544,66 @@ class DeskChat:
         return [self.post(uid, "echo", f"The real ${p['symbol']} is most likely {card(p)}. It is {res['why']}" + (f"; {n} other coin(s) use this name." if n else ".")
                           + f" Not a safety check: ask \"should I buy ${p['symbol']}\".", p["mint"], p["symbol"])]
 
+    async def _ask_watch(self, uid: int, text: str) -> list[dict] | None:
+        """Flow: 🔔 the agent's watchlist and your open coins. "scan" keeps only the big moves and adds the safety check."""
+        if not WATCH_RE.search(text):
+            return None
+        win = (re.search(r"\b(1m|5m|1h|6h|24h)\b", text, re.I) or [None, "1h"])[1].lower()
+        if win not in WATCH_WIN:
+            return [self.post(uid, "flow", "The free price data has no 1m change. Use 5m, 1h, 6h or 24h.")]
+        pct = re.search(r"(\d+(?:\.\d+)?)\s*%", text)
+        need = float(pct[1]) if pct else 20.0 if re.search(r"\bscan\b", text, re.I) else 0.0
+        names = {w["mint"]: w.get("symbol") for w in self.engine.watchlist(uid)}
+        names.update({p["mint"]: p.get("symbol") for p in map(dict, self.store.positions(uid))})
+        mints = list(names)[:90]
+        if not mints:
+            return [self.post(uid, "flow", "Your agent's watchlist is empty and you hold no coin. Start your agent to fill it.")]
+        cap: dict[str, dict] = {}
+        for i in range(0, len(mints), 30):
+            cap.update(await pools.caps(self.feed, mints[i:i + 30]))
+        rows = sorted(((c, m) for m, c in ((m, (cap.get(m) or {}).get("chg", {}).get(WATCH_WIN[win])) for m in mints) if c is not None), key=lambda r: -abs(r[0]))
+        big = [r for r in rows if abs(r[0]) >= need]
+        head = f"Watchlist and open coins, {win} change" + (f" of {need:g}% or more" if need else "") + f": {len(big)} of {len(mints)}"
+        head += f" ({len(mints) - len(rows)} without a price)" if len(rows) < len(mints) else ""
+        if re.search(r"\bgroup\b", text, re.I):
+            head += ". This desk has one list, no groups"
+        lines = []
+        for c, m in big[:5]:
+            t, x = self.feed.tokens.get(m) or {}, cap[m]
+            s = f"${(names.get(m) or x['symbol'] or m[:4]).lstrip('$')} {c:+.0f}%, ${pools._k(x['mc'])} cap" + (f", ${pools._k(x['liq'])} liquidity" if x["liq"] else ", liquidity not known")
+            s += f", {t['smart_n']} smart wallets" if t.get("smart_n") else ""
+            if need:
+                rr = rugrisk.assess_tok(t, time.time()) if t else {}
+                miss = [u for u in rr.get("not_checked") or [] if u in ("RugCheck / authorities", "holders", "all")]
+                s += ", safety not checked" if not t or (miss and rr.get("level") == "ok") else {"ok": ", looks safe", "risky": ", RISKY", "rug": ", RUG"}.get(rr.get("level"), ", safety not checked")
+            lines.append(s)
+        return [self.post(uid, "flow", head + ("" if not lines else ". " + ". ".join(lines)) + "." + (f" And {len(big) - 5} more." if len(big) > 5 else ""))]
+
+    async def _ask_cluster(self, uid: int, text: str) -> list[dict] | None:
+        """Vega: 💰 coins that several tracked wallets bought close together, with the market cap then and now."""
+        if not CLUSTER_RE.search(text):
+            return None
+        if re.search(r"\b(?:bsc|bnb|base|eth)\b", text, re.I):
+            return [self.post(uid, "vega", "This desk reads Solana only.")]
+        tr = getattr(self.engine, "smart_tracker", None)
+        if tr is None or not tr.wallets():
+            return [self.post(uid, "vega", "You track no wallets yet, so there is no signal. Add some on the Agent page.")]
+        got, c = tr.clusters()[:5], tr.cfg()
+        rule = f"{max(2, c['min_wallets'])} or more of your {len(tr.wallets())} tracked wallets within {c['window_min']} minutes"
+        if not got:
+            return [self.post(uid, "vega", f"No group buy in the last 24 h: no coin was bought by {rule}.")]
+        now, sol, cap = time.time(), float(getattr(self.feed, "sol_usd", 0) or 0), await pools.caps(self.feed, [g["mint"] for g in got])
+        lines = []
+        for g in got:
+            t, x = self.feed.tokens.get(g["mint"]) or {}, cap.get(g["mint"]) or {}
+            supply = x.get("supply") or (1e9 if g["mint"].endswith("pump") else None)
+            then, cur = g["price_sol"] * sol * supply if g["price_sol"] and sol and supply else None, x.get("mc") or t.get("mc_usd")
+            s = f"${t.get('symbol') or x.get('symbol') or g['mint'][:4]}: {g['wallets']} wallets, {walletcheck.span(now - g['ts'])} ago"
+            s += f", ${pools._k(then)} then" if then else ", market cap then not known"
+            s += f", ${pools._k(cur)} now" + (f" ({(cur / then - 1) * 100:+.0f}%)" if then else "") if cur else ", now not known"
+            lines.append(s + (f", {g['sold']} of them sold since" if g["sold"] else ""))
+        return [self.post(uid, "vega", f"Bought by {rule}: " + ". ".join(lines) + ".", got[0]["mint"], (self.feed.tokens.get(got[0]["mint"]) or {}).get("symbol"))]
+
     async def _ask_pool(self, uid: int, text: str) -> list[dict] | None:
         """Flux: 💧 every pool of a coin."""
         m = POOL_RE.search(text)
@@ -943,7 +1006,7 @@ class DeskChat:
             fl = await self._flow(uid, text)
             if fl is not None:
                 return fl
-            for answer in (self._ask_pool, self._ask_wallet, self._ask_dev, self._real, self._ask_chart, self._debate):
+            for answer in (self._ask_watch, self._ask_cluster, self._ask_pool, self._ask_wallet, self._ask_dev, self._real, self._ask_chart, self._debate):
                 out = await answer(uid, text)
                 if out is not None:
                     return out

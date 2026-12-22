@@ -121,7 +121,7 @@ def test_every_card_has_a_prompt_or_says_why_not():
         elif name == "OpenNews":
             assert p.startswith("Learn the OpenNews MCP skill.\n\nFirst") and p.endswith("get a free API Token.")
         elif p:
-            assert "gmgn-cli " in p.split("run the following")[1], name
+            assert "gmgn-cli " in p.split("GMGN_API_KEY exists, immediately")[1], name
             assert not re.search(r"gmgn-cli (swap|order|cooking create|multi)", p), name                # never a command that spends money
         else:
             assert group in ("Trading", "News", "Cooking"), name

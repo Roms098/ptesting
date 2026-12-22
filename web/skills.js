@@ -57,10 +57,10 @@
     ["📡", "KOL Trades", "Monitor", "key", NOKEY],
     ["👁️", "Smart Money Trades", "Monitor", "part", "Only the wallets you track, not all of GMGN's.", "agent"],
     ["📣", "KOL Call Signal", "Monitor", "key", NOKEY],
-    ["⭐", "Query Watchlist", "Monitor", "key", "Reads the watchlist of a GMGN account."],
-    ["🔔", "Scan Watchlist", "Monitor", "key", "Reads the watchlist of a GMGN account."],
+    ["⭐", "Query Watchlist", "Monitor", "part", "Your agent's watchlist and open coins, not a GMGN account's.", "chat"],
+    ["🔔", "Scan Watchlist", "Monitor", "part", "Big moves on your agent's watchlist and open coins, with a safety check. No groups.", "chat"],
     ["🎁", "Pump Claim Signal", "Monitor", "key", NOKEY],
-    ["💰", "Smart Money Buy Signal", "Monitor", "part", "Vega posts in Chat when your tracked wallets buy.", "chat"],
+    ["💰", "Smart Money Buy Signal", "Monitor", "part", "Coins several of your tracked wallets bought together, with market cap then and now. Not all of GMGN's wallets.", "chat"],
     ["💹", "Price Surge Signal", "Monitor", "desk", "Heaters on Pulse.", "pulse"],
     ["🚀", "Price Surge, Solana", "Monitor", "desk", "Heaters on Pulse.", "pulse"],
     ["🚨", "Smart Money Exit", "Monitor", "part", "Vega votes EXIT when tracked wallets sell a coin you hold.", "chat"],
@@ -86,6 +86,8 @@
   var T = " --chain sol --address <token_address>", W = " --chain sol --wallet <wallet_address>", G = "gmgn-cli ", TR = "market trenches --chain ";
   // Pasted prompts with their own layout (no GMGN tool).
   var FULL = {
+    "Scan Watchlist": "Learn the Scan Watchlist Price Swings skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately follow these three steps:\n\n**Step 1: Fetch watchlist tokens and filter by price swing**\n```\ngmgn-cli track follow-tokens --chain sol --wallet <wallet_address> --interval <time_window> --order-by market_cap --direction desc --raw\n```\nKey parameters: --interval (price change time window: 1m / 5m / 1h / 6h / 24h), --group-id (optional, specify group ID; omit to query all watchlist tokens)\n\nEach token in the response includes a price_change_percent field (price change % for the specified --interval window). Filter tokens where the absolute value is ≥ <threshold>%, e.g. ≥ 20%.\n\n**Step 2: Fetch token info for each flagged token**\n```\ngmgn-cli token info --chain sol --address <token_address>\n```\n\n**Step 3: Run security check for each swing token**\n```\ngmgn-cli token security --chain sol --address <token_address>\n```",
+    "Smart Money Buy Signal": "Learn the Smart Money Buy Signal skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli market signal --chain sol --signal-type 12\n```\nReplace --chain with sol/bsc to query other chains.",
     "Launch on Pump.fun": "Learn the Launch on Pump.fun skill.\n\nFirst, install the GMGN Skill:\n```\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n```\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command:\n```\ngmgn-cli cooking create --chain sol --dex pump --from <wallet_address> --name <token_name> --symbol <SYMBOL> --buy-amt 0.1 --image-url <logo_url> --auto-slippage\n```\nKey parameters: --buy-amt (initial buy amount in SOL, e.g. 0.1 = 0.1 SOL), --image-url (logo image URL)",
     "OpenNews": "Learn the OpenNews MCP skill.\n\nFirst, install the OpenNews Skill:\n```\nnpx skills add 6551Team/opennews-mcp\n```\nAfter installation, check whether the environment variable OPENNEWS_TOKEN exists. If not, prompt me to visit https://6551.io/mcp to register and get a free API Token.",
     "Twitter Following Posts": "Learn the Get X Following Posts skill.\n\n**Step 1: Create an X developer app and get OAuth 2.0 credentials**\n\n1. Go to https://developer.x.com and log in with your X account\n2. Click \"Apps\" on the left sidebar\n3. Click \"Create App\" in the top right, enter an Application Name (e.g. my-mcp-app), select Development as environment, click \"Create New Client Application\"\n4. The credentials popup (Consumer Key / Secret Key / Bearer Token) are OAuth 1.0a credentials — xurl does not use these, close it\n5. Click the newly created app, go to \"Keys & Tokens\", find \"User authentication settings\" at the bottom, click \"Set up\":\n   - App permissions: select \"Read\"\n   - Type of App: select \"Native App\" (Public client)\n   - Callback URI / Redirect URL: enter http://localhost:8080/callback\n   - Website URL: enter any URL, e.g. https://example.com\n   - Click \"Save Changes\"\n6. After saving, a popup shows Client ID and Client Secret — copy and save both, they cannot be viewed again after closing\n\n**Step 2:** Once the user provides Client ID and Client Secret, run the following command to complete setup:\n```\nclaude mcp add xapi -s user -e CLIENT_ID=<Client_ID> -e CLIENT_SECRET=<Client_Secret> -- npx -y @xdevplatform/xurl mcp https://api.x.com/mcp\n```\n\n**Step 3:** Ask the user to restart Claude for the config to take effect:\n- VS Code: close the current window and reopen it\n- Claude CLI: close the terminal and open a new one\n\nOn first use after restart, a browser will open automatically for X OAuth authorization — no re-authorization needed afterwards."
@@ -107,8 +109,8 @@
     "Wallet Token Balance": "portfolio token-balance" + W + " --token <token_address>", "Wallet Copy Trade Score": "portfolio stats" + W + " --period 30d|portfolio activity" + W,
     "Wallet Address Score": "portfolio stats" + W + " --period 30d|portfolio created-tokens" + W, "Real-Time Gas": "gas-price --chain sol",
     "Tracked Wallets": "track follow-wallet --chain sol", "KOL Trades": "track kol --chain sol --limit 10", "Smart Money Trades": "track smartmoney --chain sol --limit 10",
-    "KOL Call Signal": "callout global --chain sol --only-kol", "Query Watchlist": "track follow-tokens" + W, "Scan Watchlist": "track follow-tokens" + W + "|token security" + T,
-    "Pump Claim Signal": "market signal --chain sol --signal-type 18", "Smart Money Buy Signal": "market signal --chain sol --signal-type 12",
+    "KOL Call Signal": "callout global --chain sol --only-kol", "Query Watchlist": "track follow-tokens" + W,
+    "Pump Claim Signal": "market signal --chain sol --signal-type 18",
     "Price Surge Signal": "market signal --chain sol --signal-type 6", "Price Surge, Solana": "market signal --chain sol --signal-type 6",
     "Smart Money Exit": "track smartmoney --chain sol --side sell --limit 10", "Launchpad Stats": "cooking stats"
   };
@@ -118,6 +120,9 @@
     "Chart Pattern Reading": ["Chart $NAME"], "Dev Score": ["Score the dev behind $NAME. Is the next launch safe to buy?", "Has the dev of $NAME dumped on holders before?"],
     "Wallet Analysis": ["Can I copy WALLET on SOL, and what is it buying right now?", "Is WALLET on SOL still working this week, or is it done?"],
     "Liquidity Pool Analysis": ["Check the liquidity pool for $NAME on SOL"],
+    "Smart Money Buy Signal": ["Show smart money cluster-buy signals on Solana"],
+    "Query Watchlist": ["Show my watchlist"],
+    "Scan Watchlist": ["Scan all my SOL watchlist tokens and find those with a 1h price change over 20%, then run info and security checks on each", "Scan my watchlist for a 5m price change over 30%"],
     "Query Open Orders": ["my open positions"]
   };
   function prompt(name) {
