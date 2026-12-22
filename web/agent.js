@@ -389,12 +389,13 @@
         x.trades + " trades · " + (x.win_rate == null ? "—" : x.win_rate + "% win") + "</small></div></div>";
     }).join("");
     loadRace();
-    return '<div id="agVisionSlot"></div>' + lowBal +
+    var onlyCopy = data.cfg.mirror_only;           // 🪞 Copy Lab: the picture, sources, watchlist and candidates mean nothing here
+    return (onlyCopy ? copyNowCard() : '<div id="agVisionSlot"></div>') + lowBal +
       '<div class="ag-card"><h3>Positions <small>' + data.positions.length + " · " + num(s.deployed_sol, 2) + " / " + num(s.budget_sol, 2) + " SOL</small></h3>" + pos +
       (!data.running && data.positions.length ? '<small class="ag-muted">Agent stopped: no new buys. These still sell by your stop loss and take profit.</small>' : "") + "</div>" +
-      shieldCard() + scanCard() + grokCard() + '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + ofSwitchHtml(data.cfg) + "</div>" +
+      shieldCard() + scanCard() + grokCard() + (onlyCopy ? "" : '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + ofSwitchHtml(data.cfg) + "</div>" +
       '<div class="ag-card"><h3>Watchlist <small>' + (data.cfg.prompt ? "best match for \u201c" + esc(data.cfg.prompt) + "\u201d" : "best scores") + "</small></h3>" + wl + "</div>" +
-      '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>" +
+      '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>") +
       '<button type="button" class="ag-more" data-aglab="1">Strategy ranking is in Lab ›</button>';
   }
 
@@ -901,6 +902,35 @@
   });
   function saveBar(reset) {
     return '<div class="ag-savebar' + (dirty() ? " dirty" : "") + '"><span role="status">Not saved yet</span><div class="ag-actions"><button type="button" data-ag="adv">Presets only</button>' + (reset ? '<button type="button" data-ag="reset">Reset</button>' : "") + '<button type="button" class="save" data-ag="save">Save</button></div></div>';
+  }
+  // 🪞 Copy Lab, Live tab: what the copied bots hold, what they might buy next, and the last copied trades
+  var COPY_MSG = /Mirrored bot #|Copied |no longer holds it/;
+  function copyNowCard() {
+    var d = data.copylab;
+    if (!d) return '<div class="ag-card"><h3>🪞 Copying</h3><div class="ag-empty">Can’t read the Lab bots right now</div></div>';
+    if (!d.bots.length) return '<div class="ag-card"><h3>🪞 Copying</h3><div class="ag-empty">' + (!d.lab_on ? "The Lab is off, so there is nothing to copy." : "No Lab bot has Copy buys on. Turn it on in the Lab tab.") + "</div></div>";
+    var rug = function (r) {
+      return !r ? "rug check: no data" : '<span class="' + (r.level === "rug" ? "down" : r.level === "ok" && !r.partial ? "up" : "") + '">rug check: ' +
+        (r.level === "rug" ? "RED" : r.level !== "ok" ? "caution" : r.partial ? "not fully checked" : "clean") + "</span>";
+    };
+    var row = function (x, sub, right) {
+      return '<div class="ag-row" data-scanopen="' + esc(x.mint) + '"><img ' + (x.image ? 'src="' + esc(x.image) + '"' : 'class="ph"') + ' alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
+        '<div class="nm"><b>' + esc(x.symbol) + "</b><small>" + sub + "<br>" + rug(x.rug) + '</small></div><div class="rt">' + right + "</div></div>";
+    };
+    var one = d.bots.length === 1, off = {};
+    d.bots.forEach(function (b) { off[b.name] = !b.can_buy; });
+    var h = '<div class="ag-card"><h3>🪞 Copying</h3>' + d.bots.map(function (b) {
+      return '<p class="ag-line">' + esc(b.name) + " · " + b.open + " of " + b.max + " coins</p>" +
+        (b.can_buy ? "" : '<p class="ag-copyline">' + (b.why === "full" ? "Full. It can buy again only after it sells a coin." : b.why ? "It can’t buy: " + esc(b.why) + "." : "It is not buying now.") + "</p>");
+    }).join("") + "</div>";
+    h += '<div class="ag-card"><h3>Bot holds now <small>' + d.holds.length + "</small></h3>" + (d.holds.map(function (x) {
+      return row(x, (one ? "" : esc(x.bots.join(", ")) + " · ") + (x.since ? age(x.since * 1000) : ""), '<span class="agb ' + (x.mine ? "pass" : "") + '">' + (x.mine ? "YOU TOO" : "BOT ONLY") + '</span><br><b class="' + cls(x.pnl_pct) + '">' + (x.pnl_pct == null ? "—" : (x.pnl_pct >= 0 ? "+" : "") + x.pnl_pct.toFixed(1) + "%") + "</b>");
+    }).join("") || '<div class="ag-empty">No coins right now</div>') + "</div>";
+    h += '<div class="ag-card"><h3>Might buy next <small>' + d.next_total + " of " + d.scanned + ' coins</small></h3><p class="ag-copyline">Coins that pass the bot’s rules or miss only one. Not a promise: your Agent buys only if the bot buys. The rug check is for you to read, it does not stop a copy.</p>' + (d.next.map(function (x) {
+      return row(x, (x.ready ? "passes every rule" : esc(x.why)) + (one ? "" : " · " + esc(x.bot)), '<span class="agb ' + (x.ready && !off[x.bot] ? "pass" : "") + '">' + (off[x.bot] ? "BOT CAN’T BUY" : x.ready ? "READY" : "1 RULE LEFT") + "</span><br><small>" + usd(x.mc) + "</small>");
+    }).join("") || '<div class="ag-empty">' + (d.scanned ? "No coin is close to the bot’s rules right now" : "Waiting for the Lab’s first look") + "</div>") + "</div>";
+    var last = (data.log || []).filter(function (l) { return ["skip", "start", "scan", "error"].indexOf(l.kind) < 0 && COPY_MSG.test(l.msg); }).slice(0, 5);
+    return h + '<div class="ag-card"><h3>Last copied trades</h3>' + (last.map(function (l) { return '<p class="ag-copyline">' + t(l.ts) + " · " + esc(l.msg) + "</p>"; }).join("") || '<div class="ag-empty">None yet. It copies the bot’s next buy.</div>') + "</div>";
   }
   function copyLabCard(c) {
     var n = copyNames(c);
