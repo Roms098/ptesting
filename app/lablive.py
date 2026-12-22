@@ -89,6 +89,7 @@ class LabLive:
         self._task = None
         self.of_src = None                       # CoinData (orderflow_fp + tape), set by main; None = no orderflow trader data
         self._of: dict[str, dict] = {}           # mint -> {"now": buy|sell|wait, "why", "ts"}
+        self.fomo = None                         # app/fomolive.FomoLive, set by main
         self._last_c: dict[str, dict] = {}       # candidates of the last step (picks which coins get a footprint)
         self.status = {"ticks": 0, "last_tick": 0, "candidates": 0, "error": None, "seeded_from_snapshot": self.seeded}
 
@@ -205,17 +206,28 @@ class LabLive:
             tags.setdefault(m, []).append("disc")
             if m in trending and "trending" not in tags[m]:
                 tags[m].append("trending")       # 🔥 Discover trending (boosted / profiled / takeover / trending pools)
+        crowd = self.fomo.buys(now) if self.fomo is not None else {}
+        extra = {m for m in self.fomo.watch(now) if m in self.feed.tokens and m not in toks} if crowd else set()
+        for m in extra:                          # 👥 on no desk list: only the FOMO Crowd bot may buy these
+            toks[m], tags[m] = public_token(self.feed.tokens[m]), ["fomo"]
         alerts = self._alert_rows(now)
         copy_since = self._copy_open_since()
         out = {}
         for m, t in toks.items():
             t.setdefault("mint", m)
             self._attach_of(t, m, now)
+            t["fomo_buys"] = crowd.get(m)
             sells = self._smart_sells_for(m, copy_since.get(m))
             c = labsim.make_candidate(t, now, alerts.get(m), tags.get(m), smart_sells=sells)
             if c:
+                if m in extra:
+                    c["only"] = "fomocrowd"
                 out[m] = c
         return out
+
+    def crowd_held(self) -> set[str]:
+        """Coins the FOMO Crowd bot holds. They may be on no desk list, so their price is kept fresh until it sells."""
+        return {m for v in list(self.engine.v.values()) if v.trader == "fomocrowd" for m in list(v.positions)} if self.engine is not None else set()
 
     def lookup(self, mint):
         t = self.feed.tokens.get(mint)
@@ -244,7 +256,7 @@ class LabLive:
         entry = [v for v in vs if v.entries and v.trader not in self.engine.off and v.role in ("champion", "challenger")]
         pre = []
         for m, c in self._last_c.items():
-            if m in held or self.engine.rugs.banned(m, now):
+            if m in held or c.get("only") or self.engine.rugs.banned(m, now):
                 continue
             if any(labsim.of_prefilter(v.params, c, v.trader)[0] for v in entry) or \
                     any(labsim.ofa_prefilter(b.params, c)[0] for b in oa):
@@ -306,6 +318,7 @@ class LabLive:
         c = self.candidates(now)
         self._last_c = c
         self.engine.tick(now, c)
+        c = {m: x for m, x in c.items() if not x.get("only")}
         if self.arena is not None:
             try:
                 self.arena.tick(now, c)      # 16-bot scalper arena, same candidates, no extra network calls

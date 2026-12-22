@@ -61,6 +61,8 @@ HEAT_SINCE: dict = {}
 
 engine = AgentEngine(store, feed)
 chat = DeskChat(store, feed, engine)
+from .fomolive import FomoLive, key as _fomo_key  # noqa: E402
+fomo_live = FomoLive(feed)                   # 👥 optional: needs FOMO_API_KEY
 smart = SmartTracker(store, feed, engine)
 engine.smart_tracker = smart
 engine.smart_bonus = smart.cfg()["bonus"]
@@ -138,6 +140,7 @@ def _sync_lab_autosync(lab=None) -> int:
 
 
 lab_live = lablive.LabLive(feed, smart, alerts, heat_since=HEAT_SINCE, on_step=_sync_lab_autosync)
+lab_live.fomo = fomo_live
 lab_live.of_src = coin                        # 📊 Orderflow lab trader: same footprint source as the Agent
 engine.mirror_source = lambda: lab_live.arena if lablive.enabled() else None
 engine.lab_cands = lambda: lab_live._last_c                                   # 🪞 Copy Lab card: what the bots looked at last
@@ -160,6 +163,7 @@ async def lifespan(app: FastAPI):
     smart.start()
     brackets.start()
     skill_gate.start()
+    fomo_live.start()
     tasks = []
     bot_obj = None
     if BOT_TOKEN and not auth.BOT_USERNAME:
@@ -172,7 +176,7 @@ async def lifespan(app: FastAPI):
     async def _watch_held():
         while True:
             try:
-                feed.watch_mints = set(store.held_mints()) | engine.scanned_mints()   # + 🔎 watched scans
+                feed.watch_mints = set(store.held_mints()) | engine.scanned_mints() | fomo_live.watch() | lab_live.crowd_held()   # + 🔎 watched scans, 👥 FOMO
             except Exception:  # noqa: BLE001
                 log.exception("watch_mints")
             await asyncio.sleep(10)
@@ -202,6 +206,7 @@ async def lifespan(app: FastAPI):
     await smart.stop()
     await brackets.stop()
     await skill_gate.stop()
+    await fomo_live.stop()
     await leaders.stop()
     for t in tasks:
         t.cancel()
@@ -302,6 +307,8 @@ async def lab_apply(body: LabApplyReq, cu=Depends(current_user)):
     trader = (body.trader or "").strip().lower()
     if trader not in labsim.SPECS:
         raise HTTPException(400, f"Unknown lab trader: {trader}")
+    if trader == "fomocrowd":
+        raise HTTPException(400, "The Agent can't see FOMO traders. Use Copy buys for this bot")
     champ = lab_live.engine.champion(trader)
     mapped = labpresets.map_lab_trader(trader, champ.params)
     saved = engine.save_cfg(cu["id"], mapped)
@@ -367,6 +374,8 @@ async def lab_autosync_set(body: LabAutosyncReq, cu=Depends(current_user)):
         return {"ok": True, "paper_only": True, "trader": trader, "label": SYNC_EXTRA[trader], "last_pid": None}
     if trader not in labsim.SPECS:
         raise HTTPException(400, f"Unknown lab trader: {trader}")
+    if trader == "fomocrowd":
+        raise HTTPException(400, "The Agent can't see FOMO traders. Use Copy buys for this bot")
     last_pid = None
     if lablive.enabled() and lab_live.engine is not None:
         try:
@@ -527,18 +536,28 @@ async def api_skills_check(q: str, cu=Depends(current_user)):
 
 
 class ThesisReq(BaseModel):
-    text: str
+    text: str = ""
     coin: str = ""
+    fomo: bool = False      # get the theses from the FOMO app instead of a paste
 
 
 @app.post("/api/thesis")
 async def api_thesis(req: ThesisReq, cu=Depends(current_user)):
     """📝 Bullish or not, next to the coin's real numbers. Information only."""
-    if not req.text.strip() or len(req.text) > _thesis.MAX_TEXT:
+    if req.fomo and not _fomo_key():
+        raise HTTPException(400, "No FOMO key yet. Put FOMO_API_KEY in the .env file and restart the desk")
+    if req.fomo and not req.coin.strip():
+        raise HTTPException(400, "Type a coin name or address first")
+    if not req.fomo and not req.text.strip() or len(req.text) > _thesis.MAX_TEXT:
         raise HTTPException(400, f"Paste a thesis, up to {_thesis.MAX_TEXT} letters")
     if len(req.coin) > 64:
         raise HTTPException(400, "Type a coin name or address")
-    return await _thesis.run(chat, cu["id"], req.text, req.coin)
+    return await _thesis.run(chat, cu["id"], req.text, req.coin, fomo_live if req.fomo else None)
+
+
+@app.get("/api/fomo/live")
+async def api_fomo_live(cu=Depends(current_user)):
+    return fomo_live.view()
 
 
 @app.get("/api/rug/{mint}")
