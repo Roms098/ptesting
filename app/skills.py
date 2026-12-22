@@ -8,16 +8,18 @@ import logging
 import re
 import time
 
-from . import chartread, copycat, deskroom, devhistory, rugrisk
+from . import chartread, copycat, deskroom, devhistory, devscore, rugrisk
 
 log = logging.getLogger("ddp.skills")
 MINT = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
 WAIT_S = 6.0
+DEV_WAIT_S = 30.0        # two paced Helius calls
 # id, name, bot, what it does. Order = order on the page.
 SKILLS = (
     ("copy", "Real or copy", "echo", "Finds the real coin among coins with the same name."),
     ("chart", "Chart pattern", "iris", "Names the shape of the chart and scores it 0 to 100."),
     ("dev", "Dev check", "echo", "What the creator holds, and how their other coins ended."),
+    ("devscore", "Dev Score", "echo", "Does the dev dump on buyers, and did they ever build something big."),
     ("safety", "Token safety", "mira", "Mint and freeze authority, liquidity lock, top holders, rug signs."),
     ("size", "Fake size", "mira", "A big market cap or volume with hardly any holders."),
     ("flow", "Order flow", "flow", "Real buys against real sells."),
@@ -35,13 +37,20 @@ def _row(r: dict) -> dict:
     return {k: r.get(k) for k in ("mint", "symbol", "name", "mc", "liq", "vol", "created_ms")}
 
 
-async def _soft(coro, what: str):
+async def _soft(coro, what: str, wait: float = WAIT_S):
     """One slow or broken source leaves its own skill unknown, never the whole page."""
     try:
-        return await asyncio.wait_for(coro, WAIT_S)
+        return await asyncio.wait_for(coro, wait)
     except Exception as e:  # noqa: BLE001
         log.warning("skill %s: %s", what, type(e).__name__)
         return None
+
+
+async def _dev(chat, t: dict) -> dict | None:
+    who = await devscore.creator_of(t, getattr(chat.coin, "report", None))
+    if who:
+        t["creator"] = who
+    return await devscore.run(chat.leaders, chat.feed, who) if who else None
 
 
 async def run(chat, uid: int, q: str) -> dict:
@@ -68,10 +77,10 @@ async def run(chat, uid: int, q: str) -> dict:
         return {"state": "none"}
     m, now = t["mint"], time.time()
     t = dict(t)                                          # the checks below fill this copy, not the desk feed
-    _, copy, chart, flow, _ = await asyncio.gather(
+    _, copy, chart, flow, ds = await asyncio.gather(
         _soft(chat.engine.rugs.inspect(m, t, max_age=120), "safety"), _soft(chat._copy(t), "copy"), _soft(chat._chart(t, asked=True), "chart"),
         _soft(chat._tape(t, now, uid), "flow"),
-        _soft(devhistory.lookup(t["creator"], m), "dev") if t.get("creator") and devhistory.pf_needs(t["creator"]) else asyncio.sleep(0))
+        _soft(_dev(chat, t), "dev score", DEV_WAIT_S))
     out = {}
 
     def put(k, state, text):
@@ -94,6 +103,12 @@ async def run(chat, uid: int, q: str) -> dict:
     past = devhistory.pf_summary(t.get("creator"), m) if t.get("creator") else None
     put("dev", "ok" if ok else "unknown" if "unchecked" in line else "bad", re.sub(r",? ?(?:Not safe, skip|Dev looks fine, buy|I can't vouch for the dev, skip)\.$", "", line).strip()
         + (f" The {past['line']}." if past and past["n"] else ""))
+    if ds is None:
+        put("devscore", "unknown", "The dev's own trades could not be read. It needs the Helius key, with daily credits left.")
+    elif ds["tier"] == "none":
+        put("devscore", "unknown", f"No Pump.fun launch in the dev's newest {ds['read']} transactions.")
+    else:
+        put("devscore", ds["verdict"], devscore.words(ds))
     unk = [u for u in rr.get("not_checked") or [] if u in ("RugCheck / authorities", "holders", "all")]
     why = [r for r in rr.get("reasons") or [] if not r.startswith(("Not checked", "No red flags", "Socials look"))][:3]
     if rr.get("level") != "ok":

@@ -1797,3 +1797,7 @@ body:has(#view-agent.on .ag-savebar) :is(.gd-fab, .gd-tab) { bottom: calc(var(--
 .sk-m.s-check, .sk-m.s-desk { color: var(--green); }
 .sk-m.s-part { color: var(--yellow); }
 .sk-go { min-height: 40px; margin-top: 4px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--ink); color: var(--teal); }
+.sk-say { display: block; width: 100%; min-height: 44px; margin: 4px 0; padding: 8px 12px; text-align: left; border: 1px solid var(--line); border-radius: 10px; background: var(--ink); color: var(--text); }
+.sk-pr summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; color: var(--muted); }
+.sk-pr pre { margin: 0 0 6px; padding: 10px; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 10px; background: var(--ink); font: 12px/1.45 var(--mono); }
+.sk-card .sk-go { margin-right: 6px; }

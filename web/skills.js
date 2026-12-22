@@ -16,7 +16,7 @@
     ["🧭", "Wallet Analysis", "Data", "part", "Win rate, profit, bots and one lucky win are checked. Copy delay is not.", "agent"],
     ["🪪", "Token Basic Info", "Data", "check", "Market cap, liquidity, volume and age."],
     ["🕯️", "Chart Pattern Reading", "Data", "check", "Names the pattern and scores it 0 to 100."],
-    ["🔨", "Dev Score", "Data", "part", "Shows how the dev's other coins ended. No 0 to 100 score.", "check"],
+    ["🔨", "Dev Score", "Data", "check", "Conduct and power, 0 to 100, from the dev's newest trades. Pump.fun coins only."],
     ["🌱", "Pump.fun New", "Data", "desk", "New column on Pulse.", "pulse"],
     ["🌡️", "Hot Searches", "Data", "key", NOKEY],
     ["🍀", "Bankr New Tokens", "Data", "chain", "Bankr is on Base."],
@@ -75,16 +75,80 @@
     ["🔄", "Launch on Pump.fun, second type", "Cooking", "real", REAL],
     ["🏷️", "Launch Tax Token, Flap", "Cooking", "real", REAL]
   ];
+  // Prompts for an outside AI that has GMGN's tool and the owner's own key. OWN = GMGN's words, pasted by the owner. The others use the same
+  // layout with the commands from GMGN's public guide. Skills that spend real money have none on purpose.
+  var OWN = {
+    "Buy by Token Name": ["gmgn-cli market search -q <token_name> --order-by weight", "-q (token name, symbol, or contract address), --order-by weight (rank by weighted relevance and drop honeypots), --chain (optional, scope to one chain). Once a single contract is locked, run gmgn-cli token info, gmgn-cli token security and gmgn-cli gas-price, then show me the order card. Never place the order without my explicit confirmation."],
+    "Dev Score": ["gmgn-cli token info --chain sol --address <token_address>\ngmgn-cli portfolio created-tokens --chain sol --wallet <dev_wallet_address> --order-by token_ath_mc\ngmgn-cli portfolio activity --chain sol --wallet <dev_wallet_address>", "--wallet (creator address; when you only have the token address, take the creator address from token info first), --order-by (market_cap / token_ath_mc), --chain (chain)"]
+  };
+  var T = " --chain sol --address <token_address>", W = " --chain sol --wallet <wallet_address>", G = "gmgn-cli ", TR = "market trenches --chain ";
+  var CMD = {
+    "5-Min Trending": "market trending --chain sol --interval 5m --order-by volume --limit 50",
+    "Cross-Chain Hot List": "market trending --chain sol --interval 24h --limit 100|market trending --chain bsc --interval 24h --limit 100|market trending --chain base --interval 24h --limit 100",
+    "Pump.fun Trending": "market trending --chain sol --interval 1h --platform Pump.fun --order-by volume --limit 20",
+    "Token Due-Diligence": "token info" + T + "|token security" + T + "|market kline" + T + " --resolution 15m",
+    "Wallet Analysis": "portfolio stats" + W + " --period 7d|portfolio activity" + W + "|portfolio holdings" + W,
+    "Token Basic Info": "token info" + T, "Chart Pattern Reading": "market kline" + T + " --resolution 15m",
+    "Pump.fun New": TR + "sol --type new_creation --launchpad-platform Pump.fun", "Hot Searches": "market hot-searches --chain sol --interval 5m",
+    "Bankr New Tokens": TR + "base --type new_creation --launchpad-platform bankr", "Fourmeme New Tokens": TR + "bsc --type new_creation --launchpad-platform fourmeme",
+    "Newly Created Tokens": TR + "sol --type new_creation", "KOL-Bought New Tokens": TR + "sol --type new_creation --min-renowned-count 1",
+    "Migrated Tokens": TR + "sol --type completed", "Migrated, Filtered": TR + "sol --type completed --filter-preset safe", "Near Completion": TR + "sol --type near_completion",
+    "Token Security Check": "token security" + T, "Token Kline Data": "market kline" + T + " --resolution 1h", "Dev Info Analysis": "token info" + T + "|token holders" + T + " --tag dev",
+    "Liquidity Pool Analysis": "token pool" + T, "Top 100 Holders": "token holders" + T + " --limit 100", "Top 100 Traders": "token traders" + T + " --limit 100",
+    "Dev Created Tokens": "portfolio created-tokens" + W, "Smart Money Holders": "token holders" + T + " --tag smart_degen", "KOL Holders Analysis": "token holders" + T + " --tag renowned",
+    "Wallet P&L Stats": "portfolio stats" + W + " --period 30d", "Wallet Holdings": "portfolio holdings" + W, "Wallet Trade History": "portfolio activity" + W,
+    "Wallet Token Balance": "portfolio token-balance" + W + " --token <token_address>", "Wallet Copy Trade Score": "portfolio stats" + W + " --period 30d|portfolio activity" + W,
+    "Wallet Address Score": "portfolio stats" + W + " --period 30d|portfolio created-tokens" + W, "Real-Time Gas": "gas-price --chain sol",
+    "Tracked Wallets": "track follow-wallet --chain sol", "KOL Trades": "track kol --chain sol --limit 10", "Smart Money Trades": "track smartmoney --chain sol --limit 10",
+    "KOL Call Signal": "callout global --chain sol --only-kol", "Query Watchlist": "track follow-tokens" + W, "Scan Watchlist": "track follow-tokens" + W + "|token security" + T,
+    "Pump Claim Signal": "market signal --chain sol --signal-type 18", "Smart Money Buy Signal": "market signal --chain sol --signal-type 12",
+    "Price Surge Signal": "market signal --chain sol --signal-type 6", "Price Surge, Solana": "market signal --chain sol --signal-type 6",
+    "Smart Money Exit": "track smartmoney --chain sol --side sell --limit 10", "Launchpad Stats": "cooking stats"
+  };
+  // Lines the desk's own Chat answers (app/chat.py). NAME is swapped for the coin.
+  var SAY = {
+    "Buy by Token Name": ["Is $NAME the real one?", "Should I buy $NAME"], "Token Due-Diligence": ["Should I buy $NAME"], "Token Security Check": ["Is $NAME safe?"],
+    "Chart Pattern Reading": ["Chart $NAME"], "Dev Score": ["Score the dev behind $NAME. Is the next launch safe to buy?", "Has the dev of $NAME dumped on holders before?"],
+    "Query Open Orders": ["my open positions"]
+  };
+  function prompt(name) {
+    var p = OWN[name], c = p ? p[0] : CMD[name] && CMD[name].split("|").map(function (x) { return G + x; }).join("\n"); if (!c) return "";
+    var f = "```", many = c.indexOf("\n") > 0;
+    return "Learn the " + name + (name === "Buy by Token Name" ? " (Copycat & Risk Check)" : "") + " skill.\n\nFirst, install the GMGN Skill:\n" + f + "\nnpm install -g gmgn-cli\nnpx skills add GMGNAI/gmgn-skills\n" + f +
+      "\nAfter installation, check whether the environment variable GMGN_API_KEY exists. If not, prompt me to visit https://gmgn.ai/ai to register and get a free API KEY.\nIf GMGN_API_KEY exists, immediately run the following command" + (many ? "s" : "") + ":\n" +
+      f + "\n" + c + "\n" + f + (p ? "\nKey parameters: " + p[1] : "\nOnly read data. Never place an order.");
+  }
+  function extras(m) {
+    var say = (SAY[m[1]] || []).map(function (x) { return '<button type="button" class="sk-say" data-sksay="' + esc(x) + '">💬 ' + esc(x) + "</button>"; }).join(""), p = prompt(m[1]);
+    return (say ? '<p class="muted">Just say in Chat:</p>' + say : "") +
+      (p ? '<details class="sk-pr"><summary>Prompt</summary><p class="muted">' + (OWN[m[1]] ? "GMGN's own prompt." : "Same layout, commands from GMGN's guide.") + '</p><pre>' + esc(p) + '</pre></details><button type="button" class="sk-go" data-skcopy="' + esc(m[1]) + '">Copy prompt</button>'
+        : '<p class="muted">' + (m[2] === "News" ? "Prompt not added yet." : "No prompt: GMGN's uses real money.") + "</p>");
+  }
+  function toast(m, k) { if (DD().toast) DD().toast(m, k); }
+  function copy(text) {
+    function old() {                                   // plain http on a phone has no clipboard API
+      var a = document.createElement("textarea"), ok = false; a.value = text; a.style.position = "fixed"; a.style.opacity = "0"; document.body.appendChild(a); a.select();
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      a.remove(); toast(ok ? "Prompt copied" : "Could not copy. Open Prompt and hold the text.", ok ? "" : "bad");
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { toast("Prompt copied"); }, old); else old();
+  }
+  function sayIt(text) {
+    var i = document.getElementById("chatText"); if (!i) return;
+    var sym = res && res.state === "ok" && res.coin && res.coin.symbol; if (sym && /^[A-Za-z0-9]{2,44}$/.test(sym)) text = text.replace("NAME", sym);
+    location.hash = "chat"; i.value = text;
+    setTimeout(function () { i.focus(); var at = text.indexOf("NAME"); if (at >= 0) i.setSelectionRange(at, at + 4); }, 60);
+  }
   var group = "All";
   var MINE = { check: 1, desk: 1, part: 1 };
   function market() {
     var rows = MARKET.filter(function (m) { return group === "All" || (group === "In my desk" ? MINE[m[3]] : m[2] === group); });
-    return '<h2>Skills market</h2><p class="muted">The skills from GMGN, and what your desk does for each one.</p><div class="sk-tabs">' + GROUPS.map(function (g) {
+    return '<h2>Skills market</h2><p class="muted">The skills from GMGN, and what your desk does for each one. The prompts are for another AI with your own GMGN key. Your desk does not need them.</p><div class="sk-tabs">' + GROUPS.map(function (g) {
       return '<button type="button" data-skg="' + g + '" aria-pressed="' + (g === group) + '">' + g + "</button>";
     }).join("") + '</div><p class="muted">' + rows.length + " skills</p>" + '<div class="sk-grid">' + rows.map(function (m) {
       var go = m[3] === "check" ? "check" : m[5];
       return '<div class="sk-card"><div class="sk-top"><b><span aria-hidden="true">' + m[0] + "</span> " + esc(m[1]) + '</b><span class="sk-m s-' + m[3] + '">' + ST[m[3]] + "</span></div><p>" + esc(m[4]) + "</p>" +
-        (go === "check" ? '<button type="button" class="sk-go" data-skbox>Check a coin</button>' : go ? '<button type="button" class="sk-go" data-go="' + go + '">Open ' + cap(go) + "</button>" : "") + "</div>";
+        (go === "check" ? '<button type="button" class="sk-go" data-skbox>Check a coin</button>' : go ? '<button type="button" class="sk-go" data-go="' + go + '">Open ' + cap(go) + "</button>" : "") + extras(m) + "</div>";
     }).join("") + "</div>";
   }
   var list = [], res = null, busy = false, err = "", last = "";
@@ -138,6 +202,8 @@
     document.getElementById("skillsForm").addEventListener("submit", function (e) { e.preventDefault(); check(document.getElementById("skillsQ").value); });
     root.addEventListener("click", function (e) {
       var g = e.target.closest("[data-skg]"); if (g) { group = g.dataset.skg; paint(); return; }
+      var c = e.target.closest("[data-skcopy]"); if (c) { copy(prompt(c.dataset.skcopy)); return; }
+      var s = e.target.closest("[data-sksay]"); if (s) { sayIt(s.dataset.sksay); return; }
       if (e.target.closest("[data-skbox]")) { var i = document.getElementById("skillsQ"); i.scrollIntoView({ block: "center" }); i.focus(); return; }
       var b = e.target.closest("[data-skq]"); if (!b) return;
       document.getElementById("skillsQ").value = b.dataset.skq; check(b.dataset.skq);

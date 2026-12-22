@@ -19,7 +19,7 @@ from .banter import pick as pick_banter
 from .agent import whale_mints, volume_breakout_mints, liquidity_inflow_mints
 from . import deskroom
 from .deskroom import signal_kinds, noteworthy, signal_thread, agent_thread
-from . import chartread, copycat
+from . import chartread, copycat, devscore
 from .feeds import GT_SPARE_TOKENS
 from .orderflow import tf_for_token
 
@@ -61,6 +61,9 @@ DEBATE_RES = (re.compile(r"\b(?:(?:should|can) (?:we|i) buy|debate|buy or (?:not
 REAL_RES = (re.compile(r"\bis\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+(?:the |a )?(?:real|legit|fake|copy|copycat)\b", re.I),
             re.compile(r"\b(?:real|which)\s+(?P<cash>\$)(?P<sym>[A-Za-z0-9]{2,44})", re.I))
 CHART_RE = re.compile(r"\b(?:chart|pattern)\s+(?:of |for )?(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I)
+# GMGN's "Just say to your Agent" lines for Dev Score, with a coin name, a coin address or the dev's own wallet
+DEV_RES = (re.compile(r"\b(?:score the dev (?:behind|of)|dev score(?: of| for)?|score dev)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I),
+           re.compile(r"\bhas\s+(?:the dev (?:behind|of)\s+)?(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})\s+(?:on sol\s+)?dumped\b", re.I))
 NOT_A_COIN = {"it", "this", "that", "he", "she", "the", "agent", "bot", "health"}
 CHART_KEEP_S = 120     # a read chart is used again for this long
 # What Gemini may suggest, with hard limits. Anything else it returns is dropped.
@@ -103,6 +106,7 @@ class DeskChat:
         self.coin = None       # CoinData, set by main: candles for Iris
         self.finder = copycat.Finder(feed)
         self._charts: dict[str, tuple] = {}
+        self.leaders = None    # set by main: reads a wallet's own transactions (Dev Score)
         self.grok = None   # GrokCore, set by main: owner commands (stop/pause/resume grok, grok status, grok x <coin>, ...)
         with store.lock:
             store.db.executescript("""
@@ -532,6 +536,33 @@ class DeskChat:
         return [self.post(uid, "echo", f"The real ${p['symbol']} is most likely {card(p)}. It is {res['why']}" + (f"; {n} other coin(s) use this name." if n else ".")
                           + f" Not a safety check: ask \"should I buy ${p['symbol']}\".", p["mint"], p["symbol"])]
 
+    async def _ask_dev(self, uid: int, text: str) -> list[dict] | None:
+        """Echo: the 🔨 Dev Score of a coin's creator, or of a wallet address."""
+        m = next((r.search(text) for r in DEV_RES if r.search(text)), None)
+        if not m or m.group("sym").lower() in NOT_A_COIN:
+            return None
+        q, t, wallet = m.group("sym"), None, None
+        report = getattr(self.coin, "report", None)
+        if len(q) >= 32:
+            t = self.feed.tokens.get(q)
+            wallet = await devscore.creator_of(t or {"mint": q}, report)
+            if wallet is None and t is None:
+                wallet = q                       # not a known coin: the dev's own wallet
+        else:
+            t = await self._find_any(q)
+            if t is None:
+                return [self.post(uid, "echo", f"I can't find ${q.upper()} right now. Paste its address.")]
+            wallet = await devscore.creator_of(t, report)
+        mint, sym = (t or {}).get("mint"), (t or {}).get("symbol")
+        who = f"${sym}" if sym else f"{q[:4]}…{q[-4:]}"
+        if not wallet:
+            return [self.post(uid, "echo", f"I don't know who made {who} yet, so I can't score the dev.", mint, sym)]
+        r = await devscore.run(self.leaders, self.feed, wallet)
+        line = (f"I could not read the dev's trades for {who}. It needs the Helius key, with daily credits left. Not a clean result." if r is None
+                else f"No Pump.fun launch found in the newest {r['read']} transactions of the dev of {who}. That is not known, not clean." if r["tier"] == "none"
+                else f"Dev of {who}: {devscore.words(r)}")
+        return [self.post(uid, "echo", line, mint, sym)]
+
     async def _ask_chart(self, uid: int, text: str) -> list[dict] | None:
         m = CHART_RE.search(text)
         if not m or m.group("sym").lower() in NOT_A_COIN:
@@ -874,7 +905,7 @@ class DeskChat:
             fl = await self._flow(uid, text)
             if fl is not None:
                 return fl
-            for answer in (self._real, self._ask_chart, self._debate):
+            for answer in (self._ask_dev, self._real, self._ask_chart, self._debate):
                 out = await answer(uid, text)
                 if out is not None:
                     return out

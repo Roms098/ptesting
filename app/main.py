@@ -81,6 +81,7 @@ chat.grok = grok
 from .leaders import Leaders  # noqa: E402
 leaders = Leaders(store, feed, smart, alerts, coin)
 smart.leaders = leaders
+chat.leaders = leaders      # 🔨 Dev Score
 coin.leaders = leaders      # holder "Top" tags on the token page
 realmod.FEED = feed
 
