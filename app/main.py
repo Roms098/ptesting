@@ -66,11 +66,12 @@ engine.smart_bonus = smart.cfg()["bonus"]
 alerts = AlertTracker(store, feed, engine, smart)
 engine.alerts_tracker = alerts
 coin = CoinData(feed, smart, store)
+chat.coin = coin                            # 🕯 candles for Iris
 feed.on_trade = lambda mint, tr: coin.remember_trades(mint, [tr])  # real-time PumpPortal swaps into orderflow tape
 engine.guide_report = coin.report           # 📘 GMGN Guide preset: top wallet, top 10 and liquidity lock
 engine.orderflow_fp = coin.orderflow_fp     # 📊 Orderflow preset: footprint of real swaps for entry/exit
 from .rugrisk import RugRisk  # noqa: E402
-from . import socials as _socials, rugrisk as _rugrisk  # noqa: E402
+from . import socials as _socials, rugrisk as _rugrisk, skills as _skills  # noqa: E402
 _socials.BOOK = _socials.SocialBook(store)
 rugrisk_svc = RugRisk(store, feed, engine.rugs, engine, chat)
 engine.chat = chat
@@ -470,6 +471,18 @@ async def search(q: str, cu=Depends(current_user)):
     res = [public_token(t) for t in feed.tokens.values()
            if ql and (ql in (t.get("symbol") or "").lower() or ql in (t.get("name") or "").lower())]
     return {"results": res[:30]}
+
+
+@app.get("/api/skills")
+async def api_skills(cu=Depends(current_user)):
+    return {"skills": _skills.listing()}
+
+
+@app.get("/api/skills/check")
+async def api_skills_check(q: str, cu=Depends(current_user)):
+    if not q.strip() or len(q) > 64:
+        raise HTTPException(400, "Type a coin name or address")
+    return await _skills.run(chat, cu["id"], q)
 
 
 @app.get("/api/rug/{mint}")
@@ -1111,6 +1124,11 @@ async def agent_js():
 @app.get("/vision.js")
 async def vision_js():
     return _web_file("vision.js", "text/javascript")
+
+
+@app.get("/skills.js")
+async def skills_js():
+    return _web_file("skills.js", "text/javascript")
 
 
 @app.get("/guide.js")

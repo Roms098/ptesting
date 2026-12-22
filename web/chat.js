@@ -73,7 +73,7 @@
   var GROUP_S = 300, pending = "", lastHtml = "";
   // Quick questions: data-chatq sends as is, data-chatfill puts the start in the box so the coin can be typed
   var QUICK = [["My balance", "what is my balance?"], ["My positions", "my open positions"], ["Agent status", "is the agent running?"]];
-  var FILL = [["Buy or skip…", "should I buy $"], ["Orderflow…", "flow $"]];
+  var FILL = [["Buy or skip…", "should I buy $"], ["Orderflow…", "flow $"], ["Real or copy…", "real $"], ["Chart…", "chart $"]];
   function quickHtml() {
     return FILL.map(function (q) { return '<button type="button" data-chatfill="' + esc(q[1]) + '">' + esc(q[0]) + "</button>"; }).join("") +
       QUICK.map(function (q) { return '<button type="button" data-chatq="' + esc(q[1]) + '">' + esc(q[0]) + "</button>"; }).join("");

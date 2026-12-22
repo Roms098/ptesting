@@ -1479,7 +1479,7 @@
     }
     var name = h === "notes" ? "chat" : (h === "markets" ? "discover" : h);
     if (h === "markets") state.dcView = "markets";
-    if (["discover", "agent", "portfolio", "lab", "chat"].indexOf(name) === -1) name = "pulse";
+    if (["discover", "agent", "portfolio", "lab", "skills", "chat"].indexOf(name) === -1) name = "pulse";
     state.mint = name === "trade" ? state.mint : state.mint;
     showView(name);
     if (name === "chat") { markChatSeen(); loadNotes(); }

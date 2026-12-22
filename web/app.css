@@ -479,7 +479,7 @@ h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 650; }
 .bottomnav {
   flex: none;
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 0;
   background: #0e1218;
   border-top: 1px solid var(--line);
@@ -1767,3 +1767,33 @@ body:has(#view-agent.on .ag-savebar) :is(.gd-fab, .gd-tab) { bottom: calc(var(--
 .psf-row b { flex: 0 1 45%; text-align: right; overflow-wrap: anywhere; }
 .psf-act { position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom) - var(--tg-bottom, 0px)); display: flex; gap: 8px; padding: 10px 0 calc(16px + env(safe-area-inset-bottom)); background: var(--panel); }
 .psf-act .btn { flex: 1; min-height: 46px; }
+
+/* 🧠 Agent Skills tab */
+.sk-wrap { padding: 12px var(--pad) 24px; max-width: 760px; margin: 0 auto; }
+.sk-wrap h1 { font-size: 18px; margin: 0 0 4px; }
+.sk-wrap p { margin: 4px 0; overflow-wrap: anywhere; }
+.sk-form { display: flex; gap: 8px; margin: 12px 0; }
+.sk-form input { flex: 1; min-width: 0; min-height: 44px; font-size: 16px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.sk-form button, .sk-open { min-height: 44px; padding: 0 16px; border: 0; border-radius: 10px; background: var(--teal); color: var(--teal-ink); font-weight: 700; }
+.sk-card, .sk-res { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 8px; }
+.sk-card p { color: var(--muted); font-size: 13px; }
+.sk-top { display: flex; align-items: baseline; gap: 8px; }
+.sk-top small { color: var(--muted); }
+.sk-m, .sk-v { margin-left: auto; font-weight: 700; color: var(--muted); }
+.sk-m.ok, .sk-res.ok .sk-v { color: var(--green); }
+.sk-m.bad, .sk-res.skip .sk-v, .sk-err { color: var(--red); }
+.sk-m.unknown, .sk-res.wait .sk-v { color: var(--yellow); }
+.sk-open { margin-top: 8px; }
+.sk-pick { display: block; width: 100%; min-height: 48px; text-align: left; padding: 8px 12px; margin: 6px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--ink); color: var(--text); }
+.sk-pick small, .sk-pick span { color: var(--muted); }
+.sk-pick span { display: block; font-size: 12px; }
+.sk-wrap h2 { font-size: 16px; margin: 20px 0 4px; }
+.sk-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.sk-tabs button { min-height: 40px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line); background: var(--ink); color: var(--muted); }
+.sk-tabs button[aria-pressed="true"] { background: var(--teal); border-color: var(--teal); color: var(--teal-ink); font-weight: 700; }
+.sk-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+.sk-grid .sk-card { margin: 0; }
+.sk-grid .sk-m { font-size: 12px; white-space: nowrap; }
+.sk-m.s-check, .sk-m.s-desk { color: var(--green); }
+.sk-m.s-part { color: var(--yellow); }
+.sk-go { min-height: 40px; margin-top: 4px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--ink); color: var(--teal); }
