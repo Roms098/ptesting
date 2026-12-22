@@ -46,7 +46,7 @@ SCAN_LOG_EVERY_S = 60
 
 # Presets: Calm, Balanced, Aggressive, plus two modelled on arena bots (Hall of Fame, Quiet Librarian). (sizes in SOL, percentages, minutes, seconds).
 # Rug filter and AI gate are not part of a preset (see COMMON).
-_SAFE = {"budget_sol": 5.0, "day_loss_pct": 20, "pause_losses": 4}
+_SAFE = {"budget_sol": 1.0, "day_loss_pct": 20, "pause_losses": 4}
 DEFAULT_PRESET = "balanced"
 PRESETS = {
     # Calm: just-migrated tokens only, small size, few positions, tight stops, strict filters. Fewer trades, lower variance.
@@ -70,7 +70,7 @@ PRESETS = {
                  "max_top10": 32, "max_dev": 6, "max_snipers": 12, "max_insiders": 14, "max_bundlers": 18,
                  "require_socials": False, "watch_max": 8, "slippage": 5.0, "exit_slippage": 10.0, **_SAFE},
     # Aggressive: more sources, bigger size, looser filters, wider stops. Higher variance; budget and day-loss limits still apply.
-    "aggressive": {"sources": ["new", "stretch", "momentum"], "size": 0.3, "max_open": 6, "tp1": 50,
+    "aggressive": {"sources": ["new", "stretch", "momentum"], "size": 0.15, "max_open": 6, "tp1": 50,
                    "tp1_sell": 40, "tp2": 200, "sl": 30, "trail": 25, "max_hold_min": 15, "min_score": 55,
                    "cooldown_s": 5, "mc_min": 5000, "mc_max": 500000, "liq_min": 8000, "min_holders": 30,
                    "min_vol_m5": 1500, "min_buy_ratio": 52, "chg_m5_min": -10, "chg_m5_max": 150, "min_age_s": 10,
@@ -274,7 +274,7 @@ COMMON = {# 📘 guide.py's ordered filters, and "sell if down bleed_pct within 
           # 🔎 Investigate a coin before copying it (copycheck.py): clean = full size, careful = mirror_risky_x size, bad = skipped.
           "copy_check": True,
           # Careful copies, and copies losing their buyers, take the whole cost back at the first take profit.
-          "copy_smart_tp": True,
+          "copy_smart_tp": True, "copy_manage": True,   # after a copy buy the Agent itself sells, holds longer or buys more
           # Copy buys are split: this many times Max positions, each this many times smaller (same total; 1 = off).
           "copy_split": 2,
           # A coin we sold as a rug (write-off, rug guard, rug early exit) is not copied again for this many hours (0 = off).
@@ -299,7 +299,13 @@ COMMON = {# 📘 guide.py's ordered filters, and "sell if down bleed_pct within 
 KEEP_ON_PRESET = ("tp_ladder", "ladder_lock", "guard_all", "min_liq_mc_pct", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct")
 # Copy buys settings: kept when the owner picks a preset. A Lab "Copy to Agent" / Auto-sync still replaces everything.
 COPY_KEYS = ("mirror_arena", "mirror_slot", "mirror_slots", "mirror_lab", "mirror_gate", "mirror_risky_x", "mirror_rug_ban_h",
-             "copy_check", "copy_smart_tp", "copy_split")
+             "copy_check", "copy_smart_tp", "copy_split", "copy_manage")
+# 🪞 copy_manage: a copied coin with a clean rug badge and 4+ demand signs is kept when its bot sells, or bought once more.
+COPY_HOLD_NET = 10.0       # net % needed to keep it; half of this and 2 signs are enough to go on keeping it
+COPY_HOLD_TRAIL = 20.0     # sell a kept coin this % under its high
+COPY_ADD_GAIN = 15.0       # buy more only this % above the last buy, at a new high
+COPY_ADD_TOP = 40.0        # and not after a bigger run than this: that is chasing
+COPY_ADD_MAX = 1
 INT_KEYS = {"copy_split", "mirror_slot", "mirror_rug_ban_h", "copy_min_wallets", "copy_max_age_s", "of_bars", "of_min_trades", "of_min_buy_imb", "of_exit_sell_imb", "of_exit_flip_bars", "pb_hold_s", "dip_bounce_s", "dip_window_min", "ind_candle_s", "ind_ema_fast", "ind_ema_slow", "ind_rsi_len", "min_txns_m5", "confirm_s", "max_open", "max_hold_min", "cooldown_s", "min_score", "min_holders", "min_age_s", "max_age_min", "pause_losses", "pause_resume_min", "reentry_cooldown_s", "watch_max", "alert_window_s", "alert_min_score"}
 NUM_KEYS = {"copy_split": (1, 4), "mirror_slot": (1, 16), "copy_min_wallets": (1, 20), "copy_max_age_s": (15, 86400), "of_bars": (1, 10), "of_min_trades": (1, 1000), "of_min_delta_pct": (0, 100), "of_min_buy_imb": (0, 50), "of_exit_sell_imb": (1, 50), "of_exit_delta_pct": (0, 100), "of_exit_flip_bars": (1, 5), "of_poc_break_pct": (0, 50),
             "alert_min_score": (0, 100), "alert_window_s": (10, 600), "pb_min_pct": (0.5, 50), "pb_max_pct": (1, 90), "pb_bounce_pct": (0.3, 50), "pb_hold_s": (10, 600), "dip_drop_pct": (1, 90), "dip_bounce_pct": (0.5, 100), "dip_bounce_s": (10, 900), "dip_window_min": (1, 30),
@@ -586,7 +592,7 @@ def sanitize(cfg: dict) -> dict:
         elif k in ("ask_before", "require_more_buys", "require_socials", "rug_filter", "ai_gate", "reentry", "smart_only", "ind_gate", "alert_mode", "usd_scale",
                    "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
                    "of_gate", "of_exit", "of_absorb", "of_exhaust",
-                   "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard", "pg_warn", "mirror_gate", "copy_check", "copy_smart_tp",
+                   "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard", "pg_warn", "mirror_gate", "copy_check", "copy_smart_tp", "copy_manage",
                    "ladder_lock", "guard_all", "hold_strong", "guide_on"):
             out[k] = bool(v)
         elif k == "tp_ladder":
@@ -1096,7 +1102,7 @@ class AgentEngine:
                 cfg = fresh
         return cfg, bool(r["running"])
 
-    MIGRATIONS = ("guard_all_off",)
+    MIGRATIONS = ("guard_all_off", "budget_1")
 
     def _migrate(self, uid: int, stored: dict) -> dict:
         """One-time changes to a saved config, each applied once per user; the owner's later choices are kept."""
@@ -1105,8 +1111,13 @@ class AgentEngine:
             todo = [m for m in self.MIGRATIONS if m not in done]
             if not todo:
                 return stored
+            new = dict(stored)
             if "guard_all_off" in todo and stored.get("guard_all"):
-                stored = {**stored, "guard_all": False}       # owner asked: Rug guard on every trade off
+                new["guard_all"] = False       # owner asked: Rug guard on every trade off
+            if "budget_1" in todo and stored.get("budget_sol"):
+                new["budget_sol"] = 1.0        # owner asked: the budget starts at 1 SOL
+            if new != stored:
+                stored = new
                 self.store.db.execute("UPDATE agent_cfg SET cfg=? WHERE user_id=?", (json.dumps(stored), uid))
             self.store.db.executemany("INSERT OR IGNORE INTO agent_migr (user_id, name) VALUES (?, ?)", [(uid, m) for m in todo])
             self.store.db.commit()
@@ -2298,7 +2309,6 @@ class AgentEngine:
             await self.feed.prices([p["mint"] for p in positions])     # one batched refresh per tick
             now = time.time()
             sol_usd = self.feed.sol_usd or 0
-            trending = set((getattr(self.feed, "lists", None) or {}).get("trending") or [])
             for p in positions:
                 m, sym = p["mint"], p["symbol"] or "?"
                 a = apos.get(m)
@@ -2404,25 +2414,29 @@ class AgentEngine:
                     sold = await sell(100, "sl", f"Stop loss ({unit} ≤ -{ecfg['sl']:g}%)")
                 elif ecfg.get("bleed_pct") and basis <= -ecfg["bleed_pct"] and now - (a.get("opened_at") or now) <= ecfg["bleed_min"] * 60:
                     sold = await sell(100, "sl", f"Down {-basis:.0f}% within {ecfg['bleed_min']:g} min of the buy", "early_bleed")
+                elif is_copy and a.get("stop_floor_usd") and px <= a["stop_floor_usd"]:
+                    sold = await sell(100, "sl", "Back to the first entry after buying more", "add_stop")
                 elif ecfg.get("take_profit_usd") and usd_gain >= ecfg["take_profit_usd"]:
                     sold = await sell(100, "tpusd", f"Take profit ${ecfg['take_profit_usd']:g}")
                 if sold:
                     continue
+                # 1a) 🪞 the copied bot already sold and the Agent kept the coin: sell once the reason to keep it is gone
+                kept = is_copy and bool(ecfg.get("held_on"))
+                if kept:
+                    ok, _ = self._strength({**t, **tok}, net, peak, now, COPY_HOLD_NET, was=True)
+                    gone = ("Agent decides is off" if not cfg.get("copy_manage", True) else
+                            f"{COPY_HOLD_TRAIL:g}% under its high" if px <= peak * (1 - COPY_HOLD_TRAIL / 100) else
+                            "no longer strong" if not ok else
+                            "held long enough" if now - ecfg["held_on"] > float(ecfg.get("hold_max_h") or 24) * 3600 else None)
+                    if gone and await sell(100, "mirror", f"Sold {sym} after holding past its bot: {gone} (net {net:+.0f}%)", "copy_hold_end"):
+                        continue
                 # 2a) 🚀 strong coin: hold the runner longer (protective stops and rug exits above still apply)
                 strong = False
                 if ecfg.get("hold_strong"):
-                    lvl_now = rugrisk.assess_tok(tok, now)["level"]
-                    has_soc = None
-                    try:
-                        has_soc = bool(soc.summary(tok, now)["has_any"])
-                    except Exception:  # noqa: BLE001
-                        pass
                     opened = a.get("opened_at") or now
                     was = self._strong.get(key) == opened
                     min_net = float(ecfg.get("hold_min_net") or 30)
-                    strong, signs = wr.strength({**t, **tok}, trending=m in trending, has_socials=has_soc, rug_level=lvl_now,
-                                                net=net, peak=peak, min_net=min_net / 2 if was else min_net,
-                                                min_signs=wr.KEEP_MIN_SIGNS if was else wr.STRONG_MIN_SIGNS)
+                    strong, signs = self._strength({**t, **tok}, net, peak, now, min_net, was)
                     if now - opened > float(ecfg.get("hold_max_h") or 24) * 3600:
                         strong = False
                     if strong and not was:
@@ -2432,6 +2446,7 @@ class AgentEngine:
                     elif was and not strong:
                         self._strong.pop(key, None)
                         self.log(uid, "hold", f"{sym} is no longer a strong runner (net {net:+.0f}%); normal exits are back")
+                strong = strong or kept                  # no max hold / flat / stale exit on a coin kept on purpose
                 hold_trail = float(ecfg.get("hold_trail_pct") or 35)
                 # a strong coin never sells its last share on a TP: hold_keep_pct % rides on the runner trail
                 close = 100 - float(ecfg.get("hold_keep_pct") or 25) if strong else 100
@@ -2592,6 +2607,8 @@ class AgentEngine:
                 await self._mirror(uid, cfg)
             if cfg.get("mirror_lab"):
                 await self._mirror_lab(uid, cfg)
+            if cfg.get("copy_manage", True) and not self._entries_paused(uid, cfg, time.time()):
+                await self._scale_in(uid, cfg, [p for p in self.store.positions(uid) if p["source"] == "agent"], time.time(), copied=True)
             if not cfg.get("guide_on"):       # 📘 GMGN Guide looks for its own coins as well; other presets only copy
                 return
         # ---- entries
@@ -2840,7 +2857,7 @@ class AgentEngine:
                 if ev["kind"] == "sell":
                     src_slot = self._mirror_from.get((uid, mint))     # unknown after a restart: any copied bot's sell closes it
                     if self._src_of(uid, mint) == "mirror" and self.store.position(uid, mint) and src_slot in (None, slot):
-                        await self._copy_sell(uid, mint, sym, f"Mirrored bot #{slot} sell ({ev.get('reason')})")
+                        await self._copy_exit(uid, cfg, mint, sym, f"Mirrored bot #{slot} sell ({ev.get('reason')})", ev.get("reason"))
                         self._mirror_from.pop((uid, mint), None)
                 elif now - ev["ts"] <= self.MIRROR_MAX_AGE_S:
                     if paused:
@@ -2882,7 +2899,7 @@ class AgentEngine:
             try:
                 if ev["kind"] == "sell":
                     if self._src_of(uid, mint) == "mirror" and self.store.position(uid, mint) and self._mirror_from.get((uid, mint)) in (None, t):
-                        await self._copy_sell(uid, mint, sym, f"Copied {name} sell ({ev.get('reason')})")
+                        await self._copy_exit(uid, cfg, mint, sym, f"Copied {name} sell ({ev.get('reason')})", ev.get("reason"))
                         self._mirror_from.pop((uid, mint), None)
                 elif now - ev["ts"] <= self.MIRROR_MAX_AGE_S:
                     if paused:
@@ -2899,6 +2916,39 @@ class AgentEngine:
         """How many trades may be open at once. Copy buys are split into more, smaller trades (copy_split)."""
         n = int(cfg.get("max_open") or 1)
         return n * int(cfg.get("copy_split") or 1) if AgentEngine.copying(cfg) else n
+
+    def _strength(self, t: dict, net, peak, now: float, min_net: float, was: bool = False) -> tuple[bool, list[str]]:
+        """winrate.strength on a held coin: (strong, demand signs). was = already held as strong, so less is enough."""
+        has_soc = None
+        try:
+            has_soc = bool(soc.summary(t, now)["has_any"])
+        except Exception:  # noqa: BLE001
+            pass
+        trending = t.get("mint") in ((getattr(self.feed, "lists", None) or {}).get("trending") or [])
+        return wr.strength(t, trending=trending, has_socials=has_soc, rug_level=rugrisk.assess_tok(t, now)["level"], net=net, peak=peak,
+                           min_net=min_net / 2 if was else min_net, min_signs=wr.KEEP_MIN_SIGNS if was else wr.STRONG_MIN_SIGNS)
+
+    async def _copy_exit(self, uid: int, cfg: dict, mint: str, sym: str, why: str, reason: str | None) -> None:
+        """The copied bot sold. The Agent sells too, unless the coin is still strong and in profit (copy_manage): then it keeps it
+        and the exit loop sells once the strength is gone. A bot that sold because of a rug sign is always followed."""
+        r = str(reason or "").lower()
+        a = self._apos(uid).get(mint)
+        if cfg.get("copy_manage", True) and a and not any(x in r for x in ("rug", "liq", "dev")):
+            ecfg, now = self._exit_cfg(uid, mint, a, cfg), time.time()
+            tok = await self.feed.quote(mint, max_age=10)
+            p = self.store.position(uid, mint)
+            if ecfg.get("copy_manage") and tok and p and not tok.get("suspect") and tok.get("price_sol") and tok.get("price_usd"):
+                t = {**tok, "mint": mint}
+                peak = max(a.get("peak_usd") or 0, tok["price_usd"])
+                net = Store.estimate_net_pct(p["tokens"], p["cost_sol"], tok["price_sol"], tok.get("liq_usd"), self.feed.sol_usd or 0)
+                strong, signs = self._strength(t, net, peak, now, COPY_HOLD_NET)
+                if strong and tok["price_usd"] >= peak * (1 - COPY_HOLD_TRAIL / 200):
+                    if not ecfg.get("held_on"):
+                        self._pos_update(uid, mint, {"snap": json.dumps({**json.loads(a["snap"]), "held_on": now})})
+                    self.log(uid, "hold", f"{why}, but your Agent keeps {sym}: net {net:+.0f}% and still strong ({', '.join(signs)}). "
+                                          f"It sells when that fades or {COPY_HOLD_TRAIL:g}% under the high")
+                    return
+        await self._copy_sell(uid, mint, sym, why)
 
     async def _copy_sell(self, uid: int, mint: str, sym: str, why: str) -> None:
         """Sell because the copied bot sold. When the price is unconfirmed or the sell fails, the exit loop retries it."""
@@ -2941,6 +2991,12 @@ class AgentEngine:
             log.exception("mirror gate")
         return None
 
+    @staticmethod
+    def _copy_size(cfg: dict) -> tuple[float, float]:
+        full = float(cfg["size"])
+        least = min(full, COPY_MIN_SOL)            # under this the fixed fees eat the trade
+        return least, max(least, full / int(cfg.get("copy_split") or 1))
+
     async def _mirror_buy(self, uid: int, cfg: dict, mint: str, sym: str, slot: int = labarena.PINNED_SLOT) -> None:
         if self.store.position(uid, mint):
             raise TradeError("already holding this coin")
@@ -2954,9 +3010,7 @@ class AgentEngine:
         if ago is not None:
             raise TradeError(f"we sold it as a rug {ago / 60:.0f}m ago (no copy for {ban_h:g}h)")
         deployed = sum(p["cost_sol"] for p in open_now)
-        full = float(cfg["size"])
-        least = min(full, COPY_MIN_SOL)            # under this the fixed fees eat the trade
-        want = max(least, full / int(cfg.get("copy_split") or 1))
+        least, want = self._copy_size(cfg)
         bal = float(self.store.user(uid).get("balance_sol") or 0)
         room = min(bal - 0.003, cfg["budget_sol"] - deployed)
         size = want if room >= want else (round(room, 4) if room >= max(0.02, want * 0.5) else None)
@@ -2992,7 +3046,7 @@ class AgentEngine:
             self.store.db.execute("INSERT OR REPLACE INTO agent_pos(user_id, mint, entry_usd, peak_usd, tp1_done, opened_at, "
                                   "adds, last_fill_usd, ladder_ref_usd, tp_steps, last_tp_px, stop_floor_usd, flat_ref, flat_since) "
                                   "VALUES(?,?,?,?,0,?,0,?,?,0,NULL,NULL,NULL,NULL)", (uid, mint, entry_usd, entry_usd, now, entry_usd, entry_usd))
-            self.store.db.execute("UPDATE agent_pos SET snap=? WHERE user_id=? AND mint=?", (json.dumps({**self.snap_for(cfg, copied=True), "copy_verdict": verdict}), uid, mint))
+            self.store.db.execute("UPDATE agent_pos SET snap=? WHERE user_id=? AND mint=?", (json.dumps({**self.snap_for(cfg, copied=True), "copy_verdict": verdict, "copy_manage": True}), uid, mint))
             self.store.db.execute("INSERT OR REPLACE INTO agent_src(user_id, mint, src, opened_at, alert_src, alert_mc, alert_ts) "
                                   "VALUES(?,?,?,?,NULL,NULL,NULL)", (uid, mint, "mirror", now))
             self.store.db.commit()
@@ -3045,11 +3099,12 @@ class AgentEngine:
             self.log(uid, "enter", f"{why}: bought with {r['sol']:.4f} SOL")
         return r
 
-    async def _scale_in(self, uid: int, cfg: dict, positions: list, now: float) -> None:
+    async def _scale_in(self, uid: int, cfg: dict, positions: list, now: float, copied: bool = False) -> None:
         """Add on strength (paper): a held coin that keeps making new highs, with healthy buys and volume, gets one more
         entry of the preset size. Needs +scale_in_gain_pct from the last entry, at most scale_in_max adds per coin, room in
         the budget and balance, MC under the preset max, and no rug. After the add the stop moves up to the previous entry
-        and the take-profit ladder is re-armed from the blended entry."""
+        and the take-profit ladder is re-armed from the blended entry. copied = only copied coins, by the copy rules: once per coin,
+        the copy size, only while the bot still holds it, and only when it is strong and passes the copy checks as clean."""
         apos = self._apos(uid)
         rugs = self.rugged_mints()
         deployed = sum(p["cost_sol"] for p in positions)
@@ -3063,13 +3118,19 @@ class AgentEngine:
             if not px:
                 continue
             adds = int(a.get("adds") or 0)
-            if not self._exit_cfg(uid, m, a, cfg).get("scale_in"):
+            ecfg = self._exit_cfg(uid, m, a, cfg)
+            if copied and (self._src_of(uid, m) != "mirror" or not ecfg.get("copy_manage") or ecfg.get("held_on")):
+                continue
+            if not copied and not ecfg.get("scale_in"):
                 continue                      # this position was opened without add-on-strength
-            if adds >= int(cfg.get("scale_in_max") or 0):
+            most = COPY_ADD_MAX if copied else int(cfg.get("scale_in_max") or 0)
+            if adds >= most:
                 continue
             last_fill = a.get("last_fill_usd") or a["entry_usd"]
             gain = (px / last_fill - 1) * 100 if last_fill else 0
-            if gain < float(cfg.get("scale_in_gain_pct") or 30):
+            if gain < (COPY_ADD_GAIN if copied else float(cfg.get("scale_in_gain_pct") or 30)):
+                continue
+            if copied and gain > COPY_ADD_TOP:
                 continue
             peak = a.get("peak_usd") or px
             fresh_high = px >= peak * 0.995 and a.get("new_high_ts") and now - a["new_high_ts"] <= 120
@@ -3079,31 +3140,37 @@ class AgentEngine:
             if b is None or sl is None or b <= sl or (b + sl) < 8:
                 continue
             v5 = t.get("vol_m5")
-            if v5 is None or v5 < max(500.0, float(cfg.get("min_vol_m5") or 0)):
+            if v5 is None or v5 < max(500.0, 0 if copied else float(cfg.get("min_vol_m5") or 0)):
                 continue
             mc = t.get("mc_usd")
-            if cfg.get("mc_max") and mc and mc > cfg["mc_max"]:
+            if not copied and cfg.get("mc_max") and mc and mc > cfg["mc_max"]:
                 continue
             if m in rugs or t.get("rug_ok") is False or t.get("mint_auth") is True:
                 continue
-            size = float(cfg["size"])
+            size = self._copy_size(cfg)[1] if copied else float(cfg["size"])
             bal = float(self.store.user(uid).get("balance_sol") or 0)
             if deployed + size > cfg["budget_sol"] + 1e-9 or bal - 0.003 < size:
                 continue
             tok = await self.feed.quote(m, max_age=10)
             if not tok or not tok.get("price_sol"):
                 continue
+            if copied:                        # the copy checks, not the preset's own filters
+                tk = {**tok, "mint": m}
+                net = Store.estimate_net_pct(p["tokens"], p["cost_sol"], tok["price_sol"], tok.get("liq_usd"), self.feed.sol_usd or 0)
+                if (not self._strength({**t, **tk}, net, peak, now, COPY_HOLD_NET)[0] or copycheck.check(tk, time.time())["verdict"] != "clean"
+                        or await self._mirror_gate(m, tk)):
+                    continue
             if cfg.get("verify_entry", True):
                 prob, _ = eg.price_check(tok, (getattr(self.feed, "gt_px", None) or {}).get(m), {**cfg, "liq_min": 0}, time.time())
                 if prob:
                     continue
-            if cfg.get("rug_filter", True):
+            if cfg.get("rug_filter", True) and not copied:
                 info = await self.rugs.inspect(m, tok, max_age=120)
                 if self.rugs.verdict(info, cfg):
                     continue
             try:
                 r = self.store.buy(uid, tok, size, float(cfg.get("slippage") or 5), self.feed.sol_usd, source="agent",
-                                   reason=f"add {adds + 1}/{int(cfg.get('scale_in_max') or 2)}")
+                                   reason=f"add {adds + 1}/{most}")
             except TradeError as e:
                 self.log(uid, "skip", f"Add on strength skipped {sym}: {e}")
                 continue
@@ -3114,6 +3181,8 @@ class AgentEngine:
             self._pos_update(uid, m, {"adds": adds + 1, "last_fill_usd": fill, "ladder_ref_usd": blended,
                                       "tp1_done": 0, "tp_steps": 0, "last_tp_px": None,
                                       "stop_floor_usd": max(a.get("stop_floor_usd") or 0, last_fill)})
+            if copied:                        # the breakeven stop belongs to the first buy: re-arm it from the new average
+                self._pos_update(uid, m, {"be_armed": 0})
             deployed += r["sol"]
             self.log(uid, "add", f"Add on strength {adds + 1}: {sym} +{gain:.0f}% from last entry, new high, "
                                  f"{r['sol']:.4f} SOL (avg entry now; stop up to the previous entry)")
