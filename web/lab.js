@@ -224,13 +224,15 @@
     if (!g) return "";
     var r = g.rules || {};
     var h = '<section class="lab-card"><header class="lab-head"><div class="lab-head-left"><h2>🛡 Rug guard (after buy)</h2></div>' +
-      '<div class="lab-head-right"><span class="lab-champ">' + (g.enabled ? "<b>ON</b>" : "OFF") + "</span></div></header>";
+      '<div class="lab-head-right"><span class="lab-champ">' + (g.enabled ? "<b>ON</b>" : "OFF") + "</span></div></header>" +
+      '<label class="ag-toggle"><span>Sell at the first rug signs<br><small class="muted">For all Lab bots. Developer bans before a buy stay on either way.</small></span>' +
+      '<input type="checkbox" data-labrugguard="1"' + (g.enabled ? " checked" : "") + "></label>";
     h += '<div class="lab-stats"><div><span>Guard exits</span><b>' + (g.guard_exits || 0) + "</b></div>" +
       '<div><span>Rug losses</span><b class="' + ((g.rug_losses || 0) ? "down" : "") + '">' + (g.rug_losses || 0) + "</b></div>" +
       '<div><span>Banned coins</span><b>' + (g.banned || 0) + "</b></div>" +
       '<div><span>Dev bans</span><b>' + (g.dev_bans || 0) + "</b></div>" +
       '<div><span>New-wallet bans</span><b>' + (g.fresh_bans || 0) + "</b></div></div>";
-    h += '<p class="lab-note muted">Sells everything at once when, after a buy: liquidity falls ' + esc(r.liq_drop_pct) + "% · market cap drops " + esc(r.dump_pct) +
+    h += '<p class="lab-note muted">' + (g.enabled ? "Sells" : "When on, it sells") + ' everything at once when, after a buy: liquidity falls ' + esc(r.liq_drop_pct) + "% · market cap drops " + esc(r.dump_pct) +
       "% within " + esc(r.dump_s) + "s · sells flood in (buys ≤ " + Math.round((r.br_max || 0) * 100) + "% while price is down) · holders fall " + esc(r.holders_drop_pct) +
       "%. A coin that rugs (or loses " + esc(Math.abs(g.loss_pct || 60)) + "%+) is banned for every bot for 24h. A coin whose dev rugged before (or launches coin after dead coin), or with 5+ brand-new wallets in its top 10 holders, is banned before any bot buys it. Paper only.</p>";
     var ev = g.events || [];
@@ -346,6 +348,18 @@
     if (!j) return;
     openBots[j.dataset.labtoggle] = !openBots[j.dataset.labtoggle];
     render();
+  });
+  // 🛡 Rug guard switch: one setting for every Lab bot, saved on the desk
+  document.addEventListener("change", function (e) {
+    var t = e.target;
+    if (!t || !t.dataset || !t.dataset.labrugguard) return;
+    var on = t.checked, say = function (m) { if (DD().toast) DD().toast(m); };
+    var show = function (v) { if (data && data.rug_guard) data.rug_guard.enabled = v; render(); };
+    t.disabled = true;
+    DD().api("/api/lab/rugguard", { method: "POST", body: JSON.stringify({ on: on }) }).then(function (r) {
+      show(r.enabled);
+      say(r.enabled ? "Rug guard ON. Lab bots sell at the first rug signs." : "Rug guard OFF. Lab bots use only their normal sell rules.");
+    }).catch(function (ex) { show(!on); say("Rug guard not changed: " + (ex.message || "error")); });
   });
   function onLab() { return location.hash.replace(/^#/, "") === "lab"; }
   function startTimer() {

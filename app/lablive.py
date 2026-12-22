@@ -118,6 +118,19 @@ class LabLive:
         except Exception:
             log.exception("orderflow seed from bot #11")
 
+    def set_rug_guard(self, on: bool) -> bool:
+        """The Lab card's switch. Turning it on starts watching held coins from now: old samples would sell at once a coin that
+        dropped long ago."""
+        was = labsim.RUG_GUARD
+        self.engine.rugs.set_guard(on)
+        if on and not was:
+            owners = list(self.engine.v.values()) + list(self.arena.bots.values()) + (list(self.ofarena.bots.values()) if self.ofarena else [])
+            for o in owners:
+                for pos in list(o.positions.values()):
+                    if "rg" in pos["state"]:
+                        pos["state"]["rg"] = []        # replaced, never removed: the Lab thread may be saving this state now
+        return labsim.RUG_GUARD
+
     # ------------------------------------------------------------ candidate feed (same sources as lab/feed.py)
     def _pulse_lists(self) -> dict[str, list[str]]:
         f = self.feed
