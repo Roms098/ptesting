@@ -45,7 +45,7 @@ class RugFilter:
             tok["mint_auth"] = info["mint_auth"]
         if info.get("freeze_auth") is not None:
             tok["freeze_auth"] = info["freeze_auth"]
-        for k in ("rc_score", "lp_locked_pct", "rc_flags", "rc_danger", "top_owners"):
+        for k in ("rc_score", "lp_locked_pct", "rc_flags", "rc_danger", "top_owners", "sell_tax_pct", "no_sell"):
             if info.get(k) is not None:
                 tok[k] = info[k]
         if info.get("rugcheck"):
@@ -68,7 +68,7 @@ class RugFilter:
         max_top = cfg.get("max_top10") or 30
         if info.get("top10") is not None and info["top10"] > max_top:
             return f"top 10 {info['top10']:.0f}% > {max_top:g}%"
-        if info.get("whale_pct") is not None and info["whale_pct"] > 10:
+        if info.get("whale_pct") is not None and info["whale_pct"] > (cfg.get("max_whale") or 10):
             return f"largest holder {info['whale_pct']:.0f}%"
         if info.get("rugcheck") == "danger":
             return "RugCheck danger"
@@ -137,6 +137,30 @@ async def _triple(client, rpc, mint_req, large_req, mint):
     return await asyncio.gather(post_rpc(mint_req), post_rpc(large_req), rugcheck())
 
 
+def _parse_extensions(info: dict, program, ext) -> None:
+    """Sell tax and "can't sell" settings from the mint account. Classic SPL tokens cannot have either."""
+    if program not in ("spl-token", "spl-token-2022"):
+        return
+    tax, no_sell = 0.0, ""
+    for e in ext or []:
+        if not isinstance(e, dict):
+            continue
+        kind, st = e.get("extension"), e.get("state") or {}
+        if kind == "transferFeeConfig":       # both fees count: the newer one starts within two epochs
+            for k in ("newerTransferFee", "olderTransferFee"):
+                try:
+                    tax = max(tax, float((st.get(k) or {}).get("transferFeeBasisPoints") or 0) / 100)
+                except (TypeError, ValueError):
+                    pass
+        elif kind == "nonTransferable":
+            no_sell = "tokens cannot be transferred"
+        elif kind == "defaultAccountState" and st.get("accountState") == "frozen":
+            no_sell = "new wallets start frozen"
+        elif kind == "permanentDelegate" and st.get("delegate"):
+            no_sell = "the creator can take tokens out of any wallet"
+    info["sell_tax_pct"], info["no_sell"] = tax, no_sell
+
+
 def _parse_mint(info: dict, result) -> None:
     if not result:
         return
@@ -145,6 +169,7 @@ def _parse_mint(info: dict, result) -> None:
     inf = parsed.get("info") or {}
     if not inf and isinstance(val, dict):
         return
+    _parse_extensions(info, ((val or {}).get("data") or {}).get("program"), inf.get("extensions"))
     # None / missing authority = revoked (False). A pubkey string = still enabled.
     if "mintAuthority" in inf:
         info["mint_auth"] = bool(inf.get("mintAuthority"))

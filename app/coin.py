@@ -91,6 +91,23 @@ def safety(report: dict | None, tok: dict) -> dict:
     return {"lp_locked_pct": _f(tok.get("lp_locked_pct")), "mint_auth": tok.get("mint_auth"), "freeze_auth": tok.get("freeze_auth")}
 
 
+def report_pools(rep: dict, tok: dict) -> set:
+    pools = {m[k] for m in rep.get("markets") or [] if m for k in ("pubkey", "liquidityA", "liquidityB", "mintLP") if m.get(k)}
+    if tok.get("pool"):
+        pools.add(str(tok["pool"]).replace("solana_", ""))
+    return pools
+
+
+def report_facts(rep: dict | None, tok: dict) -> dict:
+    """Biggest wallet and top 10 without the pools, and LP lock %, from RugCheck's full report. None = unknown."""
+    rep = rep or {}
+    pools = report_pools(rep, tok)
+    hs = [{"pct": h.get("pct"), "pool": h.get("owner") in pools or h.get("address") in pools}
+          for h in rep.get("topHolders") or [] if isinstance(h, dict)]
+    top = top_n_pct(hs)
+    return {"top1": top["top1"], "top10": top["top10"], "lp_locked_pct": safety(rep, {})["lp_locked_pct"]}
+
+
 def holder_tags(h: dict, smart: set, creator: str | None, fresh: set, snipers: set = frozenset(), top: set = frozenset()) -> list[str]:
     tags = []
     o = h.get("owner") or h.get("address")
@@ -356,12 +373,7 @@ class CoinData:
         raw = []
         if rep:
             creator = rep.get("creator")
-            for m in rep.get("markets") or []:
-                for k in ("pubkey", "liquidityA", "liquidityB", "mintLP"):
-                    if m.get(k):
-                        pools.add(m[k])
-            if tok.get("pool"):
-                pools.add(str(tok["pool"]).replace("solana_", ""))
+            pools = report_pools(rep, tok)
             raw = [{"address": h.get("address"), "owner": h.get("owner"), "pct": _f(h.get("pct")), "insider": bool(h.get("insider"))}
                    for h in (rep.get("topHolders") or [])[:MAX_HOLDERS]]
             sup = _f((rep.get("token") or {}).get("supply"))

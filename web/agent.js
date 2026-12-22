@@ -3,7 +3,7 @@
   "use strict";
   var lastHtml = "";   // last Agent tab HTML written (skip identical redraws)
   var root, data = null, tab = "live", open = {}, draft = null, timer = null;
-  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)", arena1: "🏁 Arena #1 (lab)", arena1rug: "🏁🛡 Arena #1 + rug", orderflow: "📊 Orderflow", copy: "🪞 Copy Trade" };
+  var PRESET_NAMES = { calm: "Calm", balanced: "Balanced", aggressive: "Aggressive", alert: "⚡ Alert", scalper: "🧪 Scalper (lab)", quality: "🧪 Quality (lab)", arena1: "🏁 Arena #1 (lab)", arena1rug: "🏁🛡 Arena #1 + rug", orderflow: "📊 Orderflow", copy: "🪞 Copy Trade", gmgn: "📘 GMGN Guide" };
   var SRC_NAMES = { scan: "🔎 Scanned", "new": "New", stretch: "Final", migrated: "Migrated", smart: "Smart", trending: "Trending", momentum: "Momentum", whale: "Whale buys", volume: "Volume breakout", liquidity: "Liquidity inflow", social: "Socials", top_volume: "Top 24h volume", heaters: "🔥 Heaters", early: "💎 Early", "alert:early": "⚡ on 💎 Early alert", "alert:heaters": "⚡ on 🔥 Heaters alert", "alert:smart": "⚡ on 🧠 Smart alert" };
   var SCAN_SRC = ["new", "stretch", "migrated", "smart", "trending", "momentum", "heaters", "liquidity", "social", "early"];   // chips (alert:* rows are not scan sources)
   var ALERT_SRC = { early: "💎 Early", heaters: "🔥 Heaters", smart: "🧠 Smart" };
@@ -231,6 +231,42 @@
 
   // 🔎 Coin scanner: paste a CA, get the Agent's own verdict with your current settings (/api/agent/scan, read-only)
   var MINT_RX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/, scanRes = null, scanBusy = "", scanQ = "";
+  // 📘 GMGN Guide: the ordered filter steps of one coin (app/guide.py)
+  var STEP_ICO = { ok: "✓", fail: "✗", wait: "⏳", none: "–" };
+  function stepRule(r) {
+    if (r.status === "fail" || r.status === "wait") return r.why;
+    if (r.value == null) return r.label + " not known";
+    var v = r.k === "age" ? age(Date.now() - r.value * 6e4) : typeof r.value !== "number" ? r.value :
+      r.k === "holders" || r.k === "smart_hold" ? Math.round(r.value) : +r.value.toFixed(1) + "%";
+    return r.label + " " + v;
+  }
+  function stepsHtml(steps) {
+    return '<ol class="ag-steps">' + steps.map(function (s) {
+      var bits = s.rules.map(function (r) { return '<span class="' + esc(r.status) + '">' + esc(stepRule(r)) + "</span>"; }).join("");
+      return '<li class="' + esc(s.status) + '"><i aria-hidden="true">' + (STEP_ICO[s.status] || "") + "</i><div><b>" + s.n + " " + esc(s.title) +
+        (s.n === 4 ? " <small>bonus</small>" : "") + "</b><div>" + (bits || '<span class="ok">all clear</span>') + "</div></div></li>";
+    }).join("") + "</ol>";
+  }
+  function journalCard() {
+    var j = data.journal;
+    if (!j && !data.cfg.guide_on) return "";
+    var head = '<div class="ag-card ag-jr"><h3>📓 Journal <small>GMGN Guide · last 14 days</small></h3>';
+    if (!j) return head + '<div class="ag-empty">' + (data.running ? "Nothing judged yet. Coins appear here as they are checked." : "Press Start: every buy and skip is written here with its reason.") + "</div></div>";
+    var rows = j.rules.filter(function (g) { return g.verdict !== "wait"; }).map(function (g) {
+      return "<tr><td>" + esc(g.rule) + " <small>step " + g.step + "</small></td><td>" + g.n + '</td><td class="up">' + g.up + '</td><td class="down">' + g.down + "</td><td>" + (g.flat + g.open + g.unknown) + "</td></tr>";
+    }).join("");
+    var rec = j.recent.map(function (r) {
+      var o = r.outcome === "up" ? '<b class="up">then +60%</b>' : r.outcome === "down" ? '<b class="down">then -25%</b>' : r.outcome === "flat" ? "no big move" : !r.outcome && r.mc ? "tracking" : "";
+      var v = r.verdict === "buy" ? '<span class="agb pass">BUY</span>' : r.verdict === "wait" ? '<span class="agb">WAIT</span>' : '<span class="agb fail">SKIP</span>';
+      return '<div class="jr-row"><time>' + t(r.ts) + "</time><div><b>" + esc(r.symbol) + "</b> " + v + "<small>" + esc(r.why || "") + (o ? " · " + o : "") + "</small></div></div>";
+    }).join("");
+    return head + '<p class="ag-muted">' + j.buy + " bought · " + j.skip + " skips · " + j.wait + " waiting for data</p>" +
+      (rows ? '<table class="jr-tab"><thead><tr><th>Rule</th><th>Coins</th><th>+60% first</th><th>-25% first</th><th>Other</th></tr></thead><tbody>' + rows + "</tbody></table>" +
+      '<p class="ag-muted">What the market cap did in the 6 hours after. A skip rule with many “+60% first” is filtering out winners; many “-25% first” means it saves you.</p>' : "") +
+      '<details class="jr-rec"' + (jrOpen ? " open" : "") + "><summary>Newest decisions</summary>" + rec + "</details></div>";
+  }
+  var jrOpen = false;   // kept across the 4 s redraws
+  document.addEventListener("toggle", function (e) { if (e.target.classList && e.target.classList.contains("jr-rec")) jrOpen = e.target.open; }, true);
   function checkChips(checks) {
     return (checks || []).map(function (k) {
       var v = k.value == null ? "—" : k.k === "mc" || k.k === "liq" || k.k === "vol" ? usd(k.value) :
@@ -247,7 +283,7 @@
     return '<div class="ag-scanres"><div class="ag-row" data-scanopen="' + esc(t.mint) + '"><img src="' + esc(t.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
       '<div class="nm"><b>' + esc(t.symbol || "?") + "</b><small>" + usd(t.mc_usd) + " MC · " + esc(PRESET_NAMES[d.preset] || d.preset || "") + " settings</small></div>" +
       '<div class="rt"><span class="agb ' + (d.pass ? "pass" : "fail") + '">' + (d.pass ? "PASS" : "FAIL") + "</span> " + rl + "<br><small>" + d.score + "/100 (needs " + d.min_score + ")</small></div></div>" +
-      '<div class="ag-chips">' + checkChips(d.checks) + "</div>" +
+      (d.steps ? stepsHtml(d.steps) : '<div class="ag-chips">' + checkChips(d.checks) + "</div>") +
       (d.fail_why && d.fail_why.length ? '<p class="ag-muted" style="margin:6px 0 0">Why not: ' + esc(d.fail_why.join(" · ")) + "</p>" : '<p class="ag-muted" style="margin:6px 0 0">The Agent would buy this coin with your current settings.</p>') +
       (rug.reasons && rug.reasons.length ? '<p class="ag-muted" style="margin:4px 0 0">Rug signs: ' + esc(rug.reasons.slice(0, 4).join(" · ")) + "</p>" : "") +
       rcHtml(d.rugcheck, t.mint) +
@@ -310,7 +346,9 @@
       var row = '<div class="ag-row" data-cand="' + esc(c.mint) + '"><img src="' + esc(c.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
         '<div class="nm"><b>' + esc(c.symbol || "?") + '</b><small>' + usd(c.mc_usd) + " · " + age(c.created_ms) + " · " + esc(SRC_NAMES[c.source] || c.source) + "</small></div>" +
         '<div class="rt"><span class="agb ' + (c.pass ? "pass" : "fail") + '">' + (c.pass ? "PASS" : "FAIL") + "</span>" + (c.running ? ' <span class="agb pass" title="Keeps making new highs">Running ↗</span>' : "") + "<br><small>" + c.score + "/100</small></div></div>";
-      if (open[c.mint]) {
+      if (c.steps && c.fail_why && c.fail_why.length) row += '<div class="ag-stop" data-cand="' + esc(c.mint) + '">' + esc(c.fail_why[0]) + "</div>";
+      if (open[c.mint] && c.steps) row += stepsHtml(c.steps);
+      else if (open[c.mint]) {
         row += '<div class="ag-chips">' + c.checks.map(function (k) {
           var v = k.value == null ? "—" : k.k === "mc" || k.k === "liq" || k.k === "vol" ? usd(k.value) :
             k.k === "age" ? Math.round(k.value) + "m" : typeof k.value === "number" ? k.value.toFixed(k.k === "holders" ? 0 : 1) + (k.k === "holders" ? "" : "%") : k.value;
@@ -492,9 +530,9 @@
       '<div class="ag-card"><h3>Alerts <small>' + list.length + ' · tap a row for details</small></h3>' + filt + '<div class="hr-list">' + rows + "</div></div>";
   }
   function renderLog() {
-    if (!data.log.length) return '<div class="ag-card"><div class="ag-empty">No decisions yet. Press Start.</div></div>';
+    if (!data.log.length) return journalCard() + '<div class="ag-card"><div class="ag-empty">No decisions yet. Press Start.</div></div>';
     var col = { watch: "", enter: "up", tp1: "up", tp2: "up", trail: "", sl: "down", timeout: "", skip: "", scan: "", error: "down", rug: "down", start: "up", stop: "down", pause: "down", resume: "up", balance: "down", rug_early: "down", rug_guard: "down", free_ride: "up", hold: "up", fade: "", stale: "", preset: "", of_exit: "down", copy_sell: "" };
-    return '<div class="ag-card ag-log">' + data.log.map(function (l) {
+    return journalCard() + '<div class="ag-card ag-log">' + data.log.map(function (l) {
       var parts = String(l.msg || "").split("\n"), body = esc(parts[0]);
       if (parts.length > 1)   // compact SCAN line: tap to expand per-source counts, top rejects, near misses
         body = '<details class="ag-scan"><summary>' + body + "</summary>" + parts.slice(1).map(function (x) { return "<div>" + esc(x) + "</div>"; }).join("") + "</details>";
@@ -504,7 +542,7 @@
 
   function ladderText(l) { return (l || []).map(function (x) { return x[0] + ":" + x[1]; }).join(", "); }
   function tpSummary(c) {
-    if ((c.tp_ladder || []).length) {
+    if ((c.tp_ladder || []).length && !c.guide_on) {
       return c.tp_ladder.map(function (x) { return "+" + x[0] + "% (sell " + x[1] + "%)"; }).join(", ") + " (ladder)";
     }
     if (c.tp_again) {   // the engine sells tp_again_sell_pct at each TP level; TP1 sell % is not used
@@ -595,6 +633,7 @@
   try { ADVANCED = localStorage.getItem("ag_adv") === "1"; } catch (e) {}
   function setAdvanced(v) { ADVANCED = v; try { localStorage.setItem("ag_adv", v ? "1" : "0"); } catch (e) {} }
   var PRESET_INFO = {
+    gmgn: "Filters from the GMGN sniper guide, in order: 1) trending, under 24h old, 30+ SOL liquidity. 2) no mint or freeze authority, no honeypot sign, sell tax ≤ 5%, liquidity ≥ 90% locked, top wallet ≤ 15%. 3) top 10 ≤ 25%, 50+ holders, bundlers < 30%, snipers ≤ 20% of supply. 4) 3+ smart wallets holding = bought first. Missing safety data = wait. Sells at +60%, -25%, -15% in the first 5 minutes, or when a tracked wallet sells. Your take-profit ladder and strong-coin hold pause while this is on. Every decision is in Log → Journal",
     arena1rug: "Arena #1 entries and exits plus the rug filters: mint/freeze + RugCheck, ≥ 50 holders, top-10 ≤ 35%, dev ≤ 10%, entry verification and auto-sell on a rug. Fewer trades; not what the arena measured",
     arena1: "Lab arena top bot #11 (79% win, +5.7 SOL): coins 4-90m old, $5-60K MC, liquidity ≥ $6K, 5m vol ≥ $6.5K, ≥ 80 trades in 5m, buy ratio ≥ 74%, 5m change ≥ +4%; exits on price: TP +30%, SL -14%, 15m max hold",
     calm: "Just-migrated tokens, small size, -8% stop, +15% take profit (net)",
@@ -772,8 +811,8 @@
       ["Size", c.size + " SOL, max " + c.max_open + " open"],
       ["Take profit", tpSummary(c) + (c.take_profit_usd ? ", or $" + c.take_profit_usd + " gain" : "")],
       ["Slippage", "buy " + c.slippage + "%, sell " + c.exit_slippage + "%"],
-      ["Stop loss", "-" + c.sl + "%, trail " + c.trail + "%, max hold " + c.max_hold_min + "m"],
-      ["Entry", "watch " + c.confirm_s + "s, more buys than sells, score " + c.min_score + "+"],
+      ["Stop loss", "-" + c.sl + "%" + (c.bleed_pct ? ", -" + c.bleed_pct + "% in the first " + c.bleed_min + "m" : "") + ", trail " + c.trail + "%, " + (c.max_hold_min ? "max hold " + c.max_hold_min + "m" : "no max hold")],
+      ["Entry", c.guide_on ? "4 filter steps in order, then the desk checks" : "watch " + c.confirm_s + "s, more buys than sells, score " + c.min_score + "+"],
       ["Re-entry", c.reentry ? "on after a win (" + c.reentry_cooldown_s + "s)" : "off"]
     ].map(function (r) { return "<div><span>" + r[0] + "</span><b>" + esc(r[1]) + "</b></div>"; }).join("");
     return '<div class="ag-card"><h3>More presets</h3><div class="ag-chipsel">' + chips + "</div>" +

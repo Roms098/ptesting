@@ -67,6 +67,7 @@ alerts = AlertTracker(store, feed, engine, smart)
 engine.alerts_tracker = alerts
 coin = CoinData(feed, smart, store)
 feed.on_trade = lambda mint, tr: coin.remember_trades(mint, [tr])  # real-time PumpPortal swaps into orderflow tape
+engine.guide_report = coin.report           # 📘 GMGN Guide preset: top wallet, top 10 and liquidity lock
 engine.orderflow_fp = coin.orderflow_fp     # 📊 Orderflow preset: footprint of real swaps for entry/exit
 from .rugrisk import RugRisk  # noqa: E402
 from . import socials as _socials, rugrisk as _rugrisk  # noqa: E402
@@ -651,6 +652,10 @@ async def agent_scan(mint: str, cu=Depends(current_user)):
             feed.apply_holder_info(m, info)
             t = feed.tokens.get(m) or t
     cfg, _ = engine.cfg(cu["id"])
+    if cfg.get("guide_on") and m in feed.tokens:
+        await engine.guide_fetch(m)
+        t = feed.tokens[m]
+        t["smart_hold"] = engine._smart_holding().get(m, 0)
     ev = evaluate(t, scaled_cfg(cfg, feed.sol_usd))
     rug = _rugrisk.assess_tok(t)
     return {"token": public_token(t), "preset": cfg.get("preset"), "min_score": cfg.get("min_score"), **ev,
