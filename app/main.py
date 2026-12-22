@@ -23,6 +23,7 @@ secretslog.install()
 from .auth import BOT_TOKEN, DEV_AUTH, current_user
 from .feeds import GT_PAGE, Feed, dedupe_pulse, public_token, set_gt_prio
 from .skillgate import SkillGate
+from .pricing import pool_empty
 from .store import MAX_BALANCE, REFILL_SOL, Store, TradeError, price_problem
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -589,7 +590,7 @@ async def token(mint: str, cu=Depends(current_user)):
         t["price_sol"] = t["price_usd"] / feed.sol_usd
     pos = store.position(cu["id"], mint)
     if pos and t.get("price_usd"):
-        pos["value_sol"] = pos["tokens"] * t["price_usd"] / feed.sol_usd
+        pos["value_sol"] = 0.0 if pool_empty(t) else pos["tokens"] * t["price_usd"] / feed.sol_usd
         pos["pnl_sol"] = pos["value_sol"] - pos["cost_sol"]
     return {"token": {**public_token(t), "price_sol": t.get("price_sol")}, "position": pos, "sol_usd": feed.sol_usd,
             "now_ms": int(time.time() * 1000)}
@@ -656,8 +657,9 @@ async def portfolio_data(uid: int) -> dict:
     for p in pos:
         px = prices.get(p["mint"])
         p["price_usd"] = px
-        p["value_sol"] = p["tokens"] * px / feed.sol_usd if px else None
-        if px and price_problem(feed.tokens.get(p["mint"]) or {}, p["value_sol"] / (p["cost_sol"] or 1e-9)):
+        empty = pool_empty(feed.tokens.get(p["mint"]) or {})        # drained: worth nothing, whatever the last price says
+        p["value_sol"] = 0.0 if empty else p["tokens"] * px / feed.sol_usd if px else None
+        if px and not empty and price_problem(feed.tokens.get(p["mint"]) or {}, p["value_sol"] / (p["cost_sol"] or 1e-9)):
             p["value_sol"] = None                 # a wrong price is not profit: count the trade at its cost until it is right
             total_val += p["cost_sol"]
         p["pnl_sol"] = (p["value_sol"] - p["cost_sol"]) if p["value_sol"] is not None else None
