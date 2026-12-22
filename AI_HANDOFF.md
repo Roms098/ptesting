@@ -56,6 +56,14 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-22 · Free sniper estimate for the 📘 GMGN Guide preset (GMGN's API key needs a $100 balance, so not used)
+- `app/early.py`: first transaction of each of the 20 biggest token accounts (Helius `getSignaturesForAddress`), within 30 s of launch = sniper.
+  Over 20% stops the coin in step 3. 3+ accounts filled in one block = "Same-block buyers", shown only. Dev and pools left out.
+- Runs in `guide_fetch` only when every other step passes; the coin waits up to 2 min the first time, then "not known" does not block.
+  Unclear launch time (a holder is older than `created_ms`, e.g. migrated coins) = not known, never guessed.
+- Helius lane "early": own 150/min limit, and it stops when 25% of the daily cap is left, so other lookups keep working.
+- Needs HELIUS_API_KEY. Not checked against live Helius / RugCheck answers. Tests: tests/test_early.py.
+
 ### 2026-12-22 · 📘 GMGN Guide preset + Journal (owner sent a Medium article, approved the design)
 - New Agent preset `gmgn` (`guide_on`). `app/guide.py` `walk()` checks a coin in order: Find, Safety, Crowd, Smart money (bonus only, owner's
   choice), then the desk's own rails as step 5. `evaluate()` returns only the first stop plus `steps`. Other presets are unchanged.

@@ -653,7 +653,7 @@ async def agent_scan(mint: str, cu=Depends(current_user)):
             t = feed.tokens.get(m) or t
     cfg, _ = engine.cfg(cu["id"])
     if cfg.get("guide_on") and m in feed.tokens:
-        await engine.guide_fetch(m)
+        await engine.guide_fetch(m, scaled_cfg(cfg, feed.sol_usd), early_s=15)
         t = feed.tokens[m]
         t["smart_hold"] = engine._smart_holding().get(m, 0)
     ev = evaluate(t, scaled_cfg(cfg, feed.sol_usd))
