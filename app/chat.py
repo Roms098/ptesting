@@ -258,7 +258,7 @@ class DeskChat:
         half = deskroom.says_half(lines)
         if not self.engine.chat_vote(uid, mint, buy, half):
             cfg, running = self.engine.cfg(uid)
-            state, why = self.engine.chat_filters(uid, mint, cfg) if buy and asked and running and cfg.get("chat_watch") else ("ok", "")
+            state, why = self.engine.chat_filters(uid, mint, cfg) if buy and asked and running and cfg.get("chat_watch") and not cfg.get("mirror_only") else ("ok", "")
             return [] if state != "fail" else [self.post(uid, "ori", f"The chat likes ${t.get('symbol') or '?'}, but your preset's filters say no: {why}. "
                                                          "Your Agent leaves it.", mint, t.get("symbol"))]
         return [self.post(uid, "flow", f"Your Agent now watches ${t.get('symbol') or '?'} for up to 2 h{' at half size, because it is risky' if half else ''}. It buys only if order flow says BUY NOW and the "

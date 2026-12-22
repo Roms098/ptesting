@@ -105,6 +105,8 @@ def _sync_lab_autosync(lab=None) -> int:
     from . import labpresets, labsim
     synced = 0
     for row in store.list_lab_autosync():
+        if engine.cfg(row["user_id"])[0].get("mirror_only"):      # 🪞 Copy Lab: a Lab sync must not replace the preset
+            continue
         trader = row.get("trader")
         if trader in SYNC_EXTRA:
             src = lab.sync_source(trader)

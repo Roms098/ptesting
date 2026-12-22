@@ -163,10 +163,10 @@ def test_the_phone_keeps_the_same_settings_as_the_server():
     assert set(keys["COPY_KEYS"]) == set(agent.COPY_KEYS) and set(keys["KEEP_KEYS"]) == {"budget_sol", *agent.KEEP_ON_PRESET}
 
 
-def test_only_three_presets_are_offered_and_the_engine_has_them():
+def test_only_four_presets_are_offered_and_the_engine_has_them():
     js = open(os.path.join(os.path.dirname(__file__), "..", "web", "agent.js"), encoding="utf-8").read()
     shown = json.loads(re.search(r"var SHOWN_PRESETS = (\[.*?\]);", js).group(1))
-    assert shown == ["arena1", "orderflow", "gmgn"] and set(shown) <= set(agent.PRESETS)
+    assert shown == ["arena1", "orderflow", "gmgn", "copylab"] and set(shown) <= set(agent.PRESETS)
     assert {"balanced", "scalper", "quality"} <= set(agent.PRESETS)      # hidden, but Lab "Copy to Agent" still uses them
 
 
