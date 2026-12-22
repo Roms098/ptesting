@@ -1798,15 +1798,22 @@ class Engine:
         best = max(rows, key=lambda x: (x[1], x[2], x[0]))[3]
         return best["pid"], json.loads(best["params"])
 
+    @staticmethod
+    def _worth(v) -> float:
+        """The bot's SOL with open trades counted at what they cost, so buying alone never looks like losing."""
+        return v.balance + sum(p["cost"] - p["realized"] for p in v.positions.values())
+
     def _streak_reset(self, trader, now) -> bool:
         champ = self.champion(trader)
         w = self._window(champ.pid)
-        if len(w) < BAD_STREAK_N:
+        low = bool(w) and self._worth(champ) <= LOW_SOL + 1e-9
+        if len(w) < BAD_STREAK_N and not low:
             return False
         ws = stats(w)
-        if ws["win_rate"] > BAD_STREAK_WR:
+        if ws["win_rate"] > BAD_STREAK_WR and not low:
             return False
-        tag = f"reset: {BAD_STREAK_N} trades {ws['win_rate']:g}% WR (<= {BAD_STREAK_WR:g}% WR)"
+        tag = (f"reset: down to {self._worth(champ):.2f} SOL (<= {LOW_SOL:g})" if low else
+               f"reset: {BAD_STREAK_N} trades {ws['win_rate']:g}% WR (<= {BAD_STREAK_WR:g}% WR)")
         ch = self.challenger(trader)
         if ch and ch.n_closed >= 3:
             cw = self._window(ch.pid)
@@ -1850,6 +1857,9 @@ class Engine:
         ch = self.challenger(trader)
         if ch:
             n = ch.n_closed
+            if n and self._worth(ch) <= LOW_SOL + 1e-9:
+                self._reject(ch, now, f"auto-removed: down to {self._worth(ch):.2f} SOL (<= {LOW_SOL:g})")
+                return
             if n >= PROMOTE_MIN_TRADES:
                 hs = stats(self.store.q("SELECT pnl,hold_s,exit_ts,reason FROM trades WHERE pid=?", ch.pid))
                 if (hs["win_rate"] or 0.0) <= BAD_STREAK_WR:
@@ -1901,6 +1911,7 @@ class Engine:
 # ---------------------------------------------------------------- bad streak reset
 BAD_STREAK_N = 10
 BAD_STREAK_WR = 40.0     # >= 10 closed trades with WR <= 40% -> auto-remove challenger / reset champion
+LOW_SOL = float(os.environ.get("LAB_LOW_SOL", "0.5"))    # a bot down to this much of its 1 SOL starts again with new settings, whatever its win rate
 BEST_MIN_TRADES = 5      # a param set needs this many trades to count as "best performing"
 # +1: higher value = stricter entry filter, -1: lower = stricter, 0: exit setting (no strictness)
 STRICT_DIR = {
