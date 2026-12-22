@@ -157,8 +157,39 @@ def analyze(swaps: list[dict], made: set, prices: dict[str, dict] | None, sol_us
     return {"state": v[0], "verdict": v[1], "why": v[2][0].upper() + v[2][1:] + ".",
             "gates": [{"id": k, "name": n, "state": gates[k][0], "text": gates[k][1]} for k, n in GATES],
             "buying": [{"mint": m, "symbol": (px.get(m) or {}).get("symbol"), "sol": round(c["in"], 3), "ago_s": round(now - ts)} for ts, m, c in recent[:5]],
-            "holding": held[:5], "window_s": window, "size_sol": round(avg_sol / 2, 3) if v[0] == "ok" or v[1] == "COPY BUYS, NOT EXITS" else None,
+            "holding": held[:5], "record": record(closes, held, perday, avg_sol), "window_s": window, "size_sol": round(avg_sol / 2, 3) if v[0] == "ok" or v[1] == "COPY BUYS, NOT EXITS" else None,
             "read_s": round(read_s), "coins": len(per)}
+
+
+def style_of(hold_s: float | None, perday: float) -> str:
+    """GMGN's three styles: high-frequency, short-term, long-term."""
+    if perday > MAX_TRADES_DAY or (hold_s is not None and hold_s < 60):
+        return "high-frequency"
+    return "not known" if hold_s is None else "short-term" if hold_s < DAY else "long-term"
+
+
+def record(closes: list[dict], held: list[dict], perday: float, avg_sol: float) -> dict:
+    """⚖️ Copy-trade assessment numbers, only from what was read. A win = a coin that made money on what was sold."""
+    by: dict[str, list[float]] = {}
+    for c in closes:
+        g = by.setdefault(c["mint"], [0.0, 0.0])
+        g[0], g[1] = g[0] + c["pnl_sol"], g[1] + c["cost_sol"]
+    cost, hold = sum(g[1] for g in by.values()), _median([c["hold_s"] for c in closes])
+    worth = [h["sol"] for h in held if h["sol"]]
+    return {"sold": len(by), "win_pct": round(sum(g[0] > 0 for g in by.values()) / len(by) * 100) if by else None,
+            "mult": round((cost + sum(g[0] for g in by.values())) / cost, 2) if cost > 0 else None,
+            "hold_s": hold, "perday": round(perday, 1), "style": style_of(hold, perday), "avg_buy_sol": round(avg_sol, 3),
+            "held": len(held), "held_priced": len(worth), "held_sol": round(sum(worth), 3), "top_pct": round(max(worth) / sum(worth) * 100) if worth else None}
+
+
+def record_words(s: dict) -> str:
+    out = (f"Win rate {s['win_pct']}% on {s['sold']} coins sold, got back {s['mult']}x of its money. " if s["win_pct"] is not None and s["mult"] is not None
+           else "No finished trade was seen, so its win rate is not known. ")
+    out += f"Style: {s['style']}" + (f", holds about {span(s['hold_s'])}" if s["hold_s"] is not None else "") + f", {s['perday']:g} trades a day, {s['avg_buy_sol']:g} SOL a buy. "
+    if not s["held"]:
+        return out + "Holds none of these coins now."
+    return out + f"Still holds {s['held']} of these coins" + (f", worth {s['held_sol']:g} SOL" + (f" ({s['held_priced']} priced)" if s["held_priced"] < s["held"] else "")
+                 + f", the biggest is {s['top_pct']}%." if s["held_priced"] else ", value not known.")
 
 
 async def _prices(feed, mints: list[str]) -> dict[str, dict] | None:
@@ -209,6 +240,8 @@ async def run(leaders, feed, wallet: str) -> dict | None:
     prices = await _prices(feed, sorted(newest, key=lambda m: -newest[m])) if newest else {}
     r = analyze(swaps, set(devscore.launches(got[0], wallet, sol_usd)), prices, sol_usd, now)
     r["wallet"] = wallet
+    if r.get("record"):
+        r["record"]["text"] = record_words(r["record"])
     if len(_cache) > 300:
         _cache.clear()
     if prices is not None:
@@ -219,7 +252,7 @@ async def run(leaders, feed, wallet: str) -> dict | None:
 def words(r: dict) -> str:
     """One chat message: the call, the four gates, what it is buying."""
     mark = {"ok": "yes", "bad": "NO", "unknown": "not known"}
-    s = f"{r['verdict']}. {r['why']}"
+    s = f"{r['verdict']}. {r['why']}" + (" " + record_words(r["record"]) if r.get("record") else "")
     s += "".join(f" {g['name']} {mark[g['state']]}: {g['text']}" for g in r["gates"])
     if r["gates"]:
         s += " Last 24h buys: " + (", ".join("$" + (b["symbol"] or b["mint"][:4]) + f" ({b['sol']:.2f} SOL, {span(b['ago_s'])} ago)" for b in r["buying"]) or "none") + "."

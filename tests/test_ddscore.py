@@ -72,3 +72,10 @@ def test_chat_lines():
         st.db.close()
     with tempfile.TemporaryDirectory() as d:
         asyncio.run(run(d))
+
+
+def test_the_longest_score_fits_in_one_chat_message():
+    bad = {"mint_auth": True, "freeze_auth": True, "sell_tax_pct": 12, "lp_locked_pct": 0, "liq_usd": 900, "top10": 55, "holders": 100, "dev_pct": 6, "bundlers": 31,
+           "snipers": 16, "insiders": 6}
+    long = max(len(dd.words(dd.score(t, c, n, "rug"))) for t in (bad, {}, {**bad, "mint_auth": None}) for c in (FLAT, [], None) for n in (600, None))
+    assert long < 1000                                   # chat keeps 1200 letters; the note about the price must not be cut

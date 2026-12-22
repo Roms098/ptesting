@@ -78,7 +78,8 @@ WATCH_RE = re.compile(r"\b(?:scan|show|check|query)\b.*\bwatch ?list\b", re.I)
 WATCH_WIN = {"5m": "m5", "1h": "h1", "6h": "h6", "24h": "h24"}      # DexScreener has no 1-minute change
 POOL_RE = re.compile(r"\b(?:liquidity pool|liquidity|pool)\s+(?:for|of)\s+(?P<cash>\$?)(?P<sym>[A-Za-z0-9]{2,44})", re.I)
 # GMGN's "Just say to your Agent" lines for Wallet Analysis: a wallet address, or the name of a tracked wallet
-WALLET_RES = (re.compile(r"\bcan i copy\s+(?P<w>[A-Za-z0-9_]{2,44})", re.I),
+WALLET_RES = (re.compile(r"\b(?:whether|is|if)\s+(?P<w>[A-Za-z0-9_]{2,44})\s+(?:on sol\s+)?(?:is\s+)?worth\s+(?:copy|follow)", re.I),
+              re.compile(r"\bcan i copy\s+(?P<w>[A-Za-z0-9_]{2,44})", re.I),
               re.compile(r"\bis\s+(?P<w>[A-Za-z0-9_]{2,44})\s+(?:on sol\s+)?still working\b", re.I),
               re.compile(r"\b(?:check|analy[sz]e)\s+wallet\s+(?P<w>[A-Za-z0-9_]{2,44})", re.I))
 NOT_A_COIN = {"it", "this", "that", "he", "she", "the", "agent", "bot", "health"}
@@ -153,14 +154,14 @@ class DeskChat:
         with self.store.lock:
             cur = self.store.db.execute(
                 "INSERT INTO chat_msg(user_id, ts, who, text, mint, symbol, data) VALUES(?,?,?,?,?,?,?)",
-                (uid, ts, who, text[:500], mint, symbol, blob))
+                (uid, ts, who, text[:1200], mint, symbol, blob))
             self.store.db.execute(
                 "DELETE FROM chat_msg WHERE user_id=? AND id NOT IN "
                 "(SELECT id FROM chat_msg WHERE user_id=? ORDER BY id DESC LIMIT ?)",
                 (uid, uid, KEEP))
             self.store.db.commit()
             mid = cur.lastrowid
-        return {"id": mid, "user_id": uid, "ts": ts, "who": who, "text": text[:500], "mint": mint, "symbol": symbol, "data": data}
+        return {"id": mid, "user_id": uid, "ts": ts, "who": who, "text": text[:1200], "mint": mint, "symbol": symbol, "data": data}
 
     def messages(self, uid: int) -> list[dict]:
         with self.store.lock:
