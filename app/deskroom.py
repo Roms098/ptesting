@@ -3,8 +3,9 @@
 Each persona only speaks about its own job and only from fields the desk actually has:
   Bolt   Sniper    fresh launches            Flux   Volume    whale buys, volume spikes, liquidity inflow
   Mira   Risk      red flags, exits, losses  Vega   Analyst   entries, scan results, PnL
-  Echo   Research  socials                   Atlas  Networks  feed health, silent scan nodes
-  Ori    Strategy  which node/preset works  Iris   Charts    price and 5m move
+  Echo   Research  the dev and the links     Atlas  Networks  feed health, silent scan nodes
+  Ori    Strategy  which node/preset works  Iris   Charts    price direction (5m, 1h)
+  Flow   Orderflow real buys against sells (footprint)
 Missing data is never filled in: an unknown metric is reported as unchecked or left out.
 """
 from __future__ import annotations
@@ -142,7 +143,9 @@ def _dev_vote(rr: dict) -> tuple[str, bool]:
     hold = next((x for x in sig if x.get("k") == "dev_pct"), None)
     if not hold or hold.get("status") == "unknown":
         return "Rug filter has no dev holding yet (unchecked). I can't vouch for the dev, skip.", False
-    return f"Rug filter on the dev: holds {hold.get('value')}, no dev sell seen. Dev looks safe, buy.", True
+    sell = next((x.get("status") for x in sig if x.get("k") == "dev_sell"), "unknown")
+    seen = "no dev sell seen" if sell == "ok" else "dev selling not checked yet"
+    return f"Rug filter on the dev: holds {hold.get('value')}, {seen}. Dev looks fine, buy.", True
 
 
 def _volume_bit(v5, v1) -> str | None:
@@ -191,70 +194,160 @@ def flow_read(fp: dict | None, sym: str, now: float | None = None, cfg: dict | N
     return f"Tape on ${sym}: WAIT. {call['why'][0].upper() + call['why'][1:]}; {nums}. Skip for now.", False
 
 
+BUY_TAIL = "BUY (paper, small size)."
+
+
+def says_buy(lines: list[tuple[str, str]]) -> bool:
+    """True when a desk debate ended in BUY (Ori counts the votes last)."""
+    return bool(lines) and lines[-1][0] == "ori" and lines[-1][1].endswith(BUY_TAIL)
+
+
+FAST_PCT = 100           # up more than this in 5 minutes = too late to chase
+CROWD_PCT = 30           # snipers / insiders / bundlers holding this much = Mira says risky
+SNIPERS_PCT = 20         # Bolt: too many wallets got in before us
+WHALE_FRESH_S = 1800     # an older whale buy is history, not flow
+SMART_FRESH_S = 7200     # an older smart-wallet buy is not worth following
+
+
+def _pct_of(t: dict, k: str) -> float | None:
+    v = t.get(k)
+    if v is None and k == "snipers":
+        v = (t.get("snipers_est") or {}).get("snipers")
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _bolt_vote(t: dict, age: float) -> tuple[str, bool]:
+    """Sniper: is it still early? Age, how far it already ran, how many snipers are in."""
+    up, sn = t.get("chg_m5"), _pct_of(t, "snipers")
+    if age > BOLT_FRESH_MIN:
+        return "The early move is gone, skip.", False
+    if up is not None and up > FAST_PCT:
+        return f"Already up {up:.0f}% in 5 min, too late to snipe. Skip.", False
+    if sn is not None and sn > SNIPERS_PCT:
+        return f"Snipers already hold {sn:.0f}%, they sell on us. Skip.", False
+    return "Early enough, buy.", True
+
+
+def _flux_vote(t: dict, kinds: list[str], now: float) -> tuple[list[str], str, bool] | None:
+    """Volume: is money really coming in? Whale buys, volume pace, liquidity change, buys against sells."""
+    bits, good, bad = [], False, None
+    if "whale" in kinds and t.get("whale_sol"):
+        n, ts = t.get("whale_n") or 1, t.get("whale_last_ts")
+        old = bool(ts and now - ts > WHALE_FRESH_S)
+        bits.append(f"whale buy {t['whale_sol']:.1f} SOL" + (f" ({n}x)" if n > 1 else "") + (f" but {(now - ts) / 60:.0f}m ago" if old else ""))
+        good = not old
+    v5, v1 = t.get("vol_m5"), t.get("vol_h1")
+    if "volume" in kinds:
+        vb = _volume_bit(v5, v1)
+        if vb:
+            bits.append(vb)
+            good = good or not (v1 and v1 >= v5) or v5 / (v1 / 12.0) >= 1
+    hist = t.get("liq_hist") or []
+    if "liquidity" in kinds and len(hist) >= 2 and hist[0][1] > 0:
+        ch = (hist[-1][1] / hist[0][1] - 1) * 100
+        bits.append(f"liquidity {ch:+.0f}% to {usd(hist[-1][1])}")
+        good = good or ch >= 10
+        if ch <= -10:
+            bad = "Money is leaving the pool, skip."
+    if not bits:
+        return None
+    b, s = t.get("buys_m5"), t.get("sells_m5")
+    if bad is None and b is not None and s is not None and s > b:
+        bad = f"But more sells than buys ({s:.0f} to {b:.0f} in 5m), skip."
+    if bad is None and not good:
+        bad = "Nothing fresh coming in, skip."
+    return bits, bad or "Money is coming in, buy.", bad is None
+
+
+def _iris_vote(t: dict) -> tuple[str, bool] | None:
+    """Charts: which way is the price going? None when the 5m move is unknown."""
+    m5, h1 = t.get("chg_m5"), t.get("chg_h1")
+    if m5 is None:
+        return None
+    line = f"Price {m5:+.0f}% in 5m" + (f", {h1:+.0f}% in 1h" if h1 is not None else "") + ". "
+    if m5 > FAST_PCT:
+        return line + "Straight up, that is chasing. Skip.", False
+    if m5 <= 0:
+        return line + ("It is falling, skip." if m5 < 0 else "Flat, skip."), False
+    return line + "Going up, buy.", True
+
+
 def signal_thread(t: dict, kinds: list[str], now: float | None = None, flow: tuple[str, bool] | None = None) -> list[tuple[str, str]]:
-    """Desk debate on one coin, from real data only. Each speaker gives facts and votes buy or skip:
-    Bolt (age), Flux (money flow), Vega (smart wallets), Echo (the dev), Mira (safety; a hard red flag is a veto).
-    Ori counts the votes: safe to buy or not. Chat only: the Agent still trades on its own filters."""
+    """Desk debate on one coin, from real data only. Each speaker votes buy or skip on its own job and can say no:
+    Bolt (still early?), Flux (money coming in?), Iris (price direction), Vega (smart wallets), Flow (orderflow, owner-asked only),
+    Echo (the dev, socials), Mira (safety; unchecked is never a yes). Ori decides: BUY needs Mira's yes, a majority, and at
+    least one yes about the market (Flux, Iris, Flow); Flow saying SELL stops it. A BUY never buys by itself: with chat_watch on, the
+    Agent starts a 🔔 BUY NOW watch (AgentEngine.chat_vote) and buys only when orderflow and the rug checks agree."""
     now = time.time() if now is None else now
     rng = random.Random(f"{t.get('mint')}:{'+'.join(sorted(kinds))}")
     sym = t.get("symbol") or "?"
     mc = usd(t.get("mc_usd"))
     out: list[tuple[str, str]] = []
-    votes: list[bool] = []
+    votes: dict[str, bool] = {}
+
+    def say(who, line, vote):
+        out.append((who, line))
+        votes[who] = vote
     age = _age_min(t, now)
     if "new" in kinds and age is not None:
-        fresh = age <= BOLT_FRESH_MIN
         open_ = rng.choice(_OPEN_NEW).format(sym=sym, age=f"{age:.0f}", at=f" at {mc}" if mc else "")
-        out.append(("bolt", open_ + (" Early enough, buy." if fresh else " The early move is gone, skip.")))
-        votes.append(fresh)
-    bits = []
-    if "whale" in kinds and t.get("whale_sol"):
-        n = t.get("whale_n") or 1
-        bits.append(f"whale buy {t['whale_sol']:.1f} SOL" + (f" ({n}x)" if n > 1 else ""))
-    if "volume" in kinds:
-        vb = _volume_bit(t.get("vol_m5"), t.get("vol_h1"))
-        if vb:
-            bits.append(vb)
-    hist = t.get("liq_hist") or []
-    if "liquidity" in kinds and len(hist) >= 2 and hist[0][1] > 0:
-        bits.append(f"liquidity +{(hist[-1][1] / hist[0][1] - 1) * 100:.0f}% to {usd(hist[-1][1])}")
-    if bits:
-        line = rng.choice(_FLOW_REPLY if out else _FLOW_FIRST).format(sym=sym, bits=", ".join(bits))
-        out.append(("flux", line + " Money is coming in, buy."))
-        votes.append(True)
+        line, ok = _bolt_vote(t, age)
+        say("bolt", f"{open_} {line}", ok)
+    fx = _flux_vote(t, kinds, now)
+    if fx:
+        pool = (_FLOW_REPLY if out else _FLOW_FIRST) if fx[2] else ("${sym}: {bits}.",)
+        say("flux", rng.choice(pool).format(sym=sym, bits=", ".join(fx[0])) + " " + fx[1], fx[2])
+    ch = _iris_vote(t)
+    if ch:
+        say("iris", *ch)
     if "smart" in kinds:
-        n = t.get("smart_n") or t.get("smart")
-        txt = f"{n} tracked smart wallet(s) bought ${sym}." if isinstance(n, int) else f"Smart wallets bought ${sym}."
-        out.append(("vega", txt + " I follow them, buy."))
-        votes.append(True)
+        n, ts = t.get("smart_n") or t.get("smart"), t.get("smart_last_ts")
+        txt = f"{n} tracked smart wallet(s) bought ${sym}" if isinstance(n, int) and not isinstance(n, bool) else f"Smart wallets bought ${sym}"
+        if ts and now - ts > SMART_FRESH_S:
+            say("vega", f"{txt}, but {(now - ts) / 3600:.0f}h ago. Too old to follow, skip.", False)
+        else:
+            say("vega", f"{txt}. I follow them, buy.", True)
     if flow is not None:                 # owner-asked debate: Flow reads the real footprint and votes too
-        out.append(("flow", flow[0]))
-        votes.append(bool(flow[1]))
+        say("flow", flow[0], bool(flow[1]))
     rr = rugrisk.assess(t, now)
     dev_line, dev_ok = _dev_vote(rr)
-    out.append(("echo", dev_line))
-    votes.append(dev_ok)
+    have = [label for k, label in (("twitter", "X"), ("telegram", "Telegram"), ("website", "website")) if t.get(k)]
+    say("echo", dev_line + (f" Links: {', '.join(have)}." if have else " No links found yet."), dev_ok)
     level, score = rr.get("level"), rr.get("score")
     why = [r for r in rr.get("reasons") or [] if "dev/creator" not in r.lower() and "dev wallet" not in r.lower() and "dev made" not in r.lower() and not r.startswith(("Not checked", "No red flags", "Socials look"))][:2]
     unk = rr.get("not_checked") or []
+    crowd = [f"{k} hold {_pct_of(t, k):.0f}%" for k in ("snipers", "insiders", "bundlers") if (_pct_of(t, k) or 0) >= CROWD_PCT]
+    if level == "ok" and crowd:
+        level, why = "risky", crowd
+    blind = [u for u in unk if u in ("RugCheck / authorities", "holders", "all")]
+    if t.get("top10") is None and "holders" not in blind:
+        blind.append("top 10 holders")
     if level == "rug":
         verdict = (f"Rug filter says RUG on ${sym} (score {score}): " + ("; ".join(why) if why else "see Echo's dev check")
                    + ". Not safe. Pass.")
     elif level == "risky":
-        verdict = f"Rug filter says risky on ${sym} (score {score}): " + ("; ".join(why) or "several small flags") + ". Skip."
+        verdict = f"{'Risky' if crowd else 'Rug filter says risky'} on ${sym} (score {score}): " + ("; ".join(why) or "several small flags") + ". Skip."
+    elif blind:
+        verdict = f"No red flags on ${sym} so far, but unchecked: {', '.join(blind)}. I don't call that safe. Skip for now."
     else:
         verdict = (f"Rug filter: no red flags on ${sym} (score {score})" + (f", unchecked: {', '.join(unk[:2])}" if unk else "")
                    + ". Buy.")
-    out.append(("mira", verdict))
-    hard = level == "rug"
-    votes.append(level == "ok")
-    b, s_ = sum(votes), len(votes) - sum(votes)
-    if hard:
+    say("mira", verdict, level == "ok" and not blind)
+    b, s_ = sum(votes.values()), len(votes) - sum(votes.values())
+    market = [votes[k] for k in ("flux", "iris", "flow") if k in votes]
+    if level == "rug":
         tally = f"Mira's veto on ${sym}: rug filter says not safe to buy. SKIP."
     elif level != "ok":
-        tally = f"Vote {b}-{s_}, but the rug filter says risky: ${sym} is not safe enough. SKIP."
+        tally = f"Vote {b}-{s_}, but the safety check says risky: ${sym} is not safe enough. SKIP."
+    elif blind:
+        tally = f"Vote {b}-{s_}, but the safety check on ${sym} is not complete yet. SKIP."
+    elif flow is not None and ": SELL." in flow[0]:
+        tally = f"Vote {b}-{s_}, but order flow says SELL on ${sym}. SKIP."
+    elif market and not any(market):
+        tally = f"Vote {b}-{s_}: ${sym} may be safe, but no money is coming in. SKIP."
     elif b > s_:
-        tally = f"Vote {b}-{s_}: ${sym} looks safe to buy on the rug filter data. BUY (paper, small size)."
+        tape = "Order flow says BUY too." if flow is not None and flow[1] else "Order flow says wait: enter only on BUY NOW." if flow is not None else "Order flow not read yet: enter only on BUY NOW."
+        tally = f"Vote {b}-{s_}: ${sym} passed the safety check. {tape} {BUY_TAIL}"
     else:
         tally = f"Vote {b}-{s_}: not convinced on ${sym}. SKIP."
     out.append(("ori", tally))
@@ -267,8 +360,9 @@ def agent_thread(kind: str, msg: str, cfg: dict, stats: dict | None = None, stre
     if kind == "enter":
         out = [("vega", msg)]
         if "Re-entry" not in msg:
+            tp = f"+{cfg['tp_ladder'][0][0]:g}%" if cfg.get("tp_ladder") and not cfg.get("guide_on") else f"+{cfg.get('tp1', 0):g}%"
             tail = f", out by {cfg['max_hold_min']:g}m" if cfg.get("max_hold_min") else ""
-            out.append(("mira", f"Vega, exits set: stop -{cfg.get('sl', 0):g}%, TP1 +{cfg.get('tp1', 0):g}%{tail}."))
+            out.append(("mira", f"Vega, exits set: stop -{cfg.get('sl', 0):g}%, TP1 {tp}{tail}."))
         return out
     if kind in ("tp1", "tp2"):
         out = [("vega", msg)]

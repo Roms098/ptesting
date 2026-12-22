@@ -294,9 +294,11 @@ COMMON = {# 📘 guide.py's ordered filters, and "sell if down bleed_pct within 
           # 🚀 Hold strong coins: a held coin up hold_min_net % with a clean rug badge and 4+ demand signs (trending,
           # socials, buyers ahead, volume rising, uptrend, deep liquidity, many holders, near its high) skips the
           # max-hold / flat / stale / fade exits and trails hold_trail_pct % off the peak, for at most hold_max_h hours.
-          "hold_strong": False, "hold_min_net": 30, "hold_trail_pct": 35, "hold_max_h": 24, "hold_keep_pct": 25}
+          "hold_strong": False, "hold_min_net": 30, "hold_trail_pct": 35, "hold_max_h": 24, "hold_keep_pct": 25,
+          "chat_watch": True}     # 💬 a BUY vote in the chat starts a 🔔 BUY NOW watch on that coin
 # Win-rate shield settings the owner picks once: a preset switch keeps them (like the budget).
-KEEP_ON_PRESET = ("tp_ladder", "ladder_lock", "guard_all", "min_liq_mc_pct", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct")
+KEEP_ON_PRESET = ("tp_ladder", "ladder_lock", "guard_all", "min_liq_mc_pct", "hold_strong", "hold_min_net", "hold_trail_pct", "hold_max_h", "hold_keep_pct",
+                  "chat_watch")
 # Copy buys settings: kept when the owner picks a preset. A Lab "Copy to Agent" / Auto-sync still replaces everything.
 COPY_KEYS = ("mirror_arena", "mirror_slot", "mirror_slots", "mirror_lab", "mirror_gate", "mirror_risky_x", "mirror_rug_ban_h",
              "copy_check", "copy_smart_tp", "copy_split", "copy_manage")
@@ -593,7 +595,7 @@ def sanitize(cfg: dict) -> dict:
                    "scale_in", "tp_again", "flat_exit", "verify_entry", "exit_gross", "liq_drop_skip", "rug_autosell", "rug_ready", "lab_unknown_fails",
                    "of_gate", "of_exit", "of_absorb", "of_exhaust",
                    "copy_mode", "copy_sell", "mirror_arena", "shadow_live", "post_guard", "pg_warn", "mirror_gate", "copy_check", "copy_smart_tp", "copy_manage",
-                   "ladder_lock", "guard_all", "hold_strong", "guide_on"):
+                   "ladder_lock", "guard_all", "hold_strong", "guide_on", "chat_watch"):
             out[k] = bool(v)
         elif k == "tp_ladder":
             out[k] = wr.parse_ladder(v)
@@ -1152,6 +1154,8 @@ class AgentEngine:
             self.store.db.commit()
         if new_preset in PRESETS and new_preset != old_preset:
             self._preset_switched(uid, old_preset, cfg)
+        if not cfg.get("chat_watch"):            # switched off: the coins the chat put on the 🔔 list go too, the owner's own stay
+            self._bn[uid] = {m: e for m, e in (self._bn.get(uid) or {}).items() if not e.get("chat")}
         return cfg
 
     def _preset_switched(self, uid: int, old: str | None, cfg: dict) -> None:
@@ -1537,10 +1541,65 @@ class AgentEngine:
     def buynow_watch(self, uid: int, mint: str, on: bool = True) -> list[dict]:
         w = self._bn.setdefault(uid, {})
         if on:
-            w.setdefault(mint, {"added": time.time(), "last": 0.0, "call": None, "why": "waiting for the first footprint"})
+            w.setdefault(mint, {"added": time.time(), "last": 0.0, "call": None, "why": "waiting for the first footprint"}).pop("chat", None)
         else:
             w.pop(mint, None)
         return self.buynow_view(uid)
+
+    CHAT_WATCH_MAX = 5       # coins watched because the chat said BUY; when full, a new one replaces the oldest ...
+    CHAT_KEEP_S = 600        # ... but only one that had its 10 minutes
+    CHAT_EVERY_S = 20        # chat coins are read half as often as the owner's own (free data has a call limit)
+    CHAT_AGAIN_S = 86400     # the chat does not bring back a coin the Agent bought in the last day
+
+    def running_uids(self) -> list[int]:
+        with self.store.lock:
+            return [r[0] for r in self.store.db.execute("SELECT user_id FROM agent_cfg WHERE running=1")]
+
+    def chat_filters(self, uid: int, mint: str, cfg: dict | None = None) -> tuple[str, str]:
+        """Step 1 for a chat coin: the filters of the preset the owner chose. ("ok" | "wait" | "fail", why); wait = the guide's
+        safety data is not in yet."""
+        cfg = scaled_cfg(cfg or self.cfg(uid)[0], self.feed.sol_usd)
+        t = self.feed.tokens.get(mint)
+        if not t:
+            return "wait", "no live data on this coin yet"
+        ev = evaluate(t, cfg)
+        if ev["pass"]:
+            return "ok", ""
+        why = (ev.get("fail_why") or ev.get("fails") or ["does not pass"])[0]
+        stop = guide.walk(t, cfg, cfg.get("_sol_usd", SOL_REF_USD))["stop"] if cfg.get("guide_on") else None
+        return ("wait" if stop and stop["status"] == "wait" else "fail"), why
+
+    def chat_vote(self, uid: int, mint: str, buy: bool) -> bool:
+        """💬 The desk chat voted on a coin. BUY on a coin that passes the chosen preset's filters: put it on the 🔔 BUY NOW list
+        (True when it was added). SKIP: take it off again, unless the owner put it there. The vote itself never buys. Works
+        next to Copy buys: _buynow runs before the copying."""
+        w = self._bn.setdefault(uid, {})
+        if not buy:
+            if (w.get(mint) or {}).get("chat"):
+                w.pop(mint)
+            return False
+        cfg, running = self.cfg(uid)
+        if not running or not cfg.get("chat_watch") or mint in self.buynow_list(uid) or self.store.position(uid, mint) or mint in self.rugged_mints():
+            return False
+        with self.store.lock:
+            if self.store.db.execute("SELECT 1 FROM trades WHERE user_id=? AND mint=? AND side='buy' AND source='agent' AND ts>?",
+                                     (uid, mint, time.time() - self.CHAT_AGAIN_S)).fetchone():
+                return False
+        sym = (self.feed.tokens.get(mint) or {}).get("symbol") or mint[:5]
+        state, why = self.chat_filters(uid, mint, cfg)
+        if state == "fail":
+            self.log(uid, "skip", f"💬 Chat said BUY on {sym}, but your {PRESET_LABELS.get(cfg['preset'], cfg['preset'])} filters say no: {why}")
+            return False
+        mine = sorted((e["added"], m) for m, e in w.items() if e.get("chat"))
+        if len(mine) >= self.CHAT_WATCH_MAX:
+            if time.time() - mine[0][0] < self.CHAT_KEEP_S:
+                return False
+            w.pop(mine[0][1])
+        self.buynow_watch(uid, mint, True)
+        w[mint]["chat"] = True
+        self.log(uid, "watch", f"💬 Chat said BUY on {sym} and " + ("it passes your filters" if state == "ok" else f"your filters wait for data ({why})")
+                 + ": waiting for order flow BUY NOW (up to 2 h)")
+        return True
 
     def buynow_list(self, uid: int) -> list[str]:
         w = self._bn.get(uid) or {}
@@ -1554,7 +1613,7 @@ class AgentEngine:
         out = []
         for m in self.buynow_list(uid):
             e, t = w[m], self.feed.tokens.get(m) or {}
-            out.append({"mint": m, "symbol": t.get("symbol") or m[:5], "call": e["call"], "why": e["why"],
+            out.append({"mint": m, "symbol": t.get("symbol") or m[:5], "call": e["call"], "why": e["why"], "chat": bool(e.get("chat")),
                         "left_s": max(0, int(self.BN_WATCH_S - (time.time() - e["added"])))})
         return out
 
@@ -1565,7 +1624,7 @@ class AgentEngine:
         ocfg = {k: v for k, v in default_cfg("orderflow").items() if k.startswith("of_")}   # the Trade screen's rules
         for m in self.buynow_list(uid):
             e = w[m]
-            if now - e["last"] < self.BN_EVERY_S:
+            if now - e["last"] < (self.CHAT_EVERY_S if e.get("chat") else self.BN_EVERY_S):
                 continue
             e["last"] = now
             if self.store.position(uid, m):
@@ -1578,9 +1637,17 @@ class AgentEngine:
                 self.log(uid, "skip", f"🔔 Stopped watching {sym} for BUY NOW: it was sold as a rug")
                 continue
             lvl = rugrisk.assess_tok(dict(tok, mint=m), now)["level"] if tok else "ok"
-            if lvl == "rug":
-                e.update(call="blocked", why="rug badge is red")
+            if lvl == "rug" or (e.get("chat") and lvl != "ok"):
+                e.update(call="blocked", why="rug badge is red" if lvl == "rug" else "rug badge is not clean")
                 continue
+            if e.get("chat"):                       # the preset's own filters again, on today's numbers
+                state, why = self.chat_filters(uid, m, cfg)
+                if state != "ok":
+                    e.update(call="wait", why=f"your preset's filters: {why}")
+                    if cfg.get("guide_on") and tok and (self._guide_task is None or self._guide_task.done()) \
+                            and guide.wants_data(tok, guide.walk(tok, cfg, self.feed.sol_usd or SOL_REF_USD), now):
+                        self._guide_task = asyncio.create_task(self.guide_fetch(m, scaled_cfg(cfg, self.feed.sol_usd)))
+                    continue
             fp = await self._of_footprint(m, {**ocfg, "of_tf": "auto"})
             call = _of.now_call(fp, ocfg)
             tf = _of.TF_LABEL.get(_of.tf_for_token(tok, now), "1m")
@@ -1590,17 +1657,26 @@ class AgentEngine:
             if len(self._apos(uid)) >= self.slots(cfg):
                 e["why"] += f" (BUY NOW, but max open {self.slots(cfg)} reached)"
                 continue
-            if cfg.get("rug_filter", True):
+            if self._entries_paused(uid, cfg, now):
+                e["why"] += " (BUY NOW, but the Agent is paused after losses)"
+                continue
+            if sum(p["cost_sol"] for p in self.store.positions(uid) if p["source"] == "agent") + float(cfg["size"]) > cfg["budget_sol"] + 1e-9:
+                e["why"] += f" (BUY NOW, but the {cfg['budget_sol']:g} SOL budget is in use)"
+                continue
+            if cfg.get("rug_filter", True) or e.get("chat"):      # a coin from the chat is always checked, whatever the preset
                 try:
-                    bad = self.rugs.verdict(await self.rugs.inspect(m, tok), cfg)
+                    info = await self.rugs.inspect(m, tok)
+                    bad = self.rugs.verdict(info, cfg)
+                    if not bad and e.get("chat") and info.get("mint_auth") is None and info.get("rugcheck") is None:
+                        bad = "the check did not answer"
                 except Exception:  # noqa: BLE001
-                    bad = None
+                    bad = "the check did not answer" if e.get("chat") else None
                 if bad:
                     e.update(call="blocked", why=f"BUY NOW, but the rug filter says no ({bad})")
                     continue
             try:
                 await self._direct_buy(uid, m, cfg, src="buynow", reason="buynow",
-                                       why=f"🔔 BUY NOW on {sym} ({e['why']})")
+                                       why=("💬 Chat said BUY, then " if e.get("chat") else "") + f"🔔 BUY NOW on {sym} ({e['why']})")
             except TradeError as er:
                 e["why"] += f" (BUY NOW, but could not buy: {er})"
                 continue
