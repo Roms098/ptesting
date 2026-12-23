@@ -2073,7 +2073,7 @@
     });
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape") closeSheet();
-      if (e.key === "Enter" && e.target.classList && e.target.classList.contains("trow")) {
+      if (e.key === "Enter" && e.target.matches && e.target.matches(".trow, .ag-row .nm[data-open]")) {
         location.hash = "trade/" + e.target.dataset.open;
       }
     });

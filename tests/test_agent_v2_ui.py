@@ -63,3 +63,10 @@ def test_vision_folds_copycats_keeps_sub_metas_and_never_hides_a_passing_coin():
           "console.log(JSON.stringify(window.DDVision._collapse(JSON.parse(process.argv[2])).map(c => c.mint)))")
     out = subprocess.run(["node", "-e", js, str(WEB / "vision.js"), json.dumps(coins)], capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == ["sub", "orig", "ticker_only", "noname1", "noname2", "p1", "p2"]
+
+
+def test_tapping_a_coin_on_the_agent_page_opens_it_in_trade():
+    js = open("web/agent.js", encoding="utf-8").read()
+    for v in "pcw":                       # positions, candidates, watchlist: picture and name
+        assert js.count("data-open=\"' + esc(%s.mint) + '\"" % v) == 2
+    assert 'b.dataset.cand && e.target.closest("[data-open]")) return' in js      # the PASS / FAIL side still opens the checks

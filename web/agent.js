@@ -346,8 +346,8 @@
     }
     var s = data.stats;
     var pos = data.positions.length ? data.positions.map(function (p) {
-      return '<div class="ag-row"><img src="' + esc(p.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
-        '<div class="nm"><b>' + esc(p.symbol || "?") + "</b><small>" + num(p.cost_sol) + " SOL in · " + age(p.opened_at * 1000) + (p.tp1_done ? " · TP1 done" : "") + (p.suspect ? ' · <span class="hr-rug" title="sources disagree: no stop/TP until confirmed">price?</span>' : "") + (p.alert ? " · ⚡ " + esc(ALERT_SRC[p.alert] || p.alert) + " alert" + (p.alert_mc ? " " + usd(p.alert_mc) : "") : "") + "</small></div>" +
+      return '<div class="ag-row"><img data-open="' + esc(p.mint) + '" src="' + esc(p.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
+        '<div class="nm" data-open="' + esc(p.mint) + '" role="link" tabindex="0"><b>' + esc(p.symbol || "?") + "</b><small>" + num(p.cost_sol) + " SOL in · " + age(p.opened_at * 1000) + (p.tp1_done ? " · TP1 done" : "") + (p.suspect ? ' · <span class="hr-rug" title="sources disagree: no stop/TP until confirmed">price?</span>' : "") + (p.alert ? " · ⚡ " + esc(ALERT_SRC[p.alert] || p.alert) + " alert" + (p.alert_mc ? " " + usd(p.alert_mc) : "") : "") + "</small></div>" +
         '<div class="rt"><b class="' + cls(p.pnl_pct) + '">' + (p.pnl_pct == null ? "—" : (p.pnl_pct >= 0 ? "+" : "") + p.pnl_pct.toFixed(1) + "%") + "</b><br><small>" + num(p.value_sol) + " SOL</small></div></div>" +
         ofCallHtml(p.of_call);
     }).join("") : '<div class="ag-empty">' + (data.running ? "Watching for entries…" : "Press Start to run the agent") + "</div>";
@@ -355,8 +355,8 @@
     var hiddenN = allC.filter(function (c) { return c.hopeless && !c.pass; }).length;
     var shownC = showAllCands ? allC : allC.filter(function (c) { return !(c.hopeless && !c.pass); });
     var cands = shownC.length ? shownC.map(function (c) {
-      var row = '<div class="ag-row" data-cand="' + esc(c.mint) + '"><img src="' + esc(c.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
-        '<div class="nm"><b>' + esc(c.symbol || "?") + '</b><small>' + usd(c.mc_usd) + " · " + age(c.created_ms) + " · " + esc(SRC_NAMES[c.source] || c.source) + "</small></div>" +
+      var row = '<div class="ag-row" data-cand="' + esc(c.mint) + '"><img data-open="' + esc(c.mint) + '" src="' + esc(c.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
+        '<div class="nm" data-open="' + esc(c.mint) + '" role="link" tabindex="0"><b>' + esc(c.symbol || "?") + '</b><small>' + usd(c.mc_usd) + " · " + age(c.created_ms) + " · " + esc(SRC_NAMES[c.source] || c.source) + "</small></div>" +
         '<div class="rt"><span class="agb ' + (c.pass ? "pass" : "fail") + '">' + (c.pass ? "PASS" : "FAIL") + "</span>" + (c.running ? ' <span class="agb pass" title="Keeps making new highs">Running ↗</span>' : "") + "<br><small>" + c.score + "/100</small></div></div>";
       if (c.steps && c.fail_why && c.fail_why.length) row += '<div class="ag-stop" data-cand="' + esc(c.mint) + '">' + esc(c.fail_why[0]) + "</div>";
       if (open[c.mint] && c.steps) row += stepsHtml(c.steps);
@@ -374,8 +374,8 @@
       var lab = w.state === "ready" ? "READY" : w.state === "confirming" ? "WATCHING" : "WAITING";
       var cl = w.state === "ready" ? "pass" : w.state === "waiting" ? "fail" : "";
       var mins = Math.max(0, Math.round((Date.now() / 1000 - w.added) / 60));
-      return '<div class="ag-row"><img src="' + esc(w.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
-        '<div class="nm"><b>' + esc(w.symbol || "?") + "</b><small>" + usd(w.mc_usd) + " · " + esc(SRC_NAMES[w.source] || w.source) +
+      return '<div class="ag-row"><img data-open="' + esc(w.mint) + '" src="' + esc(w.image || "") + '" alt="" onerror="this.className=\'ph\';this.removeAttribute(\'src\')">' +
+        '<div class="nm" data-open="' + esc(w.mint) + '" role="link" tabindex="0"><b>' + esc(w.symbol || "?") + "</b><small>" + usd(w.mc_usd) + " · " + esc(SRC_NAMES[w.source] || w.source) +
         (w.match ? " · matches scanner" : "") + " · on list " + mins + "m" + (w.why ? " · " + esc(w.why) : "") +
         (w.peak_mc && w.off_peak_pct >= 20 ? " · peak " + usd(w.peak_mc) : "") + "</small></div>" +
         '<div class="rt"><span class="agb ' + cl + '">' + lab + "</span>" + (w.running ? ' <span class="agb pass" title="Keeps making new highs">Running ↗</span>' : "") +
@@ -1087,6 +1087,7 @@
       draft.alert_sources = as; render(); saveAlert({ alert_sources: as }); return;
     }
     if (b.dataset.agtab) { tab = b.dataset.agtab; render(); return; }
+    if (b.dataset.cand && e.target.closest("[data-open]")) return;      // picture or name: app.js opens the coin in Trade
     if (b.dataset.cand) { open[b.dataset.cand] = !open[b.dataset.cand]; render(); return; }
     if (b.dataset.agpreset) { if (data && data.presets && data.presets[b.dataset.agpreset]) presetSheet(b.dataset.agpreset); return; }
     if (b.dataset.agsrc) {
