@@ -1,6 +1,7 @@
 """Widened Pulse: every Solana DEX (not just pump.fun/PumpSwap), discovery even while PumpPortal is live,
 rate-limit-safe GeckoTerminal rotation, bigger list caps and trending in /api/pulse."""
 import asyncio
+import json
 import os
 import time
 from types import SimpleNamespace
@@ -260,7 +261,7 @@ def test_api_pulse_exposes_trending_and_bigger_signal_tabs(monkeypatch):
     f._rebuild_lists()
     f.lists["trending"] = ["Soc000003", "RayNew11111", "Soc000001"]
     monkeypatch.setattr(main, "feed", f)
-    d = run(main.pulse(cu={"id": 1, "auth": "test"}))
+    d = json.loads(run(main.pulse(cu={"id": 1, "auth": "test"})).body)
     assert [t["mint"] for t in d["lists"]["trending"]] == ["Soc000003", "RayNew11111", "Soc000001"]
     assert d["counts"]["trending"] == 3
     assert d["counts"]["social"] == min(main.PULSE_SIGNAL_CAP, 150) == 150 and main.PULSE_SIGNAL_CAP >= 200

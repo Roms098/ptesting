@@ -1,6 +1,7 @@
 """Cheap pre-entry rug checks for the paper agent. Fail open on RPC/API errors. Never logs secrets."""
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 
@@ -74,6 +75,13 @@ class RugFilter:
             return "RugCheck danger"
         return None
 
+    def _http(self) -> httpx.AsyncClient:
+        """One client for all checks (a new one per coin sets up TLS again each time). It belongs to one event loop."""
+        loop = asyncio.get_running_loop()
+        if getattr(self, "_client_loop", None) is not loop:
+            self._client, self._client_loop = httpx.AsyncClient(timeout=TIMEOUT_S), loop
+        return self._client
+
     async def inspect(self, mint: str, tok: dict | None = None, client: httpx.AsyncClient | None = None,
                       max_age: float | None = None) -> dict:
         """max_age: re-check (mint/freeze authority + RugCheck) when the cached result is older than this."""
@@ -82,9 +90,7 @@ class RugFilter:
             self.apply(tok, cached)
             return cached
         info = {"mint_auth": None, "freeze_auth": None, "top10": None, "whale_pct": None, "rugcheck": None}
-        own = client is None
-        if own:
-            client = httpx.AsyncClient(timeout=TIMEOUT_S)
+        client = client or self._http()
         try:
             mint_info, largest, rc = await _gather(client, mint, tok)
             _parse_mint(info, mint_info)
@@ -92,9 +98,6 @@ class RugFilter:
             _parse_rugcheck(info, rc)
         except Exception:  # noqa: BLE001
             pass
-        finally:
-            if own:
-                await client.aclose()
         self._cache[mint] = (time.time(), info)
         self.apply(tok, info)
         return info
