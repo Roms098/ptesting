@@ -17,7 +17,7 @@ import shutil
 import sqlite3
 import time
 
-from . import copyview, labarena, labfeature, labsim, labwatch
+from . import copyview, labarena, labfeature, labreport, labsim, labwatch
 from . import orderflow as _of
 from .feeds import public_token
 from .pricing import pool_empty
@@ -90,6 +90,7 @@ class LabLive:
         self.conn = self.store = self.engine = None
         self.arena = None
         self.ofarena = None          # 📊 20-bot Orderflow arena (labarena.OfArena)
+        self._report = None          # 📋 the last Lab report
         self.watch = None            # ⏱ signal test, or watch before buying (labwatch); not for #11 and the feature pair
         self.featarena = None        # 🧬 Feature of the day: control + test pair (labfeature.FeatureArena)
         self._alerts: dict[str, dict] = {}
@@ -469,6 +470,13 @@ class LabLive:
                            and (out[-1]["stats"]["win_rate"] or 0) <= labsim.BAD_STREAK_WR)
         return {"paper_only": True, "enabled": True, "now": now, "status": self.status, "traders": out, "left_out": self.engine.left_out, "watch": self.watch.view(now) if self.watch is not None else None,
                 "arena_rug": self._arena_rug_view(psets), "rug_guard": self.engine.rugs.view(now), "db": os.path.basename(self.path)}
+
+    def report(self) -> dict:
+        """📋 The Lab report, made at most every labreport.KEEP_S."""
+        now = time.time()
+        if self._report is None or now - self._report["now"] > labreport.KEEP_S:
+            self._report = labreport.build(self.store, self.arena, self.featarena, self.watch, now)
+        return self._report
 
     def sync_source(self, trader: str):
         """Auto-sync sources beyond the 6 lab traders -> (key, lab_trader_kind, params) or None.

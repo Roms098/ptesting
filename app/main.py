@@ -241,6 +241,14 @@ async def lab_view(cu=Depends(current_user)):
     return v
 
 
+@app.get("/api/lab/report")
+async def lab_report_view(cu=Depends(current_user)):
+    """Read-only 📋 Lab report: a verdict per PAPER bot, and the same as text to copy."""
+    if not lablive.enabled() or lab_live.engine is None:
+        return {"enabled": False}
+    return {**await asyncio.to_thread(lab_live.report), "enabled": True}
+
+
 @app.get("/api/lab/arena")
 async def lab_arena_view(cu=Depends(current_user)):
     """Read-only leaderboard of the 16-bot PAPER scalper arena in the Lab."""

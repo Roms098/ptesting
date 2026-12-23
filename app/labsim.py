@@ -180,8 +180,17 @@ SPECS["nextup"] = {
 # 🚀 Runner 2 (owner asked, Dec 23): Runner's own rules, always kept the same as Runner's champion (FOLLOW), with another trailing stop. A top
 # of +25% sold 20% lower is a loss after fees, so it trails tight_pct until +wide_from %, then trail_pct, and the stop never moves down.
 SPECS["runner2"] = {**SPECS["runner"], "tight_pct": (12, 6, 20, 2), "wide_from": (60, 40, 120, 10)}
-FOLLOW = {"runner2": "runner"}                      # never tuned: everything but its trailing stop comes from the other bot
-OWN_TRAIL = ("trail_activate", "trail_pct", "tight_pct", "wide_from")
+# 🪜 Runner 3 (Dec 23): Runner's rules again, but it sells half at half_at %, and the rest never below break-even (the stop still trails).
+# On an hour of recorded prices this won more often than Runner's own exit for every kind of buy tried. Half a win, half a runner.
+SPECS["runner3"] = {**SPECS["runner"], "half_at": (20, 15, 50, 5)}
+FOLLOW = {"runner2": "runner", "runner3": "runner"}      # never tuned: everything but its trailing stop comes from the other bot
+OWN_TRAIL = ("trail_activate", "trail_pct", "tight_pct", "wide_from", "half_at")
+# 🎣 Quick Dip (Dec 23): 8-25% under the coin's own 10-minute high and up again. The kind of buy that lost least on the same recording.
+SPECS["quickdip"] = {
+    "drop_min": (8, 5, 15, 1), "drop_max": (25, 16, 40, 3), "rise_min_pct": (1.0, 0.5, 5.0, 0.5), "buy_ratio_min": (0.52, 0.46, 0.70, 0.02),
+    "min_tx_m5": (15, 5, 80, 5), "liq_min": (15000, 8000, 60000, 2500), "mc_min": (15000, 8000, 100000, 5000), "mc_max": (20000000, 1000000, 20000000, 500000),
+    "tp_pct": (30, 20, 60, 5), "sl_pct": (15, 6, 25, 1.5), "max_hold_m": (10, 5, 30, 5),
+}
 BREAK_EVEN_X = (1 + SLIP) / ((1 - SLIP) * (1 - FEE) ** 2)       # the price must rise this much to pay the Lab's fees and slippage
 # 🧬 DexLab: the settings in the owner's DualDex screenshots (Dec 22). Read there: TP / SL / trail / hold, score, MC, liquidity, top 10,
 # dev, socials, 7 open, cooldown, loss limits. Folded shut there: age, holders, 5m volume, buyers, 5m move, snipers, insiders and
@@ -253,8 +262,9 @@ def cand_score(c: dict) -> float:
                       c.get("vol_usd"), c.get("bonding"), c.get("complete"))
 
 
-STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED + ("fomo", "fomocrowd", "nextup", "runner2")     # these learn only from their own param sets, and no older bot learns from them
-COPY_ONLY = {"fomocrowd": "The Agent can't see FOMO traders", "nextup": "The Agent can't see how close the other Lab bots are"}   # no Copy to Agent
+STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED + ("fomo", "fomocrowd", "nextup", "runner2", "runner3", "quickdip")     # these learn only from their own param sets, and no older bot learns from them
+COPY_ONLY = {"fomocrowd": "The Agent can't see FOMO traders", "nextup": "The Agent can't see how close the other Lab bots are",
+             "quickdip": "The Agent can't see a coin's 10-minute high"}   # no Copy to Agent
 OF_COPY_KEYS = {"of1m": OF_B11_FLOW + OF_B11_SIZE, "of15m": OF_B11_FLOW, "of1h": ("tp_pct", "sl_pct")}
 OF_SEED_TAG = "SEEDED from Bot #11"
 OF1H_LOOSE_TAG = "1h band: filters on the last hour"
@@ -268,6 +278,7 @@ LABELS = {
     "of1h": "Bot #11 + Orderflow 1h (older than 6 h)",
     "dip": "Dip Bounce", "runner": "Runner", "grad": "New Graduate", "safe": "Safe & Slow", "dexlab": "DexLab",
     "dexearly": "Dex Early", "dexfinal": "Dex Final", "dexmig": "Dex Migration", "fomo": "FOMO", "fomocrowd": "FOMO Crowd", "nextup": "Next Up", "runner2": "Runner 2",
+    "runner3": "Runner 3", "quickdip": "Quick Dip",
 }
 ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h") + STYLE_BOTS
 OF_FRESH_EXIT_S = 60      # a SELL NOW call older than this is not acted on
@@ -293,6 +304,8 @@ def _valid(trader, p) -> bool:
     if trader == "runner2" and (p["wide_from"] <= p["trail_activate"] or p["trail_pct"] < p["tight_pct"]
                                 or (1 + p["trail_activate"] / 100) * (1 - p["tight_pct"] / 100) < BREAK_EVEN_X):
         return False                                # the first trailing stop must sit above break-even
+    if trader == "runner3" and 1 + p["half_at"] / 100 < BREAK_EVEN_X:
+        return False
     if trader == "grad" and p["mig_min_m"] >= p["mig_max_m"]:
         return False
     return True
@@ -749,6 +762,25 @@ def runner2_stop(p: dict, entry: float, peak: float) -> float:
     return tight if peak <= wide else max(tight, peak * (1 - p["trail_pct"] / 100))
 
 
+def quick_dip(c: dict) -> tuple[float, float] | None:
+    """(% under the 10-minute high, % above the low of the last 30 s), or None without 2 minutes of prices that have no hole in them."""
+    if not c.get("path"):
+        return None
+    now, h = c["path"]
+    low, newer = c["price"], now
+    for ts, px in reversed(h):
+        if newer - ts > 45:             # an unchanged price is noted every 30 s, so a longer hole = the coin was off the lists
+            return None
+        if now - newer <= 30:           # one look older than 30 s counts too: it was the price when the 30 s began
+            low = min(low, px)
+        newer = ts
+        if now - ts >= 120:
+            break
+    if now - newer < 120:
+        return None
+    return (c["price"] / max(c["price"], max((px for ts, px in h if now - ts <= 600), default=0)) - 1) * 100, (c["price"] / low - 1) * 100
+
+
 def age_key(trader: str, c: dict) -> str:
     """The age a bot's limits count: 🚚 Dex Migration counts from the move to a pool (as that app shows it), the rest from launch."""
     return "mig_age_s" if trader == "dexmig" and c.get("mig_age_s") is not None else "age_s"
@@ -836,6 +868,14 @@ def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
             return False, "falling too hard"
         if low("ret60", max(0.01, p["rise_min_pct"])):
             return False, "not rising"
+    if trader == "quickdip":           # keep last: the only rule that reads the price history (slow on the phone)
+        if c.get("rug_level") == "rug":
+            return False, "rug badge"
+        d = quick_dip(c)
+        if d is None or not (-p["drop_max"] <= d[0] <= -p["drop_min"]):
+            return False, "no quick dip"
+        if d[1] < p["rise_min_pct"]:
+            return False, "still dipping"
     if trader in DEX:
         if c["chg_m5"] > p["chg_m5_max"]:
             return False, "pumped too hard"
@@ -1022,7 +1062,9 @@ def entry_score(trader: str, c: dict) -> float:
         return near_bots(c, NEXTUP_LOOSE["gap_max"])
     if trader == "fomo":                       # biggest rush first
         return vol_surge(c) or 0
-    if trader in ("dip", "runner", "runner2"):  # strongest hour first
+    if trader == "quickdip":                   # deepest pool first
+        return c.get("liq") or 0
+    if trader in ("dip", "runner", "runner2", "runner3"):  # strongest hour first
         return c.get("chg_h1") or 0
     if trader in DEX:
         return cand_score(c)
@@ -1276,6 +1318,19 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
             return [(1.0, "flat")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
+    elif trader == "runner3":
+        if st.get("half"):
+            if c["price"] <= max(pos["entry_mark"] * BREAK_EVEN_X, st.get("peak", 0) * (1 - p["trail_pct"] / 100)):
+                return [(1.0, "trail")]
+        elif gain <= -p["sl_pct"]:
+            return [(1.0, "sl")]
+        elif gain >= p["half_at"]:
+            st["half"] = True
+            return [(0.5, "half")]
+        elif held_m >= p["flat_exit_m"] and gain < 5:
+            return [(1.0, "flat")]
+        if held_m >= p["max_hold_m"]:
+            return [(1.0, "time")]
     elif trader == "copy":
         if gain <= -p["sl_pct"]:
             return [(1.0, "sl")]
@@ -1300,7 +1355,7 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
             return [(1.0, "of-sell")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
-    elif trader in ("scalper", "heaters", "early", "dip", "grad", "safe", "fomo", "fomocrowd", "nextup"):
+    elif trader in ("scalper", "heaters", "early", "dip", "grad", "safe", "fomo", "fomocrowd", "nextup", "quickdip"):
         if gain <= -p["sl_pct"]:
             return [(1.0, "sl")]
         if gain >= p["tp_pct"]:
@@ -1586,15 +1641,18 @@ class Engine:
                 self.store.x(f"UPDATE param_sets SET {col}=? WHERE pid=?", int(kw[k]) if k == "entries" else kw[k], v.pid)
 
     # -- main step
-    def _follow(self) -> None:
+    def _follow(self, now: float) -> None:
         for t, src in ((t, x) for t, x in FOLLOW.items() if t in ORDER):
             b, s = self.champion(t), self.champion(src).params
             want = {**b.params, **{k: s[k] for k in SPECS[src] if k not in OWN_TRAIL and k in s}}
             if want != b.params:
                 self._set_params(b, want)
+            if self._worth(b) <= LOW_SOL + 1e-9:        # never tuned, so without this it would run dry and the test would stop unseen
+                self.store.event(now, t, b.pid, f"down to {self._worth(b):.2f} SOL: back to {START_SOL:g} SOL, same settings")
+                self._set(b, balance=b.balance + START_SOL - self._worth(b))
 
     def tick(self, now: float, cands: dict[str, dict]):
-        self._follow()
+        self._follow(now)
         self._hist(now, cands)
         for v in list(self.v.values()):
             self._exits(v, now, cands)
@@ -1626,6 +1684,7 @@ class Engine:
                 if now - ts >= 45:
                     h60 = px
             c["ret60"] = (c["price"] / h60 - 1) * 100 if h60 else None
+            c["path"] = (now, list(h))          # read by quick_dip only; a copy, because the page reads it from another thread
         for m in [m for m, h in self.hist.items() if not h or now - h[-1][0] > HIST_KEEP_S]:
             self.hist.pop(m, None)
 
@@ -1676,9 +1735,9 @@ class Engine:
         pos["realized"] += proceeds
         self._set(v, balance=v.balance + proceeds)
         if pos["tokens"] > 1e-12:
-            self.store.x("UPDATE positions SET tokens=?, realized=? WHERE id=?", pos["tokens"], pos["realized"], pos["id"])
+            self.store.x("UPDATE positions SET tokens=?, realized=?, state=? WHERE id=?", pos["tokens"], pos["realized"], json.dumps(pos["state"]), pos["id"])
             self.store.event(now, v.trader, v.pid, f"PARTIAL {pos['symbol']} {reason} {frac:.0%}")
-            if v.trader in DEX:            # the Agent's Copy buys sells the same part
+            if v.trader in DEX or v.trader == "runner3":            # the Agent's Copy buys sells the same part
                 self._copy_event(v, "part", pos["mint"], pos["symbol"], now, reason, pos.get("role"), sell_tokens / remaining)
             return
         pnl = pos["realized"] - pos["cost"]

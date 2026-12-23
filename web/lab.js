@@ -44,7 +44,7 @@
     if (s < 5400) return Math.round(s / 60) + "m";
     return (s / 3600).toFixed(1) + "h";
   }
-  var ICON = { quality: "🧪", momentum: "📈", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎", of1m: "📊", of15m: "📊", of1h: "📊", dip: "🪂", runner: "🚀", grad: "🎓", safe: "🛡", dexlab: "🧬", dexearly: "🌱", dexfinal: "🎯", dexmig: "🚚", fomo: "🔥", fomocrowd: "👥", nextup: "👀", runner2: "🚀" };
+  var ICON = { quality: "🧪", momentum: "📈", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎", of1m: "📊", of15m: "📊", of1h: "📊", dip: "🪂", runner: "🚀", grad: "🎓", safe: "🛡", dexlab: "🧬", dexearly: "🌱", dexfinal: "🎯", dexmig: "🚚", fomo: "🔥", fomocrowd: "👥", nextup: "👀", runner2: "🚀", runner3: "🪜", quickdip: "🎣" };
   var ABOUT = {
     dip: "Buys a coin that is up in the last hour but just dropped, once the price turns up again.",
     runner: "Buys strong coins and has no fixed profit target. It sells when the price falls back from its top.",
@@ -57,10 +57,12 @@
     fomo: "Buys when a crowd suddenly rushes in: price up fast in 5 min, volume at least double its usual, far more buyers than sellers. Starts with +25% profit, 12% stop loss, 10 min at most. It buys late, so it can lose often.",
     fomocrowd: "Buys when 3 or more traders in the FOMO app bought the same coin within 10 min and the rug check is not RED. Starts with +25% profit, 12% stop loss, 15 min at most. It needs your FOMO key. The feed shows only big buys, so it may trade rarely.",
     nextup: "Buys early: when 2 or more other Lab bots are about to buy the same coin and it keeps getting closer to their rules. The rug check must be OK. Starts with +25% profit, 12% stop loss, 15 min at most. The other bots may never buy the coin, so an early buy can lose.",
-    runner2: "A test of Runner: same buy rules, stop loss and time limits, always kept the same as Runner's. Only its trailing stop differs: it sells 12% under the top until +60%, then 20% under, and the stop never moves down. So a coin that reached +25% should not end as a loss, unless the price drops too fast. The tight stop can also sell a big winner too early."
+    runner2: "A test of Runner: same buy rules, stop loss and time limits, always kept the same as Runner's. Only its trailing stop differs: it sells 12% under the top until +60%, then 20% under, and the stop never moves down. So a coin that reached +25% should not end as a loss, unless the price drops too fast. The tight stop can also sell a big winner too early.",
+    runner3: "A test of Runner: same buy rules, stop loss and time limits, always kept the same as Runner's. It sells half at +20%, then the rest when the price falls 20% from its top, and never waits below break-even. So a coin that reached +20% should end as a win, unless the price drops too fast. Big winners pay less, because half is already sold.",
+    quickdip: "Buys a coin that fell 8 to 25% from its highest price of the last 10 minutes and is turning up again. Starts with +30% profit, 15% stop loss, 10 min at most. In a small test this kind of buy lost less than the others, but it still lost after fees. This bot is here to find out more."
   };
-  var COPY_ONLY = { fomocrowd: "the Agent can't see FOMO traders", nextup: "the Agent can't see how close the other Lab bots are" };
-  var REASON = { "of-sell": "SELL NOW (orderflow)", tp: "take profit", sl: "stop loss", time: "max hold", trail: "trailing stop", "copy-sell": "copy sell", stale: "no price (stale)", rug: "rug", drop: "dropped", retired: "variant retired" };
+  var COPY_ONLY = { fomocrowd: "the Agent can't see FOMO traders", nextup: "the Agent can't see how close the other Lab bots are", quickdip: "the Agent can't see a coin's 10-minute high" };
+  var REASON = { "of-sell": "SELL NOW (orderflow)", tp: "take profit", half: "sold half", sl: "stop loss", time: "max hold", trail: "trailing stop", "copy-sell": "copy sell", stale: "no price (stale)", rug: "rug", drop: "dropped", retired: "variant retired" };
   function reason(r) { return REASON[r] || String(r || "—").replace(/_/g, " "); }
 
   function pfStr(v) {
@@ -109,7 +111,7 @@
       ((data.left_out || {}).trades ? '<p class="lab-note muted">' + data.left_out.trades + " old rug and no-price sales (" + sol(data.left_out.pnl_sol, true) + ") are left out of the scores. They were sold at the last price seen, which an empty pool can't pay.</p>" : "") + "</section>";
   }
 
-  var NO_TUNE = /^(dex|runner2$)/;      // fixed settings, or settings that follow another bot
+  var NO_TUNE = /^(dex|runner[23]$)/;      // fixed settings, or settings that follow another bot
   function traderCard(t) {
     var st = t.stats || {}, all = t.stats_all_variants || {};
     var view = sub[t.trader] || "open";
@@ -127,7 +129,7 @@
     if (ABOUT[t.trader]) h += '<p class="lab-about">' + ABOUT[t.trader] + (COPY_ONLY[t.trader] ? " Copy buys follows it exactly. It has no Copy to Agent, because " + COPY_ONLY[t.trader] + ".</p>" : " Copy buys follows it exactly. Copy to Agent is only close, because the Agent does not have all of its rules.</p>");
     h += statStrip(st, t.champion_balance);
     if (t.low_wr && !t.removed) h += '<p class="lab-about"><b class="down">Low win rate</b>: ' + Math.round(st.win_rate) + "% after " + st.trades + " trades. You can remove this bot below.</p>";
-    h += '<p class="lab-note muted">Champion stats since it was promoted. ' + (NO_TUNE.test(t.trader) ? '' : 'At 0.5 SOL or less it starts again with new settings and 1 SOL. ') + 'All variants of this trader: ' + (all.trades || 0) +
+    h += '<p class="lab-note muted">Champion stats since it was promoted. ' + (/^runner[23]$/.test(t.trader) ? 'At 0.5 SOL or less it gets 1 SOL again and keeps its settings. ' : NO_TUNE.test(t.trader) ? '' : 'At 0.5 SOL or less it starts again with new settings and 1 SOL. ') + 'All variants of this trader: ' + (all.trades || 0) +
       " trades · " + (all.win_rate == null ? "—" : all.win_rate.toFixed(0) + "%") + ' win · <span class="' + cls(all.pnl_sol) + '">' + sol(all.pnl_sol, true) + "</span></p>";
     var rs = t.exit_reasons || {}, rk = Object.keys(rs).sort(function (a, b) { return rs[b] - rs[a]; });
     if (["of1m", "of15m", "of1h"].indexOf(t.trader) >= 0) {
@@ -249,6 +251,25 @@
 
   // Hidden from the Lab tab on purpose (display only; the simulator still runs them)
   var HIDE_TRADERS = ["quality", "copy"];
+
+  // 📋 Lab report: a verdict per bot that luck can't buy, and one tap to copy all of it as text
+  var report = null, reportAll = false;
+  function reportCard() {
+    var r = report;
+    if (!r || !r.bots) return "";
+    var c = r.count || {}, rows = r.bots.filter(function (b) { return b.trades; });
+    var NAME = { proven: "Proven", "not proven": "Not proven", losing: "Losing" };
+    var h = '<section class="lab-card" id="lab-report"><header class="lab-head"><div class="lab-head-left"><h2>📋 Lab report</h2></div><div class="lab-head-right"><div class="lab-acts">' +
+      '<button type="button" class="lab-apply" data-labreport="copy">Copy report</button></div></div></header>' +
+      '<p class="lab-about"><b>' + (c.proven || 0) + "</b> proven · <b>" + (c["not proven"] || 0) + "</b> not proven yet · <b>" + (c.losing || 0) + "</b> losing. A high win rate is not enough: big losses can eat many small wins.</p>";
+    if (!rows.length) return h + '<p class="muted lab-empty">No closed trades yet.</p></section>';
+    h += '<table class="lab-tbl"><thead><tr><th>Bot</th><th>Wins</th><th>Per coin</th></tr></thead><tbody>' + (reportAll ? rows : rows.slice(0, 6)).map(function (b) {
+      return "<tr><td>" + esc(b.name) + '<small class="lab-var' + (b.result === "proven" ? " up" : b.result === "losing" ? " down" : "") + '">' + NAME[b.result] + " · " + b.coins + " coins</small></td><td>" + b.win + "%" +
+        (b.need == null ? "" : '<small class="lab-var">needs ' + b.need + "%</small>") + '</td><td class="' + cls(b.avg) + '">' + pct(b.avg, true) + "</td></tr>";
+    }).join("") + "</tbody></table>";
+    if (rows.length > 6) h += '<div class="lab-acts"><button type="button" class="lab-sync" data-labreport="all">' + (reportAll ? "Show fewer" : "Show all " + rows.length) + "</button></div>";
+    return h + '<p class="lab-note muted">After fees. "Needs" is the win rate that bot must reach with its own average win and loss. Proven = 50 or more coins and a profit too steady to be luck. Losing = 30 or more coins and a loss too steady to be luck.</p></section>';
+  }
 
   // ⏱ Signal test: bots buy at once; this only compares what coins with and without each signal did later
   function signalCard(w) {
@@ -431,6 +452,7 @@
       (s.error ? ' · <span class="down">error: ' + esc(s.error) + "</span>" : "") + "</p>";
     var shown = (data.traders || []).filter(function (t) { return HIDE_TRADERS.indexOf(t.trader) < 0; });
     h += overviewCard(shown.filter(function (t) { return !t.removed; }));
+    h += reportCard();
     h += removedCard(shown.filter(function (t) { return t.removed; }));
     h += featCard();
     h += ofArenaCard();
@@ -445,10 +467,17 @@
     var api = DD().api;
     if (!api) return;
     api("/api/lab").then(function (d) { data = d; err = null; render(); }).catch(function (e) { err = e.message || "error"; render(); });
+    if (!report || Date.now() / 1000 - (report.now || 0) > 300) api("/api/lab/report").then(function (d) { report = d; render(); }).catch(function () {});
     api("/api/lab/arena").then(function (d) { arena = d; render(); }).catch(function () { arena = null; });
     api("/api/lab/ofarena").then(function (d) { ofarena = d; render(); }).catch(function () { ofarena = null; });
     api("/api/lab/featuretest").then(function (d) { feat = d; render(); }).catch(function () { feat = null; });
   }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-labreport]"), say = function (m) { if (DD().toast) DD().toast(m); };
+    if (!b || !report) return;
+    if (b.dataset.labreport === "all") { reportAll = !reportAll; render(); return; }
+    (navigator.clipboard ? navigator.clipboard.writeText(report.text) : Promise.reject()).then(function () { say("Report copied. Paste it in your chat with Claude."); }, function () { say("Copy failed. Take a screenshot instead."); });
+  });
   document.addEventListener("click", function (e) {
     var j = e.target.closest && e.target.closest("[data-labtoggle]");
     if (!j) return;
@@ -530,7 +559,7 @@
         .then(function (r) {
           if (data) data.mirror_lab = (r.cfg && r.cfg.mirror_lab) || nextL;
           render();
-          var nm = { of1m: "Orderflow 1m", of15m: "Orderflow 15m", of1h: "Orderflow 1h", arenarug: "Arena #1 + rug", quality: "Quality", momentum: "Alert momentum", scalper: "Scalper", copy: "Copy Trade", heaters: "Heaters", early: "Early", dip: "Dip Bounce", runner: "Runner", grad: "New Graduate", safe: "Safe & Slow", dexlab: "DexLab", dexearly: "Dex Early", dexfinal: "Dex Final", dexmig: "Dex Migration", fomo: "FOMO", fomocrowd: "FOMO Crowd", nextup: "Next Up", runner2: "Runner 2" }[tr] || tr;
+          var nm = { of1m: "Orderflow 1m", of15m: "Orderflow 15m", of1h: "Orderflow 1h", arenarug: "Arena #1 + rug", quality: "Quality", momentum: "Alert momentum", scalper: "Scalper", copy: "Copy Trade", heaters: "Heaters", early: "Early", dip: "Dip Bounce", runner: "Runner", grad: "New Graduate", safe: "Safe & Slow", dexlab: "DexLab", dexearly: "Dex Early", dexfinal: "Dex Final", dexmig: "Dex Migration", fomo: "FOMO", fomocrowd: "FOMO Crowd", nextup: "Next Up", runner2: "Runner 2", runner3: "Runner 3", quickdip: "Quick Dip" }[tr] || tr;
           if (DD().toast) DD().toast(wantL ? "Copy buys ON for " + nm + ". The Agent copies its next buys and sells" + (r.cfg && r.cfg.guide_on ? " and keeps looking for GMGN Guide coins" : " instead of scanning") + ". Make sure the Agent is started." : "Copy buys OFF for " + nm);
         })
         .catch(function (ex) { lb.disabled = false; if (DD().toast) DD().toast("Copy buys failed: " + (ex.message || "error")); });

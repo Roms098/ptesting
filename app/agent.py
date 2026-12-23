@@ -591,7 +591,7 @@ def default_cfg(preset: str = DEFAULT_PRESET) -> dict:
     return cfg
 
 
-LAB_MIRROR_KEYS = ("of1m", "of15m", "of1h", "arenarug", "quality", "momentum", "scalper", "copy", "heaters", "early", "dip", "runner", "grad", "safe", "dexlab", "dexearly", "dexfinal", "dexmig", "fomo", "fomocrowd", "nextup", "runner2")
+LAB_MIRROR_KEYS = ("of1m", "of15m", "of1h", "arenarug", "quality", "momentum", "scalper", "copy", "heaters", "early", "dip", "runner", "grad", "safe", "dexlab", "dexearly", "dexfinal", "dexmig", "fomo", "fomocrowd", "nextup", "runner2", "runner3", "quickdip")
 
 def sanitize(cfg: dict) -> dict:
     if cfg.get("preset") in REMOVED_PRESETS:   # saved config on a removed preset: back to the default preset's settings
@@ -3250,7 +3250,7 @@ class AgentEngine:
                  "heaters": "Heaters", "early": "Early", "dip": "Dip Bounce", "runner": "Runner", "grad": "New Graduate",
                  "safe": "Safe & Slow", "dexlab": "DexLab", "dexearly": "Dex Early", "dexfinal": "Dex Final",
                  "dexmig": "Dex Migration", "fomo": "FOMO",
-                 "fomocrowd": "FOMO Crowd", "nextup": "Next Up", "runner2": "Runner 2"}
+                 "fomocrowd": "FOMO Crowd", "nextup": "Next Up", "runner2": "Runner 2", "runner3": "Runner 3", "quickdip": "Quick Dip"}
 
     async def _mirror_lab(self, uid: int, cfg: dict) -> None:
         """Paper-copy the Lab's 📊 Bot #11 + Orderflow champions (mirror_lab): buy when one buys, sell when it sells. Same
