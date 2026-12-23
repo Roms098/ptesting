@@ -97,6 +97,8 @@ class LabLive:
         self._alerts_ts = 0.0
         self._task = None
         self.of_src = None                       # CoinData (orderflow_fp + tape), set by main; None = no orderflow trader data
+        self._flow: dict[str, dict] = {}         # 🧭 mint -> orderflow.combined_call + "ts", for ofall only
+        self.rug_look = None                     # rugfilter.RugFilter, set by main: ofall buys nothing without it
         self._of: dict[str, dict] = {}           # mint -> {"now": buy|sell|wait, "why", "ts"}
         self.fomo = None                         # app/fomolive.FomoLive, set by main
         self._last_c: dict[str, dict] = {}       # candidates of the last step (picks which coins get a footprint)
@@ -294,6 +296,9 @@ class LabLive:
         o = self._of.get(mint)
         if o and now - o["ts"] <= OF_KEEP_S:
             t["of_now"], t["of_why"], t["of_ts"] = o["now"], o["why"], o["ts"]
+        o = self._flow.get(mint)
+        if o:
+            t["of_all"], t["of_all_ts"] = o["action"], o["ts"]
 
     def _of_wanted(self, now: float) -> list[str]:
         """Coins that need a fresh call, most important first: held by an Orderflow variant (for SELL NOW), then
@@ -319,6 +324,39 @@ class LabLive:
             if o is None or now - o["ts"] >= OF_TTL_S:
                 out.append(m)
         return out
+
+    async def flow_refresh(self, now: float) -> None:
+        """🧭 The 1m+15m+1h call for ofall's coins, held ones first, then the ones not looked at for longest. It has its own GeckoTerminal
+        call per step, so the other Orderflow bots lose nothing. A buy call counts only after the desk's rug check ran and passed."""
+        b = self.engine.champion("ofall")
+        want = [m for m, c in self._last_c.items() if m not in b.positions and "ofall" not in self.engine.off and not c.get("only")
+                and labsim.flow_safe(b.params, c)[0] and not self.engine.rugs.banned(m, now)]
+        want.sort(key=lambda m: ((self._flow.get(m) or {}).get("ts", 0), -(self._last_c[m].get("vol_m5") or 0)))
+        from .agent import default_cfg
+        cfg, lim, asked, done = default_cfg("orderflow"), getattr(self.feed, "gt_limit", None), 0, 0
+        for m in [*b.positions, *want]:
+            if done >= OF_PER_STEP or now - (self._flow.get(m) or {}).get("ts", 0) < OF_TTL_S:
+                continue
+            tx_h1 = (self._last_c.get(m) or {}).get("tx_h1")
+            live = self._live_tape(m, now)
+            call = _of.combined_call(self.of_src.tape(m), tx_h1, cfg, now) if live else None
+            if not call or not call["full"]:           # nothing new on the tape, or not an hour of it: ask for the last 300 trades
+                if asked < OF_GT_PER_STEP and (lim is None or lim.background_ok(OF_GT_SPARE)):
+                    asked += 1
+                    await self.of_src.trades(m)
+                    call = _of.combined_call(self.of_src.tape(m), tx_h1, cfg, now)
+                elif not (live and m in b.positions):
+                    continue
+            if call["action"] == "buy":
+                info = await self.rug_look.inspect(m, self.feed.tokens.get(m), max_age=120) if self.rug_look else {}
+                bad = self.rug_look.verdict(info, {}) if info.get("rugcheck") else "it could not run"
+                if bad:
+                    call = {**call, "action": "wait", "why": f"rug check: {bad}"}
+            done += 1
+            self._flow[m] = {**call, "ts": now}
+        self._flow = {m: o for m, o in self._flow.items() if now - o["ts"] <= OF_KEEP_S}
+        calls = self._flow.values()
+        self.status["of_all"] = {"checked": len(calls), "full_hour": sum(o["full"] for o in calls), "buy": sum(o["action"] == "buy" for o in calls)}
 
     def _live_tape(self, mint: str, now: float) -> bool:
         try:
@@ -406,6 +444,11 @@ class LabLive:
                     await self.of_refresh()          # 📊 footprints for the Orderflow trader (async, before the sync step)
                 except Exception:  # noqa: BLE001
                     log.exception("lab orderflow refresh")
+                try:
+                    if self.of_src is not None:
+                        await self.flow_refresh(time.time())
+                except Exception:  # noqa: BLE001
+                    log.exception("lab orderflow 1m+15m+1h refresh")
                 await asyncio.to_thread(self.step)
             except asyncio.CancelledError:
                 raise

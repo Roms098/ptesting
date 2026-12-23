@@ -465,6 +465,48 @@ def now_call(fp: dict | None, cfg: dict) -> dict | None:
     return {"action": "buy" if ok else "wait", "why": str(why).replace("orderflow: ", "")}
 
 
+ALL_COVER = 0.7            # the tape must hold this share of the last hour's trades (GeckoTerminal gives only the newest 300)
+
+
+def combined_call(tape: list[dict], tx_h1: float | None, cfg: dict, now: float | None = None) -> dict:
+    """🧭 One call from 1m + 15m + 1h of the same real swaps: {"action": buy|sell|wait, "why", "full"}. The 1m footprint picks the moment;
+    the last 15 and 60 minutes must be net buying too, also without their biggest wallet. Sell = SELL NOW on 1m and the 15 minutes
+    are no longer net buying. tx_h1: trades in the last hour as DexScreener counts them, to know if the tape really holds that hour."""
+    c, now = {**OF_DEFAULTS, **(cfg or {})}, time.time() if now is None else now
+    # the live feed and GeckoTerminal both report a swap, with another time and amount: GeckoTerminal's row (whole seconds) wins
+    gt = {t["tx"] for t in tape if t.get("tx") and float(t["ts"]).is_integer()}
+    hour = [t for t in tape if now - t["ts"] <= 3600 and (float(t["ts"]).is_integer() or t.get("tx") not in gt)]
+    m15 = [t for t in hour if now - t["ts"] <= 900]
+
+    def net(rows):
+        buy, sell = (sum(t.get("usd") or 0 for t in rows if t["side"] == s) for s in ("buy", "sell"))
+        return _pct(buy - sell, buy + sell)
+
+    out = {"action": "wait", "full": bool(tx_h1) and len(hour) >= ALL_COVER * tx_h1}
+    fp = footprint([t for t in hour if now - t["ts"] <= 240], 60, max_bars=4)
+    m1 = now_call(fp, c)
+    if is_stale(fp, now):
+        return {**out, "why": "1m: no fresh trades"}
+    if m1["action"] == "sell" and net(m15) <= 0:
+        return {**out, "action": "sell", "why": f"1m: {m1['why']}, and the last 15m is not net buying"}
+    if m1["action"] != "buy":
+        return {**out, "why": f"1m: {m1['why']}"}
+    if not out["full"]:
+        return {**out, "why": f"1h: only {len(hour)} of {tx_h1 or 0:g} trades known"}
+    need = c["of_min_delta_pct"]
+    for name, rows in (("15m", m15), ("1h", hour)):
+        if net(rows) < need:
+            return {**out, "why": f"{name}: net buying {net(rows):+.0f}% (need +{need:g}%)"}
+        by: dict = {}
+        for t in rows:
+            if t.get("wallet"):         # bought minus sold: a bot that only trades back and forth is not the big buyer
+                by[t["wallet"]] = by.get(t["wallet"], 0) + (t.get("usd") or 0) * (1 if t["side"] == "buy" else -1)
+        top = max(by, key=by.get, default=None)
+        if net([t for t in rows if top is None or t.get("wallet") != top]) <= 0:
+            return {**out, "why": f"{name}: one wallet makes the net buying"}
+    return {**out, "action": "buy", "why": f"1m: {m1['why']}; net buying 15m {net(m15):+.0f}%, 1h {net(hour):+.0f}%"}
+
+
 # Footprint timeframe by coin age: a young coin trades in seconds (1m bars), an older one needs wider bars to show
 # who is in control (15m, then 1h). Unknown age = 1m.
 TF_AGE_RULES = ((30 * 60, "1"), (6 * 3600, "15"))

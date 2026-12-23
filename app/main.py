@@ -143,6 +143,7 @@ def _sync_lab_autosync(lab=None) -> int:
 lab_live = lablive.LabLive(feed, smart, alerts, heat_since=HEAT_SINCE, on_step=_sync_lab_autosync)
 lab_live.fomo = fomo_live
 lab_live.of_src = coin                        # 📊 Orderflow lab trader: same footprint source as the Agent
+lab_live.rug_look = engine.rugs                  # 🧭 ofall buys only after this rug check ran and passed
 engine.mirror_source = lambda: lab_live.arena if lablive.enabled() else None
 engine.lab_cands = lambda: lab_live._last_c                                   # 🪞 Copy Lab card: what the bots looked at last
 engine.lab_source = lambda: lab_live.engine if lablive.enabled() else None     # 📊 Orderflow bots' Copy buys
