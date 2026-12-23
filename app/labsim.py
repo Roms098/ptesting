@@ -262,9 +262,12 @@ def cand_score(c: dict) -> float:
                       c.get("vol_usd"), c.get("bonding"), c.get("complete"))
 
 
-STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED + ("fomo", "fomocrowd", "nextup", "runner2", "runner3", "quickdip")     # these learn only from their own param sets, and no older bot learns from them
+STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED + ("fomo", "fomocrowd", "nextup", "runner2", "runner3", "quickdip", "ofall")     # these learn only from their own param sets, and no older bot learns from them
+# 🧭 Owner asked, Dec 23: only order flow + anti-rug, 1m + 15m + 1h in one bot, nothing random. The buy signal is orderflow.combined_call; the
+# numbers here are the anti-rug part (1 h also because a 1h view needs an hour) and the exits. Never tuned.
+SPECS["ofall"] = _fixed(age_min_m=60, liq_min=15000, of_max_age_s=60, tp_pct=30, sl_pct=15, max_hold_m=60)
 COPY_ONLY = {"fomocrowd": "The Agent can't see FOMO traders", "nextup": "The Agent can't see how close the other Lab bots are",
-             "quickdip": "The Agent can't see a coin's 10-minute high"}   # no Copy to Agent
+             "quickdip": "The Agent can't see a coin's 10-minute high", "ofall": "The Agent looks at one order flow timeframe at a time"}   # no Copy to Agent
 OF_COPY_KEYS = {"of1m": OF_B11_FLOW + OF_B11_SIZE, "of15m": OF_B11_FLOW, "of1h": ("tp_pct", "sl_pct")}
 OF_SEED_TAG = "SEEDED from Bot #11"
 OF1H_LOOSE_TAG = "1h band: filters on the last hour"
@@ -278,7 +281,7 @@ LABELS = {
     "of1h": "Bot #11 + Orderflow 1h (older than 6 h)",
     "dip": "Dip Bounce", "runner": "Runner", "grad": "New Graduate", "safe": "Safe & Slow", "dexlab": "DexLab",
     "dexearly": "Dex Early", "dexfinal": "Dex Final", "dexmig": "Dex Migration", "fomo": "FOMO", "fomocrowd": "FOMO Crowd", "nextup": "Next Up", "runner2": "Runner 2",
-    "runner3": "Runner 3", "quickdip": "Quick Dip",
+    "runner3": "Runner 3", "quickdip": "Quick Dip", "ofall": "Orderflow 1m+15m+1h",
 }
 ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h") + STYLE_BOTS
 OF_FRESH_EXIT_S = 60      # a SELL NOW call older than this is not acted on
@@ -660,7 +663,8 @@ def make_candidate(tok: dict, now: float, alert: dict | None = None, tags: list 
         "px_ts": now - tok["price_age"] if tok.get("price_age") is not None else None,       # when this price was read
         "dead": pool_empty(tok), "curve": on_curve(tok),
         "rug_level": badge.get("level") if isinstance(badge, dict) else None,
-        "of": tok.get("of_now"), "of_why": tok.get("of_why"),
+        "of": tok.get("of_now"), "of_why": tok.get("of_why"), "of_all": tok.get("of_all"),
+        "of_all_age_s": max(0.0, now - float(tok["of_all_ts"])) if tok.get("of_all_ts") else None,
         "of_age_s": (max(0.0, now - float(tok["of_ts"])) if tok.get("of_ts") else None),
     }
     if not quote_plausible(out):          # suspect or price/market-cap unit mismatch: not usable by the lab
@@ -786,9 +790,23 @@ def age_key(trader: str, c: dict) -> str:
     return "mig_age_s" if trader == "dexmig" and c.get("mig_age_s") is not None else "age_s"
 
 
+def flow_safe(p: dict, c: dict) -> tuple[bool, str]:
+    """🧭 The anti-rug part of ofall, checked before its swaps are asked for. What is not known fails."""
+    if c.get("age_s") is None or c["age_s"] < p["age_min_m"] * 60:
+        return False, "age"
+    if c.get("liq") is None or c["liq"] < p["liq_min"]:
+        return False, "liq"
+    return c.get("rug_level") == "ok", "" if c.get("rug_level") == "ok" else "rug badge"
+
+
 def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
     """🪂🚀🎓🛡🧬 The style bots' buy rules. Every number they use must be known."""
     low = lambda k, need: c.get(k) is None or c[k] < need  # noqa: E731
+    if trader == "ofall":
+        ok, why = flow_safe(p, c)
+        if ok and (c.get("of_all") != "buy" or c.get("of_all_age_s") is None or c["of_all_age_s"] > p["of_max_age_s"]):
+            return False, "no 1m+15m+1h buy call"
+        return ok, why
     if trader == "fomocrowd" and fomo_buyers(c, p["window_m"]) < p["buyers_min"]:
         return False, "few FOMO buyers"
     no_badge = c.get("rug_level") is None or c["rug_level"] == "rug"
@@ -1062,7 +1080,7 @@ def entry_score(trader: str, c: dict) -> float:
         return near_bots(c, NEXTUP_LOOSE["gap_max"])
     if trader == "fomo":                       # biggest rush first
         return vol_surge(c) or 0
-    if trader == "quickdip":                   # deepest pool first
+    if trader in ("quickdip", "ofall"):        # deepest pool first
         return c.get("liq") or 0
     if trader in ("dip", "runner", "runner2", "runner3"):  # strongest hour first
         return c.get("chg_h1") or 0
@@ -1346,12 +1364,13 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
                         return [(1.0, "copy-sell")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
-    elif trader in OF_BANDS or trader == "ofa":
+    elif trader in OF_BANDS or trader in ("ofa", "ofall"):
         if gain <= -p["sl_pct"]:
             return [(1.0, "sl")]
         if gain >= p["tp_pct"]:
             return [(1.0, "tp")]
-        if p.get("of_exit", 1) and c.get("of") == "sell" and c.get("of_age_s") is not None and c["of_age_s"] <= OF_FRESH_EXIT_S:
+        call, age = (c.get("of_all"), c.get("of_all_age_s")) if trader == "ofall" else (c.get("of"), c.get("of_age_s"))
+        if p.get("of_exit", 1) and call == "sell" and age is not None and age <= OF_FRESH_EXIT_S:
             return [(1.0, "of-sell")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
@@ -1647,8 +1666,9 @@ class Engine:
             want = {**b.params, **{k: s[k] for k in SPECS[src] if k not in OWN_TRAIL and k in s}}
             if want != b.params:
                 self._set_params(b, want)
+        for b in [b for t in (*FOLLOW, "ofall") for b in self.variants(t, "champion")]:
             if self._worth(b) <= LOW_SOL + 1e-9:        # never tuned, so without this it would run dry and the test would stop unseen
-                self.store.event(now, t, b.pid, f"down to {self._worth(b):.2f} SOL: back to {START_SOL:g} SOL, same settings")
+                self.store.event(now, b.trader, b.pid, f"down to {self._worth(b):.2f} SOL: back to {START_SOL:g} SOL, same settings")
                 self._set(b, balance=b.balance + START_SOL - self._worth(b))
 
     def tick(self, now: float, cands: dict[str, dict]):
@@ -1669,7 +1689,7 @@ class Engine:
                 self.store.x("UPDATE param_sets SET status='closed', closed_ts=? WHERE pid=? AND status!='closed'", now, v.pid)
                 self.v.pop(v.pid, None)
         for t in ORDER:
-            if t not in self.off and t not in LOCKED and t not in FOLLOW:
+            if t not in self.off and t not in LOCKED and t not in FOLLOW and t != "ofall":
                 self._evolve(t, now)
 
     def _hist(self, now, cands):

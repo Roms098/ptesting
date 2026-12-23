@@ -21,7 +21,7 @@ def dip(high):          # 5 minutes at the high, a low 40 s ago, and now 0.0001
     return NOW, [(NOW - 300 + 30 * i, high) for i in range(9)] + [(NOW - 40, 0.000098)]
 
 
-GOOD = {"quickdip": dict(OK, path=dip(0.00012)), "dip": dict(OK, chg_m5=-12), "runner": dict(OK, chg_m5=6), "runner2": dict(OK, chg_m5=6), "runner3": dict(OK, chg_m5=6), "grad": dict(OK, chg_m5=6), "safe": dict(OK, chg_m5=1),
+GOOD = {"ofall": dict(OK, of_all="buy", of_all_age_s=5), "quickdip": dict(OK, path=dip(0.00012)), "dip": dict(OK, chg_m5=-12), "runner": dict(OK, chg_m5=6), "runner2": dict(OK, chg_m5=6), "runner3": dict(OK, chg_m5=6), "grad": dict(OK, chg_m5=6), "safe": dict(OK, chg_m5=1),
         "dexlab": dict(OK, chg_m5=6, age_s=3600),
         "dexearly": dict(OK, chg_m5=6, age_s=300, mc=20000, tags=["new"], socials=False),
         "dexfinal": dict(OK, chg_m5=6, age_s=3600, mc=60000, tags=["stretch"]),
@@ -34,6 +34,7 @@ BAD = {
     "runner": dict(chg_h1=2, chg_m5=-3, buy_ratio=0.5, vol_m5=500, liq=3000, mc=9e6),
     "runner2": dict(chg_h1=2, chg_m5=-3, buy_ratio=0.5, vol_m5=500, liq=3000, mc=9e6),
     "runner3": dict(chg_h1=2, chg_m5=-3, buy_ratio=0.5, vol_m5=500, liq=3000, mc=9e6),
+    "ofall": dict(of_all="wait", of_all_age_s=99, age_s=3000, liq=14000, rug_level="risky"),
     "quickdip": dict(buy_ratio=0.5, tx_m5=3, liq=14000, mc=3e7, path=dip(0.000105)),
     "grad": dict(mig_age_s=30, chg_m5=-9, buy_ratio=0.5, vol_m5=500, liq=3000, tx_m5=3),
     "safe": dict(age_s=3600, liq=20000, holders=90, top10=60, rug_level="rug", chg_h1=-5, buy_ratio=0.4, tx_m5=2),
