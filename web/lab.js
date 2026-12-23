@@ -96,6 +96,7 @@
     top.forEach(function (r) {
       rows.push({ id: "lab-arena" + r.bot, nm: "🏁 Scalper #" + r.bot, st: r, open: r.open || 0, on: seats.indexOf(Number(r.bot)) >= 0, body: function () { return arenaBotCard(r); } });
     });
+    if (data.arena_rug) rows.push({ id: "lab-arenarug", nm: "🏁🛡 Arena #1 + rug", st: data.arena_rug.stats || {}, open: (data.arena_rug.open || []).length, on: labMirrors().indexOf("arenarug") >= 0, body: arenaRugCard });
     // seats the Agent still copies that are not listed above: keep their switch so they can be turned off
     var extra = seats.filter(function (x) { return !top.some(function (r) { return Number(r.bot) === x; }); });
     if (!rows.length && !extra.length) return "";
@@ -175,13 +176,13 @@
   // Bots the owner removed: out of the Ranking, history kept, one tap brings them back
   var askDel = "", askT = 0;
   // Bots that left the desk for good: shown only while the Agent still copies one, so that can be turned off
-  var GONE = { quality: "Quality", copy: "Copy Trade", arenarug: "Arena #1 + rug" };
+  var GONE = { quality: "Quality", copy: "Copy Trade" };
   function goneCard() {
     var sync = data && data.autosync_trader, on = Object.keys(GONE).filter(function (k) { return labMirrors().indexOf(k) >= 0 || sync === k; });
     if (!on.length) return "";
     return '<section class="lab-card"><h2>Your Agent copies a removed bot</h2><p class="lab-about">This bot no longer buys, so there is nothing new to copy. Turn it off here.</p>' + on.map(function (k) {
       return '<p class="lab-about"><b>' + GONE[k] + '</b></p><div class="lab-acts">' + (labMirrors().indexOf(k) >= 0 ? labMirrorBtn(k) : "") +
-        (sync === k ? '<button type="button" class="lab-sync on" data-labsync="' + k + '" aria-pressed="true">Auto-sync: ON</button>' : "") + "</div>";
+        (sync === k ? syncBtn(k) : "") + "</div>";
     }).join("") + "</section>";
   }
   function removedCard(list) {
@@ -194,6 +195,11 @@
     }).join("") + "</section>";
   }
 
+  function syncBtn(key) {
+    var on = data && data.autosync_trader === key;
+    return '<button type="button" class="lab-sync' + (on ? " on" : "") + '" data-labsync="' + key + '" aria-pressed="' + (on ? "true" : "false") +
+      '" title="Keep the Paper Agent on these settings automatically">' + (on ? "Auto-sync: ON" : "Auto-sync") + "</button>";
+  }
   // 📊 Copy buys for the Orderflow bots: the Paper Agent buys and sells the same coins as that bot's champion
   var OF_IDS = ["of1m", "of15m", "of1h"];
   function labMirrors() { return (data && data.mirror_lab) || []; }
@@ -233,6 +239,24 @@
         esc(reason(c.reason)) + "</td><td>" + ago(c.exit_ts) + "</td></tr>";
     });
     return h + "</tbody></table>";
+  }
+
+  // 🏁🛡 Arena #1 + rug: bot #11's entries + the Quality rug checks, on fixed settings
+  function arenaRugCard() {
+    var a = data && data.arena_rug;
+    if (!a) return "";
+    var st = a.stats || {}, p = a.params || {};
+    var roleTxt = a.role === "challenger" || a.role === "champion" ? "own test" : esc(a.role);
+    var h = '<section class="lab-card" id="lab-arenarug"><header class="lab-head"><div class="lab-head-left"><h2>🏁🛡 Arena #1 + rug</h2>' + pnlTag(st.pnl_sol) + "</div>" +
+      '<div class="lab-head-right"><span class="lab-champ">#' + esc(a.pid) + " · <b>" + roleTxt + '</b></span><div class="lab-acts">' + syncBtn("arenarug") + labMirrorBtn("arenarug") + "</div></div></header>";
+    h += statStrip(st, a.balance);
+    h += '<p class="lab-note muted">Arena top-1 bot #11 entries (age ' + esc(p.age_min_m) + "-" + esc(p.age_max_m) + "m · MC $" + esc(p.mc_min) + "-" + esc(p.mc_max) +
+      " · liq ≥ $" + esc(p.liq_min) + " · vol ≥ $" + esc(p.vol_m5_min) + " · ≥ " + esc(p.min_tx_m5) + " tx · buys ≥ " + Math.round((p.buy_ratio_min || 0) * 100) +
+      "% · chg ≥ +" + esc(p.chg_m5_min) + "%) · TP +" + esc(p.tp_pct) + "% · SL −" + esc(p.sl_pct) + "% · hold " + esc(p.max_hold_m) +
+      "m. Rug checks: no rug/dropped coins, dev ≤ 15%, holders ≥ " + esc(p.holders_min) + ", top-10 ≤ " + esc(p.top10_max) + "% (when known).</p>";
+    if (a.note) h += '<p class="lab-note muted">' + esc(a.note) + "</p>";
+    h += miniTrades("arenarug", a.open, a.recent);
+    return h + "</section>";
   }
 
   // 📋 Lab report: a verdict per bot that luck can't buy, and one tap to copy all of it as text

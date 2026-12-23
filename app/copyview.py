@@ -199,7 +199,7 @@ def _lab_bots(lab, name: str) -> list:
 
 def _state(lab, name: str, trader: str, b, rugs, now: float) -> tuple[bool, str]:
     """(can it buy a new coin now, why not)."""
-    gone = lab is not None and rugs is lab.rugs and trader in getattr(lab, "off", ()) and name[:5] != "Bot #"
+    gone = lab is not None and rugs is lab.rugs and trader in getattr(lab, "off", ()) and name[:5] != "Bot #" and not getattr(b, "seeded", False)
     rest = lab.hold_why(b, now) if trader in labsim.DEX and hasattr(lab, "hold_why") else ""
     full, broke = len(b.positions) >= labsim.max_open(trader), b.balance < labsim.SIZE_SOL
     return not (gone or rest or full or broke) and getattr(b, "entries", True), \

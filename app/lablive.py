@@ -108,7 +108,7 @@ class LabLive:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=NORMAL")   # ~75 saves per step: don't wait for the phone's storage on each one
         self.store = labsim.Store(self.conn)
-        self.engine = labsim.Engine(self.store, lookup=self.lookup)
+        self.engine = labsim.Engine(self.store, lookup=self.lookup, seed_arena_challenger=True)
         self.engine.off |= labsim.RETIRED         # they only sell what they still hold
         self.arena = labarena.Arena(self.store, lookup=self.lookup)
         track = copyview.Track()
@@ -507,7 +507,7 @@ class LabLive:
             out[-1].update(removed=t in self.engine.off, low_wr=out[-1]["stats"]["trades"] >= labsim.BAD_STREAK_N
                            and (out[-1]["stats"]["win_rate"] or 0) <= labsim.BAD_STREAK_WR)
         return {"paper_only": True, "enabled": True, "now": now, "status": self.status, "traders": out, "left_out": self.engine.left_out, "watch": self.watch.view(now) if self.watch is not None else None,
-                "rug_guard": self.engine.rugs.view(now), "db": os.path.basename(self.path)}
+                "arena_rug": self._arena_rug_view(psets), "rug_guard": self.engine.rugs.view(now), "db": os.path.basename(self.path)}
 
     def report(self) -> dict:
         """📋 The Lab report, made at most every labreport.KEEP_S."""
@@ -528,3 +528,26 @@ class LabLive:
                                 "AND role IN ('champion','challenger') AND status IN ('active','retiring') ORDER BY pid DESC LIMIT 1")
             return (rows[0]["pid"], "quality", json.loads(rows[0]["params"])) if rows else None
         return None
+
+    def _arena_rug_view(self, psets) -> dict | None:
+        """The Quality-trader variant seeded from arena bot #11 + rug checks (see labsim.Engine._seed_arena_challenger)."""
+        seeded = [p for p in psets if p["trader"] == "quality" and '"seed"' in (p.get("changes") or "")]
+        if not seeded:
+            return None
+        p = max(seeded, key=lambda x: x["pid"])
+        champ = next((x for x in psets if x["trader"] == "quality" and x["role"] == "champion"), None)
+        tr = self.store.q("SELECT pnl, hold_s, exit_ts, reason FROM trades WHERE pid=?", p["pid"])
+        now = time.time()
+        opens = []
+        for r in self.store.q("SELECT * FROM positions WHERE pid=?", p["pid"]):
+            tok = self.feed.tokens.get(r["mint"]) or {}
+            px = tok.get("price_usd") if not tok.get("suspect") else None
+            mv = (px / r["entry_mark"] - 1) * 100 if px and r["entry_mark"] else None
+            opens.append({"mint": r["mint"], "symbol": r["symbol"], "entry_mc": r["entry_mc"],
+                          "move_pct": round(mv, 1) if mv is not None else None, "age_s": int(now - r["entry_ts"])})
+        recent = self.store.q("SELECT mint, symbol, exit_ts, pnl, pnl_pct, hold_s, reason FROM trades WHERE pid=? "
+                              "ORDER BY exit_ts DESC, id DESC LIMIT 8", p["pid"])
+        return {"pid": p["pid"], "role": p["role"], "status": p["status"], "note": p.get("note"),
+                "open": sorted(opens, key=lambda o: -o["age_s"]), "recent": recent,
+                "champion_pid": champ and champ["pid"], "balance": round(p["balance"], 4),
+                "params": json.loads(p["params"]), "stats": labsim.stats(tr), "created_ts": p["created_ts"]}

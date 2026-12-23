@@ -273,7 +273,8 @@ LABELS = {
     "runner3": "Runner 3", "quickdip": "Quick Dip", "ofall": "Orderflow 1m+15m+1h",
 }
 ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h") + STYLE_BOTS
-RETIRED = frozenset({"quality", "copy"})     # owner removed them for good (Dec 24): no buys, no tuning, on no list. Trades stay saved
+RETIRED = frozenset({"quality", "copy"})     # owner removed them for good (Dec 24): no buys, no tuning, on no list. Trades stay saved.
+# 🏁🛡 Arena #1 + rug (the seeded Quality variant) stays: it buys on with fixed settings and is no longer judged against Quality
 OF_FRESH_EXIT_S = 60      # a SELL NOW call older than this is not acted on
 
 
@@ -1437,7 +1438,8 @@ class Variant:
 
 class Engine:
     def __init__(self, store: Store, rng: random.Random | None = None, mutate_every: int = MUTATE_EVERY,
-                 lookup=None, log=None):
+                 lookup=None, log=None, seed_arena_challenger: bool = False):
+        self.seed_arena = seed_arena_challenger
         self.store, self.rng = store, rng or random.Random()
         self.mutate_every = mutate_every
         self.lookup = lookup            # optional fn(mint)->candidate for held coins missing from the feed
@@ -1485,6 +1487,24 @@ class Engine:
                 if r["pnl"] < 0:
                     v.losers.add(r["mint"])
                     v.loss_n[r["mint"]] = v.loss_n.get(r["mint"], 0) + 1
+        if self.seed_arena:
+            self._seed_arena_challenger()
+
+    def _seed_arena_challenger(self):
+        """Once per database: put arena top-1 bot #11's entries + the Quality rug checks (holders >= 50, top 10 <= 35%, dev <= 15%,
+        rug/dropped never) with scalper exits into the Quality trader. It runs on its own (see RETIRED) and is never re-seeded once tried (or rejected)."""
+        p = default_params("quality")
+        p.update(age_min_m=4, age_max_m=90, mc_min=5000, mc_max=60000, liq_min=6000, holders_min=50, top10_max=35,
+                 buy_ratio_min=0.74, min_tx_m5=80, chg_m5_min=4, vol_m5_min=6500,
+                 exit_style="scalper", tp_pct=30, sl_pct=14, max_hold_m=15)
+        if pkey(p) in self._tried("quality"):
+            return
+        now = time.time()
+        v = self._new_variant("quality", p, "challenger", self.champion("quality").pid,
+                              {"seed": ["-", "arena bot #11 + rug checks"]}, now)
+        v.seeded = True
+        self.store.event(now, "quality", v.pid, f"CHALLENGER #{v.pid}: arena top-1 bot #11 entries + rug checks (holders>=50, top10<=35%)")
+        self.log(f"[quality] seeded challenger #{v.pid}: arena bot #11 + rug checks")
 
     def _copy_event(self, v: Variant, kind: str, mint: str, symbol: str, now: float, reason=None, role=None, frac=None):
         """Champion trades of every Lab trader (and every trade of the 🏁🛡 Arena #1 + rug variant, as "arenarug"),
@@ -1618,7 +1638,7 @@ class Engine:
             except Exception as e:  # noqa: BLE001  one bot's signal must never stop the others
                 self.log(f"[nextup] {type(e).__name__}: {e}")
         for v in list(self.v.values()):
-            if v.entries and v.trader not in self.off:
+            if v.entries and (v.trader not in self.off or v.seeded):     # 🏁🛡 Arena #1 + rug outlives Quality
                 self._entries(v, now, cands)
         for v in list(self.v.values()):
             if v.role in ("retired", "rejected", "reset") and not v.positions:
