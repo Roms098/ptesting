@@ -91,7 +91,7 @@ def test_view_reports_champion_stats_open_and_closed_per_trader():
     lab.open()
     v = lab.view()
     assert v["paper_only"] is True
-    assert [t["trader"] for t in v["traders"]] == list(labsim.ORDER)
+    assert [t["trader"] for t in v["traders"]] == [t for t in labsim.ORDER if t not in labsim.RETIRED]
     seed = sqlite3.connect(f"file:{lablive.SEED}?mode=ro", uri=True)
     champ = dict(seed.execute("SELECT trader, pid FROM param_sets WHERE role='champion'").fetchall())
     for t in v["traders"]:
@@ -106,8 +106,6 @@ def test_view_reports_champion_stats_open_and_closed_per_trader():
             assert {"mint", "symbol", "entry_mc", "move_pct", "role", "pid"} <= set(o)
         for c in t["recent"]:
             assert "reason" in c and "mint" in c
-    q = next(t for t in v["traders"] if t["trader"] == "quality")
-    assert q["challenger_pid"] == 10
     json.dumps(v)
 
 
@@ -168,7 +166,7 @@ def test_api_lab_is_read_only_and_does_not_change_agent(monkeypatch):
         r = c.get("/api/lab")
         assert r.status_code == 200
         d = r.json()
-        assert d["paper_only"] is True and len(d["traders"]) == len(labsim.ORDER)
+        assert d["paper_only"] is True and len(d["traders"]) == len(labsim.ORDER) - len(labsim.RETIRED)
         assert c.post("/api/lab").status_code == 405
         after = c.get("/api/agent").json()
         bk = before.get("config") or before.get("cfg")

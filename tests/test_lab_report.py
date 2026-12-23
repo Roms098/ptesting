@@ -69,7 +69,7 @@ def test_the_report_covers_every_bot_and_its_text_can_be_pasted():
         e.store.x("INSERT INTO trades(pid,trader,mint,pnl,pnl_pct,hold_s,exit_ts,reason,meta) VALUES(?,?,?,?,?,?,?,?,?)", pid, "scalper", f"m{i}", -0.02,
                   -20 - i % 3, 5, NOW, "sl", json.dumps({"liq": 1000 * (i + 1), "mc": 50000, "buy_ratio": 0.6}))
     r = labreport.build(e.store, now=NOW)
-    assert len(r["bots"]) == len(labsim.ORDER) and r["count"]["losing"] == 1
+    assert len(r["bots"]) == len(labsim.ORDER) - len(labsim.RETIRED) and r["count"]["losing"] == 1
     s = next(b for b in r["bots"] if b["name"] == "Scalper")
     assert s["result"] == "losing" and s["stop_set"] == 15 and s["stop_got"] == -21
     assert {t["name"] for t in r["thirds"]} == {"liquidity", "market cap", "buyers %", "liquidity / market cap"}

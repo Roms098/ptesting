@@ -159,7 +159,7 @@ def test_remove_endpoint(monkeypatch):
     try:
         c = TestClient(main.app)
         assert c.post("/api/lab/bot", json={"trader": "dip", "on": False}).json()["label"] == "Dip Bounce"
-        for bad in ("nope", "quality", "ofa"):
+        for bad in ("nope", "quality", "copy"):
             assert c.post("/api/lab/bot", json={"trader": bad, "on": False}).status_code == 400
         assert e.calls == [("dip", False)]
     finally:

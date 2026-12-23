@@ -15,7 +15,7 @@ def keep(monkeypatch):
 
 
 def lab():
-    live = types.SimpleNamespace(engine=labsim.Engine(mk()), arena=labarena.Arena(mk()), ofarena=None, featarena=None)
+    live = types.SimpleNamespace(engine=labsim.Engine(mk()), arena=labarena.Arena(mk()), featarena=None)
     live.engine.rugs.attach_db(sqlite3.connect(":memory:", check_same_thread=False))
     live.arena.rugs = live.engine.rugs
     live.set = lambda on: lablive.LabLive.set_rug_guard(live, on)
