@@ -77,6 +77,9 @@ def _fix(trader: str, p: dict, c: dict, why: str):
         return {"mc": p["mc_max"]}, f"market cap {_usd(c['mc'])}, needs {_usd(p['mc_max'])} or less", c["mc"] / p["mc_max"] - 1
     if why == "liq":
         return _low("liquidity", c.get("liq"), p["liq_min"], {"liq": p["liq_min"]}, _usd)
+    if why == "small pool" and c.get("liq") is not None:
+        need = p["liq_mc_min"] * c["mc"]
+        return _low("pool", c["liq"], need, {"liq": need}, lambda v: f"{math.floor(v / c['mc'] * 100 + 1e-9)}% of market cap")
     if why == "holders":
         return _low("holders", c.get("holders"), p["holders_min"], {"holders": p["holders_min"]})
     if why == "top10" and c.get("top10") is None:
@@ -209,7 +212,7 @@ def _state(lab, name: str, trader: str, b, rugs, now: float) -> tuple[bool, str]
 def near_map(lab, arena, cands: dict, track: Track, now: float) -> int:
     """👀 For the Next Up bot: puts near = [{bot, gap, move}] on each coin worth asking about. Only bots that can buy it now count.
     Bot #11 speaks for the arena (16 near copies), Runner for Runner 2 and 3, Dip Bounce for Quick Dip. Returns how many coins were asked about."""
-    bots = [(t, t, b) for t in labsim.ORDER if t not in ("nextup", "quickdip", "ofall") and t not in labsim.FOLLOW for b in lab.variants(t, "champion")]
+    bots = [(t, t, b) for t in labsim.ORDER if t not in ("nextup", "quickdip", "ofall", "deeppool") and t not in labsim.FOLLOW for b in lab.variants(t, "champion")]
     seat = arena.bots.get(labarena.PINNED_SLOT) if arena is not None else None
     bots += [(f"Bot #{labarena.PINNED_SLOT}", arena.TRADER, seat)] if seat is not None else []
     bots = [x for x in bots if _state(lab, *x, lab.rugs, now)[0]]

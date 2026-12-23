@@ -251,12 +251,18 @@ def cand_score(c: dict) -> float:
                       c.get("vol_usd"), c.get("bonding"), c.get("complete"))
 
 
-STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED + ("fomo", "fomocrowd", "nextup", "runner2", "runner3", "quickdip", "ofall")     # these learn only from their own param sets, and no older bot learns from them
+STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED + ("fomo", "fomocrowd", "nextup", "runner2", "runner3", "quickdip", "ofall", "deeppool")     # these learn only from their own param sets, and no older bot learns from them
 # 🧭 Owner asked, Dec 23: only order flow + anti-rug, 1m + 15m + 1h in one bot, nothing random. The buy signal is orderflow.combined_call; the
 # numbers here are the anti-rug part (1 h also because a 1h view needs an hour) and the exits. Never tuned.
 SPECS["ofall"] = _fixed(age_min_m=60, liq_min=15000, of_max_age_s=60, tp_pct=30, sl_pct=15, max_hold_m=60)
+# 💧 Deep Pool (owner asked, Dec 24): a pool that is big for the coin's market cap, so selling moves the price less. Scalper #11's exits. A test
+# with fixed settings: compare it with Scalper #11 after 50+ coins.
+SPECS["deeppool"] = _fixed(liq_mc_min=0.15, age_min_m=60, top10_max=30, buy_ratio_min=0.55, liq_min=10000, min_tx_m5=15, chg_m5_min=0,
+                           tp_pct=30, sl_pct=14, max_hold_m=15)
+FIXED = ("ofall", "deeppool")
 COPY_ONLY = {"fomocrowd": "The Agent can't see FOMO traders", "nextup": "The Agent can't see how close the other Lab bots are",
-             "quickdip": "The Agent can't see a coin's 10-minute high", "ofall": "The Agent looks at one order flow timeframe at a time"}   # no Copy to Agent
+             "quickdip": "The Agent can't see a coin's 10-minute high", "ofall": "The Agent looks at one order flow timeframe at a time",
+             "deeppool": "Its pool filter would stay on in your other presets"}   # no Copy to Agent
 OF_COPY_KEYS = {"of1m": OF_B11_FLOW + OF_B11_SIZE, "of15m": OF_B11_FLOW, "of1h": ("tp_pct", "sl_pct")}
 OF_SEED_TAG = "SEEDED from Bot #11"
 OF1H_LOOSE_TAG = "1h band: filters on the last hour"
@@ -270,7 +276,7 @@ LABELS = {
     "of1h": "Bot #11 + Orderflow 1h (older than 6 h)",
     "dip": "Dip Bounce", "runner": "Runner", "grad": "New Graduate", "safe": "Safe & Slow", "dexlab": "DexLab",
     "dexearly": "Dex Early", "dexfinal": "Dex Final", "dexmig": "Dex Migration", "fomo": "FOMO", "fomocrowd": "FOMO Crowd", "nextup": "Next Up", "runner2": "Runner 2",
-    "runner3": "Runner 3", "quickdip": "Quick Dip", "ofall": "Orderflow 1m+15m+1h",
+    "runner3": "Runner 3", "quickdip": "Quick Dip", "ofall": "Orderflow 1m+15m+1h", "deeppool": "Deep Pool",
 }
 ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h") + STYLE_BOTS
 RETIRED = frozenset({"quality", "copy"})     # owner removed them for good (Dec 24): no buys, no tuning, on no list. Trades stay saved.
@@ -780,6 +786,15 @@ def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
             return False, "no move to a pool"
         if not (p["mig_min_m"] <= c["mig_age_s"] / 60 <= p["mig_max_m"]):
             return False, "pool age"
+    if trader == "deeppool":
+        if low("age_s", p["age_min_m"] * 60):
+            return False, "age"
+        if no_badge:
+            return False, "rug badge"
+        if c.get("top10") is None or c["top10"] > p["top10_max"]:
+            return False, "top10"
+        if low("liq", p["liq_mc_min"] * c["mc"]):
+            return False, "small pool"
     if trader == "safe":
         if low("age_s", p["age_min_m"] * 60):
             return False, "age"
@@ -1038,7 +1053,7 @@ def entry_score(trader: str, c: dict) -> float:
         return near_bots(c, NEXTUP_LOOSE["gap_max"])
     if trader == "fomo":                       # biggest rush first
         return vol_surge(c) or 0
-    if trader in ("quickdip", "ofall"):        # deepest pool first
+    if trader in ("quickdip", "ofall", "deeppool"):        # deepest pool first
         return c.get("liq") or 0
     if trader in ("dip", "runner", "runner2", "runner3"):  # strongest hour first
         return c.get("chg_h1") or 0
@@ -1332,7 +1347,7 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
             return [(1.0, "of-sell")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
-    elif trader in ("scalper", "heaters", "early", "dip", "grad", "safe", "fomo", "fomocrowd", "nextup", "quickdip"):
+    elif trader in ("scalper", "heaters", "early", "dip", "grad", "safe", "fomo", "fomocrowd", "nextup", "quickdip", "deeppool"):
         if gain <= -p["sl_pct"]:
             return [(1.0, "sl")]
         if gain >= p["tp_pct"]:
@@ -1622,7 +1637,7 @@ class Engine:
             want = {**b.params, **{k: s[k] for k in SPECS[src] if k not in OWN_TRAIL and k in s}}
             if want != b.params:
                 self._set_params(b, want)
-        for b in [b for t in (*FOLLOW, "ofall") for b in self.variants(t, "champion")]:
+        for b in [b for t in (*FOLLOW, *FIXED) for b in self.variants(t, "champion")]:
             if self._worth(b) <= LOW_SOL + 1e-9:        # never tuned, so without this it would run dry and the test would stop unseen
                 self.store.event(now, b.trader, b.pid, f"down to {self._worth(b):.2f} SOL: back to {START_SOL:g} SOL, same settings")
                 self._set(b, balance=b.balance + START_SOL - self._worth(b))
@@ -1645,7 +1660,7 @@ class Engine:
                 self.store.x("UPDATE param_sets SET status='closed', closed_ts=? WHERE pid=? AND status!='closed'", now, v.pid)
                 self.v.pop(v.pid, None)
         for t in ORDER:
-            if t not in self.off and t not in LOCKED and t not in FOLLOW and t != "ofall":
+            if t not in self.off and t not in LOCKED and t not in FOLLOW and t not in FIXED:
                 self._evolve(t, now)
 
     def _hist(self, now, cands):
@@ -1972,7 +1987,7 @@ STRICT_DIR = {
               "mc_min": 1, "mc_max": -1, "max_alert_mult": -1, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0},
     **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "vol_surge_min": 1, "buyers_min": 1, "window_m": -1, "bots_min": 1, "gap_max": -1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1, "chg_h1_min": 1,
            "drop_min": 1, "drop_max": -1, "rise_min_pct": 1, "mig_min_m": 1, "mig_max_m": -1, "age_min_m": 1, "holders_min": 1,
-           "top10_max": -1, "dev_max": -1, "score_min": 1, "age_max_m": -1, "chg_m5_max": -1} for t in STYLE_BOTS},                      # their other params are exits (0)
+           "top10_max": -1, "dev_max": -1, "score_min": 1, "age_max_m": -1, "chg_m5_max": -1, "liq_mc_min": 1} for t in STYLE_BOTS},                      # their other params are exits (0)
     **{t: {"mc_min": 1, "mc_max": -1, "liq_min": 1, "vol_m5_min": 1, "min_tx_m5": 1, "buy_ratio_min": 1, "chg_m5_min": 1,
            "vol_h1_min": 1, "tx_h1_min": 1, "chg_h1_min": 1, "reentry_m": 1, "copy_buy": 0, "copy_max_age_s": -1, "of_max_age_s": -1, "of_exit": 0, "tp_pct": 0, "sl_pct": 0, "max_hold_m": 0} for t in ("of1m", "of15m", "of1h")},
 }
