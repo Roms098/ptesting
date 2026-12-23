@@ -86,6 +86,7 @@ class Store:
         with self.lock:
             self.db.executescript("""
             PRAGMA journal_mode=WAL;
+            PRAGMA synchronous=NORMAL;  -- no wait for the phone's storage on every save; WAL keeps the file safe
             CREATE TABLE IF NOT EXISTS users(
               id INTEGER PRIMARY KEY, username TEXT, balance_sol REAL NOT NULL,
               settings TEXT NOT NULL DEFAULT '{}', created_at REAL NOT NULL);
@@ -174,16 +175,6 @@ class Store:
                 self.db.execute(f"DELETE FROM {t} WHERE user_id=?", (uid,))
             self.db.execute("UPDATE users SET balance_sol=? WHERE id=?", (START_SOL, uid))
             self.db.commit()
-
-    def agent_users(self) -> list[dict]:
-        with self.lock:
-            rows = self.db.execute("SELECT id FROM users").fetchall()
-        out = []
-        for r in rows:
-            u = self.user(r["id"])
-            if u["settings"]["agent"].get("enabled"):
-                out.append(u)
-        return out
 
     # -------------------------------------------------------- trading
     @staticmethod

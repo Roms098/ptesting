@@ -131,7 +131,7 @@ class Brackets:
             raise TradeError("You do not hold this coin")
         if pos["source"] == "agent":
             raise TradeError("Your Agent bought this coin and already moves its own stop. Change it on the Agent page")
-        old = next((b for b in self.list(uid) if b["mint"] == mint and abs(b["opened_at"] - pos["opened_at"]) <= 1e-3), None)
+        old = next((b for b in self.list(uid) if b["mint"] == mint and b["opened_at"] == pos["opened_at"]), None)
         levels = [x for x in (old["levels"] if old else []) if "trail" not in x] + [level]
         with self.store.lock:
             self.store.db.execute("INSERT OR REPLACE INTO brackets VALUES(?,?,?,?,?,?,?)", (uid, mint, pos["symbol"], old["base"] if old else tok["price_sol"], json.dumps(levels), pos["opened_at"], tok["price_sol"]))
@@ -148,7 +148,7 @@ class Brackets:
     async def _one(self, b: dict) -> None:
         uid, mint = b["user_id"], b["mint"]
         pos = self.store.position(uid, mint)
-        if not pos or abs(pos["opened_at"] - b["opened_at"]) > 1e-3:
+        if not pos or pos["opened_at"] != b["opened_at"]:
             return self.drop(uid, mint)
         tok = await self.feed.quote(mint, max_age=TICK_S)
         if not tok or not tok.get("price_sol") or not b["base"]:

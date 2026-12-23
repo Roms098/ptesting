@@ -102,6 +102,7 @@ class LabLive:
         self._of: dict[str, dict] = {}           # mint -> {"now": buy|sell|wait, "why", "ts"}
         self.fomo = None                         # app/fomolive.FomoLive, set by main
         self._last_c: dict[str, dict] = {}       # candidates of the last step (picks which coins get a footprint)
+        self._score_memo: dict[str, tuple] = {}
         self.status = {"ticks": 0, "last_tick": 0, "candidates": 0, "error": None, "seeded_from_snapshot": self.seeded}
 
     def open(self):
@@ -111,6 +112,7 @@ class LabLive:
         self.seeded = seed_if_missing(self.path)
         self.conn = sqlite3.connect(self.path, timeout=10, check_same_thread=False)
         self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA synchronous=NORMAL")   # ~75 saves per step: don't wait for the phone's storage on each one
         self.store = labsim.Store(self.conn)
         self.engine = labsim.Engine(self.store, lookup=self.lookup, seed_arena_challenger=True)
         self.arena = labarena.Arena(self.store, lookup=self.lookup)
@@ -182,13 +184,13 @@ class LabLive:
         return lists
 
     def _discover(self) -> list[str]:
-        f, seen = self.feed, []
+        f, seen = self.feed, {}                   # a dict keeps the order and is quick to look in
         for lst in ("new", "stretch", "migrated", "trending"):
             for m in f.lists.get(lst, []):
                 if m in seen or m not in f.tokens or f.tokens[m].get("source") == "sample":
                     continue
-                seen.append(m)
-        return seen
+                seen[m] = None
+        return list(seen)
 
     def _alert_rows(self, now: float) -> dict[str, dict]:
         if self.alerts is not None and now - self._alerts_ts >= ALERT_EVERY_S:
@@ -228,11 +230,13 @@ class LabLive:
                 t = self.feed.tokens.get(m)
                 if t is None:
                     continue
-                toks[m] = public_token(t)
+                if m not in toks:
+                    toks[m] = public_token(t)
                 tags.setdefault(m, []).append(lst)
         trending = set(self.feed.lists.get("trending") or [])
         for m in self._discover():
-            toks.setdefault(m, public_token(self.feed.tokens[m]))
+            if m not in toks:
+                toks[m] = public_token(self.feed.tokens[m])
             tags.setdefault(m, []).append("disc")
             if m in trending and "trending" not in tags[m]:
                 tags[m].append("trending")       # 🔥 Discover trending (boosted / profiled / takeover / trending pools)
@@ -471,6 +475,20 @@ class LabLive:
                 pass
             self._task = None
 
+    def _scores(self, trader: str, champ_pid) -> tuple[dict, dict, dict]:
+        """A bot's stats for the Lab tab, worked out again only when it has a new trade or another champion."""
+        n = self.store.q("SELECT COUNT(*) n, MAX(id) m FROM trades WHERE trader=?", trader)[0]
+        key = (n["n"], n["m"], champ_pid)
+        hit = self._score_memo.get(trader)
+        if hit is None or hit[0] != key:
+            tt = self.store.q("SELECT pid, pnl, hold_s, exit_ts, reason FROM trades WHERE trader=?", trader)
+            ct = [x for x in tt if x["pid"] == champ_pid]
+            reasons: dict[str, int] = {}
+            for x in ct:
+                reasons[x["reason"]] = reasons.get(x["reason"], 0) + 1
+            hit = self._score_memo[trader] = (key, (labsim.stats(ct), labsim.stats(tt), reasons))
+        return tuple(dict(x) for x in hit[1])
+
     # ------------------------------------------------------------ view for the 🧪 Lab tab
     def view(self, recent: int = 12) -> dict:
         now = time.time()
@@ -480,11 +498,7 @@ class LabLive:
         for t in labsim.ORDER:
             champ = next((p for p in psets if p["trader"] == t and p["role"] == "champion"), None)
             chal = next((p for p in psets if p["trader"] == t and p["role"] == "challenger"), None)
-            tt = q("SELECT pid, pnl, hold_s, exit_ts, reason FROM trades WHERE trader=?", t)
-            ct = [x for x in tt if champ and x["pid"] == champ["pid"]]
-            reasons: dict[str, int] = {}
-            for x in ct:
-                reasons[x["reason"]] = reasons.get(x["reason"], 0) + 1
+            st, st_all, reasons = self._scores(t, champ["pid"] if champ else None)
             live_pids = [p["pid"] for p in psets if p["trader"] == t and p["status"] in ("active", "retiring")
                          and p["role"] in ("champion", "challenger")]
             opens = []
@@ -506,7 +520,7 @@ class LabLive:
                 "champion_params": json.loads(champ["params"]) if champ else None,
                 "challenger_params": json.loads(chal["params"]) if chal else None,
                 "champion_balance": champ and round(champ["balance"], 4),
-                "stats": labsim.stats(ct), "stats_all_variants": labsim.stats(tt), "exit_reasons": reasons,
+                "stats": st, "stats_all_variants": st_all, "exit_reasons": reasons,
                 "open": sorted(opens, key=lambda o: o["entry_ts"]), "recent": closed,
             })
             out[-1].update(removed=t in self.engine.off, low_wr=out[-1]["stats"]["trades"] >= labsim.BAD_STREAK_N

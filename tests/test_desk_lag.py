@@ -1,5 +1,6 @@
 """Desk lag: only the Pulse page polls Pulse, its coins are built once per answer, the polled answers skip FastAPI's slow
-encoder, and the rug check reuses one HTTP client per event loop."""
+encoder, and the rug check reuses one HTTP client per event loop. The Lab and the desk don't wait for the phone's storage on every
+save, a Lab step builds each coin once, and a bot's stats are worked out again only when they can have changed."""
 import asyncio
 import datetime
 import json
@@ -83,3 +84,65 @@ def test_only_the_pulse_page_polls_pulse():
     timer = page[page.index("if (document.hidden) return;   // phone screen off"):].split("}, 5000);")[0]
     assert 'if (state.route === "pulse") loadPulse();' in timer and timer.count("loadPulse(") == 1
     assert 'if (name === "pulse") { renderPulse(); if (state.pulse) loadPulse(); }' in page      # fresh again when you open it
+
+
+def _lab(tmp_path, monkeypatch, tokens=None, lists=None):
+    import types
+
+    from app import lablive
+
+    feed = types.SimpleNamespace(tokens=tokens or {}, lists=lists or {}, sol_usd=150.0)
+    lab = lablive.LabLive(feed, path=str(tmp_path / "lab.db"))
+    lab.open()
+    return lab
+
+
+def test_saves_do_not_wait_for_the_storage(tmp_path, monkeypatch):
+    from app.store import Store
+
+    for db in (_lab(tmp_path, monkeypatch).conn, Store(str(tmp_path / "paper.db")).db):
+        assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"        # the mode that keeps NORMAL safe
+        assert db.execute("PRAGMA synchronous").fetchone()[0] == 1             # NORMAL, not FULL (2)
+
+
+def test_lab_step_builds_each_coin_once(tmp_path, monkeypatch):
+    from app import lablive
+
+    built = []
+    real = lablive.public_token
+    monkeypatch.setattr(lablive, "public_token", lambda t: built.append(t["mint"]) or real(t))
+    now = time.time()
+    toks = {m: {"mint": m, "symbol": m, "name": m, "created_ms": (now - 600) * 1000, "mc_usd": 5e4, "liq_usd": 2e4, "price_usd": 1e-4,
+                "source": "live", "price_ts": now} for m in ("A", "B", "C")}
+    lab = _lab(tmp_path, monkeypatch, toks, {"new": ["A", "B"], "stretch": ["A"], "migrated": [], "trending": ["C", "A"]})
+    out = lab.candidates(now)
+    assert sorted(built) == ["A", "B", "C"] and set(out) == {"A", "B", "C"}
+    assert lab._discover() == ["A", "B", "C"]                                  # same order as before
+
+
+def test_lab_stats_follow_new_trades_and_a_new_champion(tmp_path, monkeypatch):
+    from app import labsim
+
+    lab = _lab(tmp_path, monkeypatch)
+    runs = []
+    real = labsim.stats
+    monkeypatch.setattr(labsim, "stats", lambda t: runs.append(1) or real(t))
+
+    def card():
+        return next(t for t in lab.view()["traders"] if t["trader"] == "runner")
+
+    def trade(pid, pnl):
+        lab.store.x("INSERT INTO trades(pid,trader,role,mint,symbol,entry_ts,exit_ts,pnl,pnl_pct,hold_s,reason) "
+                    "VALUES(?,'runner','champion','M','M',1,2,?,1,1,'tp')", pid, pnl)
+
+    first = card()
+    pid, had = first["champion_pid"], first["stats"]["trades"]
+    n = len(runs)
+    card()
+    assert len(runs) - n <= 1                                                  # nothing new: no bot is worked out again
+    trade(pid, 0.01)
+    assert card()["stats"]["trades"] == had + 1 and card()["exit_reasons"]["tp"] >= 1
+    lab.store.x("UPDATE param_sets SET role='retired', status='closed' WHERE pid=?", pid)
+    new = lab.store.x("INSERT INTO param_sets(trader,params,role,created_ts,status,changes,balance,entries) "
+                      "VALUES('runner','{}','champion',1,'active','{}',1,1)")
+    assert card()["champion_pid"] == new and card()["stats"]["trades"] == 0    # the new settings start from zero

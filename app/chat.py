@@ -217,10 +217,6 @@ class DeskChat:
             lines.append(("iris", f"${sym} " + " · ".join(bits) + "."))
         return lines[:2]  # keep the thread short
 
-    def _announce(self, uid: int, mint: str, t: dict, where: str):
-        for who, text in self._pair_lines(t, where):
-            self.post(uid, who, text, mint, t.get("symbol"))
-
     async def _tick_feed(self):
         """Only real signals get a thread (whale buy, volume spike, liquidity inflow, smart wallets, or fresh + socials).
         A plain new listing is not announced."""
