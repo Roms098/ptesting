@@ -84,44 +84,6 @@ def noteworthy(kinds: list[str]) -> bool:
     return bool(k & {"whale", "volume", "liquidity", "smart"}) or {"new", "social"} <= k
 
 
-def risk_flags(t: dict) -> tuple[list[str], list[str], bool]:
-    """(flags, unchecked, hard). Only fields we have; unknown is listed as unchecked, never assumed fine."""
-    flags, unchecked, hard = [], [], False
-    liq, top, dev = t.get("liq_usd"), t.get("top10"), t.get("dev_pct")
-    if liq is not None and liq < 5000:
-        flags.append(f"liq only {usd(liq)}")
-        hard = True
-    if top is not None and top > 35:
-        flags.append(f"top 10 holds {top:.0f}%")
-        hard = True
-    if dev is not None and dev > 8:
-        flags.append(f"dev holds {dev:.0f}%")
-        hard = True
-    if t.get("dev_sold"):
-        flags.append("dev sold")
-        hard = True
-    for k, label in (("snipers", "snipers"), ("insiders", "insiders"), ("bundlers", "bundlers")):
-        v = t.get(k)
-        if isinstance(v, (int, float)) and v >= 10:
-            flags.append(f"{label} hold {v:.0f}%")
-    h = t.get("holders")
-    if isinstance(h, (int, float)) and h < 20:
-        flags.append(f"only {h:.0f} holders")
-    if t.get("mint_auth") is True:
-        flags.append("mint authority still on")
-        hard = True
-    if t.get("rug_ok") is False:
-        flags.append("rug check failed")
-        hard = True
-    if t.get("freeze_auth") is True:
-        flags.append("freeze authority on")
-    if not (t.get("twitter") or t.get("website") or t.get("telegram")):
-        flags.append("no socials")
-    if top is None and t.get("holders") is None:
-        unchecked.append("top 10 / holders unchecked")
-    return flags, unchecked, hard
-
-
 # Wording pools. A coin always gets the same pick (seeded by mint + signal kinds), different coins get different ones.
 _OPEN_NEW = ("${sym} just launched, {age}m old{at}.", "Fresh one: ${sym}, {age}m old{at}.",
              "New pair on my radar: ${sym}, {age}m in{at}.", "${sym} is {age}m old{at}. Anyone seeing flow?")

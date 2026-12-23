@@ -874,10 +874,6 @@ class Feed:
             self.tokens[m]["seen"] = time.time()
         return ok
 
-    async def _ds_trending(self) -> list[str]:
-        """Back-compat alias: the full discovery sweep."""
-        return await self._discover()
-
     async def _launchpad(self, mints: list[str]):
         for i in range(0, len(mints), 30):
             j = await self.gt(f"/tokens/multi/{','.join(mints[i:i + 30])}")

@@ -50,10 +50,6 @@ def parse_ladder(v) -> list[list[float]]:
     return keep
 
 
-def ladder_text(ladder) -> str:
-    return ", ".join(f"{g:g}:{s:g}" for g, s in (ladder or []))
-
-
 def ladder_step(ladder, steps_done: int, gain: float):
     """The ladder sell due now, or None. Returns (new_steps_done, pct_of_current_bag, label).
     A jump over several levels sells them together. pct is of what is left now (100 = close it)."""

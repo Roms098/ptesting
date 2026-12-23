@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import statistics
 import time
+from statistics import fmean          # statistics.mean gives the same after rounding, but far slower on a phone
 
 from . import labarena, labsim
 
@@ -19,8 +20,9 @@ FIELDS = (("liquidity", "liq"), ("market cap", "mc"), ("age min", "age_m"), ("bu
 
 
 def _range(vals: list[float]) -> tuple[float, float]:
-    half = Z * statistics.stdev(vals) / len(vals) ** 0.5 if len(vals) > 1 else 999.0
-    return statistics.mean(vals) - half, statistics.mean(vals) + half
+    m, n = fmean(vals), len(vals)
+    half = Z * (sum((x - m) ** 2 for x in vals) / (n - 1) / n) ** 0.5 if n > 1 else 999.0
+    return m - half, m + half
 
 
 def judge(rows: list[tuple]) -> dict:
@@ -30,13 +32,13 @@ def judge(rows: list[tuple]) -> dict:
     by: dict[str, list] = {}
     for m, pct in rows:
         by.setdefault(m, []).append(pct)
-    coins = [statistics.mean(v) for v in by.values()]
+    coins = [fmean(v) for v in by.values()]
     wins, losses = [p for _, p in rows if p > 0], [-p for _, p in rows if p <= 0]
-    w, l = statistics.mean(wins) if wins else 0.0, statistics.mean(losses) if losses else 0.0
+    w, l = fmean(wins) if wins else 0.0, fmean(losses) if losses else 0.0
     low, high = _range([min(CAP, x) for x in coins])[0], _range(coins)[1]
     n = len(coins)
     return {"trades": len(rows), "coins": n, "win": round(100 * len(wins) / len(rows)), "need": round(100 * l / (w + l)) if wins and losses else None,
-            "avg_win": round(w, 1), "avg_loss": round(-l, 1), "avg": round(statistics.mean(coins), 1), "mid": round(statistics.median(coins), 1), "low": round(low, 1), "high": round(high, 1),
+            "avg_win": round(w, 1), "avg_loss": round(-l, 1), "avg": round(fmean(coins), 1), "mid": round(statistics.median(coins), 1), "low": round(low, 1), "high": round(high, 1),
             "result": "proven" if n >= PROVEN_COINS and low > 0 else "losing" if n >= LOSING_COINS and high < 0 else "not proven"}
 
 
@@ -50,15 +52,18 @@ def thirds(trades: list[dict]) -> list[dict]:
         except ValueError:
             continue
     for name, k in FIELDS + (("liquidity / market cap", None),):
-        by: dict[str, list] = {}
+        by: dict[str, list] = {}                 # coin -> [sum of the number, sum of the %, trades]: running sums, this is most of the report's work
         for m, pct, x in metas:
             v = x.get(k) if k else (x["liq"] / x["mc"] if x.get("liq") and x.get("mc") else None)
             if v is not None:
-                by.setdefault(m, []).append((v * 100 if k == "buy_ratio" else v, min(CAP, pct)))
-        pts = sorted((statistics.mean(a for a, _ in v), statistics.mean(b for _, b in v)) for v in by.values())
+                g = by.setdefault(m, [0, 0, 0])
+                g[0] += v * 100 if k == "buy_ratio" else v
+                g[1] += pct if pct < CAP else CAP
+                g[2] += 1
+        pts = sorted((a / n, b / n) for a, b, n in by.values())
         n = len(pts) // 3
         if n >= 10:
-            out.append({"name": name, "parts": [{"from": g[0][0], "to": g[-1][0], "n": len(g), "avg": round(statistics.mean(b for _, b in g), 1)}
+            out.append({"name": name, "parts": [{"from": g[0][0], "to": g[-1][0], "n": len(g), "avg": round(fmean(b for _, b in g), 1)}
                                                 for g in (pts[:n], pts[n:2 * n], pts[2 * n:])]})
     return out
 
