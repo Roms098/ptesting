@@ -113,12 +113,9 @@ def map_lab_trader(trader: str, p: dict) -> dict:
         out.update(preset="balanced", copy_mode=False, copy_sell=False, smart_only=False,
                    alert_mode=False, of_gate=bool(p.get("fp_gate")), of_exit=bool(p.get("fp_exit")))
         return out
-    if trader in ("of1m", "of15m", "of1h", "ofa"):
+    if trader in ("of1m", "of15m", "of1h"):
         from .labsim import OF_BANDS
-        if trader == "ofa":      # 📊 Orderflow arena bot: its own age range, timeframe picked by coin age
-            lo, hi, tf = num("age_min_m") or 0, num("age_max_m") or 0, "auto"
-        else:
-            lo, hi, tf = OF_BANDS[trader]
+        lo, hi, tf = OF_BANDS[trader]
         # 📊 the Agent's Orderflow preset (rug filter, entry checks and its other safety filters stay on) with the lab
         # champion's coin filters and exits; the Agent then buys on the same BUY NOW call (of_gate) and sells on SELL NOW.
         tp = num("tp_pct") if num("tp_pct") is not None else 25.0

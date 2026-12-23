@@ -45,11 +45,6 @@ def featuretest_on() -> bool:
     return os.environ.get("LAB_FEATURE_TEST", "1").strip().lower() not in ("0", "false", "off", "no")
 
 
-def ofarena_on() -> bool:
-    """📊 20-bot Orderflow arena: off unless LAB_OFARENA=1. Its saved bots stay in the lab DB for when it is turned back on."""
-    return os.environ.get("LAB_OFARENA", "0").strip().lower() in ("1", "true", "on", "yes")
-
-
 def enabled() -> bool:
     return os.environ.get("LAB_IN_DESK", "1").strip().lower() not in ("0", "false", "off", "no")
 
@@ -89,7 +84,6 @@ class LabLive:
         self.seeded = False
         self.conn = self.store = self.engine = None
         self.arena = None
-        self.ofarena = None          # 📊 20-bot Orderflow arena (labarena.OfArena)
         self._report = None          # 📋 the last Lab report
         self.watch = None            # ⏱ signal test, or watch before buying (labwatch); not for #11 and the feature pair
         self.featarena = None        # 🧬 Feature of the day: control + test pair (labfeature.FeatureArena)
@@ -114,7 +108,8 @@ class LabLive:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=NORMAL")   # ~75 saves per step: don't wait for the phone's storage on each one
         self.store = labsim.Store(self.conn)
-        self.engine = labsim.Engine(self.store, lookup=self.lookup, seed_arena_challenger=True)
+        self.engine = labsim.Engine(self.store, lookup=self.lookup)
+        self.engine.off |= labsim.RETIRED         # they only sell what they still hold
         self.arena = labarena.Arena(self.store, lookup=self.lookup)
         track = copyview.Track()
         self.engine.near = lambda cands, now: self.status.update(near_checked=copyview.near_map(self.engine, self.arena, cands, track, now))
@@ -123,10 +118,6 @@ class LabLive:
         shared.attach_db(self.conn)                # the rug card (counters, rows, dev bans) survives restarts
         shared.load([{"mint": m, "exit_ts": t} for m, t in self.arena.rugs.ban.items()])
         self.arena.rugs = shared
-        if ofarena_on():        # closed by default: 20 more bots per tick slowed the desk on the phone
-            self.ofarena = labarena.OfArena(self.store, lookup=self.lookup)
-            shared.load([{"mint": m, "exit_ts": t} for m, t in self.ofarena.rugs.ban.items()])
-            self.ofarena.rugs = shared
         if featuretest_on():    # 🧬 2 bots on a frozen copy of bot #11; the test bot adds one Agent feature per day
             try:
                 b = self.arena.bots.get(labarena.PINNED_SLOT)
@@ -135,12 +126,9 @@ class LabLive:
             except Exception:
                 log.exception("feature test start")
                 self.featarena = None
-        if labwatch.mode():
-            self.watch = labwatch.Watch(self.store, gate=labwatch.mode() == "buy")
-            for e in (self.engine, self.arena, self.ofarena):
-                if e is not None:
-                    e.watch = self.watch
-        for e in (self.engine, self.arena, self.ofarena, self.featarena):
+        if labwatch.on():
+            self.watch = self.engine.watch = self.arena.watch = labwatch.Watch(self.store)
+        for e in (self.engine, self.arena, self.featarena):
             if e is not None:
                 e.dead_of = lambda m: pool_empty(self.feed.tokens.get(m) or {})
         self.status["seeded_from_snapshot"] = self.seeded
@@ -156,7 +144,7 @@ class LabLive:
         was = labsim.RUG_GUARD
         self.engine.rugs.set_guard(on)
         if on and not was:
-            owners = list(self.engine.v.values()) + list(self.arena.bots.values()) + (list(self.ofarena.bots.values()) if self.ofarena else []) \
+            owners = list(self.engine.v.values()) + list(self.arena.bots.values()) \
                 + (list(self.featarena.bots.values()) if self.featarena else [])
             for o in owners:
                 for pos in list(o.positions.values()):
@@ -260,7 +248,7 @@ class LabLive:
         return out
 
     def watching(self) -> set[str]:
-        """Coins in the signal test or watched before a buy: the feed refreshes these first."""
+        """Coins in the signal test: the feed refreshes these first."""
         return self.watch.mints(time.time()) if self.watch is not None else set()
 
     def _watch_step(self, now: float) -> None:
@@ -311,15 +299,12 @@ class LabLive:
             return []
         vs = [v for v in self.engine.v.values() if v.trader in labsim.OF_BANDS]
         held = [m for v in vs for m in v.positions]
-        oa = list(self.ofarena.bots.values()) if self.ofarena is not None else []
-        held += [m for b in oa for m in b.positions]
         entry = [v for v in vs if v.entries and v.trader not in self.engine.off and v.role in ("champion", "challenger")]
         pre = []
         for m, c in self._last_c.items():
             if m in held or c.get("only") or self.engine.rugs.banned(m, now):
                 continue
-            if any(labsim.of_prefilter(v.params, c, v.trader)[0] for v in entry) or \
-                    any(labsim.ofa_prefilter(b.params, c)[0] for b in oa):
+            if any(labsim.of_prefilter(v.params, c, v.trader)[0] for v in entry):
                 pre.append(c)
         pre.sort(key=lambda c: (-(c.get("chg_m5") or 0), -(c.get("vol_m5") or 0)))   # like the scalper: strongest 5m move first
         out = []
@@ -419,12 +404,6 @@ class LabLive:
             except Exception as e:  # noqa: BLE001
                 self.status["arena_error"] = f"{type(e).__name__}: {e}"[:200]
                 log.exception("arena step")
-        if self.ofarena is not None:
-            try:
-                self.ofarena.tick(now, c)    # 📊 20-bot Orderflow arena: buys only on the BUY NOW calls of_refresh attached
-            except Exception as e:  # noqa: BLE001
-                self.status["ofarena_error"] = f"{type(e).__name__}: {e}"[:200]
-                log.exception("orderflow arena step")
         if self.featarena is not None:
             try:
                 self.featarena.tick(now, c)  # 🧬 Feature of the day pair (2 bots), same candidates
@@ -496,6 +475,8 @@ class LabLive:
         psets = q("SELECT * FROM param_sets")
         out = []
         for t in labsim.ORDER:
+            if t in labsim.RETIRED:
+                continue
             champ = next((p for p in psets if p["trader"] == t and p["role"] == "champion"), None)
             chal = next((p for p in psets if p["trader"] == t and p["role"] == "challenger"), None)
             st, st_all, reasons = self._scores(t, champ["pid"] if champ else None)
@@ -526,7 +507,7 @@ class LabLive:
             out[-1].update(removed=t in self.engine.off, low_wr=out[-1]["stats"]["trades"] >= labsim.BAD_STREAK_N
                            and (out[-1]["stats"]["win_rate"] or 0) <= labsim.BAD_STREAK_WR)
         return {"paper_only": True, "enabled": True, "now": now, "status": self.status, "traders": out, "left_out": self.engine.left_out, "watch": self.watch.view(now) if self.watch is not None else None,
-                "arena_rug": self._arena_rug_view(psets), "rug_guard": self.engine.rugs.view(now), "db": os.path.basename(self.path)}
+                "rug_guard": self.engine.rugs.view(now), "db": os.path.basename(self.path)}
 
     def report(self) -> dict:
         """📋 The Lab report, made at most every labreport.KEEP_S."""
@@ -547,26 +528,3 @@ class LabLive:
                                 "AND role IN ('champion','challenger') AND status IN ('active','retiring') ORDER BY pid DESC LIMIT 1")
             return (rows[0]["pid"], "quality", json.loads(rows[0]["params"])) if rows else None
         return None
-
-    def _arena_rug_view(self, psets) -> dict | None:
-        """The Quality-trader variant seeded from arena bot #11 + rug checks (see labsim.Engine._seed_arena_challenger)."""
-        seeded = [p for p in psets if p["trader"] == "quality" and '"seed"' in (p.get("changes") or "")]
-        if not seeded:
-            return None
-        p = max(seeded, key=lambda x: x["pid"])
-        champ = next((x for x in psets if x["trader"] == "quality" and x["role"] == "champion"), None)
-        tr = self.store.q("SELECT pnl, hold_s, exit_ts, reason FROM trades WHERE pid=?", p["pid"])
-        now = time.time()
-        opens = []
-        for r in self.store.q("SELECT * FROM positions WHERE pid=?", p["pid"]):
-            tok = self.feed.tokens.get(r["mint"]) or {}
-            px = tok.get("price_usd") if not tok.get("suspect") else None
-            mv = (px / r["entry_mark"] - 1) * 100 if px and r["entry_mark"] else None
-            opens.append({"mint": r["mint"], "symbol": r["symbol"], "entry_mc": r["entry_mc"],
-                          "move_pct": round(mv, 1) if mv is not None else None, "age_s": int(now - r["entry_ts"])})
-        recent = self.store.q("SELECT mint, symbol, exit_ts, pnl, pnl_pct, hold_s, reason FROM trades WHERE pid=? "
-                              "ORDER BY exit_ts DESC, id DESC LIMIT 8", p["pid"])
-        return {"pid": p["pid"], "role": p["role"], "status": p["status"], "note": p.get("note"),
-                "open": sorted(opens, key=lambda o: -o["age_s"]), "recent": recent,
-                "champion_pid": champ and champ["pid"], "balance": round(p["balance"], 4),
-                "params": json.loads(p["params"]), "stats": labsim.stats(tr), "created_ts": p["created_ts"]}

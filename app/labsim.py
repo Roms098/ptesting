@@ -121,17 +121,6 @@ OF1H_LOOSE = {"vol_h1_min": (10000, 2000, 100000, 1000), "tx_h1_min": (100, 30, 
               "reentry_m": (10, 5, 60, 5)}
 SPECS["of1h"].update(OF1H_LOOSE)
 OF1H_MAX_LOSSES = 2       # the 1h bot re-buys a coin after reentry_m minutes, but not after 2 losing trades on it
-# 📊 Orderflow arena ("ofa", app/labarena.OfArena): 20 PAPER bots, each with different coin filters spread over these
-# ranges (any coin age), all buying only on a fresh BUY NOW (or a copy buy when copy_buy is on) and selling on SELL NOW
-# (of_exit), SL, TP or max hold. Not a champion/challenger trader (not in ORDER).
-SPECS["ofa"] = {
-    "age_min_m": (1, 0, 60, 15), "age_max_m": (1440, 360, 2880, 90),
-    "mc_min": (8000, 3000, 30000, 5000), "mc_max": (1000000, 300000, 5000000, 50000),
-    "liq_min": (6000, 2000, 15000, 2000), "vol_m5_min": (1000, 0, 3000, 500), "min_tx_m5": (10, 0, 30, 5),
-    "buy_ratio_min": (0.55, 0.45, 0.62, 0.02), "chg_m5_min": (0, -10, 4, 2),
-    "of_max_age_s": (60, 20, 300, 20), "of_exit": (1, 0, 1, 1), "copy_buy": (1, 0, 1, 1), "copy_max_age_s": (180, 60, 600, 60),
-    "tp_pct": (30, 10, 80, 5), "sl_pct": (15, 6, 30, 2), "max_hold_m": (30, 5, 240, 5),
-}
 # Four different styles (owner asked, Dec 22). A number these bots need but the desk does not know = no buy.
 SPECS.update({
     "dip": {          # 🪂 strong coin that fell and turns up again
@@ -284,6 +273,7 @@ LABELS = {
     "runner3": "Runner 3", "quickdip": "Quick Dip", "ofall": "Orderflow 1m+15m+1h",
 }
 ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h") + STYLE_BOTS
+RETIRED = frozenset({"quality", "copy"})     # owner removed them for good (Dec 24): no buys, no tuning, on no list. Trades stay saved
 OF_FRESH_EXIT_S = 60      # a SELL NOW call older than this is not acted on
 
 
@@ -706,32 +696,6 @@ def of_prefilter(p: dict, c: dict, trader: str = "of1m") -> tuple[bool, str]:
     return True, ""
 
 
-def ofa_prefilter(p: dict, c: dict) -> tuple[bool, str]:
-    """📊 Orderflow arena bot's coin filters, checked BEFORE asking for a footprint (cheap, no network). Params are
-    clamped into SPECS["ofa"]'s (loosened) bounds, so seats saved with stricter filters still trade."""
-    p = {k: (min(max(v, SPECS["ofa"][k][1]), SPECS["ofa"][k][2]) if k in SPECS["ofa"] and isinstance(v, (int, float)) else v)
-         for k, v in p.items()}
-    if c.get("rug") or c.get("dropped"):
-        return False, "rug/dropped"
-    if c.get("dev_pct") is not None and c["dev_pct"] > 15:
-        return False, "dev"
-    age_m = c["age_s"] / 60 if c.get("age_s") is not None else None
-    if age_m is None or not (p["age_min_m"] <= age_m < p["age_max_m"]):
-        return False, "age"
-    if not (p["mc_min"] <= c["mc"] <= p["mc_max"]):
-        return False, "mc"
-    if c.get("liq") is None or c["liq"] < p["liq_min"]:
-        return False, "liq"
-    if (c.get("vol_m5") or 0) < p["vol_m5_min"] or (c.get("tx_m5") or 0) < p["min_tx_m5"]:
-        return False, "traction"
-    br = c.get("buy_ratio")
-    if br is None or br < p["buy_ratio_min"]:
-        return False, "buy ratio"
-    if c.get("chg_m5") is not None and c["chg_m5"] < p["chg_m5_min"]:
-        return False, "falling"
-    return True, ""
-
-
 def vol_surge(c: dict) -> float | None:
     """5m volume against the average 5 min before it in the last hour (or since launch). None = not known, or under 10 min old."""
     v, h, age = c.get("vol_m5"), c.get("vol_h1"), c.get("age_s")
@@ -1034,13 +998,6 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
         if (rise if rise is not None else (c["chg_m5"] or 0)) < p["rise_min_pct"]:
             return False, "not rising"
         return True, ""
-    if trader == "ofa":
-        ok, why = ofa_prefilter(p, c)
-        if not ok:
-            return False, why
-        if of_trigger(p, c):
-            return True, ""
-        return False, "stale BUY NOW" if c.get("of") == "buy" else "no BUY NOW"
     if trader in OF_BANDS:
         ok, why = of_prefilter(p, c, trader)
         if not ok:
@@ -1072,7 +1029,7 @@ def entry_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
 
 
 def entry_score(trader: str, c: dict) -> float:
-    if trader in ("scalper", "ofa") or trader in OF_BANDS:      # 📊 Orderflow picks like the scalper: strongest 5m move first
+    if trader == "scalper" or trader in OF_BANDS:      # 📊 Orderflow picks like the scalper: strongest 5m move first
         return c["chg_m5"] or 0
     if trader == "fomocrowd":                  # most traders first
         return len(c.get("fomo_buys") or ())
@@ -1364,7 +1321,7 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
                         return [(1.0, "copy-sell")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
-    elif trader in OF_BANDS or trader in ("ofa", "ofall"):
+    elif trader in OF_BANDS or trader == "ofall":
         if gain <= -p["sl_pct"]:
             return [(1.0, "sl")]
         if gain >= p["tp_pct"]:
@@ -1480,8 +1437,7 @@ class Variant:
 
 class Engine:
     def __init__(self, store: Store, rng: random.Random | None = None, mutate_every: int = MUTATE_EVERY,
-                 lookup=None, log=None, seed_arena_challenger: bool = False):
-        self.seed_arena = seed_arena_challenger
+                 lookup=None, log=None):
         self.store, self.rng = store, rng or random.Random()
         self.mutate_every = mutate_every
         self.lookup = lookup            # optional fn(mint)->candidate for held coins missing from the feed
@@ -1495,7 +1451,7 @@ class Engine:
         self.dead_of = None             # optional fn(mint) -> True when the desk knows the pool is drained (set by lablive)
         self.events: list[dict] = []    # 📊 Orderflow champions' buys / sells, for the Agent's "Copy buys" (mirror_lab)
         self.event_seq = 0
-        self.watch = None               # ⏱ labwatch.Watch: a coin is watched before the buy (set by lablive; None = buy at once)
+        self.watch = None               # ⏱ labwatch.Watch: takes notes for the signal test, never changes a buy (set by lablive)
         self.near = None                # optional fn(cands, now) that sets c["near"] for the Next Up bot (set by lablive)
         self.rugs.load(store.q("SELECT mint, exit_ts FROM trades WHERE pnl_pct <= ? AND exit_ts > ?", RUG_LOSS_PCT, time.time() - RUG_BAN_S))
         self.off = frozenset(r["trader"] for r in store.q("SELECT trader FROM off_traders"))   # bots the owner removed
@@ -1529,27 +1485,6 @@ class Engine:
                 if r["pnl"] < 0:
                     v.losers.add(r["mint"])
                     v.loss_n[r["mint"]] = v.loss_n.get(r["mint"], 0) + 1
-        if self.seed_arena:
-            self._seed_arena_challenger()
-
-    def _seed_arena_challenger(self):
-        """Once per database: put arena top-1 bot #11's entries + the Quality rug checks (holders >= 50, top 10 <= 35%, dev <= 15%,
-        rug/dropped never) with scalper exits into the Quality trader as its challenger. The normal rules then judge it against the
-        champion; it is only promoted if it wins, and it is never re-seeded once tried (or rejected)."""
-        if self.challenger("quality"):
-            return
-        p = default_params("quality")
-        p.update(age_min_m=4, age_max_m=90, mc_min=5000, mc_max=60000, liq_min=6000, holders_min=50, top10_max=35,
-                 buy_ratio_min=0.74, min_tx_m5=80, chg_m5_min=4, vol_m5_min=6500,
-                 exit_style="scalper", tp_pct=30, sl_pct=14, max_hold_m=15)
-        if pkey(p) in self._tried("quality"):
-            return
-        now = time.time()
-        v = self._new_variant("quality", p, "challenger", self.champion("quality").pid,
-                              {"seed": ["-", "arena bot #11 + rug checks"]}, now)
-        v.seeded = True
-        self.store.event(now, "quality", v.pid, f"CHALLENGER #{v.pid}: arena top-1 bot #11 entries + rug checks (holders>=50, top10<=35%)")
-        self.log(f"[quality] seeded challenger #{v.pid}: arena bot #11 + rug checks")
 
     def _copy_event(self, v: Variant, kind: str, mint: str, symbol: str, now: float, reason=None, role=None, frac=None):
         """Champion trades of every Lab trader (and every trade of the 🏁🛡 Arena #1 + rug variant, as "arenarug"),
@@ -1817,7 +1752,7 @@ class Engine:
         if v.trader in DEX and ok and (now - v.last_buy < DEX[v.trader]["cooldown_s"] or self.hold_why(v, now)):
             ok = []
         if self.watch is not None:
-            ok = self.watch.ready(f"{v.trader} #{v.pid}", ok, now)
+            self.watch.note(ok, now)
         if v.trader in DEX:                # one buy, then its cooldown
             ok = ok[:1]
         for c in ok:
@@ -1825,8 +1760,6 @@ class Engine:
                 break
             v.last_buy = now
             self._buy(v, c, now)
-            if self.watch is not None:
-                self.watch.bought(f"{v.trader} #{v.pid}", c, now)
 
     def _buy(self, v, c, now):
         if not quote_plausible(c):

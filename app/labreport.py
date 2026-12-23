@@ -80,6 +80,8 @@ def build(store, arena=None, feature=None, watch=None, now: float | None = None)
                      "stop_got": round(statistics.median(stops), 1) if stops else None, "wiped": sum(r["pnl_pct"] <= labsim.RUG_LOSS_PCT for r in rows),
                      "changed": {k: v for k, v in params.items() if base.get(k) != v}})
     for t in labsim.ORDER:
+        if t in labsim.RETIRED:
+            continue
         c, every = champ.get(t), judge([(r["mint"], r["pnl_pct"]) for r in all_ if r["trader"] == t])
         add(labsim.LABELS.get(t, t), [r for r in all_ if c and r["pid"] == c["pid"]], json.loads(c["params"]) if c else {}, labsim.default_params(t))
         bots[-1].update(all_avg=every["avg"], all_coins=every["coins"])         # with every setting it ever had

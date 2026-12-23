@@ -261,16 +261,6 @@ async def lab_arena_view(cu=Depends(current_user)):
     return v
 
 
-@app.get("/api/lab/ofarena")
-async def lab_ofarena_view(cu=Depends(current_user)):
-    """Read-only leaderboard of the 20-bot PAPER 📊 Orderflow arena in the Lab."""
-    if not lablive.enabled() or lab_live.engine is None or getattr(lab_live, "ofarena", None) is None:
-        return {"paper_only": True, "enabled": False, "leaderboard": []}
-    v = await asyncio.to_thread(lab_live.ofarena.view)
-    v["enabled"] = True
-    return v
-
-
 @app.get("/api/lab/featuretest")
 async def lab_featuretest_view(cu=Depends(current_user)):
     """Read-only 🧬 Feature of the day pair: today's feature, control vs test today, and past days. PAPER only."""
@@ -297,21 +287,6 @@ async def lab_arena_apply(body: ArenaApplyReq | None = None, cu=Depends(current_
     saved = engine.save_cfg(cu["id"], labpresets.map_lab_trader("scalper", params))
     engine.log(cu["id"], "preset", f"Copied Lab arena scalper bot #{slot} to Paper Agent")
     return {"ok": True, "paper_only": True, "bot": slot, "label": "Arena best scalper", "config": saved}
-
-
-@app.post("/api/lab/ofarena/apply")
-async def lab_ofarena_apply(body: ArenaApplyReq | None = None, cu=Depends(current_user)):
-    """Copy the best Orderflow arena bot's settings (or one seat's) onto this user's PAPER Agent 📊 Orderflow preset."""
-    if not lablive.enabled() or getattr(lab_live, "ofarena", None) is None:
-        raise HTTPException(400, "Lab is not running")
-    from . import labpresets
-    best = lab_live.ofarena.best_params(body.slot if body else None)
-    if not best:
-        raise HTTPException(400, "Orderflow arena has no bots")
-    slot, params = best
-    saved = engine.save_cfg(cu["id"], labpresets.map_lab_trader("ofa", params))
-    engine.log(cu["id"], "preset", f"Copied Lab Orderflow arena bot #{slot} to Paper Agent")
-    return {"ok": True, "paper_only": True, "bot": slot, "label": "Orderflow arena bot", "config": saved}
 
 
 class LabApplyReq(BaseModel):
@@ -363,8 +338,8 @@ async def lab_bot_set(body: LabBotReq, cu=Depends(current_user)):
     if not lablive.enabled() or lab_live.engine is None:
         raise HTTPException(503, "The Lab is not running")
     from . import labsim
-    if body.trader not in labsim.ORDER or body.trader == "quality":       # Arena #1 + rug lives inside Quality
-        raise HTTPException(400, "This bot can't be removed")
+    if body.trader not in labsim.ORDER or body.trader in labsim.RETIRED:
+        raise HTTPException(400, "No such bot in the Lab")
     lab_live.engine.set_bot(body.trader, body.on)
     return {"ok": True, "paper_only": True, "trader": body.trader, "on": body.on, "label": labsim.LABELS[body.trader]}
 

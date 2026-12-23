@@ -62,7 +62,6 @@ CREATE TABLE IF NOT EXISTS arena_rugs(id INTEGER PRIMARY KEY AUTOINCREMENT, ts R
 SHORT = {"age_min_m": "age≥", "age_max_m": "age≤", "mc_min": "mc≥", "mc_max": "mc≤", "liq_min": "liq≥",
          "vol_m5_min": "vol≥", "buy_ratio_min": "br≥", "min_tx_m5": "tx≥", "chg_m5_min": "chg≥",
          "tp_pct": "tp", "sl_pct": "sl", "max_hold_m": "hold"}
-SHORT.update({"of_max_age_s": "call≤", "of_exit": "sellNOW", "copy_buy": "copy", "copy_max_age_s": "copy≤"})
 KEYS = list(labsim.SPECS["scalper"])
 
 
@@ -105,8 +104,6 @@ def diff_text(p: dict, base: dict | None = None, trader: str = "scalper") -> str
                 v = f"{v * 100:.0f}%"
             elif k in ("mc_min", "mc_max", "liq_min", "vol_m5_min"):
                 v = f"{v / 1000:g}k"
-            elif k in ("of_exit", "copy_buy"):
-                v = "on" if v else "off"
             parts.append(f"{SHORT.get(k, k)}{v}")
     return " · ".join(parts) if parts else "lab defaults"
 
@@ -331,15 +328,12 @@ class Arena:
             if good:
                 ok.append(c)
         ok.sort(key=lambda c: -labsim.entry_score(self.TRADER, c))
-        watch = self.watch if b.slot != self.PINNED else None
-        if watch is not None:
-            ok = watch.ready(f"{self.PREFIX}{b.id}", ok, now)
+        if self.watch is not None and b.slot != self.PINNED:
+            self.watch.note(ok, now)
         for c in ok:
             if len(b.positions) >= labsim.MAX_OPEN or b.balance < labsim.SIZE_SOL:
                 break
             self._buy(b, c, now)
-            if watch is not None:
-                watch.bought(f"{self.PREFIX}{b.id}", c, now)
 
     def _buy(self, b: Bot, c, now):
         mark = c["price"]
@@ -559,15 +553,3 @@ class Arena:
             return None
         b = ranked[0][0]
         return b.slot, dict(b.params)
-
-
-class OfArena(Arena):
-    """📊 Orderflow arena: 20 PAPER bots with different coin filters (any coin age; labsim.SPECS["ofa"]), each buying only on
-    a fresh BUY NOW call (or a copy buy when its copy_buy is on) and selling on SELL NOW, SL, TP or max hold. Same rounds,
-    elimination, mutation and re-buy rules as the scalper arena, own tables (ofa_*), no pinned seats."""
-    TRADER = "ofa"
-    SIZE = 20
-    PREFIX = "ofa_"
-    PINNED = None
-    PIN_EXTRA = 0
-    NAME = "orderflow"

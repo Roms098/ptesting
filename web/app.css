@@ -1574,21 +1574,6 @@ body.vz-lock { overflow: hidden; }
 #view-portfolio #pfStats .card span { font-size: 10.5px; color: var(--muted); }
 #view-portfolio #pfStats .card b { display: block; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pf-sub { display: block; font-style: normal; font-size: 10.5px; color: var(--faint); }
-.pf-ach { padding: 10px 12px; }
-.ach-top { display: flex; align-items: center; gap: 10px; }
-.ach-streak { width: 52px; text-align: center; border-right: 1px solid var(--line); padding-right: 8px; }
-.ach-streak b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
-.ach-streak span { font-size: 9.5px; color: var(--muted); }
-.ach-main { flex: 1; min-width: 0; }
-.ach-h { display: flex; justify-content: space-between; font-size: 12.5px; }
-.ach-h span { color: var(--muted); font-variant-numeric: tabular-nums; }
-.ach-bar { height: 5px; border-radius: 3px; background: var(--ink); margin: 5px 0 3px; overflow: hidden; }
-.ach-bar i { display: block; height: 100%; background: linear-gradient(90deg, #e3b341, #f59e0b); border-radius: 3px; }
-.ach-main small { font-size: 10.5px; color: var(--faint); }
-.ach-more { min-height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--ink); color: var(--text); font-size: 12px; }
-.ach-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
-.ach-list span { font-size: 11px; padding: 3px 7px; border-radius: 6px; border: 1px solid var(--line); color: var(--faint); }
-.ach-list span.ok { color: var(--yellow); border-color: rgba(227,179,65,.4); background: rgba(227,179,65,.08); }
 .pf-chart { padding: 10px 12px 8px; }
 .pfc-h { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; }
 .pfc-h span { flex: 1; color: var(--faint); font-size: 10.5px; }
