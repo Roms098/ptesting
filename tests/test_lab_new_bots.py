@@ -21,7 +21,7 @@ def dip(high):          # 5 minutes at the high, a low 40 s ago, and now 0.0001
     return NOW, [(NOW - 300 + 30 * i, high) for i in range(9)] + [(NOW - 40, 0.000098)]
 
 
-GOOD = {"ofall": dict(OK, of_all="buy", of_all_age_s=5), "quickdip": dict(OK, path=dip(0.00012)), "dip": dict(OK, chg_m5=-12), "runner": dict(OK, chg_m5=6), "runner2": dict(OK, chg_m5=6), "runner3": dict(OK, chg_m5=6), "grad": dict(OK, chg_m5=6), "safe": dict(OK, chg_m5=1),
+GOOD = {"deeppool": dict(OK, chg_m5=2), "ofall": dict(OK, of_all="buy", of_all_age_s=5), "quickdip": dict(OK, path=dip(0.00012)), "dip": dict(OK, chg_m5=-12), "runner": dict(OK, chg_m5=6), "runner2": dict(OK, chg_m5=6), "runner3": dict(OK, chg_m5=6), "grad": dict(OK, chg_m5=6), "safe": dict(OK, chg_m5=1),
         "dexlab": dict(OK, chg_m5=6, age_s=3600),
         "dexearly": dict(OK, chg_m5=6, age_s=300, mc=20000, tags=["new"], socials=False),
         "dexfinal": dict(OK, chg_m5=6, age_s=3600, mc=60000, tags=["stretch"]),
@@ -30,6 +30,7 @@ GOOD = {"ofall": dict(OK, of_all="buy", of_all_age_s=5), "quickdip": dict(OK, pa
         "fomocrowd": dict(OK, chg_m5=10, fomo_buys=[{"who": x, "age_s": 60} for x in "abc"]),
         "nextup": dict(OK, chg_m5=6, near=[{"bot": x, "gap": 0.1, "move": "closer"} for x in "ab"])}
 BAD = {
+    "deeppool": dict(age_s=3500, liq=14000, top10=31, rug_level="rug", chg_m5=-1, buy_ratio=0.5, tx_m5=3),
     "dip": dict(chg_h1=5, chg_m5=-2, ret60=-1, buy_ratio=0.4, liq=3000, mc=5000, tx_m5=3),
     "runner": dict(chg_h1=2, chg_m5=-3, buy_ratio=0.5, vol_m5=500, liq=3000, mc=9e6),
     "runner2": dict(chg_h1=2, chg_m5=-3, buy_ratio=0.5, vol_m5=500, liq=3000, mc=9e6),
