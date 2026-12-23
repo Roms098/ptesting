@@ -1,5 +1,6 @@
 """Pulse de-duplication: repeated mints and copycat launches (same symbol + name, different mints)."""
 import asyncio
+import json
 import os
 import time
 
@@ -110,7 +111,7 @@ def test_api_pulse_dedupes_and_counts_match(monkeypatch):
     f.lists["new"] = ["PlanMint111", "FungusMint1", "FungusMint2", "FungusMint1"]
     f.lists["trending"] = ["FungusMint2", "FungusMint1"]
     monkeypatch.setattr(main, "feed", f)
-    d = asyncio.run(main.pulse(cu={"id": 1, "auth": "test"}))
+    d = json.loads(asyncio.run(main.pulse(cu={"id": 1, "auth": "test"})).body)
     new = [t["mint"] for t in d["lists"]["new"]]
     assert new == ["PlanMint111", "FungusMint2"]
     assert d["counts"]["new"] == len(new) == 2

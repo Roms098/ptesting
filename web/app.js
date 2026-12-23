@@ -535,7 +535,7 @@
   function imgHtml(t) {
     var src = safeUrl(t.image);
     if (!src) return "";
-    return '<img src="' + src + '" alt="" referrerpolicy="no-referrer" onerror="this.classList.add(\'bad\')">';
+    return '<img src="' + src + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.classList.add(\'bad\')">';
   }
   function socials(t) {
     var out = "";
@@ -1486,7 +1486,7 @@
     if (name === "discover") { loadDiscover(); if (state.dcView === "markets") loadMarkets(); }
     if (name === "agent") { loadAgent(); loadPortfolio(); }
     if (name === "portfolio") loadPortfolio();
-    if (name === "pulse") renderPulse();
+    if (name === "pulse") { renderPulse(); if (state.pulse) loadPulse(); }   // boot loads the first one
   }
 
   function patchSettings(patch) {
@@ -1672,7 +1672,7 @@
     box.innerHTML = rows.map(function (t, i) {
       var chg = chgOf(t, ["chg_h1", "chg_h24", "chg_m5"]);
       var initials = String(t.symbol || "?").replace(/[^A-Za-z0-9]/g, "").slice(0, 2).toUpperCase() || "?";
-      var img = '<span class="dc-logo">' + (t.image ? '<img src="' + esc(t.image) + '" alt="" onerror="this.remove()">' : "") + '<span class="dc-ph">' + esc(initials) + "</span></span>";
+      var img = '<span class="dc-logo">' + (t.image ? '<img src="' + esc(t.image) + '" alt="" loading="lazy" onerror="this.remove()">' : "") + '<span class="dc-ph">' + esc(initials) + "</span></span>";
       return '<div class="mk-row" data-open="' + esc(t.mint) + '">' +
         '<span class="mk-rank">' + (i + 1) + "</span>" + img +
         '<div class="mk-main"><div class="mk-line1"><b>' + esc(t.symbol || "—") + "</b>" + dexBadge(t) + rugBadge(t) +
@@ -2211,7 +2211,7 @@
     setInterval(sampleFps, 5000); setTimeout(sampleFps, 1500);
     setInterval(function () {
       if (document.hidden) return;   // phone screen off / app in background: stop polling (saves battery and API calls)
-      loadPulse();
+      if (state.route === "pulse") loadPulse();   // ~800 KB, the desk's heaviest answer: only while its page is open
       if (state.route === "trade" && state.mint) loadToken(state.mint);
       if (state.route === "discover") { loadDiscover(); if (state.dcView === "markets") loadMarkets(); }
       if (state.route === "portfolio") loadPortfolio();
@@ -2222,7 +2222,7 @@
   }
 
   document.addEventListener("visibilitychange", function () {   // catch up at once when the app comes back
-    if (!document.hidden && state.me !== undefined) { try { loadPulse(); loadMe(); } catch (e) { /* not booted yet */ } }
+    if (!document.hidden && state.me !== undefined) { try { if (state.route === "pulse") loadPulse(); loadMe(); } catch (e) { /* not booted yet */ } }
   });
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else boot();

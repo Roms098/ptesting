@@ -13,6 +13,7 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -239,7 +240,7 @@ async def lab_view(cu=Depends(current_user)):
     v["mirror_slot"] = int(_mcfg.get("mirror_slot") or 11)
     v["mirror_slots"] = list(engine._mirror_slots(_mcfg))    # every top-5 seat the Agent is copying right now
     v["mirror_lab"] = list(_mcfg.get("mirror_lab") or [])    # 📊 Orderflow lab bots the Agent is copying
-    return v
+    return FastJSON(v)
 
 
 @app.get("/api/lab/report")
@@ -467,6 +468,14 @@ async def reset(cu=Depends(current_user)):
     return {"balance_sol": store.user(cu["id"])["balance_sol"]}
 
 
+class FastJSON(JSONResponse):
+    """For the answers the page asks for every few seconds: FastAPI walks a returned dict value by value in Python, which was
+    the desk's biggest CPU cost. Same JSON; its encoder only runs for values plain JSON can't hold."""
+
+    def render(self, content) -> bytes:
+        return json.dumps(content, ensure_ascii=False, allow_nan=False, separators=(",", ":"), default=jsonable_encoder).encode()
+
+
 PULSE_SIGNAL_CAP = int(os.environ.get("PULSE_SIGNAL_CAP", "200"))   # whale/volume/liquidity/social/heaters tabs (was 60)
 
 
@@ -489,10 +498,12 @@ async def pulse(cu=Depends(current_user)):
     lists["social"] = social_mints(live)[:PULSE_SIGNAL_CAP]
     lists["heaters"] = rank_heaters(live, HEAT_SINCE)[:PULSE_SIGNAL_CAP]
 
+    built: dict = {}                     # a coin can sit in several lists: build it once per answer
+
     def pub(m):
-        d = public_token(feed.tokens[m])
-        d["sig"] = sig.get(m, {})
-        return d
+        if m not in built:
+            built[m] = {**public_token(feed.tokens[m]), "sig": sig.get(m, {})}
+        return built[m]
     out = {}
     for k, v in lists.items():
         if k in ("smart", "whale", "volume", "liquidity", "social", "heaters", "trending"):
@@ -502,9 +513,9 @@ async def pulse(cu=Depends(current_user)):
         # display-layer dedup: repeated mints + copycat launches with the same symbol+name (feed.tokens untouched)
         ordered = dedupe_pulse(ordered, feed.tokens, held=held, smart_mints=smart_mints)
         out[k] = [pub(m) for m in ordered]
-    return {"lists": out, "counts": {k: len(v) for k, v in out.items()}, "source": feed.status.get("source"),
-            "updated": feed.status.get("updated"), "sol_usd": feed.sol_usd, "now_ms": int(time.time() * 1000),
-            "smart_ok": smart.enabled}
+    return FastJSON({"lists": out, "counts": {k: len(v) for k, v in out.items()}, "source": feed.status.get("source"),
+                     "updated": feed.status.get("updated"), "sol_usd": feed.sol_usd, "now_ms": int(time.time() * 1000),
+                     "smart_ok": smart.enabled})
 
 
 @app.get("/api/markets")
@@ -904,7 +915,7 @@ app.include_router(shadowlive.make_router(current_user, shadow, lambda uid: engi
 @app.get("/api/agent")
 async def agent_state(cu=Depends(current_user)):
     store.user(cu["id"])
-    return engine.view(cu["id"])
+    return FastJSON(engine.view(cu["id"]))
 
 
 @app.post("/api/agent/settings")
