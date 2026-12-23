@@ -135,3 +135,16 @@ def test_replay_leaves_the_lab_limits_alone(tmp_path):
     (tmp_path / "r").write_text("")
     live_replay.replay([str(tmp_path / "r")])
     assert labsim.MAX_OPEN == 4
+
+
+def test_copy_report_is_above_the_long_ranking():
+    page = open("web/lab.js", encoding="utf-8").read()
+    draw = page[page.index("  function render() {"):]
+    assert page.count('data-labreport="copy"') == 1 and draw.index('data-labreport="copy"') < draw.index("overviewCard(")
+
+
+def test_ranking_always_lists_the_pinned_bot():
+    """Copy buys for bot #11 sits in its Ranking row, so the row must stay when the bot is not in the top 3."""
+    page = open("web/lab.js", encoding="utf-8").read()
+    pick = page[page.index("var top = arena &&"):].split("\n")[0]
+    assert "i < 3 ||" in pick and "arena.pinned" in pick
