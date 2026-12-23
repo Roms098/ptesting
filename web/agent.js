@@ -909,7 +909,7 @@
   function copyNowCard() {
     var d = data.copylab;
     if (!d) return '<div class="ag-card"><h3>🪞 Copying</h3><div class="ag-empty">Can’t read the Lab bots right now</div></div>';
-    if (!d.bots.length) return '<div class="ag-card"><h3>🪞 Copying</h3><div class="ag-empty">' + (!d.lab_on ? "The Lab is off, so there is nothing to copy." : "No Lab bot has Copy buys on. Turn it on in the Lab tab.") + "</div></div>";
+    if (!d.bots.length) return '<div class="ag-card"><h3>🪞 Copying</h3><div class="ag-empty">' + (!d.lab_on ? "The Lab is off, so there is nothing to copy." : "No Lab bot has Copy buys on. Turn it on in the Lab tab. The Agent vision picture comes back then too.") + "</div></div>";
     var rug = function (r) {
       return !r ? "rug check: no data" : '<span class="' + (r.level === "rug" ? "down" : r.level === "ok" && !r.partial ? "up" : "") + '">rug check: ' +
         (r.level === "rug" ? "RED" : r.level !== "ok" ? "caution" : r.partial ? "not fully checked" : "clean") + "</span>";

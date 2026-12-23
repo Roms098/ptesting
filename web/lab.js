@@ -93,12 +93,12 @@
     var rows = traders.map(function (t) {
       return { id: "lab-" + t.trader, nm: (ICON[t.trader] || "🧪") + " " + t.label, st: t.stats || {}, open: (t.open || []).length, on: labMirrors().indexOf(t.trader) >= 0, body: function () { return traderCard(t); } };
     });
-    var top = arena && arena.enabled !== false ? (arena.leaderboard || []).slice(0, 3) : [], seats = data.mirror_arena ? mirrorSeats() : [];
+    var top = arena && arena.enabled !== false ? (arena.leaderboard || []).filter(function (r, i) { return i < 3 || (arena.pinned && Number(r.bot) === Number(arena.pinned.slot)); }) : [], seats = data.mirror_arena ? mirrorSeats() : [];
     top.forEach(function (r) {
       rows.push({ id: "lab-arena" + r.bot, nm: "🏁 Scalper #" + r.bot, st: r, open: r.open || 0, on: seats.indexOf(Number(r.bot)) >= 0, body: function () { return arenaBotCard(r); } });
     });
     if (data.arena_rug) rows.push({ id: "lab-arenarug", nm: "🏁🛡 Arena #1 + rug", st: data.arena_rug.stats || {}, open: (data.arena_rug.open || []).length, on: labMirrors().indexOf("arenarug") >= 0, body: arenaRugCard });
-    // seats the Agent still copies that dropped out of the top 3: keep their switch so they can be turned off
+    // seats the Agent still copies that are not listed above: keep their switch so they can be turned off
     var extra = seats.filter(function (x) { return !top.some(function (r) { return Number(r.bot) === x; }); });
     if (!rows.length && !extra.length) return "";
     rows.sort(function (a, b) { return (!!b.st.trades - !!a.st.trades) || (b.st.pnl_sol || 0) - (a.st.pnl_sol || 0); });
@@ -262,8 +262,7 @@
     if (!r || !r.bots) return "";
     var c = r.count || {}, rows = r.bots.filter(function (b) { return b.trades; });
     var NAME = { proven: "Proven", "not proven": "Not proven", losing: "Losing" };
-    var h = '<section class="lab-card" id="lab-report"><header class="lab-head"><div class="lab-head-left"><h2>📋 Lab report</h2></div><div class="lab-head-right"><div class="lab-acts">' +
-      '<button type="button" class="lab-apply" data-labreport="copy">Copy report</button></div></div></header>' +
+    var h = '<section class="lab-card" id="lab-report"><header class="lab-head"><div class="lab-head-left"><h2>📋 Lab report</h2></div></header>' +
       '<p class="lab-about"><b>' + (c.proven || 0) + "</b> proven · <b>" + (c["not proven"] || 0) + "</b> not proven yet · <b>" + (c.losing || 0) + "</b> losing. A high win rate is not enough: big losses can eat many small wins.</p>";
     if (!rows.length) return h + '<p class="muted lab-empty">No closed trades yet.</p></section>';
     h += '<table class="lab-tbl"><thead><tr><th>Bot</th><th>Wins</th><th>Per coin</th></tr></thead><tbody>' + (reportAll ? rows : rows.slice(0, 6)).map(function (b) {
@@ -454,6 +453,7 @@
     h += '<p class="muted lab-status">' + (s.last_tick ? "Updated " + ago(s.last_tick) : "Starting…") + " · " + (s.candidates || 0) + " coins scanned" +
       (s.error ? ' · <span class="down">error: ' + esc(s.error) + "</span>" : "") + "</p>";
     var shown = (data.traders || []).filter(function (t) { return HIDE_TRADERS.indexOf(t.trader) < 0; });
+    if (report && report.text) h += '<div class="lab-acts"><button type="button" class="lab-apply" data-labreport="copy">📋 Copy report</button></div>';
     h += overviewCard(shown.filter(function (t) { return !t.removed; }));
     h += reportCard();
     h += removedCard(shown.filter(function (t) { return t.removed; }));
