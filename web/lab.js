@@ -250,10 +250,24 @@
   // Hidden from the Lab tab on purpose (display only; the simulator still runs them)
   var HIDE_TRADERS = ["quality", "copy"];
 
+  // ⏱ Signal test: bots buy at once; this only compares what coins with and without each signal did later
+  function signalCard(w) {
+    var RES = { collecting: "Collecting", wins: "Wins", worse: "Worse", "no clear difference": "No clear difference" };
+    var val = function (r) { return r.n ? '<b class="' + cls(r.avg) + '">' + pct(r.avg, true) + "</b> <small>" + r.n + "</small>" : "—"; };
+    return '<section class="lab-card" id="lab-watch"><header class="lab-head"><div class="lab-head-left"><h2>⏱ Signal test</h2></div><div class="lab-head-right"><span class="lab-champ"><b>' + (w.coins || 0) + "</b> of " + w.need + " coins</span></div></header>" +
+      '<p class="lab-about">Bots buy at once. This only takes notes: each coin that passes a bot\'s rules is watched for ' + esc(w.min_s) + " seconds, then its price is checked " + w.check_m + " minutes later. It changes no buys.</p>" +
+      '<table class="lab-tbl"><thead><tr><th>Signal</th><th>With it</th><th>Without</th></tr></thead><tbody>' + (w.signals || []).map(function (s) {
+        return "<tr><td>" + esc(s.label) + '<small class="lab-var' + (s.result === "wins" ? " up" : s.result === "worse" ? " down" : "") + '">' + esc(RES[s.result] || s.result) + "</small></td><td>" + val(s.yes) + "</td><td>" + val(s.no) + "</td></tr>";
+      }).join("") + "</tbody></table>" +
+      '<p class="lab-note muted">' + (w.signals || []).map(function (s) { return "<b>" + esc(s.label) + "</b>: " + esc(s.about); }).join(". ") + ". The small number is how many coins. Before fees: a coin must rise about 8% to cover them." +
+      (w.lost ? " " + w.lost + " more had no price to check." : "") + "</p></section>";
+  }
+
   // ⏱ Watch before buying: which coins wait now, and what bought and skipped coins did 5 minutes later
   function watchCard() {
     var w = data && data.watch;
     if (!w) return "";
+    if (w.mode === "log") return signalCard(w);
     var res = w.result || {}, cell = function (label, r) {
       return "<div><span>" + label + '</span><b class="' + (r && r.n ? cls(r.avg) : "") + '">' + (r && r.n ? pct(r.avg, true) : "—") + "</b><small>" + (r && r.n ? r.n + " coins · " + r.up + "% went up" : "no results yet") + "</small></div>";
     };

@@ -90,7 +90,7 @@ class LabLive:
         self.conn = self.store = self.engine = None
         self.arena = None
         self.ofarena = None          # 📊 20-bot Orderflow arena (labarena.OfArena)
-        self.watch = None            # ⏱ watch before buying (labwatch), all bots but #11 and the feature pair
+        self.watch = None            # ⏱ signal test, or watch before buying (labwatch); not for #11 and the feature pair
         self.featarena = None        # 🧬 Feature of the day: control + test pair (labfeature.FeatureArena)
         self._alerts: dict[str, dict] = {}
         self._alerts_ts = 0.0
@@ -130,8 +130,8 @@ class LabLive:
             except Exception:
                 log.exception("feature test start")
                 self.featarena = None
-        if labwatch.on():
-            self.watch = labwatch.Watch(self.store)
+        if labwatch.mode():
+            self.watch = labwatch.Watch(self.store, gate=labwatch.mode() == "buy")
             for e in (self.engine, self.arena, self.ofarena):
                 if e is not None:
                     e.watch = self.watch
@@ -253,13 +253,14 @@ class LabLive:
         return out
 
     def watching(self) -> set[str]:
-        """Coins a Lab bot watches before it buys: the feed refreshes these first."""
+        """Coins in the signal test or watched before a buy: the feed refreshes these first."""
         return self.watch.mints(time.time()) if self.watch is not None else set()
 
     def _watch_step(self, now: float) -> None:
         if self.watch is None:
             return
         try:
+            self.watch.step(now, self._last_c)
             self.watch.check(now, self._price_of)
             if hasattr(self.feed, "watch_mints"):
                 self.feed.watch_mints = set(self.feed.watch_mints) | self.watch.mints(now)       # now, not at the next 10 s refill

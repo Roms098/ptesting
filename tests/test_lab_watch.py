@@ -1,4 +1,4 @@
-"""⏱ Watch before buying: 10 s or more, for every Lab bot but #11 and the feature pair. No network."""
+"""⏱ The signal test (default, buys at once) and the watch before buying (LAB_WATCH=1). No network."""
 import time
 
 import pytest
@@ -28,7 +28,7 @@ def test_verdicts():
 
 def lab():
     e = labsim.Engine(mk())
-    e.watch = labwatch.Watch(e.store)
+    e.watch = labwatch.Watch(e.store, gate=True)
     return e
 
 
@@ -67,7 +67,7 @@ def test_an_old_price_that_repeats_is_no_news():
 
 def test_bot_11_buys_at_once_and_the_others_watch():
     a = labarena.Arena(mk())
-    a.watch = labwatch.Watch(a.store)
+    a.watch = labwatch.Watch(a.store, gate=True)
     for b in a.bots.values():
         b.params = dict(a.bots[1].params)
     a.tick(NOW, {"aaa": cand("aaa", px_ts=NOW)})
@@ -84,7 +84,7 @@ def test_without_the_watch_nothing_changes():
 
 
 def test_the_result_is_checked_later_for_bought_and_skipped():
-    w = labwatch.Watch(mk())
+    w = labwatch.Watch(mk(), gate=True)
     for m, v in (("a", "buy"), ("b", "skip"), ("z", "skip")):
         w._log("x", m, {"symbol": m, "t0": NOW, "path": path(1, 1)}, v, "", NOW)
     w.check(NOW + 100, lambda m: 9)
@@ -97,11 +97,58 @@ def test_the_result_is_checked_later_for_bought_and_skipped():
 def test_the_live_lab_wires_it(tmp_path, monkeypatch):
     from tests.test_lablive import FakeFeed
     monkeypatch.setattr(lablive, "seed_if_missing", lambda p: False)
-    for on in ("1", "0"):
+    for on in ("1", "log", "0"):
         monkeypatch.setenv("LAB_WATCH", on)
         ll = lablive.LabLive(FakeFeed({}, {}), path=str(tmp_path / f"l{on}.db"))
         ll.open()
-        assert (ll.engine.watch is ll.arena.watch is ll.watch) and (ll.watch is not None) == (on == "1")
+        assert (ll.engine.watch is ll.arena.watch is ll.watch) and (ll.watch is not None) == (on != "0")
         assert ll.featarena.watch is None and ll.watching() == set()
         ll.step()
         assert "watch_error" not in ll.status and (ll.view()["watch"] is None) == (on == "0")
+
+
+def test_the_signal_test_never_delays_a_buy_and_takes_notes():
+    e = labsim.Engine(mk())
+    w = e.watch = labwatch.Watch(e.store)
+    for i in range(3):
+        t = NOW + 6 * i
+        cs = c(1 + i / 100, t, liq=9000 + i, buys_m5=60 + 5 * i, sells_m5=20 + i)
+        cs["aaa"]["liq"] = 15000
+        e.tick(t, cs)
+        w.step(t, cs)
+        assert held(e)                                                  # bought on the first look
+    r = e.store.q("SELECT * FROM lab_signal")
+    assert len(r) == 1 and r[0]["wait_s"] == 12 and (r[0]["deep"], r[0]["grow"]) == (1, 1) and "aaa" in w.mints(NOW + 20)
+    w.check(NOW + 320, lambda m: 0.000204)
+    assert e.store.q("SELECT after_pct FROM lab_signal")[0]["after_pct"] == 100
+    v = w.view(NOW + 320)
+    assert v["mode"] == "log" and v["coins"] == 1 and v["signals"][0]["yes"] == {"n": 1, "avg": 50.0} and v["signals"][0]["result"] == "collecting"
+
+
+def test_signals_say_nothing_on_missing_numbers_and_repeats_are_not_logged():
+    f = {k: s[2] for k, s in labwatch.SIGNALS.items()}
+    assert f["deep"]({}, {"liq": None, "mc": 1}) is None and f["grow"]({"buys_m5": 1}, {"buys_m5": 2}) is None
+    assert f["deep"]({}, {"liq": 14, "mc": 100}) is False
+    w = labwatch.Watch(mk())
+    for t in range(0, 60, 6):
+        w.ready("x", [{"mint": "a", "price": 1, "px_ts": NOW}], NOW + t)
+        w.step(NOW + t, {"a": {"mint": "a", "price": 1, "px_ts": NOW}})
+    assert not w.store.q("SELECT 1 FROM lab_signal")
+
+
+def test_a_signal_wins_only_with_enough_coins_and_a_clear_gap():
+    j = labwatch.judge
+    mix = lambda n, up, tag, yes: [(f"{tag}{i}", yes, up + (i % 5 - 2) * 4) for i in range(n)]  # noqa: E731
+    assert j(mix(40, 9, "a", 1) + mix(40, 0, "b", 0))["result"] == "collecting"
+    assert j(mix(60, 9, "a", 1) + mix(60, 0, "b", 0))["result"] == "wins"
+    assert j(mix(60, 1, "a", 1) + mix(60, 0, "b", 0))["result"] == "no clear difference"
+    assert j(mix(60, 0, "a", 1) + mix(60, 9, "b", 0))["result"] == "worse"
+    assert j(mix(2, 9, "a", 1) * 100 + mix(60, 0, "b", 0))["result"] == "collecting"      # the same 2 coins again and again
+
+
+def test_modes(monkeypatch):
+    for v, m in (("", "log"), ("log", "log"), ("1", "buy"), ("0", "")):
+        monkeypatch.setenv("LAB_WATCH", v)
+        assert labwatch.mode() == m
+    monkeypatch.delenv("LAB_WATCH")
+    assert labwatch.mode() == "log"

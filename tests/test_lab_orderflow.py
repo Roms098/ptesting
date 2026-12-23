@@ -14,11 +14,6 @@ from app.agent import sanitize
 
 
 @pytest.fixture(autouse=True)
-def buy_at_once(monkeypatch):
-    monkeypatch.setenv("LAB_WATCH", "0")          # these test the BUY NOW calls; the watch has its own tests
-
-
-@pytest.fixture(autouse=True)
 def _no_live_flow(monkeypatch):
     """These tests check the BUY NOW / copy-buy triggers alone: switch the 🌊 live-flow trigger off."""
     monkeypatch.setattr(labsim, "FLOW_BR_MIN", 2.0)
