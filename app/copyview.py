@@ -208,8 +208,8 @@ def _state(lab, name: str, trader: str, b, rugs, now: float) -> tuple[bool, str]
 
 def near_map(lab, arena, cands: dict, track: Track, now: float) -> int:
     """👀 For the Next Up bot: puts near = [{bot, gap, move}] on each coin worth asking about. Only bots that can buy it now count.
-    Bot #11 speaks for the arena (16 near copies), Runner for Runner 2. Returns how many coins were asked about."""
-    bots = [(t, t, b) for t in labsim.ORDER if t != "nextup" and t not in labsim.FOLLOW for b in lab.variants(t, "champion")]
+    Bot #11 speaks for the arena (16 near copies), Runner for Runner 2 and 3, Dip Bounce for Quick Dip. Returns how many coins were asked about."""
+    bots = [(t, t, b) for t in labsim.ORDER if t not in ("nextup", "quickdip") and t not in labsim.FOLLOW for b in lab.variants(t, "champion")]
     seat = arena.bots.get(labarena.PINNED_SLOT) if arena is not None else None
     bots += [(f"Bot #{labarena.PINNED_SLOT}", arena.TRADER, seat)] if seat is not None else []
     bots = [x for x in bots if _state(lab, *x, lab.rugs, now)[0]]

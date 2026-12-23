@@ -38,7 +38,7 @@ def test_signals_a_bot_waits_for():
 
 def test_ready_always_agrees_with_the_bots_own_check_for_every_bot():
     rnd, hits = random.Random(4), 0
-    for _ in range(4000):
+    for _ in range(200 * len(labsim.ORDER)):
         t = rnd.choice(labsim.ORDER)
         kind = rnd.choice([[], ["early"], ["heaters"]])
         c = cand("a", mc=rnd.choice([3e3, 3e4, 9e4, 5e5]), liq=rnd.choice([None, 5e3, 3e4]), age_s=rnd.choice([None, 60, 600, 9e3, 9e4]),

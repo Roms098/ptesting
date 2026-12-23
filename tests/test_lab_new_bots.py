@@ -17,7 +17,11 @@ NOW = time.time()
 OK = dict(vol_m5=9000, tx_m5=80, buys_m5=60, sells_m5=20, buy_ratio=0.75, liq=80000, mc=100000, holders=900, top10=20, chg_h1=40,
           ret60=2, mig_age_s=600, rug_level="ok", age_s=2 * 86400,
           socials=True, dev_pct=2, vol_usd=9000)
-GOOD = {"dip": dict(OK, chg_m5=-12), "runner": dict(OK, chg_m5=6), "runner2": dict(OK, chg_m5=6), "grad": dict(OK, chg_m5=6), "safe": dict(OK, chg_m5=1),
+def dip(high):          # 5 minutes at the high, a low 40 s ago, and now 0.0001
+    return NOW, [(NOW - 300 + 30 * i, high) for i in range(9)] + [(NOW - 40, 0.000098)]
+
+
+GOOD = {"quickdip": dict(OK, path=dip(0.00012)), "dip": dict(OK, chg_m5=-12), "runner": dict(OK, chg_m5=6), "runner2": dict(OK, chg_m5=6), "runner3": dict(OK, chg_m5=6), "grad": dict(OK, chg_m5=6), "safe": dict(OK, chg_m5=1),
         "dexlab": dict(OK, chg_m5=6, age_s=3600),
         "dexearly": dict(OK, chg_m5=6, age_s=300, mc=20000, tags=["new"], socials=False),
         "dexfinal": dict(OK, chg_m5=6, age_s=3600, mc=60000, tags=["stretch"]),
@@ -29,6 +33,8 @@ BAD = {
     "dip": dict(chg_h1=5, chg_m5=-2, ret60=-1, buy_ratio=0.4, liq=3000, mc=5000, tx_m5=3),
     "runner": dict(chg_h1=2, chg_m5=-3, buy_ratio=0.5, vol_m5=500, liq=3000, mc=9e6),
     "runner2": dict(chg_h1=2, chg_m5=-3, buy_ratio=0.5, vol_m5=500, liq=3000, mc=9e6),
+    "runner3": dict(chg_h1=2, chg_m5=-3, buy_ratio=0.5, vol_m5=500, liq=3000, mc=9e6),
+    "quickdip": dict(buy_ratio=0.5, tx_m5=3, liq=14000, mc=3e7, path=dip(0.000105)),
     "grad": dict(mig_age_s=30, chg_m5=-9, buy_ratio=0.5, vol_m5=500, liq=3000, tx_m5=3),
     "safe": dict(age_s=3600, liq=20000, holders=90, top10=60, rug_level="rug", chg_h1=-5, buy_ratio=0.4, tx_m5=2),
     "dexlab": dict(age_s=9 * 3600, liq=12000, holders=40, top10=33, dev_pct=7, socials=False, chg_m5=-6, buy_ratio=0.5, vol_m5=900, mc=20000),

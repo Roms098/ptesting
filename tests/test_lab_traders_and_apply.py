@@ -29,7 +29,7 @@ def test_seeding_fresh_and_existing_3_trader_db():
     st1 = labsim.Store(sqlite3.connect(":memory:"))
     e1 = labsim.Engine(st1, random.Random(1))
     assert set(v.trader for v in e1.variants(role="champion")) == set(labsim.ORDER)
-    assert len(labsim.ORDER) == 21
+    assert len(labsim.ORDER) == 23
 
     # Existing 3-trader DB (like user's data/lab.db) keeps existing champions/trades and adds copy/heaters/early
     conn = sqlite3.connect(":memory:")
