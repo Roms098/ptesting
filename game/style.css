@@ -320,3 +320,15 @@ dialog .waiting { color: #ffc93c; } dialog .waiting::before { background: #ffc93
 #ping[hidden] { display: none; } #ping p { margin: 0; font: 800 17px/1.15 'Alegreya Sans', sans-serif; } #ping .sign { flex: none; min-height: 0; margin-left: 12px; padding: 7px 14px 11px; } #ping .sign b { font-size: 18px; }
 #ping .no { flex: none; width: 44px; height: 44px; margin-left: 2px; display: grid; place-items: center; background: none; border: 0; color: inherit; } #ping .no svg { width: 15px; height: 15px; }
 @keyframes ping { from { transform: translate(-50%, -130%); } } @media (prefers-reduced-motion: reduce) { #ping { animation: none; } }
+/* A board that says an event is on its way. Nothing to tap. In landscape it sits between the title and the name, or under the name on a narrow screen. */
+#soon { display: flex; align-items: center; width: max-content; margin: 10px 0 0 6px; padding: 3px 15px 5px 7px; background: #ffc93c; color: #15100f; border: 4px solid var(--ink); border-radius: 10px 13px 9px 12px; transform: rotate(-1.5deg); }
+#soon img { width: 42px; height: 42px; margin-right: 8px; object-fit: contain; } #soon span { display: block; } #soon b { display: block; font: 900 21px/1 var(--title); } #soon small { display: block; margin-top: 2px; font: 800 15px/1 'Alegreya Sans', sans-serif; }
+@media (min-aspect-ratio: 1/1) {
+  #soon { position: fixed; left: 50%; top: calc(var(--st) + 22px); margin: 0; transform: translateX(-50%) rotate(-1.5deg); }
+}
+@media (min-aspect-ratio: 1/1) and (max-width: 900px) { #soon { left: 63%; top: calc(max(4vh, var(--cap)) + 48px); padding: 1px 12px 3px 6px; } #soon img { width: 36px; height: 36px; } #soon b { font-size: 19px; } }
+@media (max-aspect-ratio: 1/1) and (max-height: 780px) { #soon { margin-top: 5px; padding: 0 12px 2px 6px; } #soon img { width: 34px; height: 34px; } #soon b { font-size: 18px; } #soon small { font-size: 14px; } }
+/* No room in portrait: a small phone gives up the line under the title, and "Continue match" takes the place of the board. */
+@media (max-aspect-ratio: 1/1) and (max-height: 700px) { #home header p { display: none; } #home h1 { margin-bottom: 22px; } #home header { white-space: nowrap; } #online, #soon { vertical-align: middle; } #soon { display: inline-flex; margin-top: 8px; } }
+@media (max-aspect-ratio: 1/1) and (max-height: 880px) { #soon.tight { display: none; } }
+@media (max-aspect-ratio: 1/1) and (max-height: 700px) and (max-width: 370px) { #soon img { display: none; } #soon { margin-left: 2px; padding: 3px 9px 4px; } #online { font-size: 16px; } }
