@@ -346,7 +346,7 @@
   const STRUCK = {
     frozen(v) { const p = v.g.position; orbit('ice', 6, 620, (m, t, a) => { const h = t < 0.3 ? ease.back(t / 0.3) : 1; m.position.set(p.x + Math.cos(a) * 0.72, -0.35 + 0.85 * h, p.z + Math.sin(a) * 0.55); m.scale.set(0.6, 0.95 * h, 0.6); fade(m, t); }, 0); return tween(300, t => { v.off.x = 0.09 * Math.sin(t * 60) * (1 - t); v.sy = 1 + 0.06 * (1 - t); }, ease.lin).then(() => { v.off.x = 0; v.sy = 1; }); },
     snared(v) { const p = v.g.position; orbit('web', 3, 620, (m, t, a, i) => { const q = Math.min(1, t * 3); m.position.set(p.x + Math.cos(a) * 1.3 * (1 - q), 0.35 + i * 0.4, p.z + 0.25 + Math.sin(a) * (1 - q)); m.scale.setScalar(0.5 + 0.55 * q); fade(m, t); }, 0); return tween(320, t => { v.sx = 1 - 0.24 * Math.sin(t * PI); v.lean = 0.12 * Math.sin(t * 26) * (1 - t); }, ease.lin).then(() => { v.sx = 1; v.lean = 0; }); },
-    poison(v) { const p = v.g.position; orbit('bubble', 7, 760, (m, t, a, i) => { m.position.set(p.x + Math.cos(a) * 0.55 + 0.1 * Math.sin(t * 12 + i), 0.1 + t * (1.5 + i % 3 * 0.35), p.z + 0.2 + Math.sin(a) * 0.4); m.scale.setScalar(0.34 * Math.min(1, t * 5)); m.material.color.set('#a6ee5e'); fade(m, t); }, 1); return tween(380, t => { v.lean = 0.16 * Math.sin(t * 13) * (1 - t); v.sy = 1 - 0.13 * Math.sin(t * PI); v.sx = 1 + 0.1 * Math.sin(t * PI); }, ease.lin).then(() => { v.lean = 0; v.sx = v.sy = 1; }); },
+    poison(v) { const p = v.g.position; orbit('bubble', 7, 760, (m, t, a, i) => { m.position.set(p.x + Math.cos(a) * 0.55 + 0.1 * Math.sin(t * 12 + i), 0.1 + t * (1.5 + i % 3 * 0.35), p.z + 0.2 + Math.sin(a) * 0.4); m.scale.setScalar(0.34 * Math.min(1, t * 5)); fade(m, t); }, 1); return tween(380, t => { v.lean = 0.16 * Math.sin(t * 13) * (1 - t); v.sy = 1 - 0.13 * Math.sin(t * PI); v.sx = 1 + 0.1 * Math.sin(t * PI); }, ease.lin).then(() => { v.lean = 0; v.sx = v.sy = 1; }); },
     burn(v) { const p = v.g.position; orbit('flame', 7, 640, (m, t, a, i) => { m.position.set(p.x + Math.cos(a + t * 2) * 0.62, 0.35 + 0.9 * t + i % 2 * 0.2, p.z + 0.15 + Math.sin(a + t * 2) * 0.45); m.scale.set(0.5, 0.75 * Math.sin(Math.min(1, t * 4) * PI / 2) * (1 - t * 0.4), 0.5); fade(m, t); }, 0); return tween(360, t => { v.hop = 0.3 * Math.abs(Math.sin(t * PI * 2)); v.lean = 0.15 * Math.sin(t * 24) * (1 - t); }, ease.lin).then(() => { v.hop = v.lean = 0; }); }
   };
   const headOf = v => v.g.position.clone().add(new T.Vector3(0, v.size * 1.15 + v.lift, 0));
@@ -690,7 +690,8 @@
   function frame(now) {
     requestAnimationFrame(frame); const dt = Math.min(50, now - last); last = now; if (!map || document.hidden) return; clock += dt / 1000;
     if (still > 0) { still -= dt * api.speed; aimNow(dt); renderer.render(scene, cam); return; }
-    for (const w of tweens.slice()) { w.t += dt * api.speed; const k = Math.min(1, w.t / w.ms); w.fn(w.e(k)); if (k === 1) { tweens.splice(tweens.indexOf(w), 1); w.done(); } }
+    // An animation step that throws is dropped and counts as finished, so one mistake can never freeze a match.
+    for (const w of tweens.slice()) { w.t += dt * api.speed; let k = Math.min(1, w.t / w.ms); try { w.fn(w.e(k)); } catch (x) { console.error(x); k = 1; } if (k === 1) { tweens.splice(tweens.indexOf(w), 1); w.done(); } }
     if (!calm && bad.length && Math.random() < dt * bad.length / 1500) {
       const [t, q] = bad[Math.random() * bad.length | 0], a = Math.random() * 6.3, r = Math.random() * 0.6, at = q.clone().add(new T.Vector3(Math.cos(a) * r, 0.1, Math.sin(a) * r * 0.8));
       if (t === '^') bit('dot', at, { c: Math.random() < 0.5 ? '#ff7a1c' : '#ffd23f', add: 1, s: 0.24, e: 0.02, life: 1100, v: new T.Vector3((Math.random() - 0.5) * 0.5, 1.5, 0) });

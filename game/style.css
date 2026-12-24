@@ -191,3 +191,7 @@ dialog.haul { width: min(720px, 95vw); text-align: center; } .haul .row { justif
 #info.right { left: auto; right: calc(10px + var(--sr)); border-left: 0; border-right: 6px solid var(--p); border-radius: 10px 4px 4px 10px; }
 @media (max-width: 1000px) and (min-aspect-ratio: 1/1) { #info.right { top: calc(max(8px + var(--st), var(--cap)) + 74px); } }
 @media (min-width: 1001px) { #info.right { bottom: calc(96px + var(--sb)); } }
+#undo { position: absolute; right: calc(12px + var(--sr)); bottom: calc(88px + var(--sb)); padding: 6px 18px 11px; } #undo[hidden] { display: none; } #undo b { font-size: 20px; }
+@media (min-width: 1001px) { #info.right { bottom: calc(150px + var(--sb)); } }
+@media (max-width: 1000px) and (min-aspect-ratio: 1/1) { #undo { bottom: calc(72px + var(--sb)); } }
+@media (max-aspect-ratio: 1/1) { #undo { right: auto; left: 10px; bottom: calc(14px + var(--sb)); padding: 9px 12px 14px; } }
