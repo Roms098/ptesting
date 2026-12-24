@@ -218,8 +218,7 @@ class Arena:
 
     def log(self, now, kind, slot, bot, msg):
         self._x("INSERT INTO arena_log(ts,kind,slot,bot,msg) VALUES(?,?,?,?,?)", now, kind, slot, bot, msg)
-        self.db.execute(self._sql("DELETE FROM arena_log WHERE id <= (SELECT MAX(id) FROM arena_log) - ?"), (LOG_KEEP,))
-        self.db.commit()
+        self.store.x(self._sql("DELETE FROM arena_log WHERE id <= (SELECT MAX(id) FROM arena_log) - ?"), LOG_KEEP)
 
     # ------------------------------------------------------------ step
     def tick(self, now: float, cands: dict[str, dict]):

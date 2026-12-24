@@ -391,9 +391,10 @@
     loadRace();
     var onlyCopy = data.cfg.mirror_only, noBots = onlyCopy && !(data.copylab && data.copylab.bots.length);
     // 🪞 Copy Lab: the picture shows the bots' coins (vision.js); sources, watchlist and candidates mean nothing here
-    return (noBots ? "" : '<div id="agVisionSlot"></div>') + (onlyCopy ? copyNowCard() : "") + lowBal +
+    var vision = noBots ? "" : '<div id="agVisionSlot"></div>', held = data.positions.length > 0;
+    return (held ? "" : vision) + (onlyCopy ? copyNowCard() : "") + lowBal +      // coins you hold come before the picture
       '<div class="ag-card"><h3>Positions <small>' + data.positions.length + " · " + num(s.deployed_sol, 2) + " / " + num(s.budget_sol, 2) + " SOL</small></h3>" + pos +
-      (!data.running && data.positions.length ? '<small class="ag-muted">Agent stopped: no new buys. These still sell by your stop loss and take profit.</small>' : "") + "</div>" +
+      (!data.running && data.positions.length ? '<small class="ag-muted">Agent stopped: no new buys. These still sell by your stop loss and take profit.</small>' : "") + "</div>" + (held ? vision : "") +
       shieldCard() + scanCard() + grokCard() + (onlyCopy ? "" : '<div class="ag-card"><h3>Sources <small>' + esc(PRESET_NAMES[data.cfg.preset] || data.cfg.preset) + " preset</small></h3>" + (ss || '<div class="ag-empty">No sources</div>') + ofSwitchHtml(data.cfg) + "</div>" +
       '<div class="ag-card"><h3>Watchlist <small>' + (data.cfg.prompt ? "best match for \u201c" + esc(data.cfg.prompt) + "\u201d" : "best scores") + "</small></h3>" + wl + "</div>" +
       '<div class="ag-card"><h3>Candidates <small>min score ' + data.cfg.min_score + "</small></h3>" + cands + "</div>") +
@@ -474,10 +475,10 @@
     var rows = feedD.rows.map(function (r) {
       var ages = (r.early_ts ? "💎 " + ago(r.early_ts).replace(" ago", "") : "") + (r.early_ts && r.reg_ts ? " " : "") + (r.reg_ts ? "⚡ " + ago(r.reg_ts).replace(" ago", "") : "");
       return '<div class="al-row" data-open="' + esc(r.mint) + '" role="link" tabindex="0">' +
-        '<div class="al-tok"><b>' + esc(r.label || r.symbol) + (r.rug ? ' <span class="hr-rug">rug</span>' : "") + (r.rug_risk && window.rugBadge ? " " + window.rugBadge({ mint: r.mint, rug: r.rug_risk }) : "") + (r.tier === "ultra" ? ' <span class="al-ultra" title="Ultra early: $2.5K-$8K, only on a strong runner score">🔭 Ultra</span>' : "") + (r.runner_tag ? ' <span class="al-runner">🚀 Runner-like</span>' : "") + (r.state === "dropped" ? ' <span class="hr-rug" title="' + esc(r.drop_reason || "") + '">Dropped (dead)</span>' : r.state === "recovering" ? ' <span style="color:#4ade80;font-size:10px;font-weight:700">Recovering ↗</span>' : "") + "</b><span>" + usd(r.mc) + "</span><small>" + ages + "</small>" + runnerLine(r) + "</div>" +
+        '<div class="al-tok"><b>' + esc(r.label || r.symbol) + (r.rug ? ' <span class="hr-rug">rug</span>' : "") + (r.rug_risk && window.rugBadge ? " " + window.rugBadge({ mint: r.mint, rug: r.rug_risk }) : "") + (r.tier === "ultra" ? ' <span class="al-ultra" title="Ultra early: $2.5K-$8K, only on a strong runner score">🔭 Ultra</span>' : "") + (r.runner_tag ? ' <span class="al-runner">🚀 Runner-like</span>' : "") + (r.state === "dropped" ? ' <span class="hr-rug" title="' + esc(r.drop_reason || "") + '">Dropped (dead)</span>' : r.state === "recovering" ? ' <span style="color:#4ade80;font-size:10px;font-weight:700">Recovering ↗</span>' : "") + "</b><span>" + usd(r.mc) + "</span><small>" + ages + "</small></div>" +
         '<div class="al-vol">' + (r.vol == null ? "–" : usd(r.vol)) + "</div>" +
         '<div class="al-pk">' + pill("💎", r.early_mult) + pill("⚡", r.reg_mult) + "</div>" +
-        '<div class="al-ch">' + spark(r.pts) + "</div></div>";
+        '<div class="al-ch">' + spark(r.pts) + "</div>" + runnerLine(r) + "</div>";
     }).join("") || '<div class="ag-empty">No alerts yet. 💎 Early fires on very young low-cap tokens with first buying pressure; ⚡ is Heaters / Smart.</div>';
     return '<div class="ag-card">' + strip + filt +
       '<div class="al-head"><span>Token</span><span>5m vol</span><span>Peak since alert</span><span>Chart</span></div><div class="hr-list">' + rows + "</div></div>";
@@ -668,7 +669,7 @@
         : !st.helius ? "Helius key missing (HELIUS_API_KEY): tracked wallet buys and sells are not being recorded."
         : "No tracked smart wallets yet: add wallets in the Smart wallets tab.";
     }
-    return '<div class="ag-card"><h3>🪞 Copy Trade <small>paper · smart wallets</small></h3>' +
+    return fold("copy", "🪞 Copy Trade", c.copy_mode || c.mirror_arena ? "copying" : "not copying",
       pmToggle(c, "copy_mode", "Copy tracked smart-wallet buys", "Buy a coin when tracked wallets bought it recently (works with 1 wallet)") +
       pmToggle(c, "mirror_arena", "🪞 Mirror Lab arena bot #11", "Paper-buy a coin when the arena's bot #11 buys it and sell when it sells (stop loss / take profit stay as a backstop). The Agent's own scanning is off while this is on, except with the GMGN Guide preset, which does both") +
       pmToggle(c, "mirror_gate", "🛡 Copy gate (skip the worst coins)", "Before copying a bot buy, skip coins with a high rug level or mint/freeze authority on. Trading stays frequent. Off = copy everything.") +
@@ -682,7 +683,7 @@
       '<label>Split copied buys<input type="number" inputmode="numeric" step="1" min="1" max="4" data-aaln="copy_split" value="' + esc(c.copy_split) + '"><em>2 = up to ' + (c.max_open * 2) + " open at half size, 1 = off</em></label></div>" +
       copyWalletsHtml(c) +
       (note ? '<p class="ag-muted" style="margin:8px 0 0;color:#f5a623">⚠️ ' + esc(note) + "</p>" : "") +
-      '<small class="ag-muted">Saves as you change it. Wallet checks run about every 18s, so copies follow with a short delay.</small></div>';
+      '<small class="ag-muted">Saves as you change it. Wallet checks run about every 18s, so copies follow with a short delay.</small>');
   }
   // 🕶 Shadow live: what the same trades would really have given (Jupiter quotes). Sends nothing, needs no wallet
   var shadowD = null, shadowAt = 0;
@@ -705,20 +706,20 @@
     } else if (d && d.enabled) {
       body = '<p class="ag-muted" style="margin:8px 0 0">Waiting for the Agent to trade. Start it and the first quotes show here.</p>';
     }
-    return '<div class="ag-card"><h3>🕶 Shadow live <small>real-swap quotes · sends nothing</small></h3>' +
+    return fold("shadow", "🕶 Shadow live", "sends nothing",
       pmToggle(c, "shadow_live", "Quote every paper trade as a real swap", "Asks Jupiter what the same buy or sell would really give and logs the gap. No wallet, no key, no money. First step before any real auto-trading") +
-      body + "</div>";
+      body);
   }
   function alertCard(c) {
     var chips = Object.keys(ALERT_SRC).map(function (k) {
       return '<button type="button" data-aalsrc="' + k + '" class="' + ((c.alert_sources || []).indexOf(k) >= 0 ? "on" : "") + '">' + ALERT_SRC[k] + "</button>";
     }).join("");
-    return '<div class="ag-card"><h3>⚡ Trade on alerts</h3>' +
+    return fold("alerts", "⚡ Trade on alerts", "",
       '<label class="ag-toggle"><span>Buy when an alert fires</span><input type="checkbox" data-aal="alert_mode"' + (c.alert_mode ? " checked" : "") + "></label>" +
       '<div class="ag-chipsel" style="margin-top:8px">' + chips + "</div>" +
       '<div class="ag-fields" style="margin-top:8px"><label>Min alert score<input type="number" inputmode="numeric" step="1" data-aaln="alert_min_score" value="' + esc(c.alert_min_score) + '"><em>0–100</em></label>' +
       '<label>Alert window (s)<input type="number" inputmode="numeric" step="1" data-aaln="alert_window_s" value="' + esc(c.alert_window_s) + '"><em>buy only this soon after the alert</em></label></div>' +
-      '<small class="ag-muted">Saves as you change it. Entries still use the preset size, exits, Max MC, Min liquidity, safety caps, rug filter and re-entry rules.</small></div>';
+      '<small class="ag-muted">Saves as you change it. Entries still use the preset size, exits, Max MC, Min liquidity, safety caps, rug filter and re-entry rules.</small>');
   }
   function saveAlert(patch) {
     return api("/api/agent/settings", { method: "POST", body: JSON.stringify(patch) }).then(function (r) {
@@ -734,13 +735,26 @@
       ? ws.map(function (a) { return '<span class="ag-cwc"><code>' + esc(sh(a)) + '</code><button type="button" data-aacw="' + esc(a) + '" aria-label="Stop copying ' + esc(sh(a)) + '">✕</button></span>'; }).join("")
       : '<small class="ag-muted">None picked: every tracked smart wallet is copied. Pick wallets in Top traders → Copy wallet.</small>') + "</div>";
   }
+  // Strategy groups fold; the closed line says how many of its switches are on. Open or closed is kept on this phone.
+  var folds = {};
+  try { folds = JSON.parse(localStorage.getItem("ag_folds")) || {}; } catch (e) {}
+  function fold(k, title, sub, body) {
+    var all = body.split('type="checkbox"').length - 1, on = body.split(/type="checkbox"[^>]* checked/).length - 1;
+    return '<details class="ag-card" data-fold="' + k + '"' + (folds[k] ? " open" : "") + "><summary>" + title + "<small>" + (sub ? sub + " · " : "") + (all === 1 ? (on ? "on" : "off") : on + " of " + all + " on") + "</small></summary>" + body + "</details>";
+  }
+  document.addEventListener("toggle", function (e) {
+    var k = e.target.dataset && e.target.dataset.fold;
+    if (!k || !!folds[k] === e.target.open) return;
+    folds[k] = e.target.open;
+    try { localStorage.setItem("ag_folds", JSON.stringify(folds)); } catch (x) {}
+  }, true);
   function pmToggle(c, k, label, hint) {
     var on = !!c[k];
     return '<label class="ag-toggle" style="margin-top:8px"><span>' + label + (hint ? '<small class="ag-muted" style="display:block">' + hint + "</small>" : "") +
       '</span><input type="checkbox" data-ag="pm" data-k="' + k + '" data-on="' + (on ? "1" : "0") + '"' + (on ? " checked" : "") + "></label>";
   }
   function positionCard(c) {
-    return '<div class="ag-card"><h3>Position management <small>paper</small></h3>' +
+    return fold("manage", "Position management", "",
       pmToggle(c, "scale_in", "Add on strength (scale-in)", "Held coin makes a new high, healthy buys and volume, +" + c.scale_in_gain_pct + "% from the last entry: one more entry. Max " + c.scale_in_max + " adds per coin. Stop moves up.") +
       pmToggle(c, "tp_again", "Take profit again", "Sells " + Math.round(c.tp_again_sell_pct) + "% at TP1 and TP2, then " + Math.round(c.tp_again_sell_pct) + "% every +" + c.tp_again_step_pct + "% above the last TP. Re-armed after an add. After a TP the stop is at least breakeven.") +
       pmToggle(c, "flat_exit", "Sell if flat", "Close all if the price stays within ±" + c.flat_band_pct + "% and trading is quiet for " + c.flat_min + " min (not in the first 3 min).") +
@@ -749,7 +763,7 @@
       '<div class="ag-toggle" style="margin-top:8px"><span>No-socials coins<small class="ag-muted" style="display:block">Coins with no X, website or Telegram: skip, or enter cautiously (half size, tighter stop, free ride at +25%).</small></span><span class="ag-chipsel">' +
       ["off", "skip", "cautious"].map(function (m) { return '<button type="button" data-ag="pmv" data-k="no_socials_mode" data-v="' + m + '" class="' + ((c.no_socials_mode || "off") === m ? "on" : "") + '">' + m + "</button>"; }).join("") + "</span></div>" +
       '<div class="ag-fields" style="margin-top:8px"><label>Flat after (min)<input type="number" inputmode="numeric" step="1" min="1" data-aaln="flat_min" value="' + esc(c.flat_min) + '"><em>minutes without movement</em></label></div>' +
-      '<small class="ag-muted">Saves as you change it.</small></div>';
+      '<small class="ag-muted">Saves as you change it.</small>');
   }
 
   // 🪜 Take-profit ladder, 🛡 rug guard on every trade, thin-liquidity filter and 🚀 hold strong coins
@@ -760,7 +774,7 @@
     var chips = LADDERS.map(function (l) {
       return '<button type="button" data-ag="pmv" data-k="tp_ladder" data-v="' + esc(l[1]) + '" class="' + (cur === l[1] ? "on" : "") + '">' + esc(l[0]) + "</button>";
     }).join("");
-    return '<div class="ag-card"><h3>🪜 Win rate &amp; rug shield <small>paper</small></h3>' +
+    return fold("win", "🪜 Win rate &amp; rug shield", "",
       '<div class="ag-toggle"><span>Take-profit ladder<small class="ag-muted" style="display:block">Sell in steps: each "gain:sell" sells that % of the bag at that net gain. ' +
       'Replaces TP1 / TP2 while on. Off = TP1 / TP2 rules.</small></span></div>' +
       '<div class="ag-chipsel" style="margin-top:8px">' + chips + "</div>" +
@@ -779,7 +793,7 @@
       pmToggle(c, "chat_manage", "💼 Chat votes on coins I hold", "Every few minutes the bots vote HOLD, BUY MORE or EXIT on each open trade. EXIT twice in a row sells it, unless order flow says BUY. BUY MORE adds once, only when the price is 15 to 40% above your last buy, the rug checks pass and the budget allows it. Stop loss, take profit and rug exits never wait for a vote") +
       pmToggle(c, "skill_check", "🧠 Agent Skills check", "Before each buy the Agent runs the checks of the Skills tab: due diligence score, real or copy, Dev Score and liquidity pool. A bad answer blocks the buy. It never buys by itself. A buy can wait up to a minute, and you will get fewer buys. What can't be read is in the log, and your normal rug checks decide. When your tracked wallets sell a coin you hold together, one EXIT vote is enough to sell (needs Chat votes on coins I hold). Tracked wallets are checked once a day and Vega warns you about bad ones. Uses Helius credits.") +
       bnList() +
-      '<small class="ag-muted">Saves as you change it. Applies to new positions; open ones keep the rules they were bought with.</small></div>';
+      '<small class="ag-muted">Saves as you change it. Applies to new positions; open ones keep the rules they were bought with.</small>');
   }
   // 🔔 coins the Agent buys the first time the Trade screen says BUY NOW (added from the coin's footprint strip)
   function bnList() {
