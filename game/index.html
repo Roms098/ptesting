@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dreadlings</title>
+<meta name="claude:search" content="Dreadlings, a turn-based hex tactics card game about the monsters under the bed. Pick a team of eight creepy household creatures, spend keys to summon them, capture locks and smash the rival's heart jar. Play a nine-rival ladder against the computer or pass the device to a friend. Inked cartoon creatures on a 3D board, in the style of collectible monster strategy games.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,500;0,800;1,800&family=Londrina+Solid:wght@400;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-key" viewBox="0 0 24 24"><path fill="currentColor" d="M7 6a6 6 0 1 0 5.7 8H15v3h3v-3h2v4h3v-8H12.700A6 6 0 0 0 7 6Zm0 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/></symbol>
+  <symbol id="i-hp" viewBox="0 0 24 24"><path fill="currentColor" d="M12 21C4 15 2 11 3 7c1-4 6-5 9-1 3-4 8-3 9 1 1 4-1 8-9 14Z"/></symbol>
+  <symbol id="i-atk" viewBox="0 0 24 24"><path fill="currentColor" d="M4 2c4 5 5 11 4 19-3-5-5-12-4-19Zm7-1c4 6 5 13 3 22-4-7-5-15-3-22Zm8 2c3 5 3 11 0 18-2-6-2-12 0-18Z"/></symbol>
+  <symbol id="i-mv" viewBox="0 0 24 24"><path fill="currentColor" d="M5 3h8v9l7 3c2 1 2 3 2 5H4c-1-5 2-9 1-17Z"/></symbol>
+  <symbol id="i-rng" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M11 1h2v3a8 8 0 0 1 7 7h3v2h-3a8 8 0 0 1-7 7v3h-2v-3a8 8 0 0 1-7-7H1v-2h3a8 8 0 0 1 7-7V1Zm1 6a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/></symbol>
+  <symbol id="i-candy" viewBox="0 0 24 24"><path fill="currentColor" d="M12 6a6 6 0 0 1 5 3l5-3v12l-5-3a6 6 0 0 1-10 0l-5 3V6l5 3a6 6 0 0 1 5-3Z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="4" stroke-linecap="round" d="M5 5l14 14M19 5 5 19"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path fill="currentColor" d="M6 10V8a6 6 0 0 1 12 0v2h2v12H4V10h2Zm3 0h6V8a3 3 0 0 0-6 0v2Z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="3.500" stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16"/></symbol>
+</svg>
+
+<main id="home" class="screen">
+  <svg id="room" aria-hidden="true"></svg>
+  <header><h1>Dreadlings</h1><p>What scares you fights for you.</p></header>
+  <div class="purse"><svg><use href="#i-candy"/></svg><b data-candy></b></div>
+  <nav>
+    <button class="sign play" id="go-play"><b>Play</b><span id="next-foe"></span></button>
+    <button class="sign resume" id="go-resume" hidden><b>Continue match</b></button>
+    <button class="sign album" id="go-album"><b>Album</b></button>
+    <button class="sign ladder" id="go-ladder"><b>Ladder</b></button>
+    <button class="sign duel" id="go-duel"><b>Two players</b></button>
+    <button class="sign help" id="go-help"><b>How to play</b></button>
+    <button class="sign mute" data-mute><b></b></button>
+  </nav>
+</main>
+
+<main id="album" class="screen" hidden>
+  <header class="bar"><h2>Album</h2><p id="album-note"></p><div class="purse"><svg><use href="#i-candy"/></svg><b data-candy></b></div><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
+  <div class="cols"><nav id="rail" aria-label="Jump to key cost"></nav><section id="shelf"></section><aside id="detail"></aside></div>
+  <div class="tabs"><button data-tab="all" id="tab-all"><b>Album</b> <small></small></button><button data-tab="mine" id="tab-mine"><b>My dreadlings</b> <small></small></button></div>
+</main>
+
+<main id="ladder" class="screen" hidden>
+  <header class="bar"><h2>Ladder</h2><p>Beat a rival to climb to the next one.</p><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
+  <ol id="rungs"></ol>
+</main>
+
+<main id="match" class="screen" hidden>
+  <canvas id="stage" aria-label="Battle board"></canvas>
+  <div id="over"></div>
+  <div class="who w0"></div>
+  <div class="who w1"></div>
+  <div id="clock"></div>
+  <div id="sign" aria-live="polite"><div></div></div>
+  <div id="info" hidden></div>
+  <p id="hint" role="status"></p>
+  <div id="hand"></div>
+  <button id="end" class="sign"><b>End turn</b></button>
+  <button id="menu" aria-label="Match menu"><svg><use href="#i-menu"/></svg></button>
+</main>
+
+<dialog id="dlg"></dialog>
+<p id="fail" hidden>This game needs WebGL, and this browser has it switched off. Try the latest Chrome, Safari or Firefox.</p>
+
+<script src="three.min.js"></script>
+<script src="engine.js"></script>
+<script src="art.js"></script>
+<script src="sound.js"></script>
+<script src="scene.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
