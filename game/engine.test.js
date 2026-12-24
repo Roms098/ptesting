@@ -90,3 +90,14 @@ test('AI matches always finish, stay legal, and favour neither side much', () =>
   }
   assert.ok(first / n > 0.35 && first / n < 0.65, 'first player wins ' + first / n);
 });
+test('new abilities: padding, snare, pull, chain, finish, reflect, hatch, gobble', () => {
+  let s = game(), a = put(s, 'sock', 0, T(3, 1)), b = put(s, 'knit', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, 440 - 130);
+  s = game(); a = put(s, 'web', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); E.attack(s, a.id, b.at); E.endTurn(s);
+  assert.equal(E.move(s, b.id, T(5, 1)), null); assert.ok(E.targets(s, b).includes(a.at), 'snared creatures can still attack'); E.endTurn(s); E.endTurn(s); assert.ok(E.move(s, b.id, T(5, 1)));
+  s = game(); a = put(s, 'ringer', 0, T(2, 1)); b = put(s, 'molar', 1, T(5, 1)); E.attack(s, a.id, b.at); assert.equal(E.dist(a.at, b.at), 2);
+  s = game(); a = put(s, 'plug', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); const c = put(s, 'sock', 1, T(5, 1)); E.attack(s, a.id, b.at); assert.equal(c.hp, c.max - Math.round(a.atk / 2));
+  s = game(); a = put(s, 'snip', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1), { hp: 500 }); E.attack(s, a.id, b.at); assert.equal(b.hp, 500 - a.atk - 150);
+  s = game(); a = put(s, 'peeper', 0, T(2, 1)); b = put(s, 'nell', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(a.hp, a.max - Math.round(a.atk / 3));
+  s = game(); a = put(s, 'bed', 0, T(3, 1), { hp: 900 }); b = put(s, 'manor', 1, T(4, 1), { hp: 100 }); const at = b.at; E.attack(s, a.id, at);
+  assert.equal(a.hp, 1300); assert.deepEqual([E.unitAt(s, at).k, E.unitAt(s, at).p, E.unitAt(s, at).fresh], ['moth', 1, true]);
+});
