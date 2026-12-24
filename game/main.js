@@ -61,7 +61,8 @@
   async function open() {
     const r = await bank('load'); if (!r || r.refused) return false; ready = true; setTimeout(checkIn); if (Bank.where() === 'server') takePrefs(r.prefs);
     // The server knows the latest match. An older one, or another account's, can't be finished any more.
-    if (match && match.mode !== 'duel' && r.run !== undefined && r.run !== match.id) { match = null; store(KEY + '-match', null); }
+    if (Bank.where() === 'server') Bank.call('mails').then(count).catch(e => console.warn('mails', e.code));
+    if (match && match.mode !== 'duel' && !letter() && r.run !== undefined && r.run !== match.id) { match = null; store(KEY + '-match', null); }
     if (!$('#home').hidden) { home(); present(); } return true;
   }
   const need = f => async () => { if (ready || await open()) f(); };
@@ -81,7 +82,7 @@
   const face = k => `<div class="face" style="--t:${TINT[k]}"><img src="${Art.creature(k)}" alt=""></div>`;
   const dlg = $('#dlg');
   function ask(html, on = {}, cls = '') { dlg.className = cls; dlg.innerHTML = html; dlg.classList.toggle('pic', !!dlg.querySelector(':scope > img')); dlg.classList.toggle('won', !!dlg.querySelector('.loot .card')); dlg.oncancel = e => { if (cls === 'end') e.preventDefault(); }; dlg.onclick = e => { const b = e.target.closest('[data-a]'); if (b) { Sfx.play('tap'); dlg.close(); (on[b.dataset.a] || (() => {}))(); } }; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
-  function show(id) { $$('.screen').forEach(s => (s.hidden = s.id !== id)); Sfx.song(id === 'match' ? 'fight' : 'room'); if (id !== 'match') Scene.stop(); if (id === 'home') setTimeout(present); ({ home, album, packs, ladder, missions, ranks }[id] || (() => {}))(); }
+  function show(id) { $$('.screen').forEach(s => (s.hidden = s.id !== id)); Sfx.song(id === 'match' ? 'fight' : 'room'); if (id !== 'match') Scene.stop(); if (id === 'home') setTimeout(present); ({ home, album, packs, ladder, missions, ranks, mail }[id] || (() => {}))(); }
   // One button, three steps: everything, effects only, silence.
   const heard = () => prefs.mute ? 'Sound off' : prefs.quiet ? 'Music off' : 'Sound on';
   const mute = () => { if (prefs.mute) prefs.mute = prefs.quiet = false; else if (prefs.quiet) prefs.mute = true; else prefs.quiet = true; Sfx.set(!prefs.mute, !prefs.quiet); savePrefs(); labels(); Sfx.play('tap'); };
@@ -268,7 +269,7 @@
     const f = s.P[1 - me0], w = s.over.win; store(LOG, [{ t: Date.now(), m, foe: f.name, face: f.face, r: w < 0 ? 0 : w === me0 ? 1 : -1, why: s.over.why, n: s.turn, h: [s.P[me0].heart, f.heart].map(x => Math.max(0, Math.round(x))), gain, pts }, ...logged()].slice(0, 30));
   }
   const ago = t => { const m = Math.max(0, Math.floor((Date.now() - t) / 60000)), d = Math.floor(m / 1440), n = (x, w) => `${x} ${w}${x === 1 ? '' : 's'} ago`; return m < 1 ? 'just now' : m < 60 ? n(m, 'minute') : m < 1440 ? n(Math.floor(m / 60), 'hour') : d < 7 ? n(d, 'day') : new Date(t).toLocaleDateString(); };
-  const ENDED = { heart: 'Shard shattered', out: 'Out of creatures', lights: 'Lights out', gone: 'Left the battle', away: 'Ran out of time' }, WHERE = { ladder: 'Ladder', online: 'Online', duel: 'Same device' };
+  const ENDED = { heart: 'Shard shattered', out: 'Out of creatures', lights: 'Lights out', gone: 'Left the battle', away: 'Ran out of time', late: 'No answer for 2 days' }, WHERE = { ladder: 'Ladder', online: 'Online', duel: 'Same device', mail: 'Night Mail' };
   function battles() {
     const l = logged().filter(b => b && b.foe && Array.isArray(b.h)), mine = l.filter(b => b.m !== 'duel'), won = mine.filter(b => b.r > 0).length, lost = mine.filter(b => b.r < 0).length;
     $('#rank-note').textContent = mine.length ? `Last ${l.length === 1 ? 'battle' : l.length + ' battles'}: ${won} won, ${lost} lost.` : 'Your last 30 battles, on this device.';
@@ -293,7 +294,7 @@
 
   // ---------- match ----------
   let S = null, busy = false, pickU = 0, pickC = -1, peek = 0, run = 0;
-  const net = () => match && match.mode === 'online', mine = () => (net() ? match.me : 0), human = () => match.mode === 'duel' || S.cur === mine();
+  const net = () => match && match.mode === 'online', letter = () => !!match && match.mode === 'mail', mine = () => (net() || letter() ? match.me : 0), human = () => match.mode === 'duel' || S.cur === mine();
   function begin(n, size) {
     if (n === 'duel' && !size && !Online.asked) return versusWho();
     Online.asked = false; if (n === 'duel' && !size) return ask('<h2>Pick a board</h2><div class="row"><button class="sign hot" data-a="small"><b>Small</b><br>5 creatures each</button><button class="sign hot" data-a="large"><b>Large</b><br>8 creatures each</button></div>', { small: () => begin(n, 5), large: () => begin(n, 8) });
@@ -307,9 +308,25 @@
     if (match && match.s.over) return enter(false); // its reward comes first
     if (match) ask(`<h2>Drop your match?</h2><p>You have a match in progress against ${match.s.P[1].name}. Starting a new one ends it.</p><div class="row"><button class="sign hot" data-a="new"><b>Start new match</b></button><button class="sign" data-a="old"><b>Continue match</b></button></div>`, { new: go, old: () => enter(false) }); else go();
   }
-  async function enter(fresh) {
-    S = match.s; run++; busy = true; past = []; plain = 0; pickU = 0; pickC = -1; peek = 0; const r = run; keep(); Scene.seat(mine()); document.body.classList.toggle('seat1', mine() === 1); show('match'); inset(); Scene.load(S); $('#hand').classList.add('away'); draw(); if (S.over) return finish();
-    if (r !== run) return; if (fresh) await versus(); if (r !== run) return; await sign(); if (r !== run) return; busy = false; turn();
+  // The turn being played is written down as it happens, from the board it began on. When it ends it can be watched again,
+  // and in a battle by letter it is what the rival gets to see.
+  const spool = () => { match.reel = { p: S.cur, from: JSON.stringify(S), evs: [] }; };
+  function record(evs) {
+    if (!match.reel) spool(); const reel = match.reel; reel.evs.push(...JSON.parse(JSON.stringify(evs))); if (!S.over && !evs.some(e => e.t === 'turn')) return;
+    if (letter()) match.done = { n: match.n, from: match.n ? '' : Mail.pack(JSON.parse(reel.from)), evs: JSON.stringify(reel.evs), now: Mail.pack(S), over: !!S.over, win: S.over ? S.over.win : -1 };
+    if (match.mode === 'duel' || letter() || reel.p !== mine()) match.film = reel; spool();
+  }
+  let skip = null;
+  // Shows the last turn again, then puts the board back as it is now. first: the player has not seen it yet.
+  async function roll(first) {
+    const f = match && match.film, r = run; if (!f || skip) return; let off = false; const stop = new Promise(ok => (skip = () => { off = true; ok(); }));
+    busy = true; pickU = peek = 0; pickC = -1; draw(); Scene.load(JSON.parse(f.from)); $('#match').classList.add('rerun'); $('#hint').textContent = `${S.P[f.p].name}\u2019s last turn`;
+    await Promise.race([stop, (async () => { await sign(first ? 'While you were away' : 'Last turn', f.p); if (off || r !== run) return; await Scene.play(f.evs, cue(() => r === run && !off)); })().catch(x => { if (x) console.error(x); })]);
+    skip = null; $('#match').classList.remove('rerun'); if (r !== run) return; if (!first || off) Scene.load(S); if (off && first && !S.over) await sign(); if (r === run && !first) { busy = false; draw(); }
+  }
+  async function enter(fresh, away) {
+    S = match.s; run++; busy = true; past = []; plain = 0; pickU = 0; pickC = -1; peek = 0; const r = run; if (!net() && !match.reel) spool(); keep(); Scene.seat(mine()); document.body.classList.toggle('seat1', mine() === 1); show('match'); inset(); Scene.load(away ? JSON.parse(match.film.from) : S); $('#hand').classList.add('away'); draw(); if (over() && !away) return finish();
+    if (r !== run) return; if (fresh) await versus(); if (r !== run) return; if (away) { await roll(true); if (r === run && over()) return finish(); } else await sign(); if (r !== run) return; busy = false; turn();
   }
   // Opening: both sides slam in, lightning splits the screen, the halves pull apart.
   async function versus() {
@@ -317,10 +334,10 @@
     el.innerHTML = side(0) + side(1) + '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M57 -4L46 22L55 26L41 52L53 55L40 82L48 84L42 104L58 78L50 75L64 46L53 42L67 17L58 14L66 -4Z"/></svg>'; el.hidden = false;
     const t = [setTimeout(() => Sfx.play('slam'), 250), setTimeout(() => Sfx.play('crack'), 620)]; await new Promise(ok => { el.onclick = ok; t.push(setTimeout(ok, 1900)); }); t.forEach(clearTimeout); el.hidden = true; el.innerHTML = '';
   }
-  const keep = () => net() || store(KEY + '-match', match);
+  const keep = () => net() || (letter() ? letters(l => { const { n, s, reel, film, done } = match; l[match.id] = { n, s, reel, film, done }; }) : store(KEY + '-match', match)), over = () => S.over || match.ended;
   const safe = () => { try { return Builda.runtime.safeInsets().safeArea; } catch { return { top: 0, right: 0, bottom: 0, left: 0 }; } };
   function inset() { const h = $('#hand').offsetHeight || 110, tall = innerWidth < innerHeight, short = innerHeight < 520, a = safe(); Scene.inset(tall ? { top: 168 + a.top, bottom: h + 150 + a.bottom, side: 6 } : { top: (short ? (window.Builda ? 66 : 44) : 84) + a.top, bottom: h * (short ? 0.52 : 1) + 14 + a.bottom, side: 14 + Math.max(a.left, a.right) }); }
-  async function sign(text, p = S.cur) { const s = $('#sign'); s.style.setProperty('--p', p === (net() ? mine() : 0) ? '#2563b8' : '#b3261c'); s.firstElementChild.textContent = text || (match.mode !== 'duel' && p === mine() ? 'Your turn' : S.P[p].name + '\u2019s turn'); s.classList.remove('show'); void s.offsetWidth; s.classList.add('show'); Sfx.play('turn'); await new Promise(r => setTimeout(r, 1050)); }
+  async function sign(text, p = S.cur) { const s = $('#sign'); s.style.setProperty('--p', p === mine() ? '#2563b8' : '#b3261c'); s.firstElementChild.textContent = text || (match.mode !== 'duel' && p === mine() ? 'Your turn' : S.P[p].name + '\u2019s turn'); s.classList.remove('show'); void s.offsetWidth; s.classList.add('show'); Sfx.play('turn'); await new Promise(r => setTimeout(r, 1050)); }
   function hud() {
     S.P.forEach((p, i) => { const w = $('.w' + i); w.classList.toggle('on', S.cur === i); w.innerHTML = `${face(p.face)}<div><strong>${p.name}</strong><span class="keys">${ic('key')}${p.keys}<small>${p.reserve} left</small></span><span class="crew ${E.full(S, i) ? 'full' : ''}" title="Creatures out">${ic('crew')}${E.crew(S, i)}/${E.MAPS[S.map].cap}</span></div>`; });
     const c = $('#clock'); c.className = S.left !== null ? 'late' : ''; c.innerHTML = `${S.left !== null ? `Lights out in ${Math.ceil(S.left / 2)}` : `Turn ${S.turn}`}<span id="time"></span>`; showTime();
@@ -346,9 +363,9 @@
   }
   // Turn timer. It only runs while the player can act: not during animations, menus or with the page in the background.
   const TURN = 60; let clock = TURN;
-  const showTime = () => { const t = $('#time'), on = (prefs.timer && !teaching() || net()) && human() && !S.over, n = Math.max(0, Math.ceil(clock)); if (!t) return; t.hidden = !on; t.className = n <= 10 ? 'low' : ''; const v = `${(n / 60) | 0}:${String(n % 60).padStart(2, '0')}`; if (t.textContent !== v) { t.textContent = v; if (on && !busy && n <= 10 && n) Sfx.play('tick'); } };
+  const showTime = () => { const t = $('#time'), on = (prefs.timer && !teaching() && !letter() || net()) && human() && !S.over, n = Math.max(0, Math.ceil(clock)); if (!t) return; t.hidden = !on; t.className = n <= 10 ? 'low' : ''; const v = `${(n / 60) | 0}:${String(n % 60).padStart(2, '0')}`; if (t.textContent !== v) { t.textContent = v; if (on && !busy && n <= 10 && n) Sfx.play('tick'); } };
   setInterval(async () => {
-    if (!S || !match || S.over || busy || $('#match').hidden || !human() || !net() && (!prefs.timer || teaching() || dlg.open || document.hidden)) return;
+    if (!S || !match || S.over || busy || $('#match').hidden || !human() || !net() && (!prefs.timer || letter() || teaching() || dlg.open || document.hidden)) return;
     clock -= 0.25; showTime(); if (clock > 0) return;
     const r = run; busy = true; draw(); await sign('Time\u2019s up'); if (r !== run) return; busy = false; endTurn();
   }, 250);
@@ -370,7 +387,7 @@
     Scene.light(pl.o); if (busy) Scene.rest(); else Scene.sync(S, x => mine && canAct(x));
     const h = $('#hand'); h.classList.toggle('away', !mine);
     if (human()) h.innerHTML = P.hand.map((k, i) => card(k, { attr: `data-h="${i}" aria-pressed="${i === pickC}"`, cls: C[k].cost > P.keys ? 'dear' : '' })).join('') + (P.deck.length ? `<small class="more">${P.deck.length} more</small>` : '');
-    const idle = mine && !S.units.some(canAct) && !canBuy(); $('#end').disabled = !mine; $('#end').classList.toggle('hot', idle); $('#undo').hidden = !mine || !past.length; $('#match').classList.toggle('undoable', !$('#undo').hidden);
+    const idle = mine && !S.units.some(canAct) && !canBuy(); $('#end').disabled = !mine; $('#end').classList.toggle('hot', idle); $('#film').hidden = busy || net() || !match.film || teaching(); $('#undo').hidden = !mine || !past.length; $('#match').classList.toggle('undoable', !$('#undo').hidden);
     const show = pickC >= 0 ? { k: P.hand[pickC] } : S.units.find(x => x.id === (pickU || peek)), box = $('#info'); box.hidden = !show;
     // The box sits on the side of the screen the player is not looking at.
     box.classList.toggle('right', !!show && (innerWidth > innerHeight ? (show.hp ? Scene.where(show.at)[0] < innerWidth / 2 : S.cur === 0) : !!show.hp && Scene.where(show.at)[0] < innerWidth / 2 && Scene.where(show.at)[1] < innerHeight * 0.5));
@@ -380,7 +397,7 @@
       box.classList.remove('tight', 'tiny'); const e = $('#end').getBoundingClientRect(), over = () => { const r = box.getBoundingClientRect(); return r.bottom > (r.right > e.left && r.left < e.right ? e.top - 4 : innerHeight - 4); }; for (const n of ['tight', 'tiny']) if (over()) box.classList.add(n); }
     const has = v => Object.values(pl.o).includes(v);
     const out = human() && !P.hand.length;
-    $('#hint').textContent = !mine ? (human() ? '' : `${P.name} is plotting`) : pickC >= 0 ? (C[P.hand[pickC]].cost > P.keys ? `Needs ${C[P.hand[pickC]].cost} puzzle pieces. You have ${P.keys}.` : E.full(S) ? `You have ${E.crew(S, S.cur)} creatures out, the most this board allows` : E.openHoles(S).length ? 'Tap a glowing mouse hole to summon' : 'Both mouse holes are blocked. Move someone off first.') : u && u.p === S.cur ? (has('hit') || has('far') ? (pick2 && plain !== u.id ? `Tap a red enemy to use ${ABIL[C[u.k].ab]}` : 'Tap a red enemy to attack, or a blue hex to move') : has('go') ? 'Tap a blue hex to move' : u.frozen ? 'Frozen solid until next turn' : u.snared ? 'Snared. It can move again next turn' : 'Done for this turn') : idle ? (out ? 'Every card is used. End your turn.' : 'Nothing left to do. End your turn.') : canBuy() ? 'Pick a card to summon, or tap a creature to move' : 'Tap a creature with a pulsing ring';
+    $('#hint').textContent = !mine ? (human() ? '' : letter() ? `Waiting for ${P.name} to answer` : `${P.name} is plotting`) : pickC >= 0 ? (C[P.hand[pickC]].cost > P.keys ? `Needs ${C[P.hand[pickC]].cost} puzzle pieces. You have ${P.keys}.` : E.full(S) ? `You have ${E.crew(S, S.cur)} creatures out, the most this board allows` : E.openHoles(S).length ? 'Tap a glowing mouse hole to summon' : 'Both mouse holes are blocked. Move someone off first.') : u && u.p === S.cur ? (has('hit') || has('far') ? (pick2 && plain !== u.id ? `Tap a red enemy to use ${ABIL[C[u.k].ab]}` : 'Tap a red enemy to attack, or a blue hex to move') : has('go') ? 'Tap a blue hex to move' : u.frozen ? 'Frozen solid until next turn' : u.snared ? 'Snared. It can move again next turn' : 'Done for this turn') : idle ? (out ? 'Every card is used. End your turn.' : 'Nothing left to do. End your turn.') : canBuy() ? 'Pick a card to summon, or tap a creature to move' : 'Tap a creature with a pulsing ring';
     const [say, at] = mine && teaching() ? tip() : ['', '']; $('#coach').hidden = !say; $('#coach p').textContent = say; $('#match').dataset.tip = at; if (say) $('#hint').textContent = '';
   }
   // A scare pays off: a ribbon of light runs from the loser to the winner's portrait, which jumps.
@@ -395,29 +412,31 @@
   function flyKey([x0, y0], [x1, y1]) {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; const d = document.createElement('div'); d.className = 'fly'; d.innerHTML = ic('key'); $('#over').append(d); const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 - 50;
     const at = (x, y, s, r) => ({ transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${s}) rotate(${r}deg)` }), a = d.animate([at(x0, y0, 0.8, 0), at(mx, my, 1.7, 200), at(x1, y1, 1, 450)], { duration: 380 / Scene.speed, easing: 'ease-in-out', fill: 'both' });
-    return a.finished.catch(() => {}).then(() => d.remove());
+    return new Promise(ok => (a.onfinish = a.oncancel = ok)).then(() => d.remove()); // `finished` is missing in Chrome 83
   }
   async function perform(evs) {
-    if (!evs) { Sfx.play('no'); return; } learn(evs); const r = run; busy = true; draw(); keep();
-    await Scene.play(evs, async e => {
+    if (!evs) { Sfx.play('no'); return; } learn(evs); const r = run; if (!net()) record(evs); busy = true; draw(); keep(); const sent = letter() && match.done ? post() : null;
+    await Scene.play(evs, cue(() => r === run)).catch(x => { if (x) console.error(x); }); // a failed animation must not freeze the match; draw() re-syncs
+    if (r !== run) return; if (sent) return sealed(sent); busy = false; if (S.over) return finish(); draw();
+  }
+  // What the page does around each step of the board's animation. It stops the animation once `on` says no.
+  const cue = on => async e => {
       if (e.t === 'summon' && !e.hatch) { const a = keySpot(e.u.p), b = Scene.where(e.u.at, 0.2), n = Math.min(4, C[e.u.k].cost); for (let i = 1; i < n; i++) { flyKey(a, b); await Scene.wait(75); } await flyKey(a, b); }
       if (e.t === 'turn') { draw(); const w = $('.w' + e.p); for (const i in S.locks) if (S.locks[i] === e.p) flyKey(Scene.where(+i, 0.3), keySpot(e.p)); w.classList.add('gain'); setTimeout(() => w.classList.remove('gain'), 500); await sign(); }
       if (e.t === 'die') { ribbon(Scene.where(e.at, 1), 1 - e.p); Scene.gloat(1 - e.p); setTimeout(() => Sfx.play('riff'), 380 / Scene.speed); } if (e.t === 'heart') setTimeout(() => ribbon(Scene.where(Scene.base(e.p), 1.5), 1 - e.p), 350 / Scene.speed);
       if (e.t === 'lights') await sign(`Lights out in ${e.left} turns`);
-      if (r !== run) throw 0; // left the match
-    }).catch(x => { if (x) console.error(x); }); // a failed animation must not freeze the match; draw() re-syncs
-    if (r !== run) return; busy = false; if (S.over) return finish(); draw();
-  }
+      if (!on()) throw 0; // left the match, or skipped
+  };
   async function turn() {
     draw(); const r = run;
-    while (r === run && !S.over && !human() && !net()) { const f = FOES[match.mode], a = E.think(S, f.slip); if (a && 'to' in a) Scene.look(a.to); await Scene.wait(a ? 240 : 380); if (r !== run) return; await perform(E.act(S, a)); }
+    while (r === run && !S.over && !human() && !net() && !letter()) { const f = FOES[match.mode], a = E.think(S, f.slip); if (a && 'to' in a) Scene.look(a.to); await Scene.wait(a ? 240 : 380); if (r !== run) return; await perform(E.act(S, a)); }
     if (r === run && !S.over) { clock = TURN; showTime(); }
   }
   // Steps taken this turn can be taken back until something is summoned or attacked. Online, the server has already played them.
   let past = [];
   let plain = 0; // id of the creature told to attack without its skill
   function undo() {
-    if (busy || !past.length || !S || S.over || !human() || net()) return; const { s, id } = past.pop(); S = match.s = JSON.parse(s); pickU = id; pickC = -1; peek = 0; keep(); Scene.load(S); Sfx.play('tap'); draw();
+    if (busy || !past.length || !S || S.over || !human() || net()) return; const { s, id, n } = past.pop(); if (match.reel) match.reel.evs.length = n; S = match.s = JSON.parse(s); pickU = id; pickC = -1; peek = 0; keep(); Scene.load(S); Sfx.play('tap'); draw();
   }
   // Ending early is easy to do by mistake, so it asks first when there is still something to do.
   function askEnd() {
@@ -432,7 +451,7 @@
     else if (u && u.p === S.cur) {
       const { o, from } = plan(u);
       if (net() && o[i] && o[i] !== 'sel') { return order(o[i] === 'go' ? [{ t: 'move', id: u.id, to: i }] : [...(o[i] === 'far' ? [{ t: 'move', id: u.id, to: from[i].i }] : []), { t: 'hit', id: u.id, to: i, plain: plain === u.id }]); }
-      if (o[i] === 'go') { past.push({ s: JSON.stringify(S), id: u.id }); await perform(E.move(S, u.id, i)); if (S && !S.over && (!S.units.includes(u) || !canAct(u))) { pickU = 0; draw(); } return; }
+      if (o[i] === 'go') { past.push({ s: JSON.stringify(S), id: u.id, n: match.reel ? match.reel.evs.length : 0 }); await perform(E.move(S, u.id, i)); if (S && !S.over && (!S.units.includes(u) || !canAct(u))) { pickU = 0; draw(); } return; }
       if (o[i] === 'hit' || o[i] === 'far') { const evs = o[i] === 'far' ? E.move(S, u.id, from[i].i) : []; past = []; await perform(evs.concat(E.attack(S, u.id, i, plain === u.id) || [])); if (S && !S.over && (!S.units.includes(u) || !canAct(u))) { pickU = 0; draw(); } return; }
     }
     pickU = peek = 0; if (on) { if (on.p === S.cur && on.id !== (u && u.id)) pickU = on.id; else if (on.p !== S.cur) peek = on.id; Sfx.play('tap'); } draw();
@@ -448,7 +467,7 @@
     return '';
   }
   async function finish() {
-    if (net()) return finishNet();
+    if (net()) return finishNet(); if (letter()) return finishLetter();
     const S0 = S, w = S0.over.win, n = match.mode, duel = n === 'duel', won = w === 0; let loot = '';
     const why = S0.over.why === 'heart' ? '' : S0.over.why === 'out' ? `<p>${w < 0 ? 'Nobody has a creature left, and both shards are just as bright.' : `${S0.P[1 - w].name} ran out of creatures to defend the shard.`}</p>` : w < 0 ? '<p>Lights out, and both shards are glowing just as bright.</p>' : '<p>Lights out. The brighter shard wins.</p>';
     busy = true; $('#hand').classList.add('away'); $('#hint').textContent = ''; $('#end').disabled = true; Sfx.song(''); Sfx.play(duel || won ? 'win' : 'lose');
@@ -463,7 +482,7 @@
   // ---------- online: the battle server holds the real match, this only shows it ----------
   let held = null, line = Promise.resolve(), pay = null, lag = 0, rival = '';
   function versusWho() {
-    ask(`<h2>Battle a player</h2>${crowd ? `<p class="online">${crowdText()}</p>` : ''}<p class="online waiting" ${waiting ? '' : 'hidden'}>${waitText()}</p><div class="row"><button class="sign hot" data-a="find"><b>Find an opponent</b><br>Online, one on one</button><button class="sign" data-a="friend"><b>Play a friend</b><br>Online, with a code</button><button class="sign" data-a="here"><b>Same device</b><br>Take turns</button></div><p>Online you bring your own eight, and every card counts as level 1.</p>`, { find: () => net1({ kind: 'find' }), friend, here: () => { Online.asked = true; begin('duel'); } });
+    ask(`<h2>Battle a player</h2>${crowd ? `<p class="online">${crowdText()}</p>` : ''}<p class="online waiting" ${waiting ? '' : 'hidden'}>${waitText()}</p><div class="row"><button class="sign hot" data-a="find"><b>Find an opponent</b><br>Online, one on one</button><button class="sign" data-a="friend"><b>Play a friend</b><br>Online, with a code</button><button class="sign night" data-a="mail"><b>Night Mail</b><br>Take turns over days<span class="dot letters" ${turns ? '' : 'hidden'}>${turns}</span></button><button class="sign" data-a="here"><b>Same device</b><br>Take turns</button></div><p>Online you bring your own eight, and every card counts as level 1.</p>`, { find: () => net1({ kind: 'find' }), friend, mail: need(() => show('mail')), here: () => { Online.asked = true; begin('duel'); } });
   }
   const noNet = () => ask('<h2>Online needs Builda</h2><p>Open Dreadlings in the Builda app to battle other players. Two players on one device works everywhere.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
   function friend() {
@@ -495,7 +514,7 @@
         start: m => next(async () => { rival = (await Online.nameOf(m.ids[1 - m.me])).replace(/[<>&"']/g, '').trim().slice(0, 14); if (h !== hunt) return; looking(false);
           if (aside) { seek('Opponent found!', true); Sfx.play('slam'); await new Promise(ok => setTimeout(ok, 900)); }
           while (working) await new Promise(ok => setTimeout(ok, 100)); // a reward or a new match is being saved: let it finish
-          aside = false; seek(''); dlg.close(); held = net() ? held : match; pay = null; match = { mode: 'online', me: m.me, n: m.n, s: await clean(m) }; const go = enter(true); r = run; await go; }),
+          aside = false; seek(''); dlg.close(); held = net() || letter() ? held : match; pay = null; match = { mode: 'online', me: m.me, n: m.n, s: await clean(m) }; const go = enter(true); r = run; await go; }),
         play: m => got(m, async () => { if (m.evs.some(e => e.t === 'turn')) clock = TURN; await perform(m.evs); if (S && u0() && !canAct(u0())) { pickU = 0; draw(); } }),
         full: m => got(m, async () => { busy = false; Scene.load(S); if (S.over) return finish(); draw(); }),
         peer: m => { if (net() && !S.over) $('#hint').textContent = m.on ? 'Your rival is back' : 'Your rival lost connection. Waiting up to 30 seconds'; },
@@ -509,6 +528,66 @@
       lost(WRONG[e.code] || 'Couldn\u2019t reach the battle server. Check your connection and try again.'); } };
     go();
   }
+  // ---------- Night Mail: battles by letter, a turn now and the answer whenever the rival is back ----------
+  // The server keeps the board after every turn. A turn that is not finished yet stays on this device, so closing the game takes nothing back.
+  let turns = 0; const DESK = 5, letters = f => { const l = Bank.get(KEY + '-mail') || {}; f(l); store(KEY + '-mail', l); };
+  Bank.onMail = n => { turns = n; $$('.dot.letters').forEach(d => { d.hidden = !n; d.textContent = n; }); if (!$('#mail').hidden) mail(); };
+  const count = l => { turns = l ? l.filter(m => m.st > 0).length : 0; $$('.dot.letters').forEach(d => { d.hidden = !turns; d.textContent = turns; }); return l; };
+  const asleep = ms => { const m = Math.ceil(ms / 60000), h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? `Closes in ${d} d ${h % 24} h` : h ? `Closes in ${h} h` : `Closes in ${m} min`; };
+  let mails = 0;
+  async function mail() {
+    const box = $('#letters'), me0 = ++mails, here = () => me0 === mails && !$('#mail').hidden, say = t => (box.innerHTML = `<p>${t}</p>`), add = $('#new-letter'); if (!box.children.length) say('Looking in the post box\u2026');
+    let l; try { l = count(await Bank.call('mails')); } catch (e) { console.warn('mails', e.code); if (here()) { say('Can\u2019t reach the post box. Close this and try again.'); add.hidden = true; } return; }
+    if (!here()) return; add.hidden = !l; if (!l) return say('Night Mail opens in the published game on Builda. It sends your turns to other players there.');
+    letters(o => { for (const id in o) if (!l.some(m => m.id === id && m.st < 2)) delete o[id]; });
+    const ids = [...new Set(l.map(m => m.foe).filter(Boolean))]; let who = {}; if (ids.length) try { const r = await Builda.getRoleInfo(ids, { timeoutMs: 5000 }); who = r.ok ? r.data : {}; } catch { /* the letters open without names */ }
+    if (!here()) return; const name = m => { const n = esc(clean((who[m.foe] || {}).userName)); return n ? `<span data-raw>${n}</span>` : 'Rival'; }, rank = m => (m.st === 1 ? 0 : m.st === 2 ? 1 : 2); add.disabled = l.filter(m => m.st < 2).length >= DESK;
+    box.innerHTML = l.sort((a, b) => rank(a) - rank(b) || a.left - b.left).map(m => m.foe
+      ? `<li class="s${m.st}"><span class="stamp">${face(E.CREATURES[m.face] ? m.face : 'sock')}</span><div><strong>${name(m)}</strong><small>${E.MAPS[Mail.map(m.id)].name}, turn ${m.turn}</small><small class="now">${m.st === 2 ? 'The battle is over' : (m.st ? 'Your turn. ' : 'Waiting for their answer. ') + asleep(m.left)}</small></div><button class="sign ${m.st === 1 ? 'hot' : m.st ? 'green' : ''}" data-open="${m.id}"><b>${m.st === 1 ? 'Play' : m.st ? 'Result' : 'Look'}</b></button></li>`
+      : `<li class="s0"><span class="stamp empty"></span><div><strong>Looking for a rival</strong><small>The next player who opens Night Mail gets your letter. You can close the game.</small></div><button class="sign" data-stop="${m.id}"><b>Cancel</b></button></li>`).join('')
+      || '<p>No battles yet. Start one: you play a turn, close the game, and come back when your rival has answered. Each player has 2 days for a turn.</p>';
+  }
+  const shut = () => { const l = letter(); run++; S = null; busy = false; skip = null; $('#match').classList.remove('rerun'); if (l) { match = held; held = null; } show('mail'); };
+  async function newLetter() {
+    const r = await bank('mailJoin', { face: avatar(), team: me.team }); if (!r) return; if (r.refused) return ask('<h2>Update the game</h2><p>Night Mail needs the newest version of Dreadlings.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
+    if (r.paired) return openLetter(r.id, 6); mail();
+    ask('<h2>Your letter is in the post box</h2><p>The next player who opens Night Mail gets it and plays first. A red number on Two players tells you when it is your turn.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
+  }
+  async function openLetter(id, tries = 0) {
+    let o = await bank('mailRead', id); if (!o) return;
+    if (o.refused === 'not_ready' && tries) { await new Promise(ok => setTimeout(ok, 700)); return openLetter(id, tries - 1); }
+    if (o.refused) { await bank('mailDrop', id); return mail(); }
+    let kept = (Bank.get(KEY + '-mail') || {})[id]; if (kept && kept.n !== o.n) kept = null;
+    if (kept && kept.done && !o.over) { const r = await bank('mailTurn', id, kept.done); if (!r) return; letters(l => delete l[id]); return r.refused ? mail() : openLetter(id); } // it was finished, but never arrived
+    const foe = 1 - o.me, name = clean(await Online.nameOf(o.roles[foe])) || 'Rival', team = i => o.teams[i].split(','), from = Mail.board(o.from), now = Mail.board(o.now), evs = Mail.moves(o.evs);
+    if (o.n ? !from || !now || !evs : ![0, 1].every(i => team(i).every(k => E.CARDS.includes(k)))) return ask('<h2>This letter can\u2019t be read</h2><p>It was written with another version of the game. Update Dreadlings and open it again.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
+    const dress = s => { s.P[o.me].name = myName(); s.P[foe].name = name; return s; }, film = o.n ? { p: (o.n - 1) % 2, from: JSON.stringify(dress(from)), evs } : null;
+    if (!o.n && o.me && !o.over) { mail(); return ask(`<h2>${name} plays first</h2><p>You get your turn as soon as they send theirs.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>`); }
+    const mid = kept && !o.over, seat = i => ({ name: '', face: o.faces[i], team: team(i), lv: {} }), s = dress(mid ? kept.s : now || E.create({ map: Mail.map(id), players: [seat(0), seat(1)] }));
+    held = net() || letter() ? held : match; match = { mode: 'mail', id, me: o.me, n: o.n, s, film, reel: mid ? kept.reel : null, ended: o.over ? { win: o.win, why: o.why } : null }; if (!match.reel) { S = s; spool(); }
+    enter(!o.n && !mid && !o.over, !!film && !mid && film.p !== o.me);
+  }
+  // Hands the finished turn in while its animation still plays.
+  async function post() {
+    const { id, done } = match;
+    try { await Bank.call('mailTurn', id, done); letters(l => delete l[id]); return 'sent'; } catch (e) { console.warn('mailTurn', e.code, e.authorCode || ''); if (e.code === 'rejected') { letters(l => delete l[id]); return 'late'; } Bank.drop(); return 'lost'; }
+  }
+  async function sealed(sent) {
+    const r = run, how = await sent; if (r !== run) return; const foe = S.P[1 - match.me].name;
+    if (how === 'lost') return ask('<h2>Your turn was not sent</h2><p>It is kept on this device. Check your connection and try again.</p><div class="row"><button class="sign hot" data-a="again"><b>Try again</b></button><button class="sign" data-a="later"><b>Later</b></button></div>', { again: () => sealed(post()), later: shut }, 'end');
+    if (how === 'late') return ask('<h2>Too late</h2><p>This battle was already closed.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>', { ok: shut }, 'end');
+    if (S.over) return finish(); Sfx.play('card');
+    ask(`<h2>Your turn is sent</h2><p>${foe} has 2 days to answer. You can close the game now.</p><div class="row"><button class="sign hot" data-a="mail"><b>Night Mail</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { mail: shut, home: () => { shut(); show('home'); } }, 'end');
+  }
+  async function finishLetter() {
+    const s = S, { id, me: seat } = match, r = run, { win: w, why } = over(), won = w === seat, foe = s.P[1 - seat], pts = me.points; busy = true; $('#hand').classList.add('away'); $('#hint').textContent = ''; $('#end').disabled = true; Sfx.song(''); Sfx.play(won ? 'win' : 'lose');
+    // The reward arrives by itself, a moment after the last turn.
+    let gain = 0; try { for (let i = 0; i < 12; i++) { const m = (await Bank.call('mails')).find(x => x.id === id); if (!m || m.st === 2) { gain = m ? m.gain : 0; break; } await new Promise(ok => setTimeout(ok, 400)); } me = (await Bank.call('load')).me; labels(); note({ ...s, over: { win: w, why } }, 'mail', seat, gain, me.points - pts); await Bank.call('mailDrop', id); count(await Bank.call('mails')); letters(l => delete l[id]); } catch (e) { console.warn('letter', e.code); }
+    if (r !== run) return; const up = me.points - pts, told = { late: won ? 'They did not answer for 2 days.' : 'You did not answer for 2 days.', gone: won ? 'They left the battle.' : 'You left the battle.', out: w < 0 ? 'Nobody has a creature left, and both shards are just as bright.' : won ? 'They ran out of creatures to defend their shard.' : 'You ran out of creatures to defend your shard.', lights: w < 0 ? 'Lights out, and both shards are glowing just as bright.' : 'Lights out. The brighter shard wins.' }[why] || '';
+    ask(`<img src="${Art.creature(won ? avatar() : foe.face)}" alt=""><h2>${w < 0 ? 'A draw' : won ? 'You beat ' + foe.name : foe.name + ' wins'}</h2>${told ? `<p>${told}</p>` : ''}${gain ? `<div class="loot"><span class="purse">${ic('candy')}<b>+${gain}</b></span></div>` : ''}${up > 0 ? `<p>+${up} ranking points</p>` : ''}<div class="row"><button class="sign hot" data-a="mail"><b>Night Mail</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { mail: shut, home: () => { shut(); show('home'); } }, 'end');
+  }
+  const mailMenu = () => ask(`<h2>Night Mail</h2><p>Your moves are kept. You can leave now and finish your turn later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button><button class="sign" data-a="end"><b>Give up</b></button></div>`, { help: () => help(), mute, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave: () => { if (letter()) shut(); },
+    end: () => ask('<h2>Give up this battle?</h2><p>Your rival wins it.</p><div class="row"><button class="sign" data-a="yes"><b>Give up</b></button><button class="sign hot" data-a="no"><b>Keep playing</b></button></div>', { yes: async () => { if (!letter()) return; const { id } = match; shut(); if (await bank('mailGiveUp', id)) { letters(l => delete l[id]); mail(); } } }) });
   const u0 = () => S.units.find(x => x.id === pickU);
   // Ask the server, then wait for its answer. If none comes, ask what the board looks like now.
   function order(steps) { busy = true; draw(); Online.act(steps); clearTimeout(lag); lag = setTimeout(() => net() && !S.over && Online.sync(), 5000); }
@@ -534,9 +613,11 @@
   $('#rungs').onclick = e => { const b = e.target.closest('[data-foe]'); if (b) { Sfx.play('tap'); begin(+b.dataset.foe); } };
   $$('[data-home]').forEach(b => (b.onclick = () => { swapping = false; Sfx.play('tap'); show('home'); })); $$('[data-mute]').forEach(b => (b.onclick = mute));
   $('#hand').onclick = e => { const b = e.target.closest('[data-h]'); if (!b || busy) return; const i = +b.dataset.h; Sfx.play('card'); pickU = peek = 0; pickC = pickC === i ? -1 : i; draw(); };
+  $('#new-letter').onclick = need(() => { Sfx.play('tap'); newLetter(); }); $('#letters').onclick = async e => { const b = e.target.closest('button'); if (!b) return; Sfx.play('tap'); if (b.dataset.open) return openLetter(b.dataset.open); const r = await bank('mailCancel', b.dataset.stop); if (r) setTimeout(mail, r.gone ? 400 : 0); };
+  $('#film').onclick = () => { if (!busy) { Sfx.play('tap'); roll(); } }; $('#skip').onclick = () => { if (skip) { Sfx.play('tap'); skip(); } };
   $('#seek').onclick = () => { Sfx.play('tap'); quit(); }; $('#end').onclick = askEnd; $('#undo').onclick = undo; $('#coach button').onclick = () => { doneTips(); draw(); };
   $('#info').onclick = e => { const b = e.target.closest('[data-m]'); if (b && !busy) { plain = +b.dataset.m ? 0 : pickU; Sfx.play('tap'); draw(); } };
-  $('#menu').onclick = () => net() ? ask(`<h2>Online battle</h2><p>The clock keeps running. Leaving now counts as a loss.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="leave"><b>Give up</b></button></div>`, { mute, leave: () => { if (!net() || S.over) return; note({ ...S, over: { win: 1 - match.me, why: 'gone' } }, 'online', match.me); Online.giveUp(); hang(); } }) : ask(`<h2>Paused</h2><p>Your match is saved. You can leave and continue it later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="timer"><b>${prefs.timer ? 'Turn timer off' : 'Turn timer on'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button></div>`, { help: () => help(), mute, timer: () => { prefs.timer = !prefs.timer; clock = TURN; savePrefs(); showTime(); }, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave });
+  $('#menu').onclick = () => letter() ? mailMenu() : net() ? ask(`<h2>Online battle</h2><p>The clock keeps running. Leaving now counts as a loss.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="leave"><b>Give up</b></button></div>`, { mute, leave: () => { if (!net() || S.over) return; note({ ...S, over: { win: 1 - match.me, why: 'gone' } }, 'online', match.me); Online.giveUp(); hang(); } }) : ask(`<h2>Paused</h2><p>Your match is saved. You can leave and continue it later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="timer"><b>${prefs.timer ? 'Turn timer off' : 'Turn timer on'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button></div>`, { help: () => help(), mute, timer: () => { prefs.timer = !prefs.timer; clock = TURN; savePrefs(); showTime(); }, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave });
   addEventListener('keydown', e => { if ($('#match').hidden || dlg.open || e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return; if (e.key === 'e' || e.key === 'Enter') askEnd(); else if (e.key === 'z') undo(); else if (/^[1-4]$/.test(e.key)) { const b = $(`#hand [data-h="${e.key - 1}"]`); if (b) b.click(); } else if (e.key === 'Escape') { pickU = peek = 0; pickC = -1; if (S) draw(); } });
   addEventListener('resize', () => { if (!$('#home').hidden) lay(); if (!$('#match').hidden) inset(); });
   if (window.Builda) Builda.events.on('safeArea', () => { lay(); if (!$('#match').hidden) inset(); });

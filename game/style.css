@@ -333,3 +333,18 @@ dialog .waiting { color: #ffc93c; } dialog .waiting::before { background: #ffc93
 @media (max-aspect-ratio: 1/1) and (max-height: 700px) { #home header p { display: none; } #home h1 { margin-bottom: 22px; } #home header { white-space: nowrap; } #online, #soon { vertical-align: middle; } #soon { display: inline-flex; margin-top: 8px; } }
 @media (max-aspect-ratio: 1/1) and (max-height: 880px) { #soon.tight { display: none; } }
 @media (max-aspect-ratio: 1/1) and (max-height: 700px) and (max-width: 370px) { #soon img { display: none; } #soon { margin-left: 2px; padding: 3px 9px 4px; } #online { font-size: 16px; } }
+/* ---------- Night Mail ---------- */
+#mail { background: var(--night); display: flex; flex-direction: column; }
+#letters { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 18px max(4vw, 14px) 24px; background: linear-gradient(#141a35, #24304f 70%, #1a2138); }
+#letters > p { max-width: 560px; margin: 6vh auto 0; text-align: center; font-size: 19px; line-height: 1.35; }
+/* A letter: airmail paper with the rival on the stamp. */
+#letters li { position: relative; display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; align-items: center; max-width: 720px; margin: 0 auto 14px; padding: 14px 16px 16px 14px; color: #2a1c16; background: repeating-linear-gradient(115deg, #a8382c 0 14px, transparent 14px 24px, #2f5d8f 24px 38px, transparent 38px 48px) 0 100% / 100% 7px no-repeat, #e9d9b4; border: 4px solid var(--ink); border-radius: 4px 7px 5px 6px; text-shadow: none; }
+#letters li.s0 { background-color: #b9b3ad; } #letters li.s2 { background-color: #cbd6b8; }
+#letters .stamp { display: block; width: 60px; height: 68px; padding: 4px; box-sizing: border-box; background: #fff8e6; border: 3px dashed #8a5a3a; transform: rotate(-3deg); } #letters .stamp .face { width: 100%; height: 100%; border-width: 2px; border-radius: 3px; box-shadow: none; }
+#letters li > div { padding: 0 10px 0 4px; } #letters strong { display: block; font: 900 23px/1.1 var(--title); overflow: hidden; text-overflow: ellipsis; } #letters small { display: block; font-size: 15px; line-height: 1.25; } #letters .now { font-weight: 800; } #letters .s1 .now { color: #9c1f14; }
+#letters .sign { min-height: 46px; padding: 9px 18px 14px; } #letters .sign b { font-size: 20px; }
+#mail .tabs { margin: 0; padding: 12px 14px calc(12px + var(--sb)); background: #10152b; justify-content: center; } #mail #new-letter { flex: none; padding: 10px 30px 16px; background: #42692f; box-shadow: inset 0 -8px 0 #243f1a; } #new-letter[disabled] { opacity: .5; } #new-letter[hidden] { display: none; }
+.sign .dot.letters { background: #ff3524; } #go-duel .dot.letters { right: auto; left: -12px; } dialog .sign.night { position: relative; }
+#film { position: absolute; left: calc(10px + var(--sl)); top: calc(68px + var(--st)); width: 46px; height: 46px; display: grid; place-items: center; background: rgba(21,16,15,.7); border-radius: 10px; } #film svg { width: 26px; height: 26px; } #film[hidden] { display: none; }
+#skip { display: none; position: absolute; z-index: 3; right: calc(14px + var(--sr)); bottom: calc(14px + var(--sb)); padding: 12px 30px 18px; } .rerun #skip { display: block; } .rerun #end { visibility: hidden; }
+@media (max-width: 480px) { #letters li { grid-template-columns: 62px minmax(0, 1fr) auto; padding: 11px 10px 14px; } #letters .stamp { width: 52px; height: 60px; } #letters .sign { padding: 9px 12px 14px; } #letters small { font-size: 14px; } }

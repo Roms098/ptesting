@@ -22,6 +22,7 @@
   <symbol id="i-cards" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M8 1h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-2v2a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2V3a2 2 0 0 1 2-2Zm1 4h7a2 2 0 0 1 2 2v9h1V4H9v1Z"/></symbol>
   <symbol id="i-candy" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 1a11 11 0 1 1 0 22 11 11 0 0 1 0-22Zm0 2.600a8.400 8.400 0 1 0 0 16.800 8.400 8.400 0 0 0 0-16.800Zm0 2.400 1.800 3.900 4.200.500-3.100 2.900.800 4.200-3.700-2.100-3.700 2.100.800-4.200L6 10.400l4.200-.500L12 6Z"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="4" stroke-linecap="round" d="M5 5l14 14M19 5 5 19"/></symbol>
+  <symbol id="i-again" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3.200a9.300 9.300 0 1 1-9.100 11.200l2.600-.600A6.600 6.600 0 1 0 12 5.900V9.200L5.600 4.600 12 0v3.200ZM9.800 8.800v7.400l6-3.700-6-3.700Z"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><path fill="currentColor" d="M6 10V8a6 6 0 0 1 12 0v2h2v12H4V10h2Zm3 0h6V8a3 3 0 0 0-6 0v2Z"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="3.500" stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16"/></symbol>
 </svg>
@@ -37,7 +38,7 @@
     <button class="sign album" id="go-album"><b>Dreadlings</b></button>
     <button class="sign packs" id="go-packs"><b>Packs</b></button>
     <button class="sign ladder" id="go-ladder"><b>Ladder</b></button>
-    <button class="sign duel" id="go-duel"><b>Two players</b><span class="dot go" id="waiting" hidden></span></button>
+    <button class="sign duel" id="go-duel"><b>Two players</b><span class="dot go" id="waiting" hidden></span><span class="dot letters" hidden></span></button>
     <button class="sign missions" id="go-missions"><b>Missions</b><span class="dot" id="todo" hidden></span></button>
     <button class="sign ranks" id="go-ranks"><b>Ranking</b></button>
     <button class="sign help" id="go-help"><b>How to play</b></button>
@@ -73,6 +74,12 @@
   <div class="tabs"><button data-page="rank"><b>Ranking</b></button><button data-page="log"><b>My battles</b></button></div>
 </main>
 
+<main id="mail" class="screen barred" hidden>
+  <header class="bar"><h2>Night Mail</h2><p>Take your turn, send it off, and your rival answers when they wake.</p><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
+  <ul id="letters"></ul>
+  <div class="tabs"><button class="sign green" id="new-letter"><b>New battle</b></button></div>
+</main>
+
 <main id="match" class="screen" hidden>
   <canvas id="stage" aria-label="Battle board"></canvas>
   <div id="mist" aria-hidden="true"><i></i><i></i></div>
@@ -88,6 +95,8 @@
   <div id="hand"></div>
   <button class="sign" id="undo" hidden><b>Undo</b></button>
   <button id="end" class="sign"><b>End turn</b></button>
+  <button id="skip" class="sign"><b>Skip</b></button>
+  <button id="film" aria-label="Watch the last turn again" hidden><svg><use href="#i-again"/></svg></button>
   <button id="menu" aria-label="Match menu"><svg><use href="#i-menu"/></svg></button>
 </main>
 
@@ -103,6 +112,7 @@
 <script src="rules.js"></script>
 <script src="bank.js"></script>
 <script src="online.js"></script>
+<script src="mail.js"></script>
 <script src="art.js"></script>
 <script src="ink.js"></script>
 <script src="lore.js"></script>
