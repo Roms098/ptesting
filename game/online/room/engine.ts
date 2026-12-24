@@ -127,7 +127,7 @@ const module: any = { exports: {} };
   const GROUND = { '^': 'lava', '~': 'swamp', '%': 'poison', '@': 'abyss' }, LAVA = 100;
   const ZAP = 100; // what claiming a socket does to the rival's shard, if it puts the player ahead in sockets
   const DRAIN = 2;
-  const W = 11, H = 7, HEART = 2000, RESERVE = 42, HAND = 4;
+  const W = 11, H = 7, HEART = 3000, RESERVE = 42, HAND = 4;
 
   const at = (m, i) => { const c = i % W, r = (i / W) | 0; return MAPS[m].rows[r][c] || ' '; };
   const NB = [];
