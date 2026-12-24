@@ -236,7 +236,7 @@
     const g = ground(s, u.at, u); if (u.hp <= 0) return;
     if (g === 'lava') hurt(s, u, LAVA, ev, 'burn');
     if (burning(s, u.at)) hurt(s, u, FIRE, ev, 'burn');
-    if (g === 'poison' && !CREATURES[u.k].fam && u.poison < 3) { u.poison = 3; u.burn = false; ev.push({ t: 'status', id: u.id, s: 'poison' }); }
+    if (g === 'poison' && !immune(u) && u.poison < 3) { u.poison = 3; u.burn = false; ev.push({ t: 'status', id: u.id, s: 'poison' }); }
   }
   // Thrown onto the next hex. False when something is in the way.
   function push(s, u, j, ev) {
@@ -245,6 +245,8 @@
     if (pit) { u.hp = 0; u.fell = true; } else capture(s, u, ev);
     return true;
   }
+  // The dead and machines can't be poisoned; for ghosts it is 1.75 times as bad. A smashed ghost curses whoever smashed it.
+  const HAUNT = 60, immune = u => ['undead', 'machine'].includes(CREATURES[u.k].fam), venom = u => CREATURES[u.k].fam === 'ghost' ? 123 : 70;
   function hurt(s, u, n, ev, why) {
     if (u.hp <= 0) return 0;
     if (!why) {
@@ -328,7 +330,7 @@
     if (ab === 'scorch') light(s, to, ev);
     if (ab === 'drain' || ab === 'vamp') { const n = Math.min(u.max - u.hp, ab === 'drain' ? Math.round(u.atk / 2) : prey ? before - prey.hp : u.atk); if (n > 0) { u.hp += n; ev.push({ t: 'heal', id, n, hp: u.hp }); } }
     if (main && main.hp > 0) {
-      if (ab === 'poison' && !CREATURES[main.k].fam) { main.poison = 3; main.burn = false; ev.push({ t: 'status', id: main.id, s: 'poison' }); }
+      if (ab === 'poison' && !immune(main)) { main.poison = 3; main.burn = false; ev.push({ t: 'status', id: main.id, s: 'poison' }); }
       if (ab === 'burn') { main.poison = 3; main.burn = true; ev.push({ t: 'status', id: main.id, s: 'burn' }); }
       if (ab === 'weaken' && main.atk > 40) { const n = Math.min(60, main.atk - 40); main.atk -= n; ev.push({ t: 'grow', id: main.id, n: -n }); }
       if (ab === 'swap' && !solid(s, u.at, false) && !solid(s, to, false) && !hole(s, u.at) && !hole(s, to)) { main.at = u.at; u.at = to; ev.push({ t: 'swap', id, to, id2: main.id, to2: main.at }); capture(s, u, ev); capture(s, main, ev); }
@@ -347,6 +349,7 @@
     if (main && CREATURES[main.k].ab === 'thorns' && dist(u.at, to) === 1) hurt(s, u, 90, ev, 'thorns');
     if (main && CREATURES[main.k].ab === 'reflect' && !main.fell) hurt(s, u, Math.round((before - main.hp) / 3), ev, 'mirror');
     if (s.units.some(o => o.p !== u.p && o.hp <= 0 && !o.fell && CREATURES[o.k].ab === 'curse')) hurt(s, u, 220, ev, 'curse');
+    for (const o of s.units.filter(o => o.p !== u.p && o.hp <= 0 && !o.fell && CREATURES[o.k].fam === 'ghost')) if (u.hp > 0) hurt(s, u, HAUNT, ev, 'haunt');
     bury(s, ev);
     if (ab === 'turn' && main && main.hp <= 0 && u.hp > 0 && !s.over && !full(s, u.p) && canLand(s, to)) capture(s, spawn(s, main.k, u.p, to, main.lv, ev, 0.35), ev), bury(s, ev);
     // The egg counts its two turns down like a skill that rests.
@@ -389,7 +392,7 @@
     for (const u of s.units.filter(u => u.p === s.cur && u.hp > 0 && !u.frozen && CREATURES[u.k].ab === 'raise' && (u.raised || 0) < 2)) { const j = NB[u.at].find(j => canLand(s, j)); if (j !== undefined && !full(s)) { u.raised = (u.raised || 0) + 1; capture(s, spawn(s, 'fetch', u.p, j, u.lv, ev), ev); } }
     for (const u of s.units) if (u.p === s.cur && u.k === 'egg' && !u.cool) { const st = stat('whelp', u.lv); Object.assign(u, { k: 'whelp', hp: st.hp, max: st.hp, atk: st.atk, poison: 0 }); ev.push({ t: 'hatch', id: u.id, u: { ...u } }); }
     for (const u of s.units) if (u.p === s.cur) tread(s, u, ev);
-    for (const u of s.units) if (u.p === s.cur && u.poison) { u.poison--; hurt(s, u, 70, ev, u.burn ? 'burn' : 'poison'); }
+    for (const u of s.units) if (u.p === s.cur && u.poison) { u.poison--; hurt(s, u, u.burn ? 70 : venom(u), ev, u.burn ? 'burn' : 'poison'); }
     bury(s, ev);
     if (s.left === null && !s.P[0].reserve && !s.P[1].reserve) { s.left = 6; ev.push({ t: 'lights', left: 3 }); }
     return finish(s, ev);
@@ -441,11 +444,12 @@
     if (o && ab === 'lay' && u.atk >= o.hp && !full(s, u.p)) v += 6;
     if (ab === 'vamp') v += Math.min(u.max - u.hp, u.atk) / 40;
     if (o && CREATURES[o.k].ab === 'curse' && u.atk >= o.hp) v -= 220 / u.hp * 10;
+    if (o && CREATURES[o.k].fam === 'ghost' && u.atk >= o.hp) v -= HAUNT / u.hp * 10;
     if (o && u.atk < o.hp) {
       if (ab === 'weaken') v += Math.min(60, o.atk - 40) / 10;
       if (ab === 'freeze') v += CREATURES[o.k].cost * 2;
       if (ab === 'snare' && !o.snared) v += CREATURES[o.k].cost;
-      if (ab === 'poison' && !o.poison && !CREATURES[o.k].fam) v += 6;
+      if (ab === 'poison' && !o.poison && !immune(o)) v += CREATURES[o.k].fam === 'ghost' ? 9 : 6;
       if (ab === 'burn' && !o.poison) v += 6;
       if (ab === 'scorch') v += 6;
     }
@@ -461,7 +465,7 @@
     if (i in s.locks) v += s.locks[i] === u.p ? 1.5 : lead(s, u.p, i) > 0 ? (s.P[1 - u.p].heart <= ZAP ? 500 : 13) : s.locks[i] < 0 ? 8 : 11;
     if (PAIR[u.k] && s.units.some(o => o.p === u.p && o.k === PAIR[u.k] && dist(o.at, i) <= 1)) v += 14;
     if (burning(s, i)) v -= u.hp <= FIRE ? 60 : 13;
-    const g = ground(s, i, u); if (g === 'lava') v -= u.hp <= LAVA ? 60 : 13; if (g === 'poison' && !c.fam) v -= u.hp <= 70 ? 40 : 11;
+    const g = ground(s, i, u); if (g === 'lava') v -= u.hp <= LAVA ? 60 : 13; if (g === 'poison' && !immune(u)) v -= u.hp <= venom(u) ? 40 : 11;
     let danger = 0;
     for (const o of s.units) if (o.p !== u.p) {
       const oc = CREATURES[o.k], d = dist(i, o.at);

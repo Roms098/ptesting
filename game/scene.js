@@ -627,6 +627,7 @@
       un.uC.value.set(bad ? '#9be35a' : '#fff3c0'); const hot = new T.Color(c); tween(620, t => { un.uF.value = (1 - t) * 0.6; un.uC.value.lerp(hot, 0.16); }, ease.lin).then(() => (un.uF.value = 0));
       glow(mid(v), 2.2, c, 420); burst(mid(v), 4, 'dot', bad ? '#8bd450' : ['#ff5a3c', '#ffb52e'], { sp: 2, up: 4, s: 0.2, g: -0.5, add: 1 });
       if (bad) shake = Math.max(shake, 0.1); if (e.why) Sfx.play(bad ? 'poison' : 'hit'); if (e.why === 'mirror') blast(mid(v), 1.8, '#bff0ff'); if (e.why === 'curse') { blast(mid(v), 1.8, '#b06aff'); ring(mid(v), 2, '#b06aff'); }
+      if (e.why === 'haunt') { blast(mid(v), 1.7, '#9fe0ff'); ring(mid(v), 1.9, '#9fe0ff'); for (let i = 0; i < (calm ? 1 : 4); i++) bit('p:wisp', mid(v).add(new T.Vector3((i - 1.5) * 0.4, -0.3, 0.3)), { v: new T.Vector3((i - 1.5) * 0.5, 1.6, 0), g: 0, s: 0.5, life: 700 }); }
       const k = e.why || !blow ? new T.Vector3(v.dir * -0.2, 0, 0) : blow.clone().multiplyScalar(0.3 + Math.min(0.2, e.n / 1500)), s = Math.sign(k.dot(new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw))) || 1) * v.dir;
 // A tap makes it flinch. A real blow lifts it off its feet, drops it, and leaves it seeing stars.
       const hard = !calm && !e.why && e.n >= v.u.max * 0.25, tip = Math.sign(k.dot(right())) || 1;
