@@ -66,7 +66,7 @@
               Quick buy
             </span>
             <label class="amt">
-              <input id="quickAmt" type="number" min="0.001" max="100" step="0.1" value="0.5" inputmode="decimal" aria-label="Quick buy amount in SOL">
+              <input id="quickAmt" type="number" min="0.001" max="100" step="any" value="0.5" inputmode="decimal" aria-label="Quick buy amount in SOL">
               <span>SOL</span>
             </label>
             <div class="segs" role="group" aria-label="Buy presets. Hold a preset to edit it.">
@@ -302,7 +302,7 @@
               </div>
               <form id="buyForm">
                 <label class="field" id="amtLabel"><span>Amount (SOL)</span>
-                  <input id="buyAmt" type="number" min="0.001" max="100" step="0.1" value="0.5" inputmode="decimal">
+                  <input id="buyAmt" type="number" min="0.001" max="100" step="any" value="0.5" inputmode="decimal">
                 </label>
                 <div class="chips" id="buyChips">
                   <button type="button" data-chip="0.1">0.1</button>
@@ -322,7 +322,7 @@
                     <button type="button" data-preset="P3">P3</button>
                   </div>
                   <label class="field slim">Slippage %
-                    <input id="buySlip" type="number" min="0.1" max="100" step="0.5" value="15" inputmode="decimal">
+                    <input id="buySlip" type="number" min="0.1" max="100" step="any" value="15" inputmode="decimal">
                   </label>
                 </div>
                 <button type="submit" class="btn solid block big" id="buyBtn">Buy</button>
