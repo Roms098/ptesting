@@ -35,6 +35,8 @@
     <button class="sign packs" id="go-packs"><b>Packs</b></button>
     <button class="sign ladder" id="go-ladder"><b>Ladder</b></button>
     <button class="sign duel" id="go-duel"><b>Two players</b></button>
+    <button class="sign missions" id="go-missions"><b>Missions</b><span class="dot" id="todo" hidden></span></button>
+    <button class="sign ranks" id="go-ranks"><b>Ranking</b></button>
     <button class="sign help" id="go-help"><b>How to play</b></button>
     <button class="sign mute" data-mute><b></b></button>
   </nav>
@@ -54,6 +56,16 @@
 <main id="ladder" class="screen" hidden>
   <header class="bar"><h2>Ladder</h2><p>Beat a rival to climb to the next one.</p><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
   <ol id="rungs"></ol>
+</main>
+
+<main id="missions" class="screen" hidden>
+  <header class="bar"><h2>Missions</h2><p>Finish one, then open its pack for free.</p><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
+  <ul id="tasks"></ul>
+</main>
+
+<main id="ranks" class="screen" hidden>
+  <header class="bar"><h2>Ranking</h2><p>Every battle earns points, up to 20 battles a day.</p><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
+  <ol id="board"></ol>
 </main>
 
 <main id="match" class="screen" hidden>
@@ -80,6 +92,7 @@
 <script src="engine.js"></script>
 <script src="rules.js"></script>
 <script src="bank.js"></script>
+<script src="online.js"></script>
 <script src="art.js"></script>
 <script src="sound.js"></script>
 <script src="scene.js"></script>

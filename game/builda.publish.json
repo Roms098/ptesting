@@ -1,7 +1,7 @@
 {
   "title": "Dreadlings",
   "tagline": "What scares you fights for you.",
-  "desc": "Turn-based tactics on a hex board. Pick eight creepy household creatures, spend batteries to summon them, hold the power sockets and shatter the rival’s dream shard. Climb a ladder of nine rivals or pass the phone to a friend.",
+  "desc": "Turn-based tactics on a hex board. Pick eight creepy household creatures, spend batteries to summon them, hold the power sockets and shatter the rival’s dream shard. Mind the lava, the swamp and the abyss. Battle real players online, climb a ladder of nine rivals, or pass the phone to a friend.",
   "category": "strategy",
   "engine": "h5",
   "tags": [
@@ -17,18 +17,19 @@
   ],
   "coverKind": "palette",
   "coverPalette": "ember",
-  "buildPrefix": "builds/635c4b9d36cb4f1587982772c640c5d7",
+  "buildPrefix": "builds/659103a0034cbad2c142b9b7343299e2",
   "buildEntry": "index.html",
-  "buildSize": 1170330,
-  "bundleUrl": "https://builda-godot-play.poni.fun/cysj2/release/bundles/635c4b9d36cb4f1587982772c640c5d7.zip",
-  "bundleMd5": "38a6fbda683e7fc0db9085b854d5d757",
-  "bundleVersion": "635c4b9d36cb4f1587982772c640c5d7",
+  "buildSize": 1496584,
+  "bundleUrl": "https://builda-godot-play.poni.fun/cysj2/release/bundles/659103a0034cbad2c142b9b7343299e2.zip",
+  "bundleMd5": "3bcd5acc52dafa386410f13034f6265d",
+  "bundleVersion": "659103a0034cbad2c142b9b7343299e2",
   "bundleEntry": "index.html",
-  "bundleSize": 422759,
+  "bundleSize": 514589,
   "assetsVersion": "",
   "assetsBaseUrl": "",
   "assetsManifestUrl": "",
   "sdkVersion": "0.46.0",
   "logicCompatibilityRevision": 1,
-  "onlineMode": "none"
+  "onlineMode": "online",
+  "onlineCompatibilityRevision": 1
 }

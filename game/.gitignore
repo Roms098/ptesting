@@ -1,2 +1,5 @@
 dist/
 *.zip
+node_modules/
+/.builda-online/*
+!/.builda-online/release-version

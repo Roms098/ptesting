@@ -167,3 +167,26 @@ test('an ability rests for its turns, the plain attack does not', () => {
   const s = game(), a = put(s, 'chill', 0, T(3, 1)), b = put(s, 'ted', 1, T(4, 1), { hp: 5000, max: 5000 }), froze = () => { b.frozen = 0; a.acted = false; const ev = E.attack(s, a.id, b.at); assert.equal(ev.filter(e => e.t === 'hurt').length, 1); return b.frozen === 1; }, round = () => { E.endTurn(s); E.endTurn(s); };
   assert.ok(froze()); round(); assert.equal(a.cool, 2); assert.ok(!froze()); round(); assert.ok(!froze()); round(); assert.equal(a.cool, 0); assert.ok(froze());
 });
+
+E.MAPS.ground = { name: 'Grounds', cap: 8, rows: ['a.........b', '..~~..~~..', '..^.@.@.^..', 'A...xx...B', '..%.....%..', '..........', 'a.........b'] };
+test('swamp takes two steps, and flyers ignore it', () => {
+  const s = game('ground'), u = put(s, 'molar', 0, T(1, 1)), r = E.reach(s, u); // two steps a turn
+  assert.ok(r.has(T(2, 1)) && !r.has(T(3, 1)));
+  const f = put(s, 'brolly', 0, T(1, 5)); f.at = T(1, 1); u.at = T(0, 5); assert.ok(E.reach(s, f).has(T(4, 1)));
+});
+test('lava burns whoever stops there and again at the start of their turn, and can kill', () => {
+  const s = game('ground'), u = put(s, 'sock', 0, T(1, 2)), full = u.hp; E.move(s, u.id, T(2, 2)); assert.equal(full - u.hp, 100);
+  E.endTurn(s); E.endTurn(s); assert.equal(full - u.hp, 200);
+  u.hp = 90; const n = s.units.length, w = put(s, 'crumb', 0, T(1, 2), { hp: 50 }); u.at = T(5, 6); const ev = E.move(s, w.id, T(2, 2));
+  assert.ok(ev.some(e => e.t === 'die')); assert.equal(s.units.length, n);
+});
+test('poison ground poisons, but not machines', () => {
+  const s = game('ground'), u = put(s, 'sock', 0, T(1, 4)); E.move(s, u.id, T(2, 4)); assert.equal(u.poison, 3);
+  const m = put(s, 'ticktock', 0, T(7, 4)); E.move(s, m.id, T(8, 4)); assert.equal(m.poison, 0);
+});
+test('a shove into the abyss kills at once and for good; walkers can\u2019t step in, and it never shoves a flyer in', () => {
+  const s = game('ground'), u = put(s, 'hoover', 0, T(2, 2)), v = put(s, 'ted', 1, T(3, 2));
+  assert.ok(!E.reach(s, u).has(T(4, 2)));
+  const ev = E.attack(s, u.id, v.at); assert.ok(ev.some(e => e.t === 'die' && e.fell)); assert.ok(!s.units.includes(v));
+  const f = put(s, 'needle', 1, T(3, 2)), hp = f.hp; u.acted = false; E.attack(s, u.id, f.at); assert.ok(s.units.includes(f)); assert.equal(hp - f.hp, u.atk + 100);
+});

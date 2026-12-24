@@ -75,8 +75,14 @@
     pillow: { name: 'The Little Pillow', cap: 5, rows: ['           ', ' a......b ', '  ..#.#..  ', ' A..xx..B ', '  ..#.#..  ', ' a......b ', '           '] },
     quilt: { name: 'The Patchwork Quilt', cap: 8, rows: ['a..x...x..b', '.#..##..#.', '...........', 'A.#.xx.#.B', '...........', '.#..##..#.', 'a..x...x..b'] },
     rug: { name: 'The Starry Play Mat', cap: 8, rows: ['.a..#.#..b.', '..x....x..', '#....#....#', 'A..#..#..B', '#....x....#', '..x....x..', '.a..#.#..b.'] },
-    picnic: { name: 'The Midnight Picnic', cap: 8, rows: ['a..#...#..b', '...x..x...', '..oo...oo..', 'A..o..o..B', '..oo.x.oo..', '...x..x...', 'a..#...#..b'] }
+    picnic: { name: 'The Midnight Picnic', cap: 8, rows: ['a..#...#..b', '...x..x...', '..oo...oo..', 'A..o..o..B', '..oo.x.oo..', '...x..x...', 'a..#...#..b'] },
+    bog: { name: 'The Spilled Swamp', cap: 8, rows: ['a...x.x...b', '.~..##..~.', '.~~.%.%.~~.', 'A..~xx~..B', '.~~.%.%.~~.', '.~..##..~.', 'a...x.x...b'] },
+    hearth: { name: 'The Burning Rug', cap: 8, rows: ['a..#...#..b', '..x.^^.x..', '.#..^.^..#.', 'A.^.xx.^.B', '.#..^.^..#.', '..x.^^.x..', 'a..#...#..b'] },
+    edge: { name: 'The Torn Mattress', cap: 8, rows: ['a.x..#..x.b', '..@....@..', '..#.@.@.#..', 'A...xx...B', '..#.@.@.#..', '..@....@..', 'a.x..#..x.b'] }
   };
+  // Ground that bites. Flyers don't care. Lava burns whoever stops or starts a turn there, swamp costs two steps,
+  // poison ground poisons, and an abyss is a hole: nobody walks in, but anyone thrown in is gone.
+  const GROUND = { '^': 'lava', '~': 'swamp', '%': 'poison', '@': 'abyss' }, LAVA = 100;
   const W = 11, H = 7, HEART = 1000, RESERVE = 42, HAND = 4;
 
   const at = (m, i) => { const c = i % W, r = (i / W) | 0; return MAPS[m].rows[r][c] || ' '; };
@@ -109,7 +115,8 @@
   const heartAt = (s, i) => { const t = at(s.map, i); return t === 'A' ? 0 : t === 'B' ? 1 : -1; };
   const heartTile = (s, p) => { for (let i = 0; i < W * H; i++) if (at(s.map, i) === 'AB'[p]) return i; };
   const holes = (m, p) => { const l = []; for (let i = 0; i < W * H; i++) if (at(m, i) === 'ab'[p]) l.push(i); return l; };
-  const solid = (s, i, fly) => { const t = at(s.map, i); return t === ' ' || t === 'A' || t === 'B' || (!fly && (t === '#' || t === 'o')); };
+  const solid = (s, i, fly) => { const t = at(s.map, i); return t === ' ' || t === 'A' || t === 'B' || (!fly && (t === '#' || t === 'o' || t === '@')); };
+  const ground = (s, i, u) => (i < 0 || u && flies(u) ? '' : GROUND[at(s.map, i)] || '');
   const canLand = (s, i) => i >= 0 && !solid(s, i, false) && !unitAt(s, i);
   const stat = (k, lv) => { const c = CREATURES[k], f = 1 + 0.06 * (lv - 1); return { hp: Math.round(c.hp * f / 5) * 5, atk: Math.round(c.atk * f / 5) * 5 }; };
 
@@ -134,16 +141,12 @@
   function reach(s, u) {
     const prev = new Map([[u.at, -1]]);
     if (u.moved || u.acted || u.frozen || u.snared) return prev;
-    const fly = flies(u); let edge = [u.at];
-    for (let n = CREATURES[u.k].mv; n > 0; n--) {
-      const next = [];
-      for (const i of edge) for (const j of NB[i]) {
-        if (j < 0 || prev.has(j) || solid(s, j, fly)) continue;
-        const o = unitAt(s, j);
-        if (o && o.p !== u.p && !fly) continue;
-        prev.set(j, i); next.push(j);
-      }
-      edge = next;
+    const fly = flies(u), mv = CREATURES[u.k].mv, left = new Map([[u.at, mv]]), edge = Array.from({ length: mv + 1 }, () => []); edge[mv].push(u.at);
+    for (let n = mv; n > 0; n--) for (const i of edge[n]) if (left.get(i) === n) for (const j of NB[i]) {
+      if (j < 0 || solid(s, j, fly)) continue;
+      const o = unitAt(s, j), m = n - (ground(s, j, u) === 'swamp' ? 2 : 1);
+      if (o && o.p !== u.p && !fly || m < 0 || left.get(j) >= m) continue;
+      prev.set(j, i); left.set(j, m); edge[m].push(j);
     }
     for (const i of [...prev.keys()]) if (i !== u.at && !canLand(s, i)) prev.set(i, -2 - prev.get(i)); // pass through only; -1 means the start
     return prev;
@@ -171,6 +174,19 @@
 
   function capture(s, u, ev) {
     if (u.at in s.locks && s.locks[u.at] !== u.p) { s.locks[u.at] = u.p; ev.push({ t: 'lock', at: u.at, p: u.p }); }
+    tread(s, u, ev);
+  }
+  function tread(s, u, ev) {
+    const g = ground(s, u.at, u); if (u.hp <= 0) return;
+    if (g === 'lava') hurt(s, u, LAVA, ev, 'burn');
+    if (g === 'poison' && !CREATURES[u.k].fam && u.poison < 3) { u.poison = 3; u.burn = false; ev.push({ t: 'status', id: u.id, s: 'poison' }); }
+  }
+  // Thrown onto the next hex. False when something is in the way.
+  function push(s, u, j, ev) {
+    const pit = ground(s, j, u) === 'abyss' && !unitAt(s, j); if (!pit && !canLand(s, j)) return false;
+    u.at = j; ev.push({ t: 'shove', id: u.id, to: j });
+    if (pit) { u.hp = 0; u.fell = true; } else capture(s, u, ev);
+    return true;
   }
   function hurt(s, u, n, ev, why) {
     if (u.hp <= 0) return 0;
@@ -189,10 +205,10 @@
   }
   function bury(s, ev) {
     for (let dead; (dead = s.units.find(u => u.hp <= 0));) {
-      if (CREATURES[dead.k].ab === 'undead' && !dead.back) { dead.back = true; dead.poison = 0; dead.hp = Math.round(dead.max * 0.4 / 5) * 5; ev.push({ t: 'rise', id: dead.id, hp: dead.hp }); continue; }
+      if (CREATURES[dead.k].ab === 'undead' && !dead.back && !dead.fell) { dead.back = true; dead.poison = 0; dead.hp = Math.round(dead.max * 0.4 / 5) * 5; ev.push({ t: 'rise', id: dead.id, hp: dead.hp }); continue; }
       s.units.splice(s.units.indexOf(dead), 1);
-      const boom = CREATURES[dead.k].ab === 'boom';
-      ev.push({ t: 'die', id: dead.id, at: dead.at, p: dead.p, boom });
+      const boom = CREATURES[dead.k].ab === 'boom' && !dead.fell;
+      ev.push({ t: 'die', id: dead.id, at: dead.at, p: dead.p, boom, ...(dead.fell && { fell: true }) });
       if (boom) for (const j of NB[dead.at]) {
         if (j < 0) continue;
         const o = unitAt(s, j), h = heartAt(s, j);
@@ -200,7 +216,7 @@
         if (h >= 0) hurtHeart(s, h, 160, ev);
       }
       for (const u of s.units) if (CREATURES[u.k].ab === 'grave' && u.hp > 0 && (u.grown || 0) < 6) { u.grown = (u.grown || 0) + 1; u.atk += 40; ev.push({ t: 'grow', id: u.id, n: 40 }); }
-      if (CREATURES[dead.k].ab === 'hatch') spawn(s, 'moth', dead.p, dead.at, dead.lv, ev);
+      if (CREATURES[dead.k].ab === 'hatch' && !dead.fell) spawn(s, 'moth', dead.p, dead.at, dead.lv, ev);
     }
   }
   function hurtHeart(s, p, n, ev) {
@@ -222,8 +238,8 @@
     const u = s.units.find(x => x.id === id), r = u && u.p === s.cur && !s.over && reach(s, u);
     if (!r || to === u.at || !r.has(to) || r.get(to) < -1) return null;
     const ev = [{ t: 'move', id, path: pathTo(r, to) }];
-    u.at = to; u.moved = true; u.ran = ev[0].path.length - 1; capture(s, u, ev); pair(s, u, ev);
-    return ev;
+    u.at = to; u.moved = true; u.ran = ev[0].path.length - 1; capture(s, u, ev); if (u.hp > 0) pair(s, u, ev);
+    bury(s, ev); return finish(s, ev);
   }
 
   // Attack strength right now, against whoever stands on the target hex.
@@ -258,19 +274,18 @@
       if (ab === 'pull') { const d = dist(u.at, to), j = NB[to].find(j => canLand(s, j) && dist(u.at, j) < d); if (d > 1 && j !== undefined) { main.at = j; ev.push({ t: 'shove', id: main.id, to: j, pull: true }); capture(s, main, ev); } }
       if (ab === 'shove') {
         const j = NB[to][NB[u.at].indexOf(to)];
-        if (canLand(s, j)) { main.at = j; ev.push({ t: 'shove', id: main.id, to: j }); capture(s, main, ev); }
-        else hurt(s, main, 100, ev, 'slam');
+        if (!push(s, main, j, ev)) hurt(s, main, 100, ev, 'slam');
       }
     }
     if (ab === 'fling') NB[u.at].map((j, i) => [j >= 0 && unitAt(s, j), i]).forEach(([o, i]) => {
       if (!o || o.p === u.p) return; if (o !== main && hurt(s, o, Math.round(u.atk / 2), ev) === null) return;
-      const j = NB[o.at][i]; if (o.hp > 0 && canLand(s, j)) { o.at = j; ev.push({ t: 'shove', id: o.id, to: j }); capture(s, o, ev); }
+      const j = NB[o.at][i]; if (o.hp > 0) push(s, o, j, ev);
     });
     if (main && CREATURES[main.k].ab === 'thorns' && dist(u.at, to) === 1) hurt(s, u, 90, ev, 'thorns');
-    if (main && CREATURES[main.k].ab === 'reflect') hurt(s, u, Math.round((before - main.hp) / 3), ev, 'mirror');
-    if (s.units.some(o => o.p !== u.p && o.hp <= 0 && CREATURES[o.k].ab === 'curse')) hurt(s, u, 220, ev, 'curse');
+    if (main && CREATURES[main.k].ab === 'reflect' && !main.fell) hurt(s, u, Math.round((before - main.hp) / 3), ev, 'mirror');
+    if (s.units.some(o => o.p !== u.p && o.hp <= 0 && !o.fell && CREATURES[o.k].ab === 'curse')) hurt(s, u, 220, ev, 'curse');
     bury(s, ev);
-    if (ab === 'turn' && main && main.hp <= 0 && u.hp > 0 && !s.over && !full(s, u.p) && canLand(s, to)) capture(s, spawn(s, main.k, u.p, to, main.lv, ev, 0.35), ev);
+    if (ab === 'turn' && main && main.hp <= 0 && u.hp > 0 && !s.over && !full(s, u.p) && canLand(s, to)) capture(s, spawn(s, main.k, u.p, to, main.lv, ev, 0.35), ev), bury(s, ev);
     if (ab === 'gobble' && main && main.hp <= 0 && u.hp > 0 && u.hp < u.max) { const n = Math.min(400, u.max - u.hp); u.hp += n; ev.push({ t: 'heal', id, n, hp: u.hp }); }
     return finish(s, ev);
   }
@@ -306,6 +321,7 @@
       }
     }
     for (const u of s.units.filter(u => u.p === s.cur && u.hp > 0 && !u.frozen && CREATURES[u.k].ab === 'raise' && (u.raised || 0) < 2)) { const j = NB[u.at].find(j => canLand(s, j)); if (j !== undefined && !full(s)) { u.raised = (u.raised || 0) + 1; capture(s, spawn(s, 'fetch', u.p, j, u.lv, ev), ev); } }
+    for (const u of s.units) if (u.p === s.cur) tread(s, u, ev);
     for (const u of s.units) if (u.p === s.cur && u.poison) { u.poison--; hurt(s, u, 70, ev, u.burn ? 'burn' : 'poison'); }
     bury(s, ev);
     if (s.left === null && !s.P[0].reserve && !s.P[1].reserve) { s.left = 6; ev.push({ t: 'lights', left: 3 }); }
@@ -332,7 +348,7 @@
   function steps(s, goal, fly) {
     const key = s.map + goal + fly; if (mapCache[key]) return mapCache[key];
     const d = Array(W * H).fill(99); d[goal] = 0; const q = [goal];
-    for (let n = 0; n < q.length; n++) for (const j of NB[q[n]]) if (j >= 0 && d[j] === 99 && !solid(s, j, fly)) { d[j] = d[q[n]] + 1; q.push(j); }
+    for (let n = 0; n < q.length; n++) for (const j of NB[q[n]]) if (j >= 0 && !solid(s, j, fly)) { const c = d[q[n]] + (!fly && GROUND[at(s.map, q[n])] === 'swamp' ? 2 : 1); if (c < d[j]) { d[j] = c; q.push(j); } }
     return (mapCache[key] = d);
   }
   function hitValue(s, u, from, to) {
@@ -345,6 +361,9 @@
     };
     const aim = unitAt(s, to);
     one(to, power(u, aim, from === u.at ? u.ran : dist(u.at, from)) * (ab === 'twice' ? 1.5 : 1));
+    // Worth a lot: throwing someone down an abyss.
+    const thrown = i => { const o = i >= 0 && unitAt(s, i), j = o && o.p !== u.p ? NB[i][NB[from].indexOf(i)] : -1, g = j >= 0 && !unitAt(s, j) && ground(s, j, o); if (g) v += g === 'abyss' ? CREATURES[o.k].cost * 10 + 10 : g === 'lava' ? 5 : 2; };
+    if (ab === 'shove') thrown(to); if (ab === 'fling') NB[from].forEach(thrown);
     if (ab === 'chain') { const j = NB[to].find(j => j >= 0 && j !== from && (unitAt(s, j) || {}).p === 1 - u.p); if (j !== undefined) one(j, u.atk / 2); }
     if (ab === 'sweep' || ab === 'fling') for (const j of NB[from]) if (j >= 0 && j !== to) one(j, ab === 'fling' ? u.atk / 2 : u.atk);
     if (ab === 'pierce') { const j = behind(from, to); if (j >= 0) one(j, u.atk); }
@@ -370,6 +389,7 @@
     let v = -2.2 * Math.max(0, steps(s, foe, flies(u))[i] - c.rng);
     if (i in s.locks) v += s.locks[i] === u.p ? 1.5 : s.locks[i] < 0 ? 9 : 12;
     if (PAIR[u.k] && s.units.some(o => o.p === u.p && o.k === PAIR[u.k] && dist(o.at, i) <= 1)) v += 14;
+    const g = ground(s, i, u); if (g === 'lava') v -= u.hp <= LAVA ? 60 : 13; if (g === 'poison' && !c.fam) v -= u.hp <= 70 ? 40 : 11;
     let danger = 0;
     for (const o of s.units) if (o.p !== u.p) {
       const oc = CREATURES[o.k], d = dist(i, o.at);
@@ -411,6 +431,6 @@
     return a.hit === undefined ? ev : ev.concat(attack(s, a.id, a.hit) || []);
   }
 
-  const api = { CREATURES, CARDS, ready, MAPS, W, H, HEART, RESERVE, NB, crew, full, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
+  const api = { ground, CREATURES, CARDS, ready, MAPS, W, H, HEART, RESERVE, NB, crew, full, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

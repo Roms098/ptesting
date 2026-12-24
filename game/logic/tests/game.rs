@@ -1,11 +1,12 @@
 //! Runs without a network: `builda logic test`.
 use cysj_logic_sdk::testworld::TestWorld;
 use cysj_logic_sdk::Game;
-use game_logic::{Bought, Card, GameLogic, Paid, Save, State};
+use game_logic::{Bought, Card, DuelPaid, GameLogic, Paid, Save, State};
 use serde_json::json;
 
 type World = TestWorld<GameLogic>;
 const MATCH_MS: u64 = 60_000;
+const DAY_MS: u64 = 86_400_000;
 
 fn rich(w: &mut World, candy: i64) -> cysj_logic_sdk::ActorRef {
     let p = w.player("p1");
@@ -148,4 +149,48 @@ fn a_gift_you_already_own_becomes_candy() {
     w.advance_ms(MATCH_MS);
     let r: Paid = w.call(&p, "finish_match", json!({"id": id, "win": true})).unwrap();
     assert_eq!((r.gain, r.gift, r.me.lv["hoover"]), (190, None, 3));
+}
+
+#[test]
+fn only_the_battle_server_pays_an_online_battle_and_only_ten_a_day() {
+    let mut w = World::new();
+    let p = rich(&mut w, 0);
+    refused(w.call::<DuelPaid>(&p, "duel_done", json!({"match": "m0", "win": true})), "forbidden_caller");
+    for _ in 0..2 {
+        assert_eq!(w.call_as_room::<DuelPaid>("r", &p, "duel_done", json!({"match": "m0", "win": true})).unwrap().gain, 50);
+    }
+    assert_eq!(load(&mut w, &p).candy, 50);
+    for i in 1..10 {
+        let m = format!("m{i}");
+        assert_eq!(w.call_as_room::<DuelPaid>("r", &p, "duel_done", json!({"match": m, "win": false})).unwrap().gain, 10);
+    }
+    assert_eq!(w.call_as_room::<DuelPaid>("r", &p, "duel_done", json!({"match": "m10", "win": true})).unwrap().gain, 0);
+    assert_eq!(load(&mut w, &p).candy, 140);
+}
+
+#[test]
+fn battles_count_for_missions_and_the_ranking() {
+    let mut w = World::new();
+    let p = rich(&mut w, 0);
+    let q = w.player("p2");
+    w.call::<State>(&q, "load", json!(null)).unwrap();
+    refused(w.call::<Bought>(&p, "claim", json!({"mission": 2, "id": "claim-0001"})), "not_done");
+    w.call_as_room::<DuelPaid>("r", &p, "duel_done", json!({"match": "m0", "win": true})).unwrap();
+    w.call_as_room::<DuelPaid>("r", &q, "duel_done", json!({"match": "m0", "win": false})).unwrap();
+    w.run_until_idle();
+    let s = load(&mut w, &p);
+    assert_eq!((s.points, s.q.fights, s.q.wins, s.q.duels, s.q.total), (30, 1, 1, 1, 1));
+    // Three cards, once, and a repeated request shows the same three.
+    let a: Bought = w.call(&p, "claim", json!({"mission": 2, "id": "claim-0002"})).unwrap();
+    let b: Bought = w.call(&p, "claim", json!({"mission": 2, "id": "claim-0002"})).unwrap();
+    assert_eq!((a.got.len(), &a.got), (3, &b.got));
+    refused(w.call::<Bought>(&p, "claim", json!({"mission": 2, "id": "claim-0003"})), "claimed");
+    w.call::<()>(&q, "board", json!(null)).unwrap();
+    w.run_until_idle();
+    let e = format!("{:?}", w.events("p2"));
+    assert!(e.contains("p1") && e.contains("30") && e.contains("rank"), "{e}");
+    // Next day the daily missions start over; points stay.
+    w.advance_ms(DAY_MS);
+    let s = load(&mut w, &p);
+    assert_eq!((s.points, s.q.wins, s.q.total, s.q.got.len()), (30, 0, 1, 0));
 }

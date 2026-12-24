@@ -1,0 +1,51 @@
+{
+  "0": {
+    "text": "Fight 3 battles",
+    "stat": "fights",
+    "need": 3,
+    "pack": 0,
+    "daily": true
+  },
+  "1": {
+    "text": "Win 2 battles",
+    "stat": "wins",
+    "need": 2,
+    "pack": 0,
+    "daily": true
+  },
+  "2": {
+    "text": "Win an online battle",
+    "stat": "duels",
+    "need": 1,
+    "pack": 1,
+    "daily": true
+  },
+  "3": {
+    "text": "Beat Nibs",
+    "stat": "won",
+    "need": 1,
+    "pack": 0,
+    "daily": false
+  },
+  "4": {
+    "text": "Win 10 battles",
+    "stat": "total",
+    "need": 10,
+    "pack": 1,
+    "daily": false
+  },
+  "5": {
+    "text": "Beat Count Drizzle",
+    "stat": "won",
+    "need": 6,
+    "pack": 1,
+    "daily": false
+  },
+  "6": {
+    "text": "Beat the Bedtime King",
+    "stat": "won",
+    "need": 9,
+    "pack": 2,
+    "daily": false
+  }
+}

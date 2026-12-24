@@ -173,3 +173,18 @@ dialog.haul { width: min(720px, 95vw); text-align: center; } .haul .row { justif
 .join img { float: right; width: 74px; margin: -4px 0 0 4px; }
 .pop.gold { font-size: 42px; color: #ffd35c; }
 .pop.skill { font-size: 25px; color: #c9f1ff; }
+.code { display: block; font-size: 17px; } .code input, output.code { display: block; width: 100%; box-sizing: border-box; margin: 8px 0 14px; padding: 10px 12px; font: 600 16px/1.3 ui-monospace, monospace; color: #2a1c17; background: #fff6e0; border: 4px solid var(--ink); border-radius: 10px; overflow-wrap: anywhere; user-select: all; }
+
+/* In a battle the tier only shows on the card you tapped. */
+#hand .card:not([aria-pressed=true]) .tier { display: none; }
+/* Missions and ranking */
+#missions, #ranks { background: var(--night); display: flex; flex-direction: column; } .sign.missions { --c: #4f9a3f; --d: #2c6228; rotate: -2deg; } .sign.ranks { --c: #d79a2b; --d: #8a5a14; rotate: 2deg; }
+.sign .dot { position: absolute; right: -12px; top: -13px; min-width: 28px; height: 28px; display: grid; place-items: center; background: #ff3524; border: 3px solid var(--ink); border-radius: 14px; font: 900 16px/1 var(--title); color: #fff; }
+#tasks, #board { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 14px max(4vw, 14px) calc(24px + var(--sb)); display: flex; flex-direction: column; align-items: center; gap: 9px; background: radial-gradient(ellipse at 50% 80%, #6a3a8a, #2c1a48 55%, var(--night)); }
+#tasks h3 { width: min(100%, 760px); margin: 6px 0 0; font-size: 24px; } #tasks h3 small { font: 600 15px var(--text, inherit); opacity: .8; margin-left: 8px; }
+#tasks li, #board li { width: min(100%, 760px); box-sizing: border-box; display: grid; align-items: center; gap: 12px; padding: 9px 14px 13px; background: var(--wood); border: 4px solid var(--ink); border-radius: 6px 10px 5px 12px; box-shadow: inset 0 -6px 0 #4a2a1b; }
+#tasks li { grid-template-columns: 52px minmax(0, 1fr) auto; } #tasks li.got { filter: brightness(.6) saturate(.6); } #tasks strong { display: block; font: 900 21px/1.1 var(--title); } #tasks small { font-size: 15px; }
+.prize { width: 48px; height: 60px; display: grid; place-items: center; background: var(--t); border: 3px solid var(--ink); border-radius: 6px; rotate: -4deg; } .prize img { width: 42px; height: 42px; }
+.bar2 { display: block; height: 12px; margin-top: 5px; background: var(--ink); border-radius: 6px; padding: 3px; } .bar2 i { display: block; height: 6px; border-radius: 3px; background: var(--lamp); }
+#board li { grid-template-columns: 46px minmax(0, 1fr) auto; padding: 7px 14px 11px; } #board .num { font-size: 26px; text-align: center; } #board strong { font: 900 21px/1.15 var(--title); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #board li > b { font: 900 22px/1 var(--title); color: #ffd257; } #board li.you { background: #2563b8; box-shadow: inset 0 -6px 0 #173a86; } #board p { text-align: center; max-width: 46ch; }
+#info .tier { display: flex; align-items: center; margin: 2px 0 4px; }

@@ -10,7 +10,10 @@
     pillow: { lit: '#cfeee0', mid: '#5c9a8f', dark: '#1d3f4a', far: '#0a1a22', sun: '#fffbe0', cloth: ['#bfe6d2', '#f7efdc', '#a5d6dc', '#f3d6c4', '#d8edc0'], toys: 'pillow' },
     quilt: { lit: '#e9b7c4', mid: '#8a5a8f', dark: '#33204f', far: '#130c26', sun: '#fff0c4', cloth: ['#e2a08f', '#f0d3a0', '#8fb4cf', '#b592c4', '#f2e6d0', '#8abfae', '#d97f8e'], toys: 'quilt' },
     rug: { lit: '#7fb2d8', mid: '#35588f', dark: '#17234d', far: '#090e22', sun: '#e8f4ff', cloth: ['#4f7fb5', '#5f92c4', '#456fa6', '#6fa3cf', '#527bb8'], toys: 'rug' },
-    picnic: { lit: '#f6dd9a', mid: '#b98a45', dark: '#4a2a20', far: '#1c0f0c', sun: '#fff6d8', cloth: ['#f5e8c8', '#e6bf62', '#d59a48'], toys: 'picnic' }
+    picnic: { lit: '#f6dd9a', mid: '#b98a45', dark: '#4a2a20', far: '#1c0f0c', sun: '#fff6d8', cloth: ['#f5e8c8', '#e6bf62', '#d59a48'], toys: 'picnic' },
+    bog: { lit: '#b9d8a0', mid: '#4d6b52', dark: '#1b2e2a', far: '#0a1512', sun: '#f0ffd0', cloth: ['#9dbb86', '#c9cf9a', '#86a98f', '#b7b98a', '#7fa382'], toys: 'quilt' },
+    hearth: { lit: '#e8a07a', mid: '#6b3a3f', dark: '#2a1420', far: '#120810', sun: '#ffd9a0', cloth: ['#a8605a', '#8f4f5c', '#c07a62', '#7d4658', '#b56c50'], toys: 'pillow' },
+    edge: { lit: '#c3b7e8', mid: '#5b5088', dark: '#221a44', far: '#0a0718', sun: '#eee8ff', cloth: ['#a79ad6', '#d9cfee', '#8f86c4', '#c6b2dc', '#b9b4e6'], toys: 'rug' }
   };
   const pos = i => { const c = i % E.W, r = (i / E.W) | 0; return new T.Vector3(S3 * (c + (r & 1) * 0.5 - 5), 0, 1.5 * (r - 3)); };
   const ELEV = 0.78, TALL = 1 / Math.cos(ELEV) * 0.94; // stretch upright cut-outs to undo the camera's tilt
@@ -91,6 +94,34 @@
     // Shade inside the seam, then the stitches.
     g.globalAlpha = 0.28; g.strokeStyle = th.dark; g.lineWidth = 0.12; hexPath(g, x, y, 0.97); g.stroke(); g.globalAlpha = 0.75; g.strokeStyle = '#fff8e8'; g.lineWidth = 0.045; g.setLineDash([0.17, 0.12]); hexPath(g, x, y, 0.84); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
   }
+  const SHARD = 0.7; // size of the dream shard, its charm and its cushion
+  const bad = [];
+  // The four bad grounds, each with its own colour and its own drawing, so they read without the colour too.
+  function hazard(g, x, y, t, rnd) {
+    const oval = (a, b, w, h, c, r = 0) => { g.fillStyle = c; g.beginPath(); g.ellipse(x + a, y + b, w, h, r, 0, 7); g.fill(); };
+    const rim = (c, r) => { hexPath(g, x, y, r); g.fillStyle = c; g.fill(); };
+    g.save(); g.setLineDash([]); g.globalAlpha = 1; g.lineJoin = g.lineCap = 'round';
+    if (t === '^') {
+      rim('#1c0b10', 1.0); hexPath(g, x, y, 0.93); g.clip(); const R = g.createRadialGradient(x, y, 0.05, x, y, 0.95); R.addColorStop(0, '#fff2a0'); R.addColorStop(0.35, '#ffb52e'); R.addColorStop(0.75, '#ff5a1c'); R.addColorStop(1, '#b3201a'); g.fillStyle = R; g.fillRect(x - 1, y - 1, 2, 2);
+      for (let k = 0; k < 6; k++) { const a = k * 1.047 + rnd() * 0.4, d = 0.62 + rnd() * 0.12, cx = x + Math.cos(a) * d, cy = y + Math.sin(a) * d; g.beginPath(); for (let i = 0; i < 6; i++) { const q = i * 1.047 + rnd() * 0.5, r = 0.2 + rnd() * 0.12; g.lineTo(cx + Math.cos(q) * r, cy + Math.sin(q) * r * 0.85); } g.closePath(); g.fillStyle = '#3a1518'; g.fill(); g.strokeStyle = '#ffd23f'; g.lineWidth = 0.035; g.stroke(); }
+      oval(-0.12, 0.04, 0.1, 0.07, '#fffbe0'); oval(0.2, -0.12, 0.06, 0.045, '#fffbe0');
+    } else if (t === '~') {
+      rim('#16241c', 1.0); hexPath(g, x, y, 0.93); g.fillStyle = '#4a5a2c'; g.fill(); g.clip(); oval(0, 0.05, 0.8, 0.66, '#5f7434'); oval(0.05, 0.1, 0.55, 0.42, '#3f4f28');
+      g.strokeStyle = '#a9bd62'; g.lineWidth = 0.05; for (const [a, b, r] of [[-0.25, -0.2, 0.2], [0.28, 0.22, 0.26], [-0.1, 0.42, 0.14]]) { g.beginPath(); g.ellipse(x + a, y + b, r, r * 0.5, 0, 0.2, 5.4); g.stroke(); }
+      g.strokeStyle = '#16241c'; g.lineWidth = 0.13; for (let k = 0; k < 4; k++) { const a = -0.62 + k * 0.13 + rnd() * 0.05; for (const [c, w] of [['#16241c', 0.13], ['#8fae4a', 0.07]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x + a, y + 0.1); g.quadraticCurveTo(x + a, y - 0.2, x + a - 0.12 + k * 0.08, y - 0.44 - (k % 2) * 0.12); g.stroke(); } }
+      oval(0.42, -0.28, 0.17, 0.11, '#16241c'); oval(0.42, -0.3, 0.13, 0.08, '#8fae4a');
+    } else if (t === '%') {
+      rim('#1d1030', 1.0); hexPath(g, x, y, 0.93); g.fillStyle = '#4b2470'; g.fill(); g.clip(); oval(0, 0.05, 0.74, 0.62, '#7ddc2e'); oval(-0.05, 0, 0.6, 0.48, '#b4ff5a');
+      for (const [a, b, r] of [[-0.62, 0.3, 0.13], [0.6, -0.34, 0.16], [0.5, 0.48, 0.1], [-0.5, -0.46, 0.1]]) oval(a, b, r, r, '#7ddc2e');
+      oval(0, -0.06, 0.29, 0.25, '#2b1245'); g.fillStyle = '#2b1245'; g.fillRect(x - 0.15, y + 0.1, 0.3, 0.2); oval(-0.11, -0.06, 0.075, 0.085, '#b4ff5a'); oval(0.11, -0.06, 0.075, 0.085, '#b4ff5a'); g.fillStyle = '#b4ff5a'; g.fillRect(x - 0.065, y + 0.2, 0.03, 0.12); g.fillRect(x + 0.035, y + 0.2, 0.03, 0.12);
+    } else {
+      rim('#efe6ff', 1.0); g.beginPath(); for (let k = 0; k < 24; k++) { const a = k / 24 * 6.283, r = (k & 1 ? 0.72 : 0.88) + rnd() * 0.05; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); g.fillStyle = '#7a3fd0'; g.fill(); g.strokeStyle = '#15100f'; g.lineWidth = 0.05; g.stroke();
+      oval(0, 0.04, 0.64, 0.58, '#3a1a78'); oval(0, 0.08, 0.52, 0.46, '#170a38'); oval(0, 0.12, 0.38, 0.33, '#05020f');
+      g.strokeStyle = '#9a6cf0'; g.lineWidth = 0.045; for (const [r, a] of [[0.56, 3.5], [0.45, 0.4], [0.34, 2.2]]) { g.beginPath(); g.ellipse(x, y + 0.08, r, r * 0.88, 0, a, a + 1.5); g.stroke(); }
+      oval(-0.13, 0.12, 0.055, 0.075, '#ffd23f'); oval(0.12, 0.12, 0.055, 0.075, '#ffd23f');
+    }
+    g.restore();
+  }
   function floor(th, rnd) {
     const c = cv(GX * PX, GZ * PX), g = c.getContext('2d'); g.scale(PX, PX); g.translate(GX / 2, GZ / 2);
     g.fillStyle = th.far; g.fillRect(-GX / 2, -GZ / 2, GX, GZ); g.lineCap = g.lineJoin = 'round';
@@ -117,6 +148,7 @@
     for (let i = 0; i < E.W * E.H; i++) {
       const t = E.at(map, i), q = pos(i);
       if (t === 'o') { hexPath(g, q.x, q.z + 0.03, 0.9); g.fillStyle = '#b8315e'; g.fill(); g.strokeStyle = '#ffb3c8'; g.lineWidth = 0.08; g.globalAlpha = 0.75; g.beginPath(); g.ellipse(q.x - 0.1 + rnd() * 0.3, q.z - 0.1, 0.4, 0.16, -0.2, 2.6, 5.2); g.stroke(); g.globalAlpha = 1; }
+      if ('^~%@'.includes(t)) hazard(g, q.x, q.z, t, rnd);
       if (t === '#') { g.globalAlpha = 0.5; g.fillStyle = th.dark; g.filter = 'blur(6px)'; g.beginPath(); g.ellipse(q.x + 0.28, q.z + 0.32, 1.02, 0.78, 0.2, 0, 7); g.fill(); g.filter = 'none'; }
     }
     g.restore(); g.globalAlpha = 1;
@@ -155,7 +187,7 @@
     const b = propsBuilder(th), set = TOYS[th.toys], [ex, ez] = cloth(), back = 6.7 - ez, side = 11.6 - ex;
     for (let i = 0; i < E.W * E.H; i++) if (E.at(map, i) === '#') { const q = pos(i); some(set, rnd)(b, q.x, q.z, rnd); }
     // Each shard floats over a sewn cushion with a button and tassels.
-    for (let i = 0; i < E.W * E.H; i++) { const p = 'AB'.indexOf(E.at(map, i)); if (p < 0) continue; const q = pos(i), c = new T.Color(p ? '#ee8a4e' : '#5f9fe6').lerp(new T.Color(th.cloth[0]), 0.22).getStyle(), d = new T.Color(c).lerp(new T.Color('#fff3da'), 0.75).getStyle(); b.add(soft(0.72, 0.21, 0.58), c, q.x, 0.23, q.z); b.add(round(new T.TorusGeometry(0.17, 0.04, 8, 18)), d, q.x, 0.41, q.z, 0, Math.PI / 2); for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { b.add(round(new T.SphereGeometry(0.11, 9, 7)), d, q.x + x * 0.67, 0.18, q.z + z * 0.51); b.add(new T.ConeGeometry(0.12, 0.26, 7), d, q.x + x * 0.76, 0.12, q.z + z * 0.58, 0, 0, x * 0.9); } }
+    for (let i = 0; i < E.W * E.H; i++) { const p = 'AB'.indexOf(E.at(map, i)); if (p < 0) continue; const q = pos(i), c = new T.Color(p ? '#ee8a4e' : '#5f9fe6').lerp(new T.Color(th.cloth[0]), 0.22).getStyle(), d = new T.Color(c).lerp(new T.Color('#fff3da'), 0.75).getStyle(); const k = SHARD; b.add(soft(0.72 * k, 0.21 * k, 0.58 * k), c, q.x, 0.23 * k, q.z); b.add(round(new T.TorusGeometry(0.17 * k, 0.04 * k, 8, 18)), d, q.x, 0.41 * k, q.z, 0, Math.PI / 2); for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { b.add(round(new T.SphereGeometry(0.11 * k, 9, 7)), d, q.x + x * 0.67 * k, 0.18 * k, q.z + z * 0.51 * k); b.add(new T.ConeGeometry(0.12 * k, 0.26 * k, 7), d, q.x + x * 0.76 * k, 0.12 * k, q.z + z * 0.58 * k, 0, 0, x * 0.9); } }
     // The rest of the duvet, heaped up in the dark on either side.
     for (const k of [-1, 1]) for (let z = -8; z < 9; z += 3.1) b.add(soft(2.6 + rnd(), 2.1 + rnd() * 1.6, 2.5), th.mid, k * (17.6 - side + rnd() * 1.2), 0.2, z + rnd(), rnd() * 0.8, 0, k * 0.2, 0.42);
     // The head of the bed: a rail with posts, and a row of pillows leaning on it.
@@ -588,7 +620,11 @@
       await wait(e.why ? 260 : hard ? 480 : 330); mood();
     },
     async die(e) {
-      const v = units.get(e.id), p = v.g.position.clone(), un = v.body.userData.un; focus(p, 1.4); shake = e.boom ? 0.4 : 0.1; Sfx.play(e.boom ? 'boom' : 'die'); v.lb.visible = v.ring.visible = false; scraps(mid(v), 7, ['#fff6e0', '#b9c4d8', TEAM[v.u.p]]);
+      const v = units.get(e.id), p = v.g.position.clone(), un = v.body.userData.un;
+      if (e.fell) { // teeters on the edge, then drops out of sight
+        focus(p, 1.5); v.lb.visible = v.ring.visible = false; v.act = 'ouch'; say(headOf(v), 'Aaah!', 'red'); await tween(calm ? 60 : 340, t => { v.sx = 1 + 0.12 * Math.sin(t * 25); v.sy = 1 - 0.12 * Math.sin(t * 25); }); Sfx.play('die');
+        await tween(420, t => { v.sx = v.sy = 1 - 0.96 * t; v.hop = -0.35 * t; if (!calm) v.g.rotation.y += 0.25; }, ease.in); removeUnit(v); ring(p.clone().setY(0.2), 2.6, '#9a6cf0'); burst(p.clone().setY(0.2), calm ? 4 : 10, 'puff', ['#7a3fd0', '#3a1a78', '#efe6ff'], { sp: 2.6, s: 0.4 }); shake = 0.2; await wait(320); return;
+      } focus(p, 1.4); shake = e.boom ? 0.4 : 0.1; Sfx.play(e.boom ? 'boom' : 'die'); v.lb.visible = v.ring.visible = false; scraps(mid(v), 7, ['#fff6e0', '#b9c4d8', TEAM[v.u.p]]);
       if (e.boom) { blast(mid(v), 3, '#ffb52e', 320); ring(mid(v), 4, '#ff7a1c', 380); burst(p.clone().setY(0.8), 12, 'puff', ['#ffcf4a', '#ff5a1c', '#fff'], { sp: 3.6, s: 0.5 }); }
       // The scare leaves the body: a pale outline stretches up and is gone.
       v.act = 'fall'; un.uE.value = 1; un.uEC.value.set('#b9c4d8'); 
@@ -655,6 +691,11 @@
     requestAnimationFrame(frame); const dt = Math.min(50, now - last); last = now; if (!map || document.hidden) return; clock += dt / 1000;
     if (still > 0) { still -= dt * api.speed; aimNow(dt); renderer.render(scene, cam); return; }
     for (const w of tweens.slice()) { w.t += dt * api.speed; const k = Math.min(1, w.t / w.ms); w.fn(w.e(k)); if (k === 1) { tweens.splice(tweens.indexOf(w), 1); w.done(); } }
+    if (!calm && bad.length && Math.random() < dt * bad.length / 1500) {
+      const [t, q] = bad[Math.random() * bad.length | 0], a = Math.random() * 6.3, r = Math.random() * 0.6, at = q.clone().add(new T.Vector3(Math.cos(a) * r, 0.1, Math.sin(a) * r * 0.8));
+      if (t === '^') bit('dot', at, { c: Math.random() < 0.5 ? '#ff7a1c' : '#ffd23f', add: 1, s: 0.24, e: 0.02, life: 1100, v: new T.Vector3((Math.random() - 0.5) * 0.5, 1.5, 0) });
+      else bit('dot', at, { c: t === '%' ? '#b4ff5a' : t === '~' ? '#a9bd62' : '#9a6cf0', s: 0.06, e: 0.24, life: 900, v: new T.Vector3(0, t === '@' ? 0.9 : 0.35, 0) });
+    }
     for (const v of units.values()) {
       const s = calm ? 0 : Math.sin(clock * 2.4 + v.ph), alive = v.u.frozen || calm ? 0 : 1, un = v.body.userData.un;
       // Now and then a creature gets restless.
@@ -750,14 +791,14 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
       map = s.map; theme = THEMES[map]; scene.background = new T.Color(theme.far); const rnd = rand(map.length * 977 + 5);
       room = [floor(theme, rnd), furnish(theme, rnd)]; world.add(...room); wash.goal.set('#ffffff'); wash.now.set('#ffffff'); wash.deep = wash.k = still = shake = 0; cine.p = null; cine.off.set(0, 0, 0); cine.zoom = 1;
       const hex = new T.CircleGeometry(0.93, 6); hex.rotateZ(Math.PI / 6);
-      for (let i = 0; i < E.W * E.H; i++) { const t = E.at(map, i); if (t === ' ') continue; const m = new T.Mesh(hex, new T.MeshBasicMaterial({ transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.copy(pos(i)).setY(0.035); m.visible = false; m.userData.at = i; world.add(m); tiles[i] = m; }
+      bad.length = 0; for (let i = 0; i < E.W * E.H; i++) { const t = E.at(map, i); if (t === ' ') continue; if ('^~%@'.includes(t)) bad.push([t, pos(i)]); const m = new T.Mesh(hex, new T.MeshBasicMaterial({ transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.copy(pos(i)).setY(0.035); m.visible = false; m.userData.at = i; world.add(m); tiles[i] = m; }
       for (const i in s.locks) setLock(+i, s.locks[i]);
       for (const p of [0, 1]) {
         for (const i of E.holes(map, p)) { const b = mouseHole(p); b.at = i; b.position.copy(pos(i)); world.add(b); beams.push(b); }
         const g = new T.Group(), stone = gem(p, s.P[p].face), { core, av } = stone, lb = label(1.9), glow = new T.Sprite(new T.SpriteMaterial({ map: tex._dot, color: TEAM[p], transparent: true, depthWrite: false, blending: T.AdditiveBlending })), at = E.heartTile(s, p);
         const sigil = new T.Mesh(new T.PlaneGeometry(2.9, 2.9), new T.MeshBasicMaterial({ map: tex._sigil, color: new T.Color(p ? '#ffc48a' : '#a9dcff').lerp(new T.Color('#fff8e8'), 0.35), transparent: true, depthWrite: false })), light = new T.Mesh(new T.PlaneGeometry(4.6, 4), new T.MeshBasicMaterial({ map: tex._dot, color: TEAM[p], transparent: true, depthWrite: false, blending: T.AdditiveBlending })), chips = [0, 1, 2, 3, 4, 5].map(i => { const m = new T.Sprite(new T.SpriteMaterial({ map: tex._chip, color: p ? '#ffb648' : '#74d8ff', transparent: true, alphaTest: 0.3 })); m.scale.set(0.13 + i % 3 * 0.03, 0.21 + i % 3 * 0.05, 1); return m; });
         sigil.rotation.x = light.rotation.x = -Math.PI / 2; sigil.position.y = 0.05; light.position.set(0, 0.045, 0.2);
-        glow.scale.setScalar(3.8); glow.position.set(0, 1.3, -0.6); lb.position.y = 3.3; g.add(blob(0.84), light, sigil, glow, core, ...chips, lb); g.position.copy(pos(at)); world.add(g); lb.userData.draw(s.P[p].heart, E.HEART, p); hearts.push({ ...stone, p, at, g, body: av, sigil, light, thread: sigil.material.color.clone(), chips, lb, glow, hp: s.P[p].heart, sx: 1, sy: 1, big: 1, tilt: 0, dark: 0, act: 0, till: 0, tick: 0, turn: p }); setMood(hearts[p]);
+        glow.scale.setScalar(3.8); glow.position.set(0, 1.3, -0.6); lb.position.y = 3.3; g.add(blob(0.84), light, sigil, glow, core, ...chips, lb); g.position.copy(pos(at)); g.scale.setScalar(SHARD); lb.scale.divideScalar(SHARD); world.add(g); lb.userData.draw(s.P[p].heart, E.HEART, p); hearts.push({ ...stone, p, at, g, body: av, sigil, light, thread: sigil.material.color.clone(), chips, lb, glow, hp: s.P[p].heart, sx: 1, sy: 1, big: 1, tilt: 0, dark: 0, act: 0, till: 0, tick: 0, turn: p }); setMood(hearts[p]);
       }
       for (const u of s.units) addUnit(u);
       resize();

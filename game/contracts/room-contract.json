@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "room_contract_version": "0.20.0",
+  "required_runtime_contracts": [
+    "42a40bc0a8aca52a4f83af355d59eb75c33583a16269167ba4b6143f865839b3"
+  ],
+  "wit_package": "cysj:room@0.11.0",
+  "game_data_wit_package": "builda:game-data@2.0.0",
+  "game_config_wit_package": "builda:game-config@1.0.0",
+  "managed_queue_wit_package": "builda:managed-queue@1.0.0",
+  "async_runtime_wit_package": "builda:async-runtime@1.0.0",
+  "game_lifecycle_wit_package": "builda:game-lifecycle@1.0.0",
+  "room_data_protocol_version": "1.0.0",
+  "room_data_frame": {
+    "magic": "CYR1",
+    "header_bytes": 14,
+    "max_frame_bytes": 65535,
+    "type_length": "u16_be",
+    "sequence": "u64_be",
+    "payload": "opaque_bytes",
+    "channel_source": "webrtc_data_channel"
+  },
+  "lifecycle": [
+    "create",
+    "join",
+    "disconnect",
+    "reconnect",
+    "message",
+    "tick",
+    "checkpoint",
+    "restore",
+    "activated",
+    "leave",
+    "dispose"
+  ],
+  "channels": [
+    "control_reliable",
+    "game_reliable",
+    "state_unreliable"
+  ],
+  "host_commands": [
+    "log",
+    "broadcast",
+    "send",
+    "send_to_user",
+    "set_state",
+    "patch_state",
+    "lock_room",
+    "release_room",
+    "close_room",
+    "random_u64",
+    "unix_time_millis"
+  ],
+  "player_data_wit_package": "builda:player-data@1.0.0",
+  "async_sources": {
+    "game_data": 1,
+    "game_lifecycle": 2,
+    "managed_queue": 3,
+    "player_data": 4
+  },
+  "async_driver": {
+    "world": "room-switch-runtime",
+    "includes": "room-async",
+    "export": "builda:async-runtime/async-driver@1.0.0",
+    "entry": "drive",
+    "returns": "local-runnable-work",
+    "import": "builda:async-runtime/async-waker@1.0.0",
+    "request": "request-drive",
+    "typed_polls_per_round": 16,
+    "transforms_per_round": 4,
+    "rust_task_polls_per_round": 16
+  },
+  "room_switch": {
+    "interface": "cysj:room/room-switch@0.11.0",
+    "start": "JSON request_id, match_key, role_ids -> stable switch ID",
+    "poll": "JSON authoritative phase; submitting is only a local queued intent",
+    "max_members": 50,
+    "prepare_timeout_millis": 30000,
+    "origin": "launch_context.room_switch",
+    "legacy_worlds": [
+      "room",
+      "room-async"
+    ]
+  },
+  "optional_runtime_contracts": {
+    "order_v2": "8b922ec31f2a45548379ef2a4468f07d11ae197b0588ad593b20317cf60ba8cf",
+    "room_logic": "ef7a95504cab9334adfaf505d418171c160919b7c8d9502085aa36b07d07b34a"
+  },
+  "room_logic": {
+    "interface": "cysj:room/logic@0.11.0",
+    "world": "room-logic-runtime",
+    "includes": "room-switch-runtime",
+    "languages": [
+      "rust",
+      "typescript"
+    ],
+    "typescript": "@cysj/room this.logic.call/send and Room.onLogicResult; the Builder links the Logic import only when the Room source uses it",
+    "call": "target + command + args + {idempotency_key, deadline_ms} -> handle; poll-call -> pending | completed(result)",
+    "send": "fire-and-forget; ok only means the Host accepted the request",
+    "delivery": "both SDKs poll on each tick and deliver results (Rust Room::on_logic_result, TypeScript Room.onLogicResult) before on_tick",
+    "targets": {
+      "player": "role id of a player seated in this Room",
+      "entity": "actor type + actor id; the command must allow Room callers"
+    },
+    "idempotency_key": "1..64 printable ASCII without '|', scoped to the Room; same key + same request replays the stored outcome",
+    "generated_idempotency_key": "r<unix_ms>-<n> from the trusted Room clock and a per-millisecond counter",
+    "default_deadline_millis": 10000,
+    "max_deadline_millis": 60000,
+    "max_args_bytes": 65536,
+    "max_in_flight_per_room": 16,
+    "max_name_bytes": 256,
+    "errors": [
+      "forbidden_target",
+      "game_blocked",
+      "logic_not_published",
+      "idempotency_mismatch",
+      "rate_limited",
+      "unavailable",
+      "expired",
+      "failed",
+      "rejected",
+      "unknown_command",
+      "invalid_request"
+    ],
+    "retryable_errors": [
+      "game_blocked",
+      "rate_limited",
+      "unavailable",
+      "expired"
+    ],
+    "without_capability": "call and send return unavailable immediately; never trap",
+    "generation": "handles belong to the current Room generation; outcomes are not carried across transfer or recovery"
+  }
+}

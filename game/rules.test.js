@@ -19,3 +19,11 @@ test('a match pays the first win, the rematch and the loss, and hands over the g
   me.own.push('needle'); me.won = 3; assert.deepEqual(R.finish(me, 3, true), { gain: 230, first: true, gift: null });
 });
 test('a team is eight different creatures you own', () => { const me = R.fresh(); no(() => R.setTeam(me, Array(8).fill('sock')), 'bad_team'); no(() => R.setTeam(me, ['ted', ...R.START.slice(1, 8)]), 'bad_team'); R.setTeam(me, R.START.slice(1)); assert.equal(me.team.length, 8); });
+
+test('missions: count, pay one pack, start over next day; points stop at the daily cap', () => {
+  const R = require('./rules.js'), me = R.fresh(); assert.throws(() => R.claim(me, 0));
+  for (let i = 0; i < 3; i++) R.finish(me, 0, i === 0); assert.equal(me.points, 14); assert.equal(R.progress(me, 0), 3);
+  assert.equal(R.claim(me, 0).length, 1); assert.throws(() => R.claim(me, 0)); assert.equal(R.claim(me, 3).length, 1);
+  R.today(me, Date.now() + 864e5); assert.deepEqual([me.q.fights, me.q.total, me.q.got], [0, 1, [3]]);
+  const b = R.fresh(); for (let i = 0; i < 30; i++) R.finish(b, 0, false); assert.equal(b.points, 40);
+});
