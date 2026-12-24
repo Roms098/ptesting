@@ -28,5 +28,7 @@
   "assetsVersion": "",
   "assetsBaseUrl": "",
   "assetsManifestUrl": "",
-  "sdkVersion": ""
+  "sdkVersion": "",
+  "logicCompatibilityRevision": 1,
+  "onlineMode": "none"
 }

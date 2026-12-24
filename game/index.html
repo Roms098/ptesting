@@ -69,12 +69,15 @@
   <button id="menu" aria-label="Match menu"><svg><use href="#i-menu"/></svg></button>
 </main>
 
+<p id="busy" aria-hidden="true">Saving</p>
 <dialog id="dlg"></dialog>
 <p id="fail" hidden>This game needs WebGL, and this browser has it switched off. Try the latest Chrome, Safari or Firefox.</p>
 
 <script>try { window.Builda && Builda.runtime.ready(); } catch (e) { console.error(e); } // Builda shows its loading screen until this</script>
 <script src="three.min.js"></script>
 <script src="engine.js"></script>
+<script src="rules.js"></script>
+<script src="bank.js"></script>
 <script src="art.js"></script>
 <script src="sound.js"></script>
 <script src="scene.js"></script>
