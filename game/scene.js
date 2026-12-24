@@ -237,9 +237,9 @@
         vec3 q = gl_FragColor.rgb; float ink = smoothstep(.34, .1, dot(q, vec3(.33)));
         // Rounds the picture off: how near is the edge on the lit side, and on the far side?
         if (uPt < .5) { vec2 L = vec2(-.55 * uX, .83); float hi = 1. - (solid(L * .035) + solid(L * .065) + solid(L * .1)) / 3., lo = 1. - (solid(L * -.05) + solid(L * -.095) + solid(L * -.15)) / 3.;
-          q = mix(q, vec3(1., .97, .88), hi * .22 * (1. - ink)); q *= mix(vec3(1.), vec3(.5, .42, .66), lo * .5);
-          vec3 N = normalize(texture2D(uM, vMapUv).xyz * 2. - 1.), S = normalize(vec3(-.5 * uX, .62, .62)); float df = dot(N, S), sp = pow(max(0., dot(N, normalize(S + vec3(0., 0., 1.)))), 26.);
-          q *= mix(vec3(.46, .38, .62), vec3(1.16, 1.12, 1.04), smoothstep(-.35, .95, df)); q += vec3(1., .95, .85) * sp * .3 * (1. - ink * .75); q += vec3(.35, .5, .8) * .22 * smoothstep(.55, 1., dot(N, normalize(vec3(.8 * uX, -.25, .1)))) * (1. - ink); }
+          q = mix(q, vec3(1., .97, .88), hi * .08 * (1. - ink)); q *= mix(vec3(1.), vec3(.62, .56, .72), lo * .28);
+          vec3 N = normalize(texture2D(uM, vMapUv).xyz * 2. - 1.), S = normalize(vec3(-.5 * uX, .62, .62)); float df = dot(N, S);
+          q *= mix(vec3(.86, .83, .92), vec3(1.06, 1.05, 1.02), smoothstep(-.35, .95, df)); q += vec3(.35, .5, .8) * .07 * smoothstep(.55, 1., dot(N, normalize(vec3(.8 * uX, -.25, .1)))) * (1. - ink); }
         else q = q * .34 + vec3(.05, .03, .08);
         q *= mix(vec3(1.), uD, uK);
         q = mix(q, mix(uEC * (.62 + .2 * sin(vMapUv.y * 220. - uT * 14.)), vec3(1.), ink), uE); gl_FragColor.rgb = mix(q, uC, uF); if (uPt > 1.5) gl_FragColor.rgb = vec3(.05, .02, .12);`);
@@ -248,7 +248,7 @@
     const mesh = new T.Mesh(g, m); mesh.userData = { un, name }; if (part) mesh.raycast = () => {}; return mesh;
   }
   // Gives a cut-out a body: two darker layers behind the front, like something cut from thick felt.
-  function thicken(body, name, size) { for (const k of [1, 2]) { const m = cutout(name, size, 1, body); m.position.z = -0.075 * k; body.add(m); } }
+  function thicken(body, name, size) { for (const k of [1, 2]) { const m = cutout(name, size, 1, body); m.position.z = -0.035 * k; body.add(m); } }
   // The outline of a cut-out laid on the ground, pointing away from the lamp.
   const slant = new T.Matrix4().set(1, 0.42, 0, 0, 0, 0, 0, 0.055, 0, -0.4, 0, 0, 0, 0, 0, 1), turn = new T.Matrix4(), squash = new T.Matrix4();
   function castShadow(m, x, y, z, up) { m.matrix.makeRotationY(yaw).multiply(slant).multiply(squash.makeScale(x, y, 1)); m.matrix.setPosition(0, 0.055, 0); m.matrix.premultiply(turn.makeTranslation(z.x + up * 0.42 * Math.cos(yaw), 0, z.z - up * 0.4 * Math.cos(yaw))); }
@@ -274,7 +274,7 @@
   }
   const level = (x, l) => l[Math.round((x + 1) / 2 * (l.length - 1))];
   function addUnit(u) {
-    const c = E.CREATURES[u.k], size = 1.72 + c.cost * 0.09, g = new T.Group(), body = cutout(u.k, size), sh = blob(0.5 + c.cost * 0.025), cast = cutout(u.k, size, 2, body), lb = label(1.55); thicken(body, u.k, size); cast.matrixAutoUpdate = false; cast.renderOrder = 1;
+    const c = E.CREATURES[u.k], size = 1.66 + c.cost * 0.045, g = new T.Group(), body = cutout(u.k, size), sh = blob(0.5 + c.cost * 0.025), cast = cutout(u.k, size, 2, body), lb = label(1.55); thicken(body, u.k, size); cast.matrixAutoUpdate = false; cast.renderOrder = 1;
     const ring = new T.Mesh(new T.RingGeometry(0.74, 0.88, 6, 1), new T.MeshBasicMaterial({ color: TEAM[u.p], transparent: true, depthWrite: false })); ring.rotation.set(-Math.PI / 2, 0, Math.PI / 6); ring.position.y = 0.04;
     const lift = E.flies(u) ? 0.5 : 0; lb.position.y = size * TALL * 0.93 + lift; g.add(ring, sh, cast, body, lb); g.position.copy(pos(u.at)); world.add(g);
     const v = { id: u.id, g, body, sh, cast, ring, lb, lift, u: { ...u }, dir: u.p ? -1 : 1, hop: 0, sx: 1, sy: 1, lean: 0, walk: 0, step: 0, spin: 0, tilt: 0, look: u.p ? -1 : 1, fid: Math.random() * 7, act: '', was: '', run: [], at: 0, over: true, idle: 4 + Math.random() * 9, blink: Math.random() * 4, nap: 0.24, off: new T.Vector3(), ph: Math.random() * 6, ready: false, size };
@@ -393,19 +393,19 @@
   // ---------- event playback ----------
   // Every creature attacks its own way: how its body gets there, what its props do, which prop, and its colour.
   const OWN = {
-    ticktock: ['hop', 'grow', 'flame', '#ffd23f'], sock: ['stretch', 'grow', 'drop', '#7ad0c0'], crumb: ['hop', 'stab', 'hook', '#8bd450'], brolly: ['swoop', 'rain', 'drop', '#9a7cff'], prickle: ['spin', 'spray', 'spike', '#8bd450'],
-    molar: ['drill', 'chop', 'tooth', '#ff9aa8'], hoover: ['lunge', 'chop', 'tooth', '#c9b8d8'], needle: ['dash', 'stab', 'drop', '#ff5a6a'], tub: ['hop', 'rain', 'drop', '#7fe0e6'], ted: ['leap', 'stamp', 'paw', '#ffb04a'],
-    moth: ['swoop', 'spray', 'star', '#ffe08a'], knit: ['hop', 'close', 'yarn', '#ff8ac0'], snip: ['dash', 'chop', 'claw', '#ffb04a'], nell: ['lunge', 'close', 'glass', '#bff0ff'], manor: ['drop', 'spray', 'wing', '#e0b070'],
-    bed: ['drop', 'close', 'tooth', '#ffb04a'], rat: ['dash', 'chop', 'tooth', '#ffd23f'], sprout: ['stretch', 'stamp', 'shoe', '#c8d08a'], sheet: ['ghost', 'close', 'roll', '#e8e0ff'], doll: ['leap', 'chop', 'claw', '#ff6a8a'],
-    bin: ['leap', 'stamp', 'can', '#8ac0ff'], piano: ['drop', 'stamp', 'paw', '#a8d080'], dust: ['roll', 'spray', 'feather', '#c9c4d4'], fish: ['leap', 'grow', 'bubble', '#7fd8ff'], coat: ['leap', 'chop', 'claw', '#c0b8e0'],
-    tin: ['lunge', 'stab', 'lance', '#ffc878'], gloop: ['stretch', 'grow', 'drop', '#8bd450', 'drop', 1], fang: ['leap', 'close', 'bat', '#ff4a6e'], cat: ['leap', 'chop', 'claw', '#b6ff6a'], scrap: ['roll', 'rain', 'can', '#7fe8dc'], slime: ['leap', 'grow', 'bubble', '#5ac8ff'],
-    kite: ['swoop', 'spray', 'wing', '#59b8e8'], pilot: ['hop', 'grow', 'flame', '#ff8a2c', 'flame', 1], icicle: ['stretch', 'rain', 'ice', '#a7efff', 'ice', 3], rattle: ['leap', 'spray', 'bone', '#c9a0ff'], penny: ['swoop', 'rain', 'button', '#ffc23d'], spork: ['lunge', 'stab', 'sabre', '#dfe6f0'], check: ['leap', 'stamp', 'shoe', '#dfe8ff'], queen: ['spin', 'chop', 'claw', '#c8f080', 'bone', 3], joker: ['leap', 'chop', 'claw', '#ffd23f', 'yarn', 2], hush: ['stretch', 'close', 'star', '#ffe45c', 'star', 4], witch: ['swoop', 'rain', 'bubble', '#8bd450'], wick: ['lunge', 'grow', 'flame', '#ff8a2c', 'flame', 2], block: ['drop', 'stamp', 'hand', '#e0a880'], mo: ['leap', 'stamp', 'paw', '#ffb04a'], bull: ['lunge', 'stamp', 'shoe', '#ffc23d'], owl: ['swoop', 'chop', 'claw', '#d8b0ff'], sphinx: ['lunge', 'chop', 'claw', '#ffd35c'], scarab: ['roll', 'spray', 'spike', '#3fb8b0'], squid: ['stretch', 'grow', 'bubble', '#ff9ab8', 'bubble', 3], shark: ['burrow', 'chop', 'tooth', '#a9ecff'], mimic: ['leap', 'rain', 'button', '#ffc23d'], gourd: ['spin', 'spray', 'leaf', '#ff9a34'], reaper: ['ghost', 'chop', 'feather', '#7dffb0'], imp: ['dash', 'stab', 'spike', '#ff5a3c'], gutter: ['drop', 'stamp', 'can', '#b9c4d8'], rex: ['stretch', 'stamp', 'drop', '#a9ecff'], ninja: ['dash', 'chop', 'star', '#dfe6f0'], ash: ['swoop', 'spray', 'feather', '#ff8a2c'], spore: ['hop', 'rain', 'fluff', '#b6ff6a'], moon: ['stretch', 'rain', 'star', '#ffe9a0', 'star', 6],
-    fetch: ['hop', 'spray', 'bone', '#f4ecd6'], hop: ['leap', 'stamp', 'charm', '#ffe45c'], tut: ['spin', 'close', 'roll', '#f0e0b0'], grub: ['lunge', 'rain', 'zed', '#9fd07a'], nod: ['dash', 'stab', 'lance', '#9fe4ff'], nag: ['leap', 'stamp', 'shoe', '#9fe4ff'], rider: ['lunge', 'chop', 'sabre', '#9fe4ff'],
-    sheep: ['swoop', 'close', 'wing', '#ff4a6e'], closet: ['burrow', 'grow', 'hand', '#f4ecd6'], tome: ['stretch', 'rain', 'book', '#8fe0a0', 'book', 3],
-    snow: ['stretch', 'rain', 'flake', '#dff4ff'], washer: ['spin', 'rain', 'bubble', '#a9ecff'],
-    jack: ['lunge', 'spray', 'can', '#ffb04a', 'can', 1], waxy: ['lunge', 'grow', 'flame', '#ffa02e', 'flame', 1], chill: ['hop', 'grow', 'ice', '#a7efff', 'ice', 3], pins: ['spin', 'spray', 'leaf', '#a8e070', 'leaf', 4], web: ['drop', 'stamp', 'web', '#ffffff', 'web', 1],
-    cuckoo: ['stretch', 'close', 'note', '#e8f0c0', 'note', 2], toast: ['hop', 'grow', 'flame', '#ff7a1c', 'flame', 2], hat: ['leap', 'spray', 'leaf', '#ffb04a', 'leaf', 3], peeper: ['stretch', 'close', 'wisp', '#b8ffb0'], ringer: ['stretch', 'close', 'hand', '#ffe0a0'],
-    plug: ['dash', 'rain', 'spark', '#ffe45c'], kettle: ['stretch', 'spray', 'bone', '#ffffff'], tv: ['stretch', 'close', 'eye', '#a8f0c0']
+    ticktock: ['roll', 'stamp', 'clock', '#ffd890'], sock: ['stretch', 'spray', 'button', '#7ad0c0'], crumb: ['hop', 'rain', 'crumb', '#8bd450'], brolly: ['swoop', 'rain', 'drop', '#9a7cff'], prickle: ['spin', 'spray', 'spike', '#8bd450'],
+    molar: ['drill', 'spray', 'tooth', '#9adfff'], hoover: ['suck', 'close', 'fluff', '#c9b8d8'], needle: ['dash', 'stab', 'syringe', '#ff5a6a'], tub: ['hop', 'grow', 'drop', '#7fe0e6'], ted: ['leap', 'stamp', 'paw', '#ffb04a'],
+    moth: ['swoop', 'spray', 'star', '#ffe08a'], knit: ['roll', 'close', 'yarn', '#ff8ac0'], snip: ['dash', 'chop', 'shears', '#ffffff'], nell: ['lunge', 'close', 'glass', '#bff0ff'], manor: ['drop', 'spray', 'wing', '#e0b070'],
+    bed: ['drop', 'rain', 'feather', '#b59cff'], rat: ['dash', 'spray', 'cheese', '#ffd23f'], sprout: ['burrow', 'grow', 'leaf', '#8bd450'], sheet: ['ghost', 'close', 'wisp', '#bcd0ff'], doll: ['spin', 'chop', 'knife', '#ff6a8a'],
+    bin: ['leap', 'rain', 'can', '#b8d0a0'], piano: ['drop', 'spray', 'note', '#ffffff'], dust: ['roll', 'spray', 'fluff', '#c9c4d4'], fish: ['leap', 'grow', 'bubble', '#7fd8ff'], coat: ['burrow', 'stab', 'hook', '#a08ae0'],
+    tin: ['lunge', 'spray', 'spark', '#9fe4ff'], gloop: ['stretch', 'grow', 'drop', '#8bd450', 'drop', 1], fang: ['leap', 'close', 'tooth', '#ff4a6e'], cat: ['leap', 'chop', 'claw', '#b6ff6a'], scrap: ['roll', 'rain', 'can', '#7fe8dc'], slime: ['leap', 'grow', 'bubble', '#5ac8ff'],
+    kite: ['swoop', 'spray', 'wing', '#59b8e8'], pilot: ['hop', 'grow', 'flame', '#ff8a2c', 'flame', 1], icicle: ['stretch', 'rain', 'ice', '#a7efff', 'ice', 3], rattle: ['leap', 'spray', 'bone', '#c9a0ff'], penny: ['swoop', 'rain', 'button', '#ffc23d'], spork: ['lunge', 'stab', 'sabre', '#dfe6f0'], check: ['leap', 'stab', 'lance', '#ffc23d'], queen: ['spin', 'close', 'card', '#ff4a6e', 'card', 5], joker: ['leap', 'close', 'card', '#e07aff', 'card', 4], hush: ['stretch', 'close', 'star', '#ffe45c', 'star', 4], witch: ['swoop', 'rain', 'bubble', '#8bd450'], wick: ['lunge', 'grow', 'flame', '#ff8a2c', 'flame', 2], block: ['drop', 'stamp', 'can', '#ffc23d'], mo: ['leap', 'stamp', 'paw', '#ffb04a'], bull: ['lunge', 'stamp', 'shoe', '#ffc23d'], owl: ['swoop', 'chop', 'claw', '#d8b0ff'], sphinx: ['lunge', 'chop', 'claw', '#ffd35c'], scarab: ['roll', 'spray', 'spike', '#3fb8b0'], squid: ['stretch', 'grow', 'bubble', '#ff9ab8', 'bubble', 3], shark: ['burrow', 'chop', 'tooth', '#a9ecff'], mimic: ['leap', 'close', 'tooth', '#ff7f9c'], gourd: ['spin', 'spray', 'leaf', '#ff9a34'], reaper: ['ghost', 'chop', 'feather', '#7dffb0'], imp: ['dash', 'stab', 'spike', '#ff5a3c'], gutter: ['drop', 'stamp', 'can', '#b9c4d8'], rex: ['stretch', 'close', 'eye', '#7dffb0'], ninja: ['dash', 'chop', 'star', '#dfe6f0'], ash: ['swoop', 'spray', 'feather', '#ff8a2c'], spore: ['hop', 'rain', 'fluff', '#b6ff6a'], moon: ['stretch', 'rain', 'star', '#ffe9a0', 'star', 6],
+    fetch: ['hop', 'spray', 'bone', '#f4ecd6'], hop: ['leap', 'stamp', 'charm', '#ffe45c'], tut: ['spin', 'close', 'roll', '#ffffff'], grub: ['lunge', 'rain', 'zed', '#9fd07a'], nod: ['dash', 'stab', 'lance', '#9fe4ff'], nag: ['leap', 'stamp', 'shoe', '#9fe4ff'], rider: ['lunge', 'chop', 'sabre', '#9fe4ff'],
+    sheep: ['swoop', 'close', 'bat', '#ff4a6e'], closet: ['burrow', 'grow', 'hand', '#f4ecd6'], tome: ['stretch', 'rain', 'book', '#8fe0a0', 'book', 3],
+    snow: ['stretch', 'rain', 'flake', '#dff4ff'], washer: ['spin', 'close', 'bubble', '#dff6ff'],
+    jack: ['lunge', 'spray', 'star', '#ff9a3c', 'bomb', 1], waxy: ['lunge', 'grow', 'flame', '#ffa02e', 'flame', 1], chill: ['hop', 'grow', 'ice', '#a7efff', 'ice', 3], pins: ['spin', 'stab', 'pin', '#ff9ad0', 'pin', 5], web: ['drop', 'stamp', 'web', '#ffffff', 'web', 1],
+    cuckoo: ['stretch', 'spray', 'feather', '#ffd23f', 'bird', 1], toast: ['hop', 'rain', 'toast', '#ff7a1c', 'toast', 2], hat: ['leap', 'close', 'card', '#e07aff', 'card', 6], peeper: ['stretch', 'close', 'eye', '#ff3b2a'], ringer: ['roll', 'stamp', 'phone', '#5ff0d0'],
+    plug: ['dash', 'rain', 'spark', '#ffe45c'], kettle: ['hop', 'spray', 'drop', '#ffffff'], tv: ['stretch', 'spray', 'pixel', '#7fe8dc']
   };
   // One prop flown by hand: `fn(sprite, t)` places it every frame.
   const fly = (k, ms, fn, e = ease.lin, spin) => { const m = toy(k, new T.Vector3(0, -9, 0), { life: 9e9, s: 0.01, spin }); m.userData.held = true; return tween(ms, t => fn(m, t), e).then(() => { m.userData.t = 9e9; m.userData.held = false; }); };
@@ -454,10 +454,13 @@
     moon: b => { for (let i = 0; i < 9; i++) wait(i * 65).then(() => fly('star', 330, (m, t) => { const x = Math.cos(i * 2.4) * 0.9, z = Math.sin(i * 2.4) * 0.6; m.position.set(b.x + x - 2 * (1 - t), 0.2 + 4.5 * (1 - t), b.z + z); m.scale.setScalar(0.75); }).then(() => { blast(b.clone().add(new T.Vector3(Math.cos(i * 2.4) * 0.9, 0, Math.sin(i * 2.4) * 0.6)), 1.1, '#ffe9a0', 200); Sfx.play('hit'); shake = Math.max(shake, 0.12); })); },
     ted: b => { fly('paw', 760, (m, t) => { const q = Math.min(1, t * 3.4); m.position.copy(b).add(new T.Vector3(0, 0.3 + 3.4 * (1 - q * q), 0)); m.scale.setScalar(2.1 + 0.25 * Math.sin(Math.max(0, t - 0.3) * 30) * (1 - t)); m.material.rotation = 0.5 * (1 - q); fade(m, t); }, ease.lin, 0); wait(225).then(() => { shake = Math.max(shake, 0.3); dust(b.clone().setY(0), 12, 3); ring(b.clone().setY(0.2), 3.2, '#ffd890'); Sfx.play('slam'); }); },
     // The Underbed: the pillows burst, and feathers rock slowly down.
+    bed: b => orbit('feather', 12, 1250, (m, t, a, i) => { const q = ease.out(Math.min(1, t * 2.6)), d = (0.5 + i % 3 * 0.4) * q; m.position.set(b.x + Math.cos(a) * d + 0.2 * Math.sin(t * 9 + i), b.y + 1.7 * q - Math.max(0, t - 0.35) * 3.2, b.z + Math.sin(a) * d * 0.7); m.scale.setScalar(0.55); m.material.rotation = a + 0.8 * Math.sin(t * 9 + i); fade(m, t); }, 3),
     // The Plughole: two rings of water roll outwards.
     tub: b => { for (const k of [0, 1]) wait(k * 190).then(() => { ring(b.clone().setY(0.2), 4, '#7fe0e6', 520); orbit('drop', 10, 560, (m, t, a) => { const d = 0.35 + 1.5 * t; m.position.set(b.x + Math.cos(a + k * 0.3) * d, 0.2 + 1.1 * Math.sin(t * Math.PI), b.z + Math.sin(a + k * 0.3) * d * 0.85); m.scale.setScalar(0.45 * (1 - t * 0.4)); fade(m, t); }, 4); }); },
     // Grand Slammer: the last chord winds up into the air.
+    piano: b => { orbit('note', 10, 1050, (m, t, a, i) => { const w = a + t * 7, d = 0.95 - 0.35 * t; m.position.set(b.x + Math.cos(w) * d, 0.2 + t * 2.5 + i % 2 * 0.25, b.z + Math.sin(w) * d * 0.8); m.scale.setScalar(0.5 * Math.min(1, t * 6)); fade(m, t); }, 5); for (const k of [0, 1, 2]) wait(k * 130).then(() => ring(b.clone().setY(0.2 + k * 0.7), 2.4, '#d8c0ff')); },
     // Spin Cyclone: a tower of bubbles whirls round the target.
+    washer: b => orbit('bubble', 14, 1000, (m, t, a, i) => { const h = i / 14, w = a * 3 + t * 13, d = 0.45 + 0.6 * h; m.position.set(b.x + Math.cos(w) * d, 0.2 + h * 2.3 * Math.min(1, t * 3), b.z + Math.sin(w) * d * 0.8); m.scale.setScalar(0.3 + 0.22 * h); fade(m, t); }, 2),
     // Count Sheep: bats stream out, bite, and carry the life home.
     sheep: (b, a0) => orbit('bat', 8, 1050, (m, t, a, i) => { const q = Math.min(1, Math.max(0, t * 1.25 - i * 0.03)), z = q < 0.5 ? q * 2 : 2 - q * 2, w = Math.sin(q * Math.PI * 2) * (i % 2 ? 0.9 : -0.9); m.position.lerpVectors(a0, b, ease.io(z)); m.position.y += 0.5 * Math.abs(w) + 0.25 * Math.sin(a + t * 20); m.position.z += w * 0.6; m.scale.set(0.62, 0.62 * (0.7 + 0.3 * Math.sin(t * 60 + i)), 0.62); fade(m, t, 0.85); }, 0),
     // Closet Case: bony hands break through the blanket and close on it.
@@ -486,7 +489,7 @@
     // Heavy things rock from foot to foot, and the floor feels it.
     stomp: { ms: 300, slide: t => (Math.floor(t * 2) + ease.io(t * 2 % 1)) / 2, go(v, t, w) { const h = t * 2 % 1, side = t < 0.5 ? 1 : -1, up = Math.sin(h * PI); v.tilt = 0.15 * side * up * w; v.hop = 0.2 * up * w; v.lean = 0.1 * w; v.sy = 1 + (h > 0.85 ? -0.1 : 0.05 * up) * w; v.sx = 1 + (h > 0.85 ? 0.08 : -0.03 * up) * w; }, thud: 1 },
     // Two beats to a stride: hind legs push, front legs reach.
-    gallop: { ms: 165, go(v, t, w) { const q = t * PI * 2; v.hop = 0.34 * Math.max(0, Math.sin(q)) * w; v.tilt = -v.dir * 0.2 * Math.cos(q) * w; v.lean = 0.2 * w; v.sx = 1 + 0.13 * Math.sin(q) * w; v.sy = 1 - 0.08 * Math.sin(q) * w; }, ghost: 1 },
+    gallop: { ms: 215, phase: -PI / 2, go(v, t, w) { const q = t * PI * 2, air = Math.max(0, Math.sin(q)); v.hop = 0.42 * air * w; v.tilt = -v.dir * 0.17 * Math.cos(q) * w; v.lean = 0.12 * w; v.sx = 1 + 0.12 * Math.sin(q) * w; v.sy = 1 - 0.09 * Math.sin(q) * w; } },
     // Tiny legs going far too fast.
     scuttle: { ms: 140, go(v, t, w) { v.hop = 0.07 * Math.abs(Math.sin(t * PI * 5)) * w; v.tilt = 0.1 * Math.sin(t * PI * 5) * w; v.lean = 0.34 * w; v.sy = 1 - 0.13 * w; v.sx = 1 + 0.1 * w; }, quick: 2.4 },
     // No feet to speak of: drifts, sways, leaves a little of itself behind.
@@ -496,17 +499,21 @@
     // On wheels: pops back on its heels to start, then tips forward to brake.
     roll: { ms: 175, go(v, t, w, all) { v.lean = (all < 0.3 ? -0.26 * Math.sin(all / 0.3 * PI) : 0.16) * w; v.tilt = 0.03 * Math.sin(t * PI * 8) * w; v.hop = 0.03 * Math.abs(Math.sin(t * PI * 6)) * w; v.sx = 1 + 0.08 * w; v.sy = 1 - 0.05 * w; } },
     fly: { ms: 165, go(v, t, w, all) { v.lean = 0.34 * w; v.hop = 0.55 * Math.sin(all * PI) + 0.08 * Math.sin(t * PI * 2) * w; v.tilt = 0.12 * Math.sin(all * PI * 2) * w; v.sy = 1 + 0.08 * Math.sin(t * PI * 2) * w; v.sx = 1; }, soft: 1 }
-  }, WAY = {}; for (const [g, l] of Object.entries({ hop: 'sock sprout kettle pins hop toast fish waxy chill gloop fang slime pilot joker wick owl mimic ash spore', stomp: 'bed ted closet piano washer tub manor bin snow molar tin icicle rattle penny spork block mo gutter rex moon', gallop: 'nag nod fetch cat check bull', scuttle: 'rat web ticktock dust crumb plug sphinx scarab squid imp ninja', glide: 'sheet doll hat coat peeper nell kite queen hush witch shark reaper', shamble: 'grub tut tome gourd', roll: 'hoover jack ringer tv scrap' })) for (const k of l.split(' ')) WAY[k] = GAIT[g];
+  }, WAY = {}; for (const [g, l] of Object.entries({ hop: 'sock sprout kettle pins hop toast fish waxy chill gloop fang slime pilot joker wick owl mimic ash spore', stomp: 'bed ted closet piano washer tub manor bin snow molar tin penny spork block mo gutter rex moon', gallop: 'nag nod fetch cat check bull rat icicle rattle', scuttle: 'web ticktock dust crumb plug sphinx scarab squid imp ninja', glide: 'sheet doll hat coat peeper nell kite queen hush witch shark reaper', shamble: 'grub tut tome gourd', roll: 'hoover jack ringer tv scrap' })) for (const k of l.split(' ')) WAY[k] = GAIT[g];
+  // White dust from a footfall. It stays behind on the ground, lifts a little and shrinks to nothing.
+  const kick = (p, dir) => { for (const [x, z, s] of [[-0.1, 0.12, 0.42], [0.14, 0.2, 0.3], [-0.38, 0.16, 0.32], [-0.6, 0.22, 0.2], [0.02, 0, 0.24]]) bit('puff', p.clone().add(new T.Vector3((x - 0.2) * dir, 0.12 + s * 0.25, z)), { c: '#f6f3ea', s, e: 0.02, o: 0.97, life: 480 + s * 700, v: new T.Vector3(-0.35 * dir * s, 0.42, 0) }); };
+  // A hexagon of light that closes round a creature before its ability goes off.
+  const enclose = (p, y, c, ms) => { const lay = [[0.09, '#ffffff', 1], [0.26, c, 0.45]].map(([w, k, o]) => { const m = new T.Mesh(new T.RingGeometry(1 - w / 2, 1 + w / 2, 6), new T.MeshBasicMaterial({ color: k, transparent: true, opacity: o, depthTest: false, side: T.DoubleSide, blending: T.AdditiveBlending })); m.renderOrder = 15; m.position.copy(p).setY(y); m.quaternion.copy(cam.quaternion); world.add(m); return [m, o]; }); return tween(ms, t => { for (const [m, o] of lay) { m.scale.setScalar(2.5 - 2.2 * t); m.quaternion.copy(cam.quaternion); m.rotateZ(t * 1.6); m.material.opacity = o * Math.min(1, t * 5); } }, ease.in).then(() => lay.forEach(([m]) => drop(m))); };
   // Stars circling a creature that took a bad knock.
   const dizzy = v => { for (let i = 0; i < 4; i++) sprite('star', headOf(v), 900, (m, t) => { const a = i / 4 * 6.283 + t * 9; m.position.copy(v.g.position).add(v.off).add(new T.Vector3(Math.cos(a) * 0.55, v.size * 0.98 + v.hop + v.lift + 0.12 * Math.sin(a), Math.sin(a) * 0.3)); m.scale.setScalar(0.3 * Math.min(1, t * 8)); m.material.opacity = Math.min(1, (1 - t) * 4); }, '#ffe27a'); };
   // An ability going off: its name, and its own things drawn in.
   async function cast(v, prop, c) {
-    const p = v.g.position.clone(); say(headOf(v), E.CREATURES[v.u.k].trick || api.names[E.CREATURES[v.u.k].ab] || '', 'skill'); if (legend(v.u.k) || calm) return; Sfx.play('charge'); ring(p.clone().setY(0.25), 2.8, c, 420); column(p, c, 0.3, 420, 2.6); v.act = 'show'; const un = v.body.userData.un; un.uC.value.set(c);
+    const p = v.g.position.clone(); say(headOf(v), E.CREATURES[v.u.k].trick || api.names[E.CREATURES[v.u.k].ab] || '', 'skill'); if (legend(v.u.k) || calm) return; Sfx.play('charge'); mood(MOOD.dark, [v]); enclose(p, v.lift + v.size * 0.45, c, 460).then(() => { blast(mid(v), 1.7, '#ffffff', 200); ring(p.clone().setY(0.25), 2.8, c, 420); }); v.act = 'show'; const un = v.body.userData.un; un.uC.value.set(c);
     orbit(prop, 5, 360, (m, t, a) => { const w = a + t * 5, d = 1.35 * (1 - t * t); m.position.set(p.x + Math.cos(w) * d, 0.4 + v.lift + 0.8 * t, p.z + Math.sin(w) * d * 0.8); m.scale.setScalar(0.42 * Math.min(1, t * 5) * (1 - t * 0.5)); });
-    await tween(360, t => { const q = Math.sin(t * PI); v.sy = 1 + 0.18 * q; v.sx = 1 - 0.07 * q; v.hop = 0.22 * q; un.uF.value = 0.35 * t * t; }, ease.lin); un.uF.value = v.hop = 0; v.sx = v.sy = 1; v.act = '';
+    await tween(470, t => { const q = Math.sin(t * PI); v.sy = 1 + 0.18 * q; v.sx = 1 - 0.07 * q; v.hop = 0.22 * q; un.uF.value = 0.35 * t * t; }, ease.lin); un.uF.value = v.hop = 0; v.sx = v.sy = 1; v.act = '';
   }
   // Ranged attacks: colour, height of the arc, and how it travels.
-  const SHOT = { pilot: ['#ff8a2c', 0.8], icicle: ['#a7efff', 0.5], queen: ['#c8f080', 0.6], joker: ['#ffd23f', 0.4], hush: ['#ffe45c', 0, 'bolt'], wick: ['#ff8a2c', 0.8], squid: ['#ff9ab8', 0.7], rex: ['#a9ecff', 0, 'jet'], moon: ['#ffe9a0', 1.6], gloop: ['#8bd450', 0.9], peeper: ['#b8ffb0', 0, 'beam'], jack: ['#b8b0a0', 3.2], waxy: ['#ffa02e', 0.8], chill: ['#a7efff', 0.5], pins: ['#a8e070', 0.35], web: ['#ffffff', 0.9], ringer: ['#5ff0d0', 0, 'beam'], plug: ['#ffe45c', 0, 'bolt'], cuckoo: ['#e8f0c0', 0.15], toast: ['#ff7a1c', 1.3], kettle: ['#ffffff', 0, 'jet'], tv: ['#a8f0c0', 0, 'beam'], hat: ['#ffb04a', 1], tome: ['#8fe0a0', 0.9] };
+  const SHOT = { pilot: ['#ff8a2c', 0.8], icicle: ['#a7efff', 0.5], queen: ['#ff4a6e', 0.3], joker: ['#e07aff', 0.4], hush: ['#ffe45c', 0, 'bolt'], wick: ['#ff8a2c', 0.8], squid: ['#ff9ab8', 0.7], rex: ['#7dffb0', 0, 'beam'], moon: ['#ffe9a0', 1.6], gloop: ['#8bd450', 0.9], peeper: ['#ff3b2a', 0, 'beam'], jack: ['#2a2430', 3.2], waxy: ['#ffa02e', 0.8], chill: ['#a7efff', 0.5], pins: ['#ff9ad0', 0.35], web: ['#ffffff', 0.9], ringer: ['#5ff0d0', 0, 'beam'], plug: ['#ffe45c', 0, 'bolt'], cuckoo: ['#ffd23f', 0.15], toast: ['#ff7a1c', 1.3], kettle: ['#ffffff', 0, 'jet'], tv: ['#7fe8dc', 0, 'beam'], hat: ['#e07aff', 1], tome: ['#8fe0a0', 0.9] };
   const face = (v, to) => { const r = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), q = to.clone().sub(v.g.position), d = q.dot(r); if (Math.abs(d) > 0.2) v.dir = Math.sign(d); };
   // Turning left or right is a quick spin on the heel: narrow, then wide the other way.
   function turning(v, dt) { v.look += Math.sign(v.dir - v.look) * Math.min(Math.abs(v.dir - v.look), dt / 70); return Math.abs(v.look) < 0.1 ? 0.1 * v.dir : v.look; }
@@ -536,14 +543,13 @@
       const v = units.get(e.id), n = e.path.length - 1, g = calm ? GAIT.march : WAY[v.u.k] && !v.lift ? WAY[v.u.k] : v.lift ? GAIT.fly : GAIT.march; face(v, pos(e.path[1])); focus(v.g.position, 1.25);
       // A breath before setting off.
       if (!calm) await tween(110, t => { const q = Math.sin(t * PI / 2); v.lean = -0.2 * q; v.sy = 1 - 0.14 * q; v.sx = 1 + 0.1 * q; }, ease.lin); if (v.lift) { dust(v.g.position, 9); Sfx.play('throw'); }
-      let puff = 0; const go = (async () => {
+      const go = (async () => {
         for (let k = 1; k <= n; k++) {
           const a = pos(e.path[k - 1]), b = pos(e.path[k]); let foot = 0; face(v, b); focus(b, 1.25); if (!v.lift && !g.soft) Sfx.play('step');
-          if (!calm) for (let i = 0; i < 14; i++) wait(i / 14 * g.ms).then(() => bit('scrap', a.clone().lerp(b, i / 14).add(new T.Vector3((Math.random() - 0.5) * 0.7, 0.12 + Math.random() * 0.15, (Math.random() - 0.5) * 0.5)), { c: i % 3 ? TEAM[v.u.p] : '#ffffff', s: 0.2 + Math.random() * 0.2, e: 0.02, o: 0.9, life: 700 + Math.random() * 500, w: (Math.random() - 0.5) * 6 }));
+          if (!calm && !v.lift && !g.soft) kick(a, v.dir);
           await tween(g.ms, t => {
-            const all = (k - 1 + t) / n, w = Math.min(1, all * 5 + 0.15, (1 - all) * 5 + 0.1); v.g.position.lerpVectors(a, b, g.slide ? g.slide(t) : t); v.walk = v.lift ? 0 : w; v.step = (k - 1 + t) * 6.283 * (g.quick || 1); g.go(v, t, w, all);
+            const all = (k - 1 + t) / n, w = Math.min(1, all * 5 + 0.15, (1 - all) * 5 + 0.1); v.g.position.lerpVectors(a, b, g.slide ? g.slide(t) : t); v.walk = v.lift ? 0 : w; v.step = (k - 1 + t) * 6.283 * (g.quick || 1) + (g.phase || 0); g.go(v, t, w, all);
             if (g.thud && !calm && t * 2 >= foot + 0.9) { foot++; dust(v.g.position, 5, 1.7); shake = Math.max(shake, 0.07); Sfx.play('step'); }
-            if (!v.lift && !g.soft && !g.thud && !g.land && !calm && clock > puff) { puff = clock + 0.05 / api.speed; bit('puff', v.g.position.clone().add(new T.Vector3((Math.random() - 0.5) * 0.4, 0.12, 0.1)), { s: 0.24 + Math.random() * 0.22, e: 0.03, life: 420, o: 0.95, v: new T.Vector3(0, 0.5, 0) }); }
           }, ease.lin); if (g.land && !calm) dust(b, 5, 1.5);
         }
       })();
@@ -628,9 +634,9 @@
         await tween(420, t => { v.sx = v.sy = 1 - 0.96 * t; v.hop = -0.35 * t; if (!calm) v.g.rotation.y += 0.25; }, ease.in); removeUnit(v); ring(p.clone().setY(0.2), 2.6, '#9a6cf0'); burst(p.clone().setY(0.2), calm ? 4 : 10, 'puff', ['#7a3fd0', '#3a1a78', '#efe6ff'], { sp: 2.6, s: 0.4 }); shake = 0.2; await wait(320); return;
       } focus(p, 1.4); shake = e.boom ? 0.4 : 0.1; Sfx.play(e.boom ? 'boom' : 'die'); v.lb.visible = v.ring.visible = false; scraps(mid(v), 7, ['#fff6e0', '#b9c4d8', TEAM[v.u.p]]);
       if (e.boom) { blast(mid(v), 3, '#ffb52e', 320); ring(mid(v), 4, '#ff7a1c', 380); burst(p.clone().setY(0.8), 12, 'puff', ['#ffcf4a', '#ff5a1c', '#fff'], { sp: 3.6, s: 0.5 }); }
-      // The scare leaves the body: a pale outline stretches up and is gone.
-      v.act = 'fall'; un.uE.value = 1; un.uEC.value.set('#b9c4d8'); 
-      await tween(230, t => { v.sx = 1 - 0.75 * t; v.sy = 1 + 0.5 * t; v.hop = 0.5 * t; }, ease.in); removeUnit(v);
+      // A beam finds the body, turns it to gold and draws it up.
+      v.act = 'fall'; column(p, '#ff9a3c', 0.75, calm ? 200 : 760, 8); un.uEC.value.set('#ffc83c'); await tween(calm ? 40 : 300, t => { un.uE.value = Math.min(1, t * 1.6); v.hop = 0.12 * t; v.sx = 1 + 0.03 * Math.sin(t * 40); }, ease.lin);
+      await tween(230, t => { v.sx = 1 - 0.8 * t; v.sy = 1 + 0.7 * t; v.hop = 0.12 + 1.5 * t; }, ease.in); removeUnit(v);
       for (let k = 0; k < (calm ? 4 : 8); k++) { const q = Math.random() * 6.3; bit('puff', p.clone().add(new T.Vector3(Math.cos(q) * 0.5, 0.3 + Math.random() * 0.8, Math.sin(q) * 0.4)), { c: k % 2 ? '#8f929c' : '#e8e8ee', v: new T.Vector3(Math.cos(q) * 1.5, 0.8, Math.sin(q) * 1.2), s: 0.55, e: 0.08, life: 500 + Math.random() * 350, o: 0.9 }); }
       if (!calm) for (let k = 0; k < 9; k++) wait(60 + k * 45).then(() => bit('puff', p.clone().add(new T.Vector3((k % 3 - 1) * 0.5, 0.15, 0.25)), { c: k % 2 ? '#77798a' : '#a9abb8', s: 0.5, e: 1.25, o: 0.7, life: 900, v: new T.Vector3((k % 3 - 1) * 0.5, 0.75, 0) }));
       const g = cutout('_grave', 1.25); g.rotation.y = yaw; g.position.copy(p); world.add(g);
@@ -683,7 +689,7 @@
   function clampPan() { const m = (zoom - 1) * 5; pan.x = Math.max(-m * 1.4, Math.min(m * 1.4, pan.x)); pan.z = Math.max(-m, Math.min(m, pan.z)); }
 
   // ---------- frame ----------
-  const STEAM = { ticktock: '#ffd23f', waxy: '#ffb347', chill: '#c9f6ff', snow: '#ffffff', tub: '#a9ecff', washer: '#a9ecff', fish: '#a9ecff', sock: '#a9ecff', plug: '#ffe45c', toast: '#ff8a1f', wick: '#ff8a1f', gloop: '#7fb0a0', slime: '#8fdcff', peeper: '#b8ffb0', kettle: '#ffffff' };
+  const STEAM = { crumb: '#8bd450', toast: '#9a8f9c', kettle: '#ffffff', waxy: '#ffb347', chill: '#c9f6ff', snow: '#ffffff', tub: '#a9ecff', fish: '#a9ecff', bin: '#8bd450', washer: '#dff6ff', plug: '#ffe45c', tv: '#bfe8e2', dust: '#c9c4d4', sprout: '#8fd05a', gloop: '#a4f06a', slime: '#8fdcff', hat: '#e0b0ff' };
   async function showOff(v) {
     v.act = 'show'; const m = mid(v), c = STEAM[v.u.k]; if (c) for (let k = 0; k < 7; k++) wait(120 + k * 55).then(() => units.get(v.id) === v && bit('puff', m.clone().add(new T.Vector3(v.dir * 0.35 + Math.sin(k) * 0.12, 0.25, 0.2)), { c, s: 0.16 + k * 0.03, e: 0.46, o: 0.75, life: 850, v: new T.Vector3(v.dir * 0.5 + Math.sin(k * 1.7) * 0.7, 1.3, 0) }));
     await tween(640, t => { if (v.act === 'show') { v.sy = 1 + 0.09 * Math.sin(t * Math.PI); v.sx = 1 - 0.05 * Math.sin(t * Math.PI); } }, ease.lin); if (v.act === 'show') { v.act = ''; v.sx = v.sy = 1; }

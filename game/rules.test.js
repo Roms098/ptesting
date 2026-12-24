@@ -38,3 +38,11 @@ test('the first pack of each kind guarantees a good card, once', () => {
   for (let i = 0; i < 300; i++) for (const p of [0, 1, 2]) { const me = R.fresh(); me.candy = 1000; assert.ok(rarity(R.buyPack(me, p).at(-1).k) >= p + 1); assert.deepEqual(me.firsts, [p]); if (rarity(R.buyPack(me, p).at(-1).k) < p + 1) low++; }
   assert.ok(low > 100);
 });
+test('saves from before the first set lose only what is not in it, and keep a full team', () => {
+  const s = { ...R.fresh(), own: ['nag', ...R.START, 'penny'], team: ['nag', 'penny', ...R.START.slice(0, 6)] }, m = R.inSet(s);
+  assert.deepEqual(m.own, R.START); assert.equal(new Set(m.team).size, R.NUM.team); assert.ok(m.team.every(k => m.own.includes(k))); assert.deepEqual(m.team.slice(0, 6), R.START.slice(0, 6));
+});
+test('every creature in the set has its picture, its line and only it', () => {
+  const Ink = require('./ink.js'); globalThis.window = globalThis.window || {}; require('./lore.js');
+  assert.deepEqual(Object.keys(Ink.I).sort(), E.CARDS.slice().sort()); assert.deepEqual(Object.keys(window.Lore).sort(), E.CARDS.slice().sort());
+});
