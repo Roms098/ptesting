@@ -2,18 +2,18 @@
 {
   'use strict';
   const E = Engine, R = Rules, C = E.CREATURES, $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
-  const TINT = { ticktock: '#d8702c', sock: '#d9584a', crumb: '#7a5bb0', brolly: '#d79a2b', peeper: '#c2453f', prickle: '#c95f8e', waxy: '#4b5fae', molar: '#3f8fa3', jack: '#5b9a3c', hoover: '#4a7fc0', needle: '#a83a5c', chill: '#3a5fa8', tub: '#8a4fae', ted: '#5a8a4a', moth: '#8a5a86', knit: '#3f8f86', pins: '#3f7fa8', web: '#c9803a', ringer: '#b8524a', plug: '#5a55b0', snip: '#3f8a6a', nell: '#7a4a9a', manor: '#4f7a4a', bed: '#c9553a' };
+  const TINT = { ticktock: '#d8702c', sock: '#d9584a', crumb: '#7a5bb0', brolly: '#d79a2b', peeper: '#c2453f', prickle: '#c95f8e', waxy: '#4b5fae', molar: '#3f8fa3', jack: '#5b9a3c', hoover: '#4a7fc0', needle: '#a83a5c', chill: '#3a5fa8', tub: '#8a4fae', ted: '#5a8a4a', moth: '#8a5a86', knit: '#3f8f86', pins: '#3f7fa8', web: '#c9803a', ringer: '#b8524a', plug: '#5a55b0', snip: '#3f8a6a', nell: '#7a4a9a', manor: '#4f7a4a', bed: '#c9553a', rat: '#b8763a', sprout: '#b0506e', sheet: '#4f5a9e', doll: '#3f8a86', cuckoo: '#5a7f3f', toast: '#3f6fa8', bin: '#b0683a', piano: '#b03a4a' };
   // slip: how often the rival errs. What a win pays is in rules.js.
   const FOES = [
     { name: 'Nibs', face: 'sock', map: 'attic', slip: 0.95, lv: 1, team: ['ticktock', 'ticktock', 'sock', 'sock', 'crumb', 'brolly', 'peeper', 'molar'], line: 'Chews ankles. Not very bright.' },
     { name: 'Gran Gristle', face: 'prickle', map: 'attic', slip: 0.75, lv: 1, team: ['prickle', 'prickle', 'crumb', 'sock', 'waxy', 'peeper', 'molar', 'ticktock'], line: 'Wants a hug.' },
     { name: 'Boris Bulb', face: 'peeper', map: 'boiler', slip: 0.6, lv: 1, team: ['peeper', 'peeper', 'jack', 'pins', 'waxy', 'molar', 'ticktock', 'web'], line: 'Never blinks. Keep out of his line of sight.' },
-    { name: 'Mrs. Suds', face: 'tub', map: 'bath', slip: 0.5, lv: 2, team: ['tub', 'brolly', 'crumb', 'knit', 'hoover', 'waxy', 'prickle', 'ticktock'], line: 'You missed a spot.' },
+    { name: 'Mrs. Suds', face: 'tub', map: 'bath', slip: 0.5, lv: 2, team: ['tub', 'brolly', 'crumb', 'knit', 'hoover', 'waxy', 'bin', 'rat'], line: 'You missed a spot.' },
     { name: 'The Pop Twins', face: 'jack', map: 'attic', slip: 0.4, lv: 2, team: ['jack', 'jack', 'ticktock', 'ticktock', 'sock', 'plug', 'hoover', 'crumb'], line: 'Everything they own explodes.' },
-    { name: 'Count Drizzle', face: 'brolly', map: 'bath', slip: 0.3, lv: 3, team: ['brolly', 'moth', 'needle', 'sock', 'ringer', 'crumb', 'manor', 'waxy'], line: 'Comes in over the water.' },
-    { name: 'Sister Sting', face: 'needle', map: 'boiler', slip: 0.2, lv: 4, team: ['needle', 'needle', 'pins', 'waxy', 'prickle', 'snip', 'web', 'jack'], line: 'This will only hurt a lot.' },
-    { name: 'Old Frosty', face: 'chill', map: 'boiler', slip: 0.1, lv: 5, team: ['chill', 'chill', 'peeper', 'sock', 'nell', 'jack', 'plug', 'waxy'], line: 'Has been humming in the kitchen for years.' },
-    { name: 'The Bedtime King', face: 'ted', map: 'attic', slip: 0, lv: 6, team: ['bed', 'ted', 'snip', 'needle', 'sock', 'web', 'jack', 'nell'], line: 'He was yours once.' }
+    { name: 'Count Drizzle', face: 'brolly', map: 'bath', slip: 0.3, lv: 3, team: ['brolly', 'moth', 'needle', 'sheet', 'ringer', 'sprout', 'manor', 'waxy'], line: 'Comes in over the water.' },
+    { name: 'Sister Sting', face: 'needle', map: 'boiler', slip: 0.2, lv: 4, team: ['needle', 'needle', 'pins', 'doll', 'cuckoo', 'snip', 'web', 'jack'], line: 'This will only hurt a lot.' },
+    { name: 'Old Frosty', face: 'chill', map: 'boiler', slip: 0.1, lv: 5, team: ['chill', 'chill', 'toast', 'sock', 'nell', 'jack', 'plug', 'sheet'], line: 'Has been humming in the kitchen for years.' },
+    { name: 'The Bedtime King', face: 'ted', map: 'attic', slip: 0, lv: 6, team: ['bed', 'piano', 'ted', 'needle', 'sock', 'web', 'toast', 'doll'], line: 'He was yours once.' }
   ];
   FOES.forEach((f, i) => (f.gift = R.GIFTS[i]));
   const MAXLV = R.NUM.maxLv, price = R.price;
@@ -102,7 +102,7 @@
   // ---------- album ----------
   const RARE = R.RARE;
   const rarity = k => Object.keys(RARE).find(r => RARE[r].includes(k));
-  const ABIL = { boom: 'Last alarm', poison: 'Mouldy bite', fly: 'Wings', thorns: 'Thorns', heal: 'Warm glow', lob: 'Bomb toss', shove: 'Shove', drain: 'Blood draw', freeze: 'Deep freeze', sweep: 'Tentacle sweep', tough: 'Padding', snare: 'Sticky web', pull: 'Long cord', chain: 'Short circuit', finish: 'Last cut', reflect: 'Seven years\u2019 bad luck', hatch: 'Something in the coats', gobble: 'Midnight feast' };
+  const ABIL = { boom: 'Last alarm', poison: 'Mouldy bite', fly: 'Wings', thorns: 'Thorns', heal: 'Warm glow', lob: 'Bomb toss', shove: 'Shove', drain: 'Blood draw', freeze: 'Deep freeze', sweep: 'Tentacle sweep', tough: 'Padding', snare: 'Sticky web', pull: 'Long cord', chain: 'Short circuit', finish: 'Last cut', reflect: 'Seven years\u2019 bad luck', hatch: 'Something in the coats', gobble: 'Midnight feast', grow: 'Fast roots', dodge: 'Nobody under there', rage: 'Losing patience', twice: 'Two o\u2019clock', burn: 'Dark setting', guard: 'Lid up', quake: 'Final chord' };
   let sel = 'sock', swapping = false, tab = 'mine', flipped = false;
   function album() {
     labels(); const all = Object.keys(C).sort((a, b) => C[a].cost - C[b].cost), mine = tab === 'mine', list = mine ? all.filter(k => me.own.includes(k)) : all;
@@ -207,14 +207,22 @@
     if (human()) h.innerHTML = P.hand.map((k, i) => card(k, { attr: `data-h="${i}" aria-pressed="${i === pickC}"`, cls: C[k].cost > P.keys ? 'dear' : '' })).join('');
     const idle = mine && !S.units.some(canAct) && !canBuy(); $('#end').disabled = !mine; $('#end').classList.toggle('hot', idle);
     const show = pickC >= 0 ? { k: P.hand[pickC] } : S.units.find(x => x.id === (pickU || peek)), box = $('#info'); box.hidden = !show;
-    if (show) { const st = show.hp ? show : { ...E.stat(show.k, P.lv[show.k] || 1) }; box.style.setProperty('--p', Scene.TEAM[show.hp ? show.p : S.cur]); box.innerHTML = `<h3>${C[show.k].name}</h3>${stats(show.k, st.hp, st.atk)}${C[show.k].text}${show.frozen ? '<em>Frozen this turn</em>' : ''}${show.snared ? '<em>Snared: can\u2019t move, can attack</em>' : ''}${show.poison ? `<em>Poisoned, ${show.poison} more turns</em>` : ''}${show.fresh ? '<em>Just woke up: can move, attacks next turn</em>' : ''}`; }
+    if (show) { const st = show.hp ? show : { ...E.stat(show.k, P.lv[show.k] || 1) }; box.style.setProperty('--p', Scene.TEAM[show.hp ? show.p : S.cur]); box.innerHTML = `<h3>${C[show.k].name}</h3>${stats(show.k, st.hp, st.atk)}${C[show.k].text}${show.frozen ? '<em>Frozen this turn</em>' : ''}${show.snared ? '<em>Snared: can\u2019t move, can attack</em>' : ''}${show.poison ? `<em>${show.burn ? 'On fire' : 'Poisoned'}, ${show.poison} more turns</em>` : ''}${show.fresh ? '<em>Just woke up: can move, attacks next turn</em>' : ''}`; }
     const has = v => Object.values(pl.o).includes(v);
     $('#hint').textContent = !mine ? (human() ? '' : `${P.name} is plotting`) : pickC >= 0 ? (C[P.hand[pickC]].cost > P.keys ? `Needs ${C[P.hand[pickC]].cost} keys. You have ${P.keys}.` : E.openHoles(S).length ? 'Tap a glowing keyhole to summon' : 'Both keyholes are blocked. Move someone off first.') : u && u.p === S.cur ? (has('hit') || has('far') ? 'Tap a red target to attack, or a pale hex to move' : has('go') ? 'Tap a pale hex to move' : u.frozen ? 'Frozen solid until next turn' : u.snared ? 'Snared. It can move again next turn' : 'Done for this turn') : idle ? 'Nothing left to do. End your turn.' : canBuy() ? 'Pick a card to summon, or tap a creature to move' : 'Tap a creature with a pulsing ring';
+  }
+  // Keys travel: from the counter into the keyhole, and from each lock you hold back to the counter.
+  const keySpot = p => { const r = $(`.w${p} .keys`).getBoundingClientRect(), o = $('#over').getBoundingClientRect(); return [r.left - o.left + 14, r.top - o.top + 14]; };
+  function flyKey([x0, y0], [x1, y1]) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; const d = document.createElement('div'); d.className = 'fly'; d.innerHTML = ic('key'); $('#over').append(d); const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 - 50;
+    const at = (x, y, s, r) => ({ transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${s}) rotate(${r}deg)` }), a = d.animate([at(x0, y0, 0.8, 0), at(mx, my, 1.7, 200), at(x1, y1, 1, 450)], { duration: 380 / Scene.speed, easing: 'ease-in-out', fill: 'both' });
+    return a.finished.catch(() => {}).then(() => d.remove());
   }
   async function perform(evs) {
     if (!evs) { Sfx.play('no'); return; } const r = run; busy = true; draw(); keep();
     await Scene.play(evs, async e => {
-      if (e.t === 'turn') { draw(); const w = $('.w' + e.p); w.classList.add('gain'); setTimeout(() => w.classList.remove('gain'), 500); await sign(); }
+      if (e.t === 'summon' && !e.hatch) await flyKey(keySpot(e.u.p), Scene.where(e.u.at, 0.2));
+      if (e.t === 'turn') { draw(); const w = $('.w' + e.p); for (const i in S.locks) if (S.locks[i] === e.p) flyKey(Scene.where(+i, 0.3), keySpot(e.p)); w.classList.add('gain'); setTimeout(() => w.classList.remove('gain'), 500); await sign(); }
       if (e.t === 'lights') await sign(`Lights out in ${e.left} turns`);
       if (r !== run) throw 0; // left the match
     }).catch(x => { if (x) console.error(x); }); // a failed animation must not freeze the match; draw() re-syncs

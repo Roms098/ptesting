@@ -7,7 +7,9 @@
     "molar",
     "moth",
     "knit",
-    "web"
+    "web",
+    "rat",
+    "sprout"
   ],
   "1": [
     "peeper",
@@ -15,7 +17,9 @@
     "waxy",
     "jack",
     "pins",
-    "ringer"
+    "ringer",
+    "sheet",
+    "doll"
   ],
   "2": [
     "hoover",
@@ -24,11 +28,15 @@
     "plug",
     "snip",
     "nell",
-    "manor"
+    "manor",
+    "cuckoo",
+    "toast",
+    "bin"
   ],
   "3": [
     "tub",
     "ted",
-    "bed"
+    "bed",
+    "piano"
   ]
 }

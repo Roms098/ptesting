@@ -101,3 +101,12 @@ test('new abilities: padding, snare, pull, chain, finish, reflect, hatch, gobble
   s = game(); a = put(s, 'bed', 0, T(3, 1), { hp: 900 }); b = put(s, 'manor', 1, T(4, 1), { hp: 100 }); const at = b.at; E.attack(s, a.id, at);
   assert.equal(a.hp, 1300); assert.deepEqual([E.unitAt(s, at).k, E.unitAt(s, at).p, E.unitAt(s, at).fresh], ['moth', 1, true]);
 });
+test('grow, dodge, rage, twice, burn, guard, quake', () => {
+  let s = game(), a = put(s, 'sprout', 0, T(3, 1)), b; for (let k = 0; k < 14; k++) E.endTurn(s); assert.equal(a.atk, 110 + 100);
+  s = game(); a = put(s, 'crumb', 0, T(3, 1)); b = put(s, 'sheet', 1, T(4, 1)); let ev = E.attack(s, a.id, b.at); assert.equal(b.hp, b.max); assert.ok(!b.poison && ev.some(e => e.t === 'miss')); a.acted = false; E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - a.atk);
+  s = game(); a = put(s, 'doll', 0, T(3, 1), { hp: 310 }); b = put(s, 'molar', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - 140 - 70);
+  s = game(); a = put(s, 'cuckoo', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - 225);
+  s = game(); a = put(s, 'cuckoo', 0, T(3, 1)); b = put(s, 'sheet', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - 75);
+  s = game(); a = put(s, 'toast', 0, T(3, 1)); b = put(s, 'plug', 1, T(4, 1)); E.attack(s, a.id, b.at); E.endTurn(s); assert.equal(b.hp, b.max - 170 - 70);
+  s = game(); a = put(s, 'piano', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); const c = put(s, 'bin', 1, T(5, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - 280); assert.equal(c.hp, c.max - 170);
+});

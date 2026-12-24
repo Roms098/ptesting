@@ -30,7 +30,15 @@
     snip: { name: 'Snippy', cost: 4, hp: 580, atk: 230, mv: 4, rng: 1, ab: 'finish', fear: 'Sharp corners', text: 'Does 150 extra to anyone below half health.' },
     nell: { name: 'Cracked Nell', cost: 5, hp: 900, atk: 230, mv: 3, rng: 1, ab: 'reflect', fear: 'Your own reflection', text: 'Throws back a third of the damage from every attack, at any distance.' },
     manor: { name: 'Moth Manor', cost: 6, hp: 1000, atk: 280, mv: 2, rng: 1, ab: 'hatch', fear: 'Open wardrobe doors', text: 'When smashed, a Mothilda flutters out.' },
-    bed: { name: 'The Underbed', cost: 8, hp: 1700, atk: 440, mv: 2, rng: 1, ab: 'gobble', fear: 'Dangling a foot', text: 'Swallows what it smashes and heals 400.' }
+    bed: { name: 'The Underbed', cost: 8, hp: 1700, atk: 440, mv: 2, rng: 1, ab: 'gobble', fear: 'Dangling a foot', text: 'Swallows what it smashes and heals 400.' },
+    rat: { name: 'Squeakers', cost: 1, hp: 240, atk: 110, mv: 5, rng: 1, ab: '', fam: 'machine', fear: 'Mice in the walls', text: 'Wound up tight. Nothing runs faster.' },
+    sprout: { name: 'Brussel', cost: 2, hp: 420, atk: 110, mv: 3, rng: 1, ab: 'grow', fear: 'Eating your greens', text: 'Gains 20 attack at the start of each turn, five times.' },
+    sheet: { name: 'Dusty', cost: 3, hp: 400, atk: 180, mv: 3, rng: 1, ab: 'dodge', fear: 'Ghosts', text: 'The first attack on it goes straight through and does nothing.' },
+    doll: { name: 'Patience', cost: 3, hp: 620, atk: 140, mv: 3, rng: 1, ab: 'rage', fear: 'Dolls that blink', text: 'The more she is hurt, the harder she hits: up to 140 extra.' },
+    cuckoo: { name: 'Cuckoo Klaus', cost: 4, hp: 520, atk: 150, mv: 2, rng: 3, ab: 'twice', fam: 'machine', fear: 'Waking at three', text: 'Strikes twice. The second peck does half.' },
+    toast: { name: 'Toastmonger', cost: 4, hp: 640, atk: 170, mv: 2, rng: 2, ab: 'burn', fam: 'machine', fear: 'Leaving something on', text: 'Sets targets on fire: 70 damage a turn for 3 turns. Machines burn too.' },
+    bin: { name: 'Binjamin', cost: 5, hp: 1050, atk: 190, mv: 2, rng: 1, ab: 'guard', fear: 'What moves in the bins', text: 'Friends next to it take 60 less from attacks.' },
+    piano: { name: 'Grand Slammer', cost: 7, hp: 1300, atk: 340, mv: 2, rng: 1, ab: 'quake', fear: 'Piano lessons', text: 'Slams down: half damage to every enemy around the target.' }
   };
 
   // . floor   # furniture   o pit   x lock   A/B hearts   a/b keyholes
@@ -133,7 +141,11 @@
   }
   function hurt(s, u, n, ev, why) {
     if (u.hp <= 0) return 0;
-    if (!why && CREATURES[u.k].ab === 'tough') n = Math.max(10, n - 40);
+    if (!why) {
+      if (CREATURES[u.k].ab === 'dodge' && !u.dodged) { u.dodged = true; ev.push({ t: 'miss', id: u.id }); return null; }
+      if (CREATURES[u.k].ab === 'tough') n = Math.max(10, n - 40);
+      if (NB[u.at].some(j => { const o = j >= 0 && unitAt(s, j); return o && o.p === u.p && o.hp > 0 && CREATURES[o.k].ab === 'guard'; })) n = Math.max(10, n - 60);
+    }
     u.hp = Math.max(0, u.hp - n);
     ev.push({ t: 'hurt', id: u.id, n, hp: u.hp, why }); return n;
   }
@@ -167,20 +179,27 @@
     return ev;
   }
 
+  // Attack strength right now, against whoever stands on the target hex.
+  function power(u, aim) {
+    const ab = CREATURES[u.k].ab;
+    return u.atk + (ab === 'finish' && aim && aim.hp * 2 < aim.max ? 150 : ab === 'rage' ? Math.round(140 * (1 - u.hp / u.max)) : 0);
+  }
   function attack(s, id, to) {
     const u = s.units.find(x => x.id === id);
     if (!u || u.p !== s.cur || s.over || !targets(s, u).includes(to)) return null;
     const c = CREATURES[u.k], ev = [{ t: 'attack', id, to, k: u.k }];
     u.acted = u.moved = true;
-    const hitTile = (i, n) => { const o = unitAt(s, i), h = heartAt(s, i); if (o && o.p !== u.p) { hurt(s, o, n, ev); return o; } if (h === 1 - u.p) hurtHeart(s, h, n, ev); };
-    const prey = unitAt(s, to), before = prey ? prey.hp : 0, extra = c.ab === 'finish' && prey && prey.hp * 2 < prey.max ? 150 : 0;
-    const main = hitTile(to, u.atk + extra);
+    const hitTile = (i, n) => { const o = unitAt(s, i), h = heartAt(s, i); if (o && o.p !== u.p) return hurt(s, o, n, ev) === null ? undefined : o; if (h === 1 - u.p) hurtHeart(s, h, n, ev); };
+    const prey = unitAt(s, to), before = prey ? prey.hp : 0;
+    let main = hitTile(to, power(u, prey));
+    if (c.ab === 'twice' && !s.over && (!prey || prey.hp > 0)) { ev.push({ t: 'again', id, to }); main = hitTile(to, Math.round(u.atk / 2)); }
     if (c.ab === 'chain') { const j = NB[to].find(j => j >= 0 && j !== u.at && (unitAt(s, j) || {}).p === 1 - u.p); if (j !== undefined) { ev.push({ t: 'arc', from: to, to: j }); hitTile(j, Math.round(u.atk / 2)); } }
     if (c.ab === 'sweep') for (const j of NB[u.at]) if (j >= 0 && j !== to) hitTile(j, u.atk);
-    if (c.ab === 'lob') for (const j of NB[to]) if (j >= 0) hitTile(j, Math.round(u.atk / 2));
+    if (c.ab === 'lob' || c.ab === 'quake') for (const j of NB[to]) if (j >= 0) hitTile(j, Math.round(u.atk / 2));
     if (c.ab === 'drain') { const n = Math.min(u.max - u.hp, Math.round(u.atk / 2)); if (n > 0) { u.hp += n; ev.push({ t: 'heal', id, n, hp: u.hp }); } }
     if (main && main.hp > 0) {
-      if (c.ab === 'poison' && !CREATURES[main.k].fam) { main.poison = 3; ev.push({ t: 'status', id: main.id, s: 'poison' }); }
+      if (c.ab === 'poison' && !CREATURES[main.k].fam) { main.poison = 3; main.burn = false; ev.push({ t: 'status', id: main.id, s: 'poison' }); }
+      if (c.ab === 'burn') { main.poison = 3; main.burn = true; ev.push({ t: 'status', id: main.id, s: 'burn' }); }
       if (c.ab === 'freeze') { main.frozen = 1; ev.push({ t: 'status', id: main.id, s: 'frozen' }); }
       if (c.ab === 'snare') { main.snared = 1; ev.push({ t: 'status', id: main.id, s: 'snared' }); }
       if (c.ab === 'pull') { const d = dist(u.at, to), j = NB[to].find(j => canLand(s, j) && dist(u.at, j) < d); if (d > 1 && j !== undefined) { main.at = j; ev.push({ t: 'shove', id: main.id, to: j, pull: true }); capture(s, main, ev); } }
@@ -219,12 +238,13 @@
       u.moved = u.acted = u.fresh = false;
       if (u.frozen === 1) u.frozen = 2; // sits this turn out; thaws in endTurn
       if (u.snared === 1) u.snared = 2;
+      if (CREATURES[u.k].ab === 'grow' && (u.grown || 0) < 5) { u.grown = (u.grown || 0) + 1; u.atk += 20; ev.push({ t: 'grow', id: u.id, n: 20 }); }
       if (CREATURES[u.k].ab === 'heal' && !u.frozen) for (const j of NB[u.at]) {
         const o = j >= 0 && unitAt(s, j);
         if (o && o.p === u.p && o.hp < o.max) { const h = Math.min(110, o.max - o.hp); o.hp += h; ev.push({ t: 'heal', id: o.id, n: h, hp: o.hp }); }
       }
     }
-    for (const u of s.units) if (u.p === s.cur && u.poison) { u.poison--; hurt(s, u, 70, ev, 'poison'); }
+    for (const u of s.units) if (u.p === s.cur && u.poison) { u.poison--; hurt(s, u, 70, ev, u.burn ? 'burn' : 'poison'); }
     bury(s, ev);
     if (s.left === null && !s.P[0].reserve && !s.P[1].reserve) { s.left = 6; ev.push({ t: 'lights', left: 3 }); }
     return finish(s, ev);
@@ -258,18 +278,20 @@
     const one = (i, n) => {
       const h = heartAt(s, i), o = unitAt(s, i);
       if (h === 1 - u.p) v += n >= s.P[h].heart ? 9999 : 20 + 80 * n / s.P[h].heart;
+      else if (o && o.p !== u.p && CREATURES[o.k].ab === 'dodge' && !o.dodged) v += 4;
       else if (o && o.p !== u.p) { const w = CREATURES[o.k].cost + 1; v += w * 5 * Math.min(1, n / o.hp) + (n >= o.hp ? w * 5 : 0); }
     };
     const aim = unitAt(s, to);
-    one(to, u.atk + (c.ab === 'finish' && aim && aim.hp * 2 < aim.max ? 150 : 0));
+    one(to, power(u, aim) * (c.ab === 'twice' ? 1.5 : 1));
     if (c.ab === 'chain') { const j = NB[to].find(j => j >= 0 && j !== from && (unitAt(s, j) || {}).p === 1 - u.p); if (j !== undefined) one(j, u.atk / 2); }
     if (c.ab === 'sweep') for (const j of NB[from]) if (j >= 0 && j !== to) one(j, u.atk);
-    if (c.ab === 'lob') for (const j of NB[to]) if (j >= 0) one(j, u.atk / 2);
+    if (c.ab === 'lob' || c.ab === 'quake') for (const j of NB[to]) if (j >= 0) one(j, u.atk / 2);
     const o = unitAt(s, to);
     if (o && u.atk < o.hp) {
       if (c.ab === 'freeze') v += CREATURES[o.k].cost * 2;
       if (c.ab === 'snare' && !o.snared) v += CREATURES[o.k].cost;
       if (c.ab === 'poison' && !o.poison && !CREATURES[o.k].fam) v += 6;
+      if (c.ab === 'burn' && !o.poison) v += 6;
     }
     if (o && CREATURES[o.k].ab === 'thorns' && dist(from, to) === 1) v -= 90 / u.hp * 12;
     if (o && CREATURES[o.k].ab === 'reflect') v -= Math.min(u.atk, o.hp) / 3 / u.hp * 12;
