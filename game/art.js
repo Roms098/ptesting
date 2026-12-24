@@ -45,10 +45,37 @@
   };
   const f = (d, c) => `<path d="${d}" fill="${c}"/>`;
   const l = (d, c = INK, w = 5) => pose && w > 2 && (BROW.test(d) && w > 5 || ineye(...from(d))) ? aside(`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}"/>`) : `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}"/>`;
+  // Hands and feet. Every outline goes down first and every fill after it, so fingers grow out of the palm.
+  const INSECT = new Set(['web', 'scarab', 'needle', 'moth', 'squid']), SHOD = new Set(['sprout', 'kettle', 'spork', 'jack', 'fang', 'waxy', 'dust', 'mimic', 'tin']), GRIP = new Set(['ticktock', 'crumb', 'knit', 'pins', 'waxy', 'toast', 'bin', 'dust', 'hat', 'tin', 'mimic', 'jack', 'imp', 'hush', 'spork']);
+  const GLOVE = { hush: '#e8c8a0', sprout: '#c8d0a0', fang: '#d8dcc8', snow: '#8fb4d8', waxy: '#c9b8a0', moon: '#f0dc98' };
+  const both = (parts, c, edge = 8) => parts.map(([d, w]) => `<path d="${d}" fill="none" stroke="${INK}" stroke-width="${(w + edge).toFixed(1)}"/>`).join('') + parts.map(([d, w]) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${w.toFixed(1)}"/>`).join('');
+  const hand = (x, y, deg, r, c, side, sharp) => {
+    const tip = [], F = [[-34, 1.95], [-3, 2.2], [28, 2]], parts = [[`M0 ${r * 0.35}V${r * 0.7}`, r * 1.75]];
+    for (const [a, n] of F) { const q = a * Math.PI / 180, k = (a - 14) * Math.PI / 180, mx = Math.sin(q) * r * 1.35, my = r * 0.35 + Math.cos(q) * r * 1.3, ex = mx + Math.sin(k) * r * (n - 1.35), ey = my + Math.cos(k) * r * (n - 1.35); parts.push([`M${(Math.sin(q) * r * 0.5).toFixed(1)} ${(r * 0.6).toFixed(1)}Q${mx.toFixed(1)} ${my.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`, r * 0.66]); tip.push([ex, ey, k]); }
+    parts.push([`M${r * 0.4} ${r * 0.3}Q${r * 1.35} ${r * 0.35} ${r * 1.45} ${r * 1.05}`, r * 0.66]); tip.push([r * 1.45, r * 1.05, -0.1]);
+    const nails = sharp ? tip.map(([a, e, k]) => `<path transform="translate(${a.toFixed(1)} ${e.toFixed(1)}) rotate(${(-k * 57.3).toFixed(0)})" d="M${-r * 0.32} ${r * 0.08}L0 ${r * 1.02}L${r * 0.32} ${r * 0.08}Z" fill="#f6ead0" stroke="${INK}" stroke-width="3"/>`).join('') : '';
+    return `<g transform="translate(${x} ${y}) rotate(${deg.toFixed(0)}) scale(${side} 1)">${both(parts, c)}${nails}<path d="M${-r * 0.42} ${r * 0.25}Q0 ${r * 0.62} ${r * 0.45} ${r * 0.22}" fill="none" stroke="${INK}" stroke-width="2.5" opacity=".45"/></g>`;
+  };
+  const fist = (x, y, r, c, side) => { const k = [-0.95, -0.3, 0.35, 0.95].map(v => [`M${-side * r * 0.45} ${v * r * 0.75}H${side * r * 0.5}`, r * 0.62]); return `<g transform="translate(${x} ${y})">${both(k, c)}${[-0.62, 0.02, 0.65].map(v => `<path d="M${-side * r * 0.1} ${v * r * 0.75}H${side * r * 0.75}" stroke="${INK}" stroke-width="3"/>`).join('')}</g>`; };
+  const foot = (x, w, c, dir, shod) => {
+    const r = Math.max(5.5, w * 0.4), h = Math.max(8, w * 0.72), X = v => (x + dir * v).toFixed(1), y = 190;
+    if (shod) return both([[`M${X(-r * 0.4)} ${y - h * 0.62}L${X(r * 2.5)} ${y - h * 0.45}`, h * 0.95]], c) + `<path d="M${X(-r * 1.3)} ${y - 1}H${X(r * 3.5)}" stroke="${INK}" stroke-width="6"/>`;
+    const T = [0.2, 1.75, 3.15];
+    return both([[`M${X(0)} ${y - h * 0.8}L${X(r * 1.7)} ${y - h * 0.62}`, h * 1.15], ...T.map(v => [`M${X(v * r)} ${y - r - 1}h.1`, r * 1.5])], c) + T.map(v => `<path d="M${(x + dir * v * r - r * 0.42).toFixed(1)} ${y - r * 0.75}L${X(v * r + r * 0.15)} ${y + 3}L${(x + dir * v * r + r * 0.42).toFixed(1)} ${y - r * 0.75}Z" fill="#f6ead0" stroke="${INK}" stroke-width="2.5"/>`).join('');
+  };
   // An arm or leg swings from where its line starts. `more` is what it holds.
   const limb = (d, c, w = 9, more = '') => {
-    const s = l(d, INK, w + 9) + l(d, c, w) + more; if (!pose) return s;
-    const n = d.match(/-?[\d.]+/g).map(Number), x = n[0], y = n[1], leg = n[n.length - 1] > 165, up = n[n.length - 1] < y ? -0.75 : 1, side = x < 100 ? -1 : 1, i = arms++, far = Math.min(1, 52 / Math.hypot(n[n.length - 2] - x, n[n.length - 1] - y));
+    const n = d.match(/-?[\d.]+/g).map(Number), N = n.length, X = n[N - 2], Y = n[N - 1], sharp = /^<!--claw([\d.]+)-->/.exec(more), out = X < 100 ? -1 : 1, skin = GLOVE[who] || c;
+    let end = more;
+    if (!INSECT.has(who)) {
+      const r = Math.min(13, Math.max(8.5, 5.5 + w * 0.42)) * (sharp ? +sharp[1] : 1);
+      if (sharp) end = hand(X, Y, Math.atan2(-(X - n[N - 4]), Y - n[N - 3]) * 57.3, r, skin, -out, true);
+      else if (more && GRIP.has(who)) end = more + fist(X, Y, r, skin, out);
+      else if (!more && Y > 178 && w > 7) end = foot(n[N - 4], w, c, X < n[N - 4] ? -1 : 1, SHOD.has(who));
+      else if (!more && Y <= 178) end = hand(X, Y, Math.atan2(-(X - n[N - 4]), Y - n[N - 3]) * 57.3, r, skin, -out, !MILD.has(who));
+    }
+    const s = l(d, INK, w + 9) + l(d, c, w) + end; if (!pose) return s;
+    const x = n[0], y = n[1], leg = n[n.length - 1] > 165, up = n[n.length - 1] < y ? -0.75 : 1, side = x < 100 ? -1 : 1, i = arms++, far = Math.min(1, 52 / Math.hypot(n[n.length - 2] - x, n[n.length - 1] - y));
     return `<g transform="rotate(${leg ? pose.leg * (i & 1 ? 1 : -1) : -side * up * far * pose[side < 0 ? 'left' : 'right'] + (pose.wave || 0) * (i & 1 ? 1 : -1)} ${x} ${y})">${s}</g>`;
   };
   // A part that turns on a hinge: a lamp's head, a lid, a scissor blade.
@@ -221,7 +248,7 @@
 
   // ---------- the monsters of folk tales, one to a country ----------
   const hat = (x, y, w, h, c, d) => b(`M${x - w} ${y}Q${x} ${y - 14} ${x + w} ${y}Q${x} ${y + 13} ${x - w} ${y}Z`, c, d, 5) + b(`M${x - w * 0.52} ${y - 3}L${x - w * 0.42} ${y - h}Q${x} ${y - h - 10} ${x + w * 0.42} ${y - h}L${x + w * 0.52} ${y - 3}Q${x} ${y + 5} ${x - w * 0.52} ${y - 3}Z`, c, d, 5);
-  const claws = (x, y, s = 1) => p(`M${x - 11 * s} ${y}l5 14 5 -10 5 13 4 -12 6 9 0 -15Z`, '#f1e4c0', 3);
+  const claws = (x, y, s = 1) => `<!--claw${s}-->`;
   const fur = (x, y, w, h, hi, lo, n = 9) => { let d = ''; for (let i = 0; i <= n * 2; i++) { const a = i / (n * 2) * 6.283 - 1.57, k = i & 1 ? 1.16 : 0.97; d += `${i ? 'L' : 'M'}${(x + Math.cos(a) * w * k).toFixed(1)} ${(y + Math.sin(a) * h * k).toFixed(1)}`; } return b(d + 'Z', hi, lo); };
   const horn = (x, y, s, h = 40, c = '#efe2c0') => b(`M${x - 9} ${y}Q${x + s * 4} ${y - h * 0.5} ${x + s * 26} ${y - h}Q${x + s * 26} ${y - h * 0.3} ${x + 9} ${y + 4}Z`, c, '#a8946a', 5);
   const coil = (d, c, w) => l(d, INK, w + 10) + l(d, c, w);
