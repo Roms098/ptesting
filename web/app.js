@@ -2052,9 +2052,6 @@
         state.sellPct = Number(sp.dataset.spct);
         document.querySelectorAll("[data-spct]").forEach(function (b) { b.classList.toggle("on", b === sp); });
         syncTradeSide();
-        if (state.mint && e.target.closest("#sellChips")) {
-          doSell(state.mint, state.sellPct, Number($("buySlip").value) || activeSlip());
-        }
         return;
       }
       var rb = e.target.closest("[data-rug]");
