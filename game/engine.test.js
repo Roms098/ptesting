@@ -202,6 +202,13 @@ test('a socket only hurts the shard when it puts the player ahead', () => {
   assert.deepEqual(claim([]), [100, 1]); assert.deepEqual(claim([1]), [0, 0]); assert.deepEqual(claim([1, 1]), [0, -1]); assert.deepEqual(claim([0, 1]), [100, 1]);
   const s = game(), u = put(s, 'sock', 0, T(4, 0)); s.locks[T(5, 0)] = 1; const h = s.P[1].heart; E.move(s, u.id, T(5, 0)); assert.equal(h - s.P[1].heart, 100, 'taking the rival\u2019s only one swings the lead');
 });
+test('sockets held keep hurting the rival shard every round until the rival takes them back', () => {
+  const round = (own, turns = 1) => { const s = game('quilt'), l = Object.keys(s.locks); own.forEach((p, i) => (s.locks[l[i]] = p)); put(s, 'sock', 0, T(1, 1)); put(s, 'sock', 1, T(9, 5)); const h = s.P.map(p => p.heart); let ev; for (let i = 0; i < turns * 2; i++) ev = E.endTurn(s); return [h[0] - s.P[0].heart, h[1] - s.P[1].heart, ev, l, s]; };
+  assert.deepEqual(round([0, 0]).slice(0, 2), [0, 200]); assert.deepEqual(round([0]).slice(0, 2), [0, 100]); assert.deepEqual(round([0, 0], 3).slice(0, 2), [0, 600]);
+  assert.deepEqual(round([0, 1]).slice(0, 2), [0, 0], 'level'); assert.deepEqual(round([1, 1, 0]).slice(0, 2), [100, 0]); assert.deepEqual(round([0, 0, 0, 0, 0]).slice(0, 2), [0, 200], 'never more than 200');
+  const [, , ev, l] = round([0, 0]), e = ev.find(e => e.t === 'heart'); assert.equal(e.from, +l[0]); assert.equal(e.n, 200);
+  const s = game('quilt'), k = Object.keys(s.locks); s.locks[k[0]] = s.locks[k[1]] = 0; s.P[1].heart = 150; E.endTurn(s); E.endTurn(s); assert.deepEqual([s.P[1].heart, s.over.win, s.over.why], [0, 0, 'heart']);
+});
 test('a skill that rests can be saved with a plain attack', () => {
   const s = game(), u = put(s, 'chill', 0, T(4, 3)), v = put(s, 'ted', 1, T(5, 3)); u.fresh = v.fresh = false;
   E.attack(s, u.id, v.at, true); assert.equal(v.frozen || 0, 0); assert.equal(u.cool || 0, 0); assert.ok(v.hp < v.max);

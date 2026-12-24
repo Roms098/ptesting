@@ -126,7 +126,8 @@ const module: any = { exports: {} };
   // poison ground poisons, and an abyss is a hole: nobody walks in, but anyone thrown in is gone.
   const GROUND = { '^': 'lava', '~': 'swamp', '%': 'poison', '@': 'abyss' }, LAVA = 100;
   const ZAP = 100; // what claiming a socket does to the rival's shard, if it puts the player ahead in sockets
-  const W = 11, H = 7, HEART = 1500, RESERVE = 42, HAND = 4;
+  const DRAIN = 2;
+  const W = 11, H = 7, HEART = 2000, RESERVE = 42, HAND = 4;
 
   const at = (m, i) => { const c = i % W, r = (i / W) | 0; return MAPS[m].rows[r][c] || ' '; };
   const NB = [];
@@ -220,6 +221,8 @@ const module: any = { exports: {} };
     return l.filter(i => canHit(s, u, from, i));
   }
 
+  // Every turn begins with the sockets: ZAP to the rival's shard for each one held more than the rival, up to DRAIN of them.
+  const drain = (s, p) => ZAP * Math.min(DRAIN, Math.max(0, held(s, p) - held(s, 1 - p)));
   const held = (s, p) => Object.values(s.locks).filter(o => o === p).length;
   // How far ahead in sockets a player would be after claiming this one. Only a lead hurts the rival's shard.
   const lead = (s, p, i) => held(s, p) + 1 - held(s, 1 - p) + (s.locks[i] === 1 - p ? 1 : 0);
@@ -365,6 +368,7 @@ const module: any = { exports: {} };
     const n = Math.min(P.reserve, (s.turn === 1 && s.cur === 0 ? 2 : 3) + own);
     P.reserve -= n; P.keys += n;
     ev.push({ t: 'turn', p: s.cur, turn: s.turn, keys: n });
+    const hit = drain(s, s.cur); if (hit) { hurtHeart(s, 1 - s.cur, hit, ev, +Object.keys(s.locks).find(i => s.locks[i] === s.cur)); if (s.over) return finish(s, ev); }
     for (const u of s.units) if (u.p === s.cur) {
       u.moved = u.acted = u.fresh = false; u.used = u.ran = 0; if (u.cool) { u.cool--; ev.push({ t: 'cool', id: u.id, n: Math.max(0, u.cool) }); }
       if (u.frozen === 1) u.frozen = 2; // sits this turn out; thaws in endTurn
@@ -488,7 +492,7 @@ const module: any = { exports: {} };
     return a.hit === undefined ? ev : ev.concat(attack(s, a.id, a.hit) || []);
   }
 
-  const api = { ZAP, left, aims, ground, CREATURES, CARDS, ready, MAPS, W, H, HEART, RESERVE, NB, crew, full, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
+  const api = { ZAP, DRAIN, drain, left, aims, ground, CREATURES, CARDS, ready, MAPS, W, H, HEART, RESERVE, NB, crew, full, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);
 const E: any = module.exports;

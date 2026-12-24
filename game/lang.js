@@ -264,7 +264,7 @@ Tap the red enemy to attack. If you see Attack and Skill buttons, Skill is stron
 An enemy is in reach! Tap your creature first.|敌人在范围内！先点你的怪物。|Враг рядом! Сначала нажмите на своего монстра.|敵が届く距離に！まず自分のモンスターをタップ。
 Tap a blue hex to walk there. Each creature has 2 actions a turn.|点蓝色格子移动。每只怪物每回合有2次行动。|Нажмите на синюю клетку, чтобы идти. У монстра 2 действия за ход.|青いマスをタップして移動。1ターンに2回行動できる。
 Tap your creature to see where it can go.|点你的怪物，看看它能去哪里。|Нажмите на своего монстра, чтобы увидеть, куда он может пойти.|モンスターをタップすると移動先がわかる。
-Stop on a puzzle gap to claim it. It hurts the enemy shard and gives you extra puzzle pieces.|停在拼图空位上即可占领。会伤害敌方水晶，并获得额外拼图块。|Остановитесь на ячейке пазла, чтобы занять её. Это ранит вражеский кристалл и даёт кусочки.|パズルのくぼみに止まると占領。敵クリスタルを傷つけ、ピースも増える。
+Stop on a puzzle gap to claim it. While you hold more gaps, the enemy shard is hurt every turn.|停在拼图空位上即可占领。只要你占领得更多，敌方水晶每回合都会受伤。|Остановитесь на ячейке пазла, чтобы занять её. Пока у вас их больше, вражеский кристалл теряет здоровье каждый ход.|パズルのくぼみに止まると占領。相手より多く持っている間、敵クリスタルは毎ターン傷つく。
 Use the actions you have left, then tap End turn. Break the red shard to win!|用完剩余行动后点“结束回合”。打碎红色水晶就赢了！|Используйте оставшиеся действия и нажмите «Конец хода». Разбейте красный кристалл!|残りの行動を使ったら「ターン終了」。赤いクリスタルを壊せば勝ち！
 Nothing left to do. Tap End turn.|没有可做的了。点“结束回合”。|Больше нечего делать. Нажмите «Конец хода».|もうできることがない。「ターン終了」をタップ。
 {s} is plotting|{0}正在盘算|{0} замышляет|{0}がたくらみ中
@@ -338,6 +338,10 @@ Bedroom|卧室|Спальня|寝室
 This match no longer counts|这场对战已失效|Этот бой уже не считается|このバトルは無効です
 A newer one was started, maybe on another device.|可能在另一台设备上开始了新的对战。|Начат более новый бой, возможно, на другом устройстве.|別の端末などで新しいバトルが始まりました。
 {s} joins your album.|{0}加入了你的图鉴。|Новая карта в альбоме: {0}.|{0}が図鑑に加わった。
+You had {n} puzzle pieces left. Summon more creatures early.|你还剩{0}块拼图。早点多召唤怪物。|У вас осталось кусочков: {0}. Призывайте монстров раньше.|ピースが{0}残っていた。早めにもっと召喚しよう。
+You had no creatures left to defend. Pull hurt ones back, and mix cheap cards with strong ones.|没有怪物可以防守了。让受伤的后退，并把便宜卡和强卡搭配使用。|Защищать кристалл стало некому. Отводите раненых и берите и дешёвые, и сильные карты.|守るモンスターがいなくなった。傷ついたら下げて、安いカードと強いカードを混ぜよう。
+They held more puzzle gaps: {n} to {n}. That hurts your shard every turn, so claim gaps early.|对方占领的拼图空位更多：{0}比{1}。你的水晶每回合都会受伤，要早点占领。|Соперник держал больше ячеек пазла: {0} против {1}. Из-за этого ваш кристалл страдает каждый ход. Занимайте их раньше.|くぼみの数で負けていた（{0}対{1}）。毎ターンクリスタルが傷つくので、早めに占領しよう。
+So close! Their shard had only {n} left.|就差一点！对方水晶只剩{0}。|Почти! У их кристалла оставалось всего {0}.|おしい！相手のクリスタルは残り{0}だった。
 Level up your team in the album, or try a different eight.|去图鉴升级队伍，或换八只试试。|Улучшите команду в альбоме или соберите другую восьмёрку.|図鑑でチームを強化するか、別の8体を試そう。
 Win|胜利|Победа|勝利
 Shatter the other player's dream shard before they shatter yours. It cracks as you damage it. You also win if the other player has no creature on the board and none left to summon.|在对方打碎你的梦境水晶之前，先打碎对方的。受伤时水晶会开裂。如果对方场上没有怪物，也没有可召唤的，你也获胜。|Разбейте кристалл снов соперника раньше, чем он разобьёт ваш. Победа и в том случае, если у соперника нет монстров ни на поле, ни в запасе.|相手より先にドリームクリスタルを壊そう。傷つくほどひびが入る。相手の盤上にも手持ちにもモンスターがいなくなれば、それも勝ち。
@@ -348,7 +352,7 @@ Each creature has two actions a turn: move twice, attack twice, or one of each, 
 Skills|技能|Навыки|スキル
 Most skills work by themselves. Strong ones rest 1 or 2 turns after use, so you choose: tap Skill or Attack in the creature's box, then the enemy. The number over a creature counts down its rest.|大多数技能自动生效。强力技能用后要休息1到2回合，所以由你选择：在怪物信息框点“技能”或“攻击”，再点敌人。怪物头上的数字是剩余休息回合。|Большинство навыков работает само. Сильные отдыхают 1–2 хода, поэтому выбирайте: «Навык» или «Атака», затем враг. Число над монстром показывает, сколько отдыхать.|多くのスキルは自動で発動。強いスキルは使うと1〜2ターン休むので、「スキル」か「攻撃」を選んでから敵をタップ。頭上の数字は残りの休み。
 Puzzle gaps|拼图空位|Ячейки пазла|パズルのくぼみ
-End a move on a puzzle gap to claim it. If that puts you ahead in gaps, it takes {n} off the other player's shard. If you hold the same number, or fewer, it does no damage. Each one you hold gives an extra puzzle piece every turn.|移动后停在拼图空位即可占领。如果占领数因此领先，对方水晶减少{0}。数量相同或更少则没有伤害。每个空位每回合多给一块拼图。|Закончите ход на ячейке пазла, чтобы занять её. Если вы вышли вперёд по ячейкам, кристалл соперника теряет {0}. При равенстве или отставании урона нет. Каждая ячейка даёт кусочек за ход.|くぼみの上で移動を終えると占領。それで占領数がリードすると相手クリスタルに{0}ダメージ。同数以下ならダメージなし。1つにつき毎ターンピース+1。
+End a move on a puzzle gap to claim it. Taking the lead in gaps hits the other player's shard for {n}. Then, at the start of each of your turns, it loses {n} for every gap you hold more than they do, up to {n}, until they take gaps back. If you hold the same number, or fewer, it does no damage. Each gap you hold also gives an extra puzzle piece every turn.|移动后停在拼图空位即可占领。占领数领先时，对方水晶立刻减少{0}。之后每到你的回合开始，你每比对方多占一个空位，对方水晶就减少{1}，最多{2}，直到对方夺回。数量相同或更少则没有伤害。每个空位每回合还多给一块拼图。|Закончите ход на ячейке пазла, чтобы занять её. Выйдя вперёд по ячейкам, вы сразу отнимаете у кристалла соперника {0}. Затем в начале каждого вашего хода он теряет {1} за каждую ячейку, на которую вы впереди, но не больше {2}, пока соперник их не отобьёт. При равенстве или отставании урона нет. Каждая ячейка также даёт кусочек пазла за ход.|くぼみの上で移動を終えると占領。占領数でリードすると、すぐ相手クリスタルに{0}ダメージ。その後、自分のターンが始まるたびに、相手より多い1つにつき{1}、最大{2}のダメージ。取り返されるまで続く。同数以下ならダメージなし。1つにつき毎ターンピースも+1。
 Ground|地形|Местность|地形
 Swamp takes two steps to enter. Lava burns for 100 when a creature stops on it or starts a turn there. Poison ground poisons. An abyss swallows anyone shoved into it, whatever their health. Flyers ignore all four. Tap a hex to read it.|进入沼泽要两步。停在熔岩上或从那里开始回合会受100伤害。毒地会中毒。被推入深渊的怪物直接消失。会飞的不受影响。点格子可查看说明。|Болото стоит два шага. Лава жжёт на 100, если встать на неё или начать на ней ход. Ядовитая земля отравляет. Бездна поглощает любого, кого в неё столкнут. Летунам всё нипочём. Нажмите на клетку, чтобы прочитать.|沼は入るのに2歩。溶岩は止まるかターン開始で100ダメージ。毒の床は毒になる。奈落に落とされると体力に関係なく消滅。飛ぶものは全部平気。マスをタップで説明。
 When both players run out of puzzle pieces, three turns remain. Then the brighter shard wins.|双方拼图块都用完后，还剩三回合。之后更亮的水晶获胜。|Когда у обоих кончатся кусочки, останется три хода. Затем победит более яркий кристалл.|両者のピースがなくなると残り3ターン。その後、より輝くクリスタルの勝ち。
@@ -594,6 +598,7 @@ He is looking for his head. He is holding it.|他在找自己的头。头就在�
     walk(document.body); eye = eye || new MutationObserver(l => { for (const m of l) if (m.type === 'characterData') word(m.target); else m.addedNodes.forEach(n => n.isConnected && walk(n)); });
     eye.observe(document.body, { childList: true, characterData: true, subtree: true });
   }
-  const guess = () => { for (const l of navigator.languages || [navigator.language || '']) { const c = String(l).slice(0, 2).toLowerCase(); if (TONGUES.some(t => t[0] === c)) return c; } return 'en'; };
+  // Builda knows the player's language ('zh', 'es-419'); a plain page asks the browser. No match: English.
+  const guess = () => { let own; try { own = Builda.runtime.language(); } catch { own = ''; } for (const l of own ? [own] : navigator.languages || [navigator.language || '']) { const c = String(l).slice(0, 2).toLowerCase(); if (TONGUES.some(t => t[0] === c)) return c; } return 'en'; };
   root.Lang = { TONGUES, tr, use, guess, now: () => TONGUES[at][0], rows: TEXT.trim().split('\n') };
 })(typeof window === 'undefined' ? globalThis : window);
