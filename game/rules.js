@@ -3,42 +3,47 @@
 (function (root) {
   'use strict';
   const START = ['ticktock', 'sock', 'crumb', 'brolly', 'peeper', 'prickle', 'waxy', 'molar', 'jack'];
-  const RARE = { common: ['ticktock', 'sock', 'crumb', 'brolly', 'molar', 'moth', 'knit', 'web', 'rat', 'sprout', 'dust', 'fish', 'fetch'], uncommon: ['peeper', 'prickle', 'waxy', 'jack', 'pins', 'ringer', 'sheet', 'doll', 'kettle', 'coat', 'hop', 'tut', 'nag'], rare: ['hoover', 'needle', 'chill', 'plug', 'snip', 'nell', 'manor', 'cuckoo', 'toast', 'bin', 'tv', 'hat', 'snow', 'grub', 'rider', 'tome'], 'ultra rare': ['tub', 'ted', 'bed', 'piano', 'washer', 'sheep', 'closet'] };
+  const RARE = { common: ['ticktock', 'sock', 'crumb', 'brolly', 'molar', 'moth', 'knit', 'web', 'rat', 'sprout', 'dust', 'fish', 'fetch', 'tin', 'gloop', 'spork', 'owl', 'scarab', 'imp', 'ninja', 'spore'], uncommon: ['peeper', 'prickle', 'waxy', 'jack', 'pins', 'ringer', 'sheet', 'doll', 'kettle', 'coat', 'hop', 'tut', 'nag', 'fang', 'cat', 'scrap', 'slime', 'pilot', 'joker', 'witch', 'wick', 'bull', 'squid', 'shark', 'gourd', 'gutter', 'ash'], rare: ['hoover', 'needle', 'chill', 'plug', 'snip', 'nell', 'manor', 'cuckoo', 'toast', 'bin', 'tv', 'hat', 'snow', 'grub', 'rider', 'tome', 'kite', 'icicle', 'check', 'queen', 'hush', 'block', 'mo', 'sphinx', 'mimic', 'reaper', 'rex'], 'ultra rare': ['tub', 'ted', 'bed', 'piano', 'washer', 'sheep', 'closet', 'rattle', 'penny', 'moon'] };
   const ODDS = Object.keys(RARE), CARDS = Object.values(RARE);
   // Percent per rarity. sure: the last card is always rare or better.
-  const PACKS = [{ price: 90, n: 1, odds: [70, 25, 5, 0] }, { price: 240, n: 3, odds: [60, 28, 10, 2] }, { price: 480, n: 4, odds: [40, 35, 18, 7], sure: true }];
+  // first: in the first one a player buys, the last card is at least this rarity (3 = ultra rare).
+  const PACKS = [{ price: 90, n: 1, odds: [70, 25, 5, 0], first: 1 }, { price: 240, n: 3, odds: [60, 28, 10, 2], first: 2 }, { price: 480, n: 4, odds: [40, 35, 18, 7], sure: true, first: 3 }];
   const GIFTS = [null, 'hoover', null, 'needle', 'chill', 'tub', null, 'ted', null]; // creature each rival hands over, first win only
   // minMs: no real match ends faster, so the server refuses a result that arrives sooner.
-  const NUM = { candy: 60, team: 8, maxLv: 10, lvBase: 30, lvStep: 30, full: 60, dupGift: 100, first: 70, firstStep: 20, again: 35, againStep: 5, lose: 15, minMs: 20000, duelWin: 50, duelLose: 10, duelCap: 10, ptWin: 10, ptStep: 2, ptLose: 2, ptDuel: 30, ptDuelLose: 5, ptCap: 20 };
+  const NUM = { candy: 60, welcome: 2000, daily: [50, 60, 80, 100, 120, 150], dailyPack: 1, team: 8, maxLv: 10, lvBase: 30, lvStep: 30, needStep: 1, copies: [5, 4, 3, 2], full: 60, dupGift: 100, first: 70, firstStep: 20, again: 35, againStep: 5, lose: 15, minMs: 20000, duelWin: 50, duelLose: 10, duelCap: 10, ptWin: 10, ptStep: 2, ptLose: 2, ptDuel: 30, ptDuelLose: 5, ptCap: 20 };
   // stat: what counts. fights, wins and duels (online wins) start over every day; total and won (rivals beaten) never do.
   const MISSIONS = [
     { text: 'Fight 3 battles', stat: 'fights', need: 3, pack: 0, daily: true }, { text: 'Win 2 battles', stat: 'wins', need: 2, pack: 0, daily: true }, { text: 'Win an online battle', stat: 'duels', need: 1, pack: 1, daily: true },
     { text: 'Beat Nibs', stat: 'won', need: 1, pack: 0, daily: false }, { text: 'Win 10 battles', stat: 'total', need: 10, pack: 1, daily: false }, { text: 'Beat Count Drizzle', stat: 'won', need: 6, pack: 1, daily: false }, { text: 'Beat the Bedtime King', stat: 'won', need: 9, pack: 2, daily: false }
   ];
-  const price = lv => NUM.lvBase + NUM.lvStep * lv;
+  // The next level takes coins and copies, and both grow with every level. A double brings copies, more for common cards.
+  const price = lv => NUM.lvBase + NUM.lvStep * lv, need = lv => NUM.needStep * lv;
 
   // The save: own = creatures in the album, lv = their levels (missing means 1), won = rivals beaten.
-  const fresh = () => ({ v: 1, candy: NUM.candy, won: 0, team: START.slice(0, NUM.team), own: START.slice(), lv: {}, points: 0, q: { day: 0, fights: 0, wins: 0, duels: 0, total: 0, got: [] } });
+  const fresh = () => ({ v: 1, welcomed: false, candy: NUM.candy, won: 0, team: START.slice(0, NUM.team), own: START.slice(), lv: {}, copies: {}, firsts: [], points: 0, q: { day: 0, fights: 0, wins: 0, duels: 0, total: 0, got: [], login_day: 0, logins: 0 } });
   const no = code => { throw Object.assign(new Error(code), { code: 'rejected', authorCode: code }); };
   const levelUp = (me, k, to) => {
     const lv = me.lv[k] || 1; if (!me.own.includes(k)) no('not_owned'); if (lv >= to) return; // already done
     if (to !== lv + 1 || to > NUM.maxLv) no('bad_level'); if (me.candy < price(lv)) no('too_poor');
-    me.candy -= price(lv); me.lv[k] = to;
+    if ((me.copies[k] || 0) < need(lv)) no('no_copies');
+    me.candy -= price(lv); me.copies[k] -= need(lv); me.lv[k] = to;
   };
   const setTeam = (me, team) => { if (team.length !== NUM.team || new Set(team).size !== NUM.team || !team.every(k => me.own.includes(k))) no('bad_team'); me.team = team.slice(); };
-  function pull(p, last, rnd) {
-    const o = last && p.sure ? [0, 0, p.odds[2], p.odds[3]] : p.odds; let r = Math.floor(rnd() * o.reduce((a, b) => a + b)), i = 0; while (r >= o[i]) r -= o[i++];
+  function pull(p, floor, rnd) {
+    const o = p.odds.map((x, i) => (i < floor ? 0 : x)); let r = Math.floor(rnd() * o.reduce((a, b) => a + b)), i = 0; while (r >= o[i]) r -= o[i++];
     return CARDS[i][Math.floor(rnd() * CARDS[i].length)];
   }
-  // Each card: from 0 = new, from === to = already at the top level and paid out in candy.
+  // Each card: from 0 = new; otherwise n copies were added, or n is 0 and a fully grown creature paid coins.
   function buyPack(me, i, rnd = Math.random) {
-    const p = PACKS[i]; if (!p) no('bad_pack'); if (me.candy < p.price) no('too_poor'); me.candy -= p.price; return deal(me, p, rnd);
+    const p = PACKS[i]; if (!p) no('bad_pack'); if (me.candy < p.price) no('too_poor'); me.candy -= p.price;
+    const first = !me.firsts.includes(i); if (first) me.firsts.push(i); return deal(me, p, rnd, first ? p.first : 0);
   }
-  function deal(me, p, rnd) {
+  function deal(me, p, rnd, least = 0) {
     return Array.from({ length: p.n }, (_, j) => {
-      const k = pull(p, j === p.n - 1, rnd), from = me.own.includes(k) ? me.lv[k] || 1 : 0, to = Math.min(from + 1, NUM.maxLv);
-      if (!from) me.own.push(k); else if (from === to) me.candy += NUM.full; else me.lv[k] = to;
-      return { k, from, to };
+      const k = pull(p, j === p.n - 1 ? Math.max(least, p.sure ? 2 : 0) : 0, rnd), from = me.own.includes(k) ? me.lv[k] || 1 : 0, to = from || 1;
+      const n = from && from < NUM.maxLv ? NUM.copies[CARDS.findIndex(l => l.includes(k))] : 0;
+      if (!from) me.own.push(k); else if (n) me.copies[k] = (me.copies[k] || 0) + n; else me.candy += NUM.full;
+      return { k, from, to, n };
     });
   }
   // A new day clears the daily counts and the daily rewards taken (got lists mission numbers).
@@ -57,10 +62,17 @@
     me.candy += gain; if (first) me.won++; if (isNew) me.own.push(gift);
     return { gain, first, gift: isNew ? gift : null };
   }
+  // A present for every player, new or old, handed over once.
+  const welcome = me => { if (!me.welcomed) { me.welcomed = true; me.candy += NUM.welcome; } };
+  // The present for opening the game today: six days of candy, then a pack, then round again. Missed days lose nothing.
+  function daily(me, rnd = Math.random) {
+    const q = today(me); if (q.login_day === q.day) return []; const pay = NUM.daily[q.logins % (NUM.daily.length + 1)];
+    q.login_day = q.day; q.logins++; if (pay === undefined) return deal(me, PACKS[NUM.dailyPack], rnd); me.candy += pay; return [];
+  }
   const rows = l => Object.fromEntries(l.map((v, i) => [i, v]));
   const tables = () => ({ num: { all: { ...NUM, start: START } }, packs: rows(PACKS.map(p => ({ sure: false, ...p }))), missions: rows(MISSIONS), rivals: rows(GIFTS.map(gift => ({ gift }))), cards: rows(CARDS) });
 
-  const api = { MISSIONS, today, progress, claim, START, RARE, ODDS, PACKS, GIFTS, NUM, price, fresh, levelUp, setTeam, buyPack, finish, tables };
+  const api = { welcome, daily, MISSIONS, today, progress, claim, START, RARE, ODDS, PACKS, GIFTS, NUM, price, need, fresh, levelUp, setTeam, buyPack, finish, tables };
   if (typeof module !== 'undefined') {
     module.exports = api;
     if (require.main === module) { const fs = require('fs'), dir = __dirname + '/logic/config/', t = tables(); fs.mkdirSync(dir, { recursive: true }); for (const k in t) fs.writeFileSync(dir + k + '.json', JSON.stringify(t[k], null, 2) + '\n'); }

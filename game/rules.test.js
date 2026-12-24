@@ -6,8 +6,9 @@ test('every creature has one rarity and every pack adds up to 100%', () => {
   assert.deepEqual(Object.values(R.RARE).flat().sort(), E.CARDS.slice().sort()); for (const p of R.PACKS) assert.equal(p.odds.reduce((a, b) => a + b), 100);
 });
 test('level up pays once and needs the candy', () => {
-  const me = R.fresh(); me.candy = 100; R.levelUp(me, 'sock', 2); R.levelUp(me, 'sock', 2); assert.deepEqual([me.candy, me.lv.sock], [40, 2]);
+  const me = R.fresh(); me.candy = 100; me.copies.sock = 1; R.levelUp(me, 'sock', 2); R.levelUp(me, 'sock', 2); assert.deepEqual([me.candy, me.lv.sock], [40, 2]);
   no(() => R.levelUp(me, 'sock', 3), 'too_poor'); no(() => R.levelUp(me, 'sock', 9), 'bad_level'); no(() => R.levelUp(me, 'ted', 2), 'not_owned');
+  me.candy = 1000; no(() => R.levelUp(me, 'sock', 3), 'no_copies'); me.copies.sock = 3; R.levelUp(me, 'sock', 3); assert.deepEqual([me.candy, me.copies.sock], [910, 1]);
 });
 test('a pack takes the price, adds the cards and ends on a rare when it says so', () => {
   for (let i = 0; i < 300; i++) { const me = R.fresh(); me.candy = 480; const got = R.buyPack(me, 2); assert.equal(me.candy, 0); assert.equal(got.length, 4); assert.ok(!R.RARE.common.includes(got[3].k) && !R.RARE.uncommon.includes(got[3].k)); for (const c of got) assert.ok(me.own.includes(c.k)); }
@@ -26,4 +27,14 @@ test('missions: count, pay one pack, start over next day; points stop at the dai
   assert.equal(R.claim(me, 0).length, 1); assert.throws(() => R.claim(me, 0)); assert.equal(R.claim(me, 3).length, 1);
   R.today(me, Date.now() + 864e5); assert.deepEqual([me.q.fights, me.q.total, me.q.got], [0, 1, [3]]);
   const b = R.fresh(); for (let i = 0; i < 30; i++) R.finish(b, 0, false); assert.equal(b.points, 40);
+});
+test('the present comes once and the daily one once a day, a pack on day seven', () => {
+  const me = R.fresh(); R.welcome(me); R.welcome(me); assert.equal(me.candy, 2060);
+  for (let d = 0; d < 7; d++) { me.q.login_day = -1; const got = R.daily(me); assert.equal(got.length, d === 6 ? 3 : 0); assert.deepEqual(R.daily(me), []); }
+  assert.equal(me.q.logins, 7); assert.ok(me.candy >= 2060 + 560);
+});
+test('the first pack of each kind guarantees a good card, once', () => {
+  const rarity = k => R.ODDS.findIndex(r => R.RARE[r].includes(k)); let low = 0;
+  for (let i = 0; i < 300; i++) for (const p of [0, 1, 2]) { const me = R.fresh(); me.candy = 1000; assert.ok(rarity(R.buyPack(me, p).at(-1).k) >= p + 1); assert.deepEqual(me.firsts, [p]); if (rarity(R.buyPack(me, p).at(-1).k) < p + 1) low++; }
+  assert.ok(low > 100);
 });

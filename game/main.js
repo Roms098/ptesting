@@ -2,7 +2,7 @@
 {
   'use strict';
   const E = Engine, R = Rules, C = E.CREATURES, $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
-  const TINT = { ticktock: '#d8702c', sock: '#d9584a', crumb: '#7a5bb0', brolly: '#d79a2b', peeper: '#c2453f', prickle: '#c95f8e', waxy: '#4b5fae', molar: '#3f8fa3', jack: '#5b9a3c', hoover: '#4a7fc0', needle: '#a83a5c', chill: '#3a5fa8', tub: '#8a4fae', ted: '#5a8a4a', moth: '#8a5a86', knit: '#3f8f86', pins: '#3f7fa8', web: '#c9803a', ringer: '#b8524a', plug: '#5a55b0', snip: '#3f8a6a', nell: '#7a4a9a', manor: '#4f7a4a', bed: '#c9553a', rat: '#b8763a', sprout: '#b0506e', sheet: '#4f5a9e', doll: '#3f8a86', cuckoo: '#5a7f3f', toast: '#3f6fa8', bin: '#b0683a', piano: '#b03a4a', dust: '#6f7f3a', fish: '#3f7f9a', kettle: '#4a8a5a', coat: '#8a5a3a', tv: '#5a4fa8', hat: '#a03f6a', snow: '#3f66b0', washer: '#c07a2a', fetch: '#7a5a3a', hop: '#a8483f', tut: '#3f7f8f', grub: '#5a5fa0', nod: '#7a4a5a', nag: '#3f6f9a', rider: '#8a3f4a', sheep: '#8a2f4a', tome: '#4f7f5a', closet: '#4a4f7a' };
+  const TINT = { ticktock: '#d8702c', sock: '#d9584a', crumb: '#7a5bb0', brolly: '#d79a2b', peeper: '#c2453f', prickle: '#c95f8e', waxy: '#4b5fae', molar: '#3f8fa3', jack: '#5b9a3c', hoover: '#4a7fc0', needle: '#a83a5c', chill: '#3a5fa8', tub: '#8a4fae', ted: '#5a8a4a', moth: '#8a5a86', knit: '#3f8f86', pins: '#3f7fa8', web: '#c9803a', ringer: '#b8524a', plug: '#5a55b0', snip: '#3f8a6a', nell: '#7a4a9a', manor: '#4f7a4a', bed: '#c9553a', rat: '#b8763a', sprout: '#b0506e', sheet: '#4f5a9e', doll: '#3f8a86', cuckoo: '#5a7f3f', toast: '#3f6fa8', bin: '#b0683a', piano: '#b03a4a', dust: '#6f7f3a', fish: '#3f7f9a', kettle: '#4a8a5a', coat: '#8a5a3a', tv: '#5a4fa8', hat: '#a03f6a', snow: '#3f66b0', washer: '#c07a2a', fetch: '#7a5a3a', hop: '#a8483f', tut: '#3f7f8f', grub: '#5a5fa0', nod: '#7a4a5a', nag: '#3f6f9a', rider: '#8a3f4a', sheep: '#8a2f4a', tome: '#4f7f5a', closet: '#4a4f7a', tin: '#b0603a', gloop: '#6a4a9a', fang: '#3f5a9a', cat: '#b8772f', scrap: '#c9663a', slime: '#d08a2f', kite: '#3f6f9a', pilot: '#4a6fa8', icicle: '#3f5a9a', rattle: '#7a3f5a', penny: '#3f7a5a', spork: '#5a7f4a', check: '#b0843a', queen: '#4a7f6a', joker: '#c9803a', hush: '#8a4a5a', witch: '#a8583a', wick: '#3f8a8a', block: '#7a4aa0', mo: '#4f7a5a', bull: '#5a7fa0', owl: '#c98a3a', sphinx: '#a84f3a', scarab: '#a8703a', squid: '#3f6fa0', shark: '#c9705a', mimic: '#4a7f9a', gourd: '#5a4a90', reaper: '#a8683a', imp: '#3f6a7a', gutter: '#8a5a4a', rex: '#b0583a', ninja: '#c9a03a', ash: '#3f5a8a', spore: '#5a8a4a', moon: '#5a3f8a' };
   // slip: how often the rival errs. What a win pays is in rules.js.
   const FOES = [
     { name: 'Nibs', face: 'sock', map: 'pillow', slip: 0.95, lv: 1, team: ['ticktock', 'dust', 'sock', 'rat', 'crumb', 'brolly', 'peeper', 'molar'], line: 'Chews ankles. Not very bright.' },
@@ -42,27 +42,30 @@
     const r = await bank('load'); if (!r || r.refused) return false; ready = true;
     // The server knows the latest match. An older one, or another account's, can't be finished any more.
     if (match && match.mode !== 'duel' && r.run !== undefined && r.run !== match.id) { match = null; store(KEY + '-match', null); }
-    if (!$('#home').hidden) home(); return true;
+    if (!$('#home').hidden) { home(); present(); } return true;
   }
   const need = f => async () => { if (ready || await open()) f(); };
   Bank.onReset = () => Bank.call('load').then(r => { me = r.me; labels(); if (!$('#album').hidden) album(); if (!$('#packs').hidden) packs(); }).catch(() => {});
-  Sfx.on = !prefs.mute;
+  Sfx.set(!prefs.mute, !prefs.quiet);
 
   // ---------- pieces ----------
   // Tiers, from the rarity tables in rules.js. The name and one to four little ghosts on every card.
   const RARE = R.RARE, TIERS = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare', 'ultra rare': 'Legendary' };
   const rarity = k => Object.keys(RARE).find(r => RARE[r].includes(k)), pips = r => `<span class="tier" data-r="${r}" title="${TIERS[r]}">${ic('crew').repeat(Object.keys(TIERS).indexOf(r) + 1)}<b>${TIERS[r]}</b></span>`;
   const ic = n => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`, lvOf = k => me.lv[k] || 1;
-  const card = (k, { lv, cls = '', attr = '', cost = 1 } = {}) => `<button class="card ${cls}" data-r="${rarity(k)}" style="--t:${TINT[k]}" ${attr}><img src="${Art.creature(k)}" alt="">${cost ? `<span class="cost">${C[k].cost}</span>` : ''}${lv ? `<span class="lv">Lv ${lv}</span>` : ''}<span class="nm">${C[k].name}</span>${pips(rarity(k))}</button>`;
+  // next: [copies held, copies needed, coins] for the next level.
+  const card = (k, { lv, next, cls = '', attr = '', cost = 1 } = {}) => `<button class="card ${cls}" data-r="${rarity(k)}" style="--t:${TINT[k]}" ${attr}><img src="${Art.creature(k)}" alt="">${cost ? `<span class="cost">${C[k].cost}</span>` : ''}${lv ? `<span class="lv">Lv ${lv}</span>` : ''}<span class="nm">${C[k].name}</span>${pips(rarity(k))}${next ? `<span class="nx"><span class="${next[0] < next[1] ? '' : 'can'}">${ic('cards')}${next[0]}/${next[1]}</span><span class="${me.candy < next[2] ? '' : 'can'}">${ic('candy')}${next[2]}</span></span>` : ''}</button>`;
   const stats = (k, hp, atk, cost) => `<div class="stats">${cost ? `<span class="k" title="Puzzle pieces to summon">${ic('key')}${C[k].cost}</span>` : ''}<span class="h" title="Health">${ic('hp')}${hp}</span><span class="a" title="Attack">${ic('atk')}${atk}</span><span class="m" title="Move">${ic('mv')}${C[k].mv}</span><span class="r" title="Range">${ic('rng')}${C[k].rng > 1 ? `Range ${C[k].rng}` : 'Melee'}</span></div>`;
   // The player's avatar: any creature they own. It is their portrait and is sealed inside their shard. Kept on this device.
   const avatar = () => me.own.includes(prefs.face) ? prefs.face : me.team[0];
   const face = k => `<div class="face" style="--t:${TINT[k]}"><img src="${Art.creature(k)}" alt=""></div>`;
   const dlg = $('#dlg');
   function ask(html, on = {}, cls = '') { dlg.className = cls; dlg.innerHTML = html; dlg.oncancel = e => { if (cls === 'end') e.preventDefault(); }; dlg.onclick = e => { const b = e.target.closest('[data-a]'); if (b) { Sfx.play('tap'); dlg.close(); (on[b.dataset.a] || (() => {}))(); } }; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
-  function show(id) { $$('.screen').forEach(s => (s.hidden = s.id !== id)); if (id !== 'match') Scene.stop(); ({ home, album, packs, ladder, missions, ranks }[id] || (() => {}))(); }
-  const mute = () => { prefs.mute = !prefs.mute; Sfx.on = !prefs.mute; savePrefs(); labels(); Sfx.play('tap'); };
-  const labels = () => { $$('[data-candy]').forEach(b => (b.textContent = ready ? me.candy : '\u2026')); $$('[data-mute] b').forEach(b => (b.textContent = prefs.mute ? 'Sound off' : 'Sound on')); };
+  function show(id) { $$('.screen').forEach(s => (s.hidden = s.id !== id)); Sfx.song(id === 'match' ? 'fight' : 'room'); if (id !== 'match') Scene.stop(); if (id === 'home') setTimeout(present); ({ home, album, packs, ladder, missions, ranks }[id] || (() => {}))(); }
+  // One button, three steps: everything, effects only, silence.
+  const heard = () => prefs.mute ? 'Sound off' : prefs.quiet ? 'Music off' : 'Sound on';
+  const mute = () => { if (prefs.mute) prefs.mute = prefs.quiet = false; else if (prefs.quiet) prefs.mute = true; else prefs.quiet = true; Sfx.set(!prefs.mute, !prefs.quiet); savePrefs(); labels(); Sfx.play('tap'); };
+  const labels = () => { $$('[data-candy]').forEach(b => (b.textContent = ready ? me.candy : '\u2026')); $$('[data-mute] b').forEach(b => (b.textContent = heard())); };
 
   // ---------- home: a bedroom, with something under the bed ----------
   const SPOTS = { play: [800, 610], album: [258, 580], ladder: [1330, 612], duel: [1330, 706], help: [258, 690], resume: [800, 740], packs: [1096, 740], missions: [500, 740], ranks: [258, 474] };
@@ -102,14 +105,15 @@
     for (const k in SPOTS) { const b = $('.sign.' + k), x = w / 2 + (SPOTS[k][0] - vb[0] - vb[2] / 2) * s, y = h / 2 + (SPOTS[k][1] - vb[1] - vb[3] / 2) * s, m = b.offsetWidth / 2 + 12; b.style.left = Math.max(m, Math.min(w - m, x)) + 'px'; b.style.top = Math.max(40, Math.min(h - 34, y)) + 'px'; }
   }
   const nextFoe = () => Math.min(me.won, FOES.length - 1);
-  function home() { labels(); $('#next-foe').textContent = ready ? 'vs ' + FOES[nextFoe()].name : ''; const n = ready ? R.MISSIONS.filter((_, i) => ripe(i)).length : 0; $('#todo').hidden = !n; $('#todo').textContent = n; $('#go-resume').hidden = !match; $('#go-resume b').textContent = match && match.s.over ? 'Collect your reward' : 'Continue match'; lay(); }
+  function home() { labels(); $('#go-name b').textContent = prefs.name || 'Your name'; $('#next-foe').textContent = ready ? 'vs ' + FOES[nextFoe()].name : ''; const n = ready ? R.MISSIONS.filter((_, i) => ripe(i)).length : 0; $('#todo').hidden = !n; $('#todo').textContent = n; $('#go-resume').hidden = !match; $('#go-resume b').textContent = match && match.s.over ? 'Collect your reward' : 'Continue match'; lay(); }
 
   // ---------- album ----------
   const ABIL = { boom: 'Last alarm', poison: 'Mouldy bite', fly: 'Wings', thorns: 'Thorns', heal: 'Warm glow', lob: 'Bomb toss', shove: 'Shove', drain: 'Blood draw', freeze: 'Deep freeze', sweep: 'Tentacle sweep', tough: 'Padding', snare: 'Sticky web', pull: 'Long cord', chain: 'Short circuit', finish: 'Last cut', reflect: 'Seven years\u2019 bad luck', hatch: 'Something in the coats', gobble: 'Midnight feast', grow: 'Fast roots', dodge: 'Nobody under there', rage: 'Losing patience', twice: 'Two o\u2019clock', burn: 'Dark setting', guard: 'Lid up', quake: 'Final chord', sneak: 'Out of reach', undead: 'Not quite gone', pierce: 'Full steam', ambush: 'By the door', weaken: 'Bad reception', swap: 'Switcheroo', storm: 'Whiteout', fling: 'Spin cycle', curse: 'Curse of the last sheet', turn: 'Join the sleepwalk', charge: 'Full tilt', pair: 'Mount up', vamp: 'Counts you', raise: 'Returned item', grave: 'More bones' }; Scene.names = ABIL;
+  const grows = k => me.own.includes(k) && lvOf(k) < MAXLV && me.candy >= price(lvOf(k)) && (me.copies[k] || 0) >= R.need(lvOf(k));
   let sel = 'sock', swapping = false, tab = 'mine', flipped = false;
   function album() {
     labels(); const all = E.CARDS.slice().sort((a, b) => C[a].cost - C[b].cost), mine = tab === 'mine', list = mine ? all.filter(k => me.own.includes(k)) : all;
-    const pic = k => { const own = me.own.includes(k); return card(k, { lv: mine ? lvOf(k) : 0, attr: `data-k="${k}" aria-pressed="${k === sel}"`, cls: (own ? '' : 'locked ') + (mine && me.team.includes(k) ? 'mate ' : '') + (mine && me.candy >= price(lvOf(k)) && lvOf(k) < MAXLV ? 'up' : '') }); };
+    const pic = k => { const own = me.own.includes(k); return card(k, { lv: mine ? lvOf(k) : 0, next: mine && lvOf(k) < MAXLV ? [me.copies[k] || 0, R.need(lvOf(k)), price(lvOf(k))] : 0, attr: `data-k="${k}" aria-pressed="${k === sel}"`, cls: (own ? '' : 'locked ') + (mine && me.team.includes(k) ? 'mate ' : '') + (mine && grows(k) ? 'up' : '') }); };
     const costs = [...new Set(list.map(k => C[k].cost))], y = $('#shelf').scrollTop, note = $('#album-note');
     note.className = swapping ? 'warn' : ''; note.textContent = swapping ? `Tap the teammate ${C[sel].name} should replace.` : mine ? 'Eight creatures make a team.' : 'The album shows everyone at level 1.';
     $('#rail').innerHTML = costs.map(c => `<button data-cost="${c}" aria-label="Creatures that cost ${c}">${c}</button>`).join('');
@@ -119,7 +123,7 @@
     const front = `<h3>${c.name}</h3><img src="${Art.creature(sel)}" alt="">${stats(sel, st.hp, st.atk, 1)}<p>${c.text}</p><footer><span>${pips(rarity(sel))}</span><span>Lv ${lv}</span></footer>`;
     const back = `<h3>${c.trick || ABIL[c.ab] || 'No ability'}</h3><p>${c.ab ? c.text : 'Relies on teeth.'}</p><h4>${c.fam === 'undead' ? 'Undead' : c.fam ? 'Machine' : 'Creature'}</h4><p>${c.fam ? 'Can\u2019t be poisoned.' : 'No special rules.'}</p>${c.ab === 'pair' ? `<h4>Together</h4><p class="join"><img src="${Art.creature('nod')}" alt="">The Dullahan: both added up, plus 200 health and 60 attack.</p>` : `<h4>What scares you</h4><p>${c.fear}</p>`}`;
     $('#detail').innerHTML = `<button class="flip ${flipped ? 'over' : ''}" id="flip" aria-label="Turn the card over" data-r="${rarity(sel)}" style="--t:${TINT[sel]}"><span class="big">${front}</span><span class="big back">${back}</span></button><small class="tip">Tap the card to turn it over</small><table class="odds"><caption>${TIERS[rarity(sel)]}: chance of this card</caption>${PACKS.map(p => `<tr><td>${p.name}</td><td>${chance(sel, p).toFixed(1)}%</td></tr>`).join('')}</table>` + (!own ? `<p>${from ? `Beat ${from.name} on the ladder to win this one, or find it in a pack.` : 'Find this one in a pack.'}</p>` : !mine ? '' :
-      (lv < MAXLV ? `<button class="sign green" id="lvup" ${me.candy < price(lv) ? 'disabled' : ''}><b>Level up for ${price(lv)}</b></button><small class="tip">Health ${st.hp} to ${up.hp}, attack ${st.atk} to ${up.atk}</small>` : '<p>Fully grown.</p>') + (me.team.includes(sel) ? '' : `<button class="sign" id="swap"><b>${swapping ? 'Cancel swap' : 'Put in team'}</b></button>`) + (avatar() === sel ? '<small class="tip">This is your avatar</small>' : '<button class="sign" id="me"><b>Use as avatar</b></button>'));
+      (lv < MAXLV ? `<button class="sign green" id="lvup" ${grows(sel) ? '' : 'disabled'}><b>Level ${lv + 1} for ${ic('candy')}${price(lv)}</b></button><small class="tip">Copies: ${me.copies[sel] || 0} of ${R.need(lv)}. Doubles from packs add ${R.NUM.copies[ODDS.indexOf(rarity(sel))]}. Every level needs more copies and coins.</small><small class="tip">Health ${st.hp} to ${up.hp}, attack ${st.atk} to ${up.atk}</small>` : '<p>Fully grown.</p>') + (me.team.includes(sel) ? '' : `<button class="sign" id="swap"><b>${swapping ? 'Cancel swap' : 'Put in team'}</b></button>`) + (avatar() === sel ? '<small class="tip">This is your avatar</small>' : '<button class="sign" id="me"><b>Use as avatar</b></button>'));
   }
   $('#album').addEventListener('click', async e => {
     const c = e.target.closest('[data-k]'), r = e.target.closest('[data-cost]'), t = e.target.closest('[data-tab]');
@@ -127,12 +131,12 @@
     else if (r) { Sfx.play('tap'); $('#shelf').scrollTo({ top: $('#cost-' + r.dataset.cost).offsetTop - 8, behavior: 'smooth' }); }
     else if (t) { Sfx.play('tap'); tab = t.dataset.tab; swapping = false; if (tab === 'mine' && !me.own.includes(sel)) sel = me.team[0]; $('#shelf').scrollTop = 0; album(); }
     else if (e.target.closest('#flip')) { Sfx.play('card'); flipped = !flipped; $('#flip').classList.toggle('over', flipped); }
-    else if (e.target.closest('#lvup') && me.candy >= price(lvOf(sel))) { const r = await bank('levelUp', sel, lvOf(sel) + 1); if (!r) return; Sfx.play(r.refused ? 'no' : 'win'); album(); }
+    else if (e.target.closest('#lvup') && grows(sel)) { const r = await bank('levelUp', sel, lvOf(sel) + 1); if (!r) return; Sfx.play(r.refused ? 'no' : 'win'); album(); }
     else if (e.target.closest('#me')) { prefs.face = sel; savePrefs(); Sfx.play('win'); album(); }
     else if (e.target.closest('#swap')) { swapping = !swapping; Sfx.play('tap'); album(); if (swapping) $('#shelf').scrollTop = 0; }
   });
 
-  // ---------- packs: bought with candy won in matches, never money ----------
+  // ---------- packs: bought with coins won in matches, never money ----------
   const ODDS = R.ODDS;
   const PACKS = [
     { name: 'Crumpled pack', face: 'crumb', t: '#c9403a', note: 'One card, a bit squashed.' },
@@ -143,7 +147,7 @@
   // The chance that a pack holds this very card.
   const chance = (k, p) => { const i = ODDS.indexOf(rarity(k)), n = RARE[rarity(k)].length, q = o => o[i] / o.reduce((a, b) => a + b) / n, l = p.sure ? [0, 0, p.odds[2], p.odds[3]] : p.odds; return 100 * (1 - (1 - q(p.odds)) ** (p.n - 1) * (1 - q(l))); };
   function packs() {
-    labels(); $('#gift').hidden = Bank.where() !== 'device'; $('#stall').innerHTML = PACKS.map((p, i) => `<div class="pack" style="--t:${p.t}"><button class="wrap ${turned === i ? 'over' : ''}" data-turn="${i}" aria-label="${p.name}: see the odds"><span class="fr"><img src="${Art.creature(p.face)}" alt=""><b>${p.name}</b></span><span class="bk"><strong>${p.n === 1 ? '1 card' : p.n + ' cards'}</strong>${ODDS.map((r, j) => `<em><span>${pips(r)}</span><span>${p.odds[j]}%</span></em>`).join('')}<small>${p.note}</small></span></button><button class="sign ${me.candy < p.price ? '' : 'green'}" data-buy="${i}" ${me.candy < p.price ? 'disabled' : ''}>${ic('candy')}<b>${p.price}</b></button></div>`).join('');
+    labels(); $('#gift').hidden = Bank.where() !== 'device'; $('#stall').innerHTML = PACKS.map((p, i) => `<div class="pack" style="--t:${p.t}"><button class="wrap ${turned === i ? 'over' : ''}" data-turn="${i}" aria-label="${p.name}: see the odds">${me.firsts.includes(i) ? '' : `<i class="sure">First one: ${Object.values(TIERS)[p.first]}${p.first < 3 ? ' or better' : ''}</i>`}<span class="fr"><img src="${Art.creature(p.face)}" alt=""><b>${p.name}</b></span><span class="bk"><strong>${p.n === 1 ? '1 card' : p.n + ' cards'}</strong>${ODDS.map((r, j) => `<em><span>${pips(r)}</span><span>${p.odds[j]}%</span></em>`).join('')}<small>${p.note}</small></span></button><button class="sign ${me.candy < p.price ? '' : 'green'}" data-buy="${i}" ${me.candy < p.price ? 'disabled' : ''}>${ic('candy')}<b>${p.price}</b></button></div>`).join('');
   }
   $('#gift').onclick = async () => { if (!working && await bank('gift')) { Sfx.play('card'); packs(); } };
   async function buy(i) {
@@ -152,13 +156,25 @@
   }
   const packId = () => 'p-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
   function reveal(p, cards, again) {
-    Sfx.play('summon'); const got = cards.map(({ k, from, to }) => !from ? [k, 'New!', 'new'] : from === to ? [k, `Fully grown: ${R.NUM.full} candy`, ''] : [k, `Level ${from} to ${to}`, '']);
+    Sfx.play('summon'); const got = cards.map(({ k, from, n }) => !from ? [k, 'New!', 'new'] : [k, n ? `+${n} copies` : `Fully grown: ${R.NUM.full} coins`, '']);
     ask(`<h2>${p.name}</h2><div id="cards">${got.map(([k, t, c], j) => `<div class="got" style="--i:${j}"><div class="turn">${card(k, { attr: `tabindex="-1"` })}<span class="down">${ic('key')}</span></div><p class="${c}">${t}</p></div>`).join('')}</div><div class="row">${again && me.candy >= p.price ? `<button class="sign green" data-a="more"><b>Another for ${p.price}</b></button>` : ''}<button class="sign hot" data-a="ok"><b>Keep them</b></button></div>`, { more: again }, 'haul');
     got.forEach(([, , c], j) => setTimeout(() => dlg.open && Sfx.play(c ? 'win' : 'card'), j * 450 + 500));
   }
   $('#stall').onclick = e => { const t = e.target.closest('[data-turn]'), b = e.target.closest('[data-buy]'); if (b) buy(+b.dataset.buy); else if (t) { Sfx.play('card'); turned = turned === +t.dataset.turn ? -1 : +t.dataset.turn; $$('.wrap').forEach((w, i) => w.classList.toggle('over', i === turned)); } };
 
   // ---------- missions: each pays a pack ----------
+  // The name over the player's own side. It stays on this device: online, the other player sees the Builda account name.
+  const myName = () => prefs.name || 'You';
+  function rename(then) {
+    const save = () => { const v = ($('#myname').value || '').replace(/[<>&"'`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14); prefs.name = v; prefs.named = true; savePrefs(); home(); if (then) then(); };
+    ask(`<h2>What is your name?</h2><label class="code">Shown over your side in battles <input id="myname" autocomplete="off" spellcheck="false" maxlength="14" placeholder="You" value="${prefs.name || ''}"></label><div class="row"><button class="sign hot" data-a="ok"><b>${then ? 'Start' : 'Save'}</b></button></div>`, { ok: save });
+  }
+  // The present for opening the game each day, offered in the bedroom.
+  function present() {
+    const q = me.q; if (!ready || q.login_day === q.day || dlg.open || $('#home').hidden || match && match.s.over) return;
+    const now = q.logins % (R.NUM.daily.length + 1), p = PACKS[R.NUM.dailyPack], days = [...R.NUM.daily, 0], hi = !prefs.welcomed; prefs.welcomed = true; savePrefs();
+    ask(`<h2>Daily present</h2>${hi ? `<p>Welcome! ${R.NUM.welcome} coins are already yours. Spend them on packs.</p>` : ''}<ol class="days">${days.map((c, i) => `<li class="${i < now ? 'got' : i === now ? 'now' : ''}"><small>Day ${i + 1}</small>${c ? `${ic('candy')}<b>${c}</b>` : `<img src="${Art.creature(p.face)}" alt=""><b>Pack</b>`}</li>`).join('')}</ol><div class="row"><button class="sign hot" data-a="take"><b>Collect</b></button></div>`, { take: async () => { const r = await bank('daily', packId()); if (!r || r.refused) return; labels(); if (r.got.length) reveal(p, r.got); else Sfx.play('win'); } }, 'end');
+  }
   const ripe = i => !me.q.got.includes(i) && R.progress(me, i) >= R.MISSIONS[i].need;
   function missions() {
     if (R.today && Math.floor(Date.now() / 864e5) !== me.q.day && !working) { bank('load').then(r => r && !$('#missions').hidden && missions()); return; } // a new day began
@@ -197,8 +213,8 @@
     Online.asked = false; if (n === 'duel' && !size) return ask('<h2>Pick a board</h2><div class="row"><button class="sign hot" data-a="small"><b>Small</b><br>5 creatures each</button><button class="sign hot" data-a="large"><b>Large</b><br>8 creatures each</button></div>', { small: () => begin(n, 5), large: () => begin(n, 8) });
     const go = async () => {
       const seat = f => ({ name: f.name, face: f.face, team: f.team, lv: Object.fromEntries(f.team.map(k => [k, f.lv])) });
-      const you = { name: 'You', face: avatar(), team: me.team, lv: me.lv };
-      if (n === 'duel') { const maps = Object.keys(E.MAPS).filter(k => E.MAPS[k].cap === size); match = { mode: 'duel', s: E.create({ map: maps[(Math.random() * maps.length) | 0], players: [{ name: 'Blue', face: 'sock', team: E.CARDS.slice().sort(() => Math.random() - 0.5).slice(0, 8) }, { name: 'Orange', face: 'jack', team: E.CARDS.slice().sort(() => Math.random() - 0.5).slice(0, 8) }] }) }; }
+      const you = { name: myName(), face: avatar(), team: me.team, lv: me.lv };
+      if (n === 'duel') { const maps = Object.keys(E.MAPS).filter(k => E.MAPS[k].cap === size); match = { mode: 'duel', s: E.create({ map: maps[(Math.random() * maps.length) | 0], players: [{ name: 'Blue', face: 'sock', team: E.CARDS.slice().sort(() => Math.random() - 0.5).slice(0, 8) }, { name: 'Red', face: 'jack', team: E.CARDS.slice().sort(() => Math.random() - 0.5).slice(0, 8) }] }) }; }
       else { const id = await bank('startMatch', n); if (typeof id !== 'string') { if (id) show('ladder'); else if (!$('#match').hidden) leave(); return; } match = { mode: n, id, s: E.create({ map: FOES[n].map, players: [you, seat(FOES[n])] }) }; }
       enter(true);
     };
@@ -206,8 +222,7 @@
     if (match) ask(`<h2>Drop your match?</h2><p>You have a match in progress against ${match.s.P[1].name}. Starting a new one ends it.</p><div class="row"><button class="sign hot" data-a="new"><b>Start new match</b></button><button class="sign" data-a="old"><b>Continue match</b></button></div>`, { new: go, old: () => enter(false) }); else go();
   }
   async function enter(fresh) {
-    S = match.s; run++; busy = true; past = []; plain = 0; pickU = 0; pickC = -1; peek = 0; const r = run; keep(); show('match'); inset(); Scene.load(S); $('#hand').classList.add('away'); draw(); if (S.over) return finish();
-    if (fresh && !prefs.taught && !net()) { prefs.taught = true; savePrefs(); await new Promise(ok => help(ok)); }
+    S = match.s; run++; busy = true; past = []; plain = 0; pickU = 0; pickC = -1; peek = 0; const r = run; keep(); Scene.seat(mine()); document.body.classList.toggle('seat1', mine() === 1); show('match'); inset(); Scene.load(S); $('#hand').classList.add('away'); draw(); if (S.over) return finish();
     if (r !== run) return; if (fresh) await versus(); if (r !== run) return; await sign(); if (r !== run) return; busy = false; turn();
   }
   // Opening: both sides slam in, lightning splits the screen, the halves pull apart.
@@ -219,16 +234,35 @@
   const keep = () => net() || store(KEY + '-match', match);
   const safe = () => { try { return Builda.runtime.safeInsets().safeArea; } catch { return { top: 0, right: 0, bottom: 0, left: 0 }; } };
   function inset() { const h = $('#hand').offsetHeight || 110, tall = innerWidth < innerHeight, short = innerHeight < 520, a = safe(); Scene.inset(tall ? { top: 168 + a.top, bottom: h + 150 + a.bottom, side: 6 } : { top: (short ? (window.Builda ? 66 : 44) : 84) + a.top, bottom: h * (short ? 0.52 : 1) + 14 + a.bottom, side: 14 + Math.max(a.left, a.right) }); }
-  async function sign(text, p = S.cur) { const s = $('#sign'); s.style.setProperty('--p', p ? '#c9502a' : '#2563b8'); s.firstElementChild.textContent = text || (match.mode !== 'duel' && p === mine() ? 'Your turn' : S.P[p].name + '\u2019s turn'); s.classList.remove('show'); void s.offsetWidth; s.classList.add('show'); Sfx.play('turn'); await new Promise(r => setTimeout(r, 1050)); }
+  async function sign(text, p = S.cur) { const s = $('#sign'); s.style.setProperty('--p', p === (net() ? mine() : 0) ? '#2563b8' : '#b3261c'); s.firstElementChild.textContent = text || (match.mode !== 'duel' && p === mine() ? 'Your turn' : S.P[p].name + '\u2019s turn'); s.classList.remove('show'); void s.offsetWidth; s.classList.add('show'); Sfx.play('turn'); await new Promise(r => setTimeout(r, 1050)); }
   function hud() {
     S.P.forEach((p, i) => { const w = $('.w' + i); w.classList.toggle('on', S.cur === i); w.innerHTML = `${face(p.face)}<div><strong>${p.name}</strong><span class="keys">${ic('key')}${p.keys}<small>${p.reserve} left</small></span><span class="crew ${E.full(S, i) ? 'full' : ''}" title="Creatures out">${ic('crew')}${E.crew(S, i)}/${E.MAPS[S.map].cap}</span></div>`; });
     const c = $('#clock'); c.className = S.left !== null ? 'late' : ''; c.innerHTML = `${S.left !== null ? `Lights out in ${Math.ceil(S.left / 2)}` : `Turn ${S.turn}`}<span id="time"></span>`; showTime();
   }
+  // The first battle teaches: one tip at a time, each gone for good once the player has done it. No timer meanwhile.
+  const teaching = () => !!S && !prefs.taught && !!match && typeof match.mode === 'number', learned = () => prefs.learned || {};
+  const doneTips = () => { prefs.taught = true; savePrefs(); };
+  function learn(evs) {
+    if (!teaching() || S.cur !== 0 && !evs.some(e => e.t === 'turn')) return; const l = prefs.learned = { ...learned() };
+    if (evs.some(e => e.t === 'turn' && e.p === 1)) { l.end = 1; if (l.summon && l.move && l.hit) prefs.taught = true; }
+    else for (const e of evs) { if (e.t === 'summon') l.summon = 1; if (e.t === 'move') l.move = 1; if (e.t === 'attack') l.hit = 1; if (e.t === 'lock' && e.p === 0) l.gap = 1; }
+    savePrefs();
+  }
+  function tip() {
+    const l = learned(), able = S.units.filter(canAct), walk = able.filter(u => E.stops(E.reach(S, u)).length > 1), near = able.some(u => Object.values(plan(u).o).some(v => v === 'hit' || v === 'far'));
+    if (pickC >= 0) return ['Now tap a glowing blue mouse hole. Your creature climbs out of it.', ''];
+    if (!l.summon && canBuy()) return ['Tap a card to summon a creature. The number on it is its price in puzzle pieces.', 'card'];
+    if (!l.hit && near) return [pickU ? 'Tap the red enemy to attack. If you see Attack and Skill buttons, Skill is stronger but needs rest.' : 'An enemy is in reach! Tap your creature first.', ''];
+    if (!l.move && walk.length) return [pickU ? 'Tap a blue hex to walk there. Each creature has 2 actions a turn.' : 'Tap your creature to see where it can go.', ''];
+    if (!l.gap && walk.length) return ['Stop on a puzzle gap to claim it. It hurts the enemy shard and gives you extra puzzle pieces.', ''];
+    if (able.length || canBuy()) return ['Use the actions you have left, then tap End turn. Break the red shard to win!', 'end'];
+    return ['Nothing left to do. Tap End turn.', 'end'];
+  }
   // Turn timer. It only runs while the player can act: not during animations, menus or with the page in the background.
   const TURN = 60; let clock = TURN;
-  const showTime = () => { const t = $('#time'), on = (prefs.timer || net()) && human() && !S.over, n = Math.max(0, Math.ceil(clock)); if (!t) return; t.hidden = !on; t.className = n <= 10 ? 'low' : ''; const v = `${(n / 60) | 0}:${String(n % 60).padStart(2, '0')}`; if (t.textContent !== v) { t.textContent = v; if (on && !busy && n <= 10 && n) Sfx.play('tick'); } };
+  const showTime = () => { const t = $('#time'), on = (prefs.timer && !teaching() || net()) && human() && !S.over, n = Math.max(0, Math.ceil(clock)); if (!t) return; t.hidden = !on; t.className = n <= 10 ? 'low' : ''; const v = `${(n / 60) | 0}:${String(n % 60).padStart(2, '0')}`; if (t.textContent !== v) { t.textContent = v; if (on && !busy && n <= 10 && n) Sfx.play('tick'); } };
   setInterval(async () => {
-    if (!S || !match || S.over || busy || $('#match').hidden || !human() || !net() && (!prefs.timer || dlg.open || document.hidden)) return;
+    if (!S || !match || S.over || busy || $('#match').hidden || !human() || !net() && (!prefs.timer || teaching() || dlg.open || document.hidden)) return;
     clock -= 0.25; showTime(); if (clock > 0) return;
     const r = run; busy = true; draw(); await sign('Time\u2019s up'); if (r !== run) return; busy = false; endTurn();
   }, 250);
@@ -258,7 +292,8 @@
     if (show) { const st = show.hp ? show : { ...E.stat(show.k, P.lv[show.k] || 1) }; box.style.setProperty('--p', Scene.TEAM[show.hp ? show.p : S.cur]); box.innerHTML = `<h3>${C[show.k].name}</h3>${pips(rarity(show.k))}${stats(show.k, st.hp, st.atk)}${C[show.k].ab ? `<strong>${ABIL[C[show.k].ab]}</strong> ` : ''}${C[show.k].text}${pick2 ? `<div class="pick"><button data-m="0" aria-pressed="${plain === show.id}">Attack</button><button data-m="1" aria-pressed="${plain !== show.id}">Skill</button></div>` : ''}${show.id && show.p === S.cur && mine ? `<em class="acts">Actions left: ${E.left(show)} of 2</em>` : ''}${show.cool ? `<em>${ABIL[C[show.k].ab]} is resting: ready in ${show.cool} ${show.cool > 1 ? 'turns' : 'turn'}</em>` : ''}${show.frozen ? '<em>Frozen this turn</em>' : ''}${show.snared ? '<em>Snared: can\u2019t move, can attack</em>' : ''}${show.poison ? `<em>${show.burn ? 'On fire' : 'Poisoned'}, ${show.poison} more turns</em>` : ''}${show.fresh ? '<em>Just woke up: can move, attacks next turn</em>' : ''}`; }
     const has = v => Object.values(pl.o).includes(v);
     const out = human() && !P.hand.length;
-    $('#hint').textContent = !mine ? (human() ? '' : `${P.name} is plotting`) : pickC >= 0 ? (C[P.hand[pickC]].cost > P.keys ? `Needs ${C[P.hand[pickC]].cost} puzzle pieces. You have ${P.keys}.` : E.full(S) ? `You have ${E.crew(S, S.cur)} creatures out, the most this board allows` : E.openHoles(S).length ? 'Tap a glowing mouse hole to summon' : 'Both mouse holes are blocked. Move someone off first.') : u && u.p === S.cur ? (has('hit') || has('far') ? (pick2 && plain !== u.id ? `Tap a red enemy to use ${ABIL[C[u.k].ab]}` : 'Tap a red enemy to attack, or a yellow hex to move') : has('go') ? 'Tap a yellow hex to move' : u.frozen ? 'Frozen solid until next turn' : u.snared ? 'Snared. It can move again next turn' : 'Done for this turn') : idle ? (out ? 'Every card is used. End your turn.' : 'Nothing left to do. End your turn.') : canBuy() ? 'Pick a card to summon, or tap a creature to move' : 'Tap a creature with a pulsing ring';
+    $('#hint').textContent = !mine ? (human() ? '' : `${P.name} is plotting`) : pickC >= 0 ? (C[P.hand[pickC]].cost > P.keys ? `Needs ${C[P.hand[pickC]].cost} puzzle pieces. You have ${P.keys}.` : E.full(S) ? `You have ${E.crew(S, S.cur)} creatures out, the most this board allows` : E.openHoles(S).length ? 'Tap a glowing mouse hole to summon' : 'Both mouse holes are blocked. Move someone off first.') : u && u.p === S.cur ? (has('hit') || has('far') ? (pick2 && plain !== u.id ? `Tap a red enemy to use ${ABIL[C[u.k].ab]}` : 'Tap a red enemy to attack, or a blue hex to move') : has('go') ? 'Tap a blue hex to move' : u.frozen ? 'Frozen solid until next turn' : u.snared ? 'Snared. It can move again next turn' : 'Done for this turn') : idle ? (out ? 'Every card is used. End your turn.' : 'Nothing left to do. End your turn.') : canBuy() ? 'Pick a card to summon, or tap a creature to move' : 'Tap a creature with a pulsing ring';
+    const [say, at] = mine && teaching() ? tip() : ['', '']; $('#coach').hidden = !say; $('#coach p').textContent = say; $('#match').dataset.tip = at; if (say) $('#hint').textContent = '';
   }
   // A scare pays off: a ribbon of light runs from the loser to the winner's portrait, which jumps.
   function ribbon(from, p) {
@@ -275,7 +310,7 @@
     return a.finished.catch(() => {}).then(() => d.remove());
   }
   async function perform(evs) {
-    if (!evs) { Sfx.play('no'); return; } const r = run; busy = true; draw(); keep();
+    if (!evs) { Sfx.play('no'); return; } learn(evs); const r = run; busy = true; draw(); keep();
     await Scene.play(evs, async e => {
       if (e.t === 'summon' && !e.hatch) { const a = keySpot(e.u.p), b = Scene.where(e.u.at, 0.2), n = Math.min(4, C[e.u.k].cost); for (let i = 1; i < n; i++) { flyKey(a, b); await Scene.wait(75); } await flyKey(a, b); }
       if (e.t === 'turn') { draw(); const w = $('.w' + e.p); for (const i in S.locks) if (S.locks[i] === e.p) flyKey(Scene.where(+i, 0.3), keySpot(e.p)); w.classList.add('gain'); setTimeout(() => w.classList.remove('gain'), 500); await sign(); }
@@ -319,7 +354,7 @@
     if (net()) return finishNet();
     const S0 = S, w = S0.over.win, n = match.mode, duel = n === 'duel', won = w === 0; let loot = '';
     const why = S0.over.why === 'heart' ? '' : w < 0 ? '<p>Lights out, and both shards are glowing just as bright.</p>' : '<p>Lights out. The brighter shard wins.</p>';
-    busy = true; $('#hand').classList.add('away'); $('#hint').textContent = ''; $('#end').disabled = true; Sfx.play(duel || won ? 'win' : 'lose');
+    busy = true; $('#hand').classList.add('away'); $('#hint').textContent = ''; $('#end').disabled = true; Sfx.song(''); Sfx.play(duel || won ? 'win' : 'lose');
     if (duel) { match = null; store(KEY + '-match', null); return ask(`<img src="${Art.creature(w < 0 ? 'waxy' : S0.P[w].face)}" alt=""><h2>${w < 0 ? 'A draw' : S0.P[w].name + ' wins'}</h2>${why}<div class="row"><button class="sign hot" data-a="again"><b>Play again</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { again: () => begin('duel'), home: () => show('home') }, 'end'); }
     const pts = me.points, paid = await bank('finishMatch', match.id || 'device', n, won); if (!paid) return leave(); // kept: the bedroom offers to collect it
     match = null; store(KEY + '-match', null);
@@ -343,7 +378,7 @@
   async function search(how) {
     const stop = () => { line = Promise.resolve(); Online.leave(); }, wait = html => ask(`<h2>${how.kind === 'find' ? 'Looking for an opponent' : how.kind === 'host' ? 'Waiting for your friend' : 'Joining'}</h2>${html}<div class="row"><button class="sign" data-a="no"><b>Cancel</b></button></div>`, { no: stop }, 'end');
     wait('<p class="dots">Under the bed\u2026</p>'); line = Promise.resolve(); let r = 0;
-    const next = f => (line = line.then(f).catch(e => console.error(e))), clean = async m => { const foe = 1 - m.me; if (!m.name) m.name = rival || 'Rival'; m.s.P[foe].name = m.name; m.s.P[m.me].name = 'You'; return m.s; };
+    const next = f => (line = line.then(f).catch(e => console.error(e))), clean = async m => { const foe = 1 - m.me; if (!m.name) m.name = rival || 'Rival'; m.s.P[foe].name = m.name; m.s.P[m.me].name = myName(); return m.s; };
     const got = (m, f) => next(async () => { if (!net() || run !== r) return; clearTimeout(lag); const s = await clean(m); match.s = S = s; match.n = m.n; await f(m); });
     try {
       await Online.open(how, { team: me.team, face: avatar() }, {
@@ -363,27 +398,27 @@
   function hang() { clearTimeout(lag); Online.leave(); match = held; held = null; leave(); }
   function lost(why) { if (net()) hang(); else Online.leave(); ask(`<h2>No battle</h2><p>${why}</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>`); }
   async function finishNet() {
-    const s = S, w = s.over.win, won = w === match.me, foe = s.P[1 - match.me]; busy = true; $('#hand').classList.add('away'); $('#hint').textContent = ''; $('#end').disabled = true; Sfx.play(won ? 'win' : 'lose');
+    const s = S, w = s.over.win, won = w === match.me, foe = s.P[1 - match.me]; busy = true; $('#hand').classList.add('away'); $('#hint').textContent = ''; $('#end').disabled = true; Sfx.song(''); Sfx.play(won ? 'win' : 'lose');
     for (let i = 0; i < 24 && pay === null; i++) await new Promise(ok => setTimeout(ok, 250)); const gain = pay || 0;
     const pts = me.points; hang(); await bank('load'); const up = me.points - pts;
     const why = { gone: won ? 'They left the battle.' : 'You left the battle.', away: won ? 'They ran out of time twice.' : 'You ran out of time twice.', lights: w < 0 ? 'Lights out, and both shards are glowing just as bright.' : 'Lights out. The brighter shard wins.' }[s.over.why] || '';
     ask(`<img src="${Art.creature(won ? avatar() : foe.face)}" alt=""><h2>${w < 0 ? 'A draw' : won ? 'You beat ' + foe.name : foe.name + ' wins'}</h2><p>${why}</p>${gain ? `<div class="loot"><span class="purse">${ic('candy')}<b>+${gain}</b></span></div>` : ''}${up > 0 ? `<p>+${up} ranking points</p>` : ''}<div class="row"><button class="sign hot" data-a="again"><b>Find another</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { again: () => net1({ kind: 'find' }), home: () => show('home') }, 'end');
   }
-  function help(then) {
-    ask(`<h2>How to play</h2><dl><dt>Win</dt><dd>Shatter the other player\u2019s dream shard before they shatter yours. It cracks as you damage it.</dd><dt>Undo</dt><dd>Moved to the wrong hex? Tap Undo to take the step back. It works until you attack, summon or end your turn, but not in online battles.</dd><dt>Summon</dt><dd>Spend puzzle pieces on a card, then tap one of your glowing mouse holes. Every card works once a battle. A small board holds 5 creatures a side, a large one 8.</dd><dt>Fight</dt><dd>Each creature has two actions a turn: move twice, attack twice, or one of each, in any order. New creatures can act right away. Tap your creature, then the red enemy you want to hit. Melee hits the hex next to it; Range 3 reaches three hexes. If the enemy is too far, your creature walks closer first. You have 60 seconds a turn; the pause menu can switch the timer off.</dd><dt>Skills</dt><dd>Most skills work by themselves. Strong ones rest 1 or 2 turns after use, so you choose: tap Skill or Attack in the creature\u2019s box, then the enemy. The number over a creature counts down its rest.</dd><dt>Puzzle gaps</dt><dd>End a move on a puzzle gap to claim it. Claiming one takes ${E.ZAP} off the other player\u2019s shard, and each one you hold gives an extra puzzle piece every turn.</dd><dt>Ground</dt><dd>Swamp takes two steps to enter. Lava burns for 100 when a creature stops on it or starts a turn there. Poison ground poisons. An abyss swallows anyone shoved into it, whatever their health. Flyers ignore all four. Tap a hex to read it.</dd><dt>Lights out</dt><dd>When both players run out of puzzle pieces, three turns remain. Then the brighter shard wins.</dd><dt>Tiers</dt><dd>The ghosts on a card show how rare it is: ${Object.keys(TIERS).map(k => `${pips(k)}`).join(' ')}. The album lists the exact chance of each card.</dd><dt>Look around</dt><dd>Drag to pan, pinch or scroll to zoom, tap any creature to read it.</dd></dl><div class="row"><button class="sign hot" data-a="ok"><b>${then ? 'Start the match' : 'Got it'}</b></button></div>`); dlg.addEventListener('close', () => then && then(), { once: true });
+  function help() {
+    ask(`<h2>How to play</h2><dl><dt>Win</dt><dd>Shatter the other player\u2019s dream shard before they shatter yours. It cracks as you damage it.</dd><dt>Undo</dt><dd>Moved to the wrong hex? Tap Undo to take the step back. It works until you attack, summon or end your turn, but not in online battles.</dd><dt>Summon</dt><dd>Spend puzzle pieces on a card, then tap one of your glowing mouse holes. Every card works once a battle. A small board holds 5 creatures a side, a large one 8.</dd><dt>Fight</dt><dd>Each creature has two actions a turn: move twice, attack twice, or one of each, in any order. New creatures can act right away. Tap your creature, then the red enemy you want to hit. Melee hits the hex next to it; Range 3 reaches three hexes. If the enemy is too far, your creature walks closer first. You have 60 seconds a turn; the pause menu can switch the timer off.</dd><dt>Skills</dt><dd>Most skills work by themselves. Strong ones rest 1 or 2 turns after use, so you choose: tap Skill or Attack in the creature\u2019s box, then the enemy. The number over a creature counts down its rest.</dd><dt>Puzzle gaps</dt><dd>End a move on a puzzle gap to claim it. Claiming one takes ${E.ZAP} off the other player\u2019s shard, and each one you hold gives an extra puzzle piece every turn.</dd><dt>Ground</dt><dd>Swamp takes two steps to enter. Lava burns for 100 when a creature stops on it or starts a turn there. Poison ground poisons. An abyss swallows anyone shoved into it, whatever their health. Flyers ignore all four. Tap a hex to read it.</dd><dt>Lights out</dt><dd>When both players run out of puzzle pieces, three turns remain. Then the brighter shard wins.</dd><dt>Tiers</dt><dd>The ghosts on a card show how rare it is: ${Object.keys(TIERS).map(k => `${pips(k)}`).join(' ')}. The album lists the exact chance of each card.</dd><dt>Look around</dt><dd>Drag to pan, pinch or scroll to zoom, tap any creature to read it.</dd></dl><div class="row"><button class="sign hot" data-a="ok"><b>Got it</b></button><button class="sign" data-a="teach"><b>Teach me in a battle</b></button></div>`, { teach: need(() => { prefs.taught = false; prefs.learned = {}; savePrefs(); if (!S) begin(0); else draw(); }) });
   }
   const leave = () => { run++; S = null; busy = false; show('home'); };
 
   // ---------- wiring ----------
-  $('#go-play').onclick = need(() => { Sfx.play('tap'); begin(nextFoe()); }); $('#go-resume').onclick = () => (match.mode === 'duel' ? enter(false) : need(() => match ? enter(false) : home())()); $('#go-duel').onclick = () => { Sfx.play('tap'); begin('duel'); }; $('#go-help').onclick = () => help();
+  $('#go-play').onclick = need(() => { Sfx.play('tap'); const go = () => begin(nextFoe()); prefs.named ? go() : rename(go); }); $('#go-name').onclick = () => { Sfx.play('tap'); rename(); }; $('#go-resume').onclick = () => (match.mode === 'duel' ? enter(false) : need(() => match ? enter(false) : home())()); $('#go-duel').onclick = () => { Sfx.play('tap'); begin('duel'); }; $('#go-help').onclick = () => help();
   $('#go-album').onclick = need(() => { Sfx.play('tap'); show('album'); }); $('#go-packs').onclick = need(() => { Sfx.play('tap'); show('packs'); }); $('#go-ladder').onclick = need(() => { Sfx.play('tap'); show('ladder'); });
   $('#go-missions').onclick = need(() => { Sfx.play('tap'); show('missions'); }); $('#go-ranks').onclick = need(() => { Sfx.play('tap'); show('ranks'); });
   $('#rungs').onclick = e => { const b = e.target.closest('[data-foe]'); if (b) { Sfx.play('tap'); begin(+b.dataset.foe); } };
   $$('[data-home]').forEach(b => (b.onclick = () => { swapping = false; Sfx.play('tap'); show('home'); })); $$('[data-mute]').forEach(b => (b.onclick = mute));
   $('#hand').onclick = e => { const b = e.target.closest('[data-h]'); if (!b || busy) return; const i = +b.dataset.h; Sfx.play('card'); pickU = peek = 0; pickC = pickC === i ? -1 : i; draw(); };
-  $('#end').onclick = askEnd; $('#undo').onclick = undo;
+  $('#end').onclick = askEnd; $('#undo').onclick = undo; $('#coach button').onclick = () => { doneTips(); draw(); };
   $('#info').onclick = e => { const b = e.target.closest('[data-m]'); if (b && !busy) { plain = +b.dataset.m ? 0 : pickU; Sfx.play('tap'); draw(); } };
-  $('#menu').onclick = () => net() ? ask(`<h2>Online battle</h2><p>The clock keeps running. Leaving now counts as a loss.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : 'Turn sound off'}</b></button><button class="sign" data-a="leave"><b>Give up</b></button></div>`, { mute, leave: () => { Online.giveUp(); hang(); } }) : ask(`<h2>Paused</h2><p>Your match is saved. You can leave and continue it later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : 'Turn sound off'}</b></button><button class="sign" data-a="timer"><b>${prefs.timer ? 'Turn timer off' : 'Turn timer on'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button></div>`, { help: () => help(), mute, timer: () => { prefs.timer = !prefs.timer; clock = TURN; savePrefs(); showTime(); }, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave });
+  $('#menu').onclick = () => net() ? ask(`<h2>Online battle</h2><p>The clock keeps running. Leaving now counts as a loss.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="leave"><b>Give up</b></button></div>`, { mute, leave: () => { Online.giveUp(); hang(); } }) : ask(`<h2>Paused</h2><p>Your match is saved. You can leave and continue it later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="timer"><b>${prefs.timer ? 'Turn timer off' : 'Turn timer on'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button></div>`, { help: () => help(), mute, timer: () => { prefs.timer = !prefs.timer; clock = TURN; savePrefs(); showTime(); }, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave });
   addEventListener('keydown', e => { if ($('#match').hidden || dlg.open || e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return; if (e.key === 'e' || e.key === 'Enter') askEnd(); else if (e.key === 'z') undo(); else if (/^[1-4]$/.test(e.key)) { const b = $(`#hand [data-h="${e.key - 1}"]`); if (b) b.click(); } else if (e.key === 'Escape') { pickU = peek = 0; pickC = -1; if (S) draw(); } });
   addEventListener('resize', () => { if (!$('#home').hidden) lay(); if (!$('#match').hidden) inset(); });
   if (window.Builda) Builda.events.on('safeArea', () => { lay(); if (!$('#match').hidden) inset(); });

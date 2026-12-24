@@ -50,6 +50,42 @@ const module: any = { exports: {} };
     hat: { name: 'Abra Cadaver', cost: 5, hp: 700, atk: 230, mv: 3, rng: 3, ab: 'swap', cd: 1, fear: 'Magicians', text: 'Swaps places with whoever it hits.' },
     snow: { name: 'Flurry', cost: 6, hp: 1080, atk: 220, mv: 2, rng: 1, ab: 'storm', cd: 1, fear: 'Being snowed in', text: 'At the start of each turn, enemies within 2 hexes take 60 damage.' },
     washer: { name: 'Spin Cyclone', cost: 7, hp: 1400, atk: 320, mv: 2, rng: 1, ab: 'fling', cd: 1, fam: 'machine', fear: 'The spin cycle', text: 'Flings every enemy next to it one hex away. The others take half damage.' },
+    tin: { name: 'Rusty', cost: 1, hp: 270, atk: 90, mv: 3, rng: 1, ab: 'tough', fam: 'machine', fear: 'Toys that start by themselves', text: 'Plated: every attack on it does 40 less.' },
+    gloop: { name: 'Gloopy', cost: 1, hp: 220, atk: 100, mv: 3, rng: 2, ab: '', fear: 'What is in the drain', text: 'Spits 2 hexes in a clear line.' },
+    fang: { name: 'Old Gnashers', cost: 1, hp: 200, atk: 100, mv: 4, rng: 1, ab: 'vamp', fam: 'undead', fear: 'Grandpa\u2019s teeth in a glass', text: 'Heals itself by all the damage it deals.' },
+    cat: { name: 'Catastrophe', cost: 1, hp: 180, atk: 100, mv: 4, rng: 1, ab: 'dodge', trick: 'Nine lives', fear: 'Eyes at the end of the bed', text: 'The first attack on it misses.' },
+    scrap: { name: 'Little Scraps', cost: 2, hp: 390, atk: 110, mv: 3, rng: 1, ab: 'grave', fam: 'machine', trick: 'Finders keepers', fear: 'Being left behind', text: 'Collects the bits. Gains 40 attack each time anything is smashed, six times.' },
+    slime: { name: 'Wobbles', cost: 2, hp: 440, atk: 120, mv: 3, rng: 1, ab: 'vamp', trick: 'Slurp', fear: 'Something wet in the bed', text: 'Heals itself by all the damage it deals.' },
+    kite: { name: 'Kite Wyrm', cost: 5, hp: 610, atk: 215, mv: 4, rng: 1, ab: 'drain', fly: 1, trick: 'Cut the string', fear: 'Letting go of the string', text: 'Flies. Heals itself by half the damage it deals.' },
+    pilot: { name: 'Pilot Light', cost: 2, hp: 360, atk: 110, mv: 3, rng: 2, ab: 'burn', cd: 2, trick: 'Little flame', fear: 'The boiler at night', text: 'Sets targets on fire: 70 damage a turn for 3 turns.' },
+    icicle: { name: 'Icicle Drake', cost: 6, hp: 860, atk: 210, mv: 2, rng: 2, ab: 'freeze', cd: 2, trick: 'Cold breath', fear: 'Teeth on the gutter', text: 'Freezes: the target loses its next turn.' },
+    rattle: { name: 'Rattlewing', cost: 7, hp: 1120, atk: 330, mv: 3, rng: 1, ab: 'turn', fam: 'undead', trick: 'Bone call', fear: 'Dragons under the hill', text: 'Whatever it smashes gets up on your side with 35% health.' },
+    penny: { name: 'Pennywyrm', cost: 8, hp: 1450, atk: 370, mv: 3, rng: 1, ab: 'sweep', cd: 1, fly: 1, trick: 'Golden tail', fear: 'Losing your savings', text: 'Flies. Hits every enemy next to it at once.' },
+    spork: { name: 'Sir Spork', cost: 2, hp: 460, atk: 140, mv: 3, rng: 1, ab: 'tough', trick: 'Tin plate', fear: 'Finishing your dinner', text: 'Every attack on it does 40 less.' },
+    check: { name: 'Checkmate', cost: 4, hp: 600, atk: 190, mv: 3, rng: 1, ab: 'charge', trick: 'Knight\u2019s jump', fear: 'Losing the game', text: 'Charges: 40 extra damage for every hex moved this turn.' },
+    queen: { name: 'Queen of Spite', cost: 5, hp: 700, atk: 190, mv: 2, rng: 3, ab: 'weaken', cd: 1, trick: 'Off with it', fear: 'Being told off', text: 'Each hit takes 60 off the target\u2019s attack for good, down to 40.' },
+    joker: { name: 'Last Joker', cost: 3, hp: 440, atk: 160, mv: 3, rng: 3, ab: 'swap', cd: 1, trick: 'Switched cards', fear: 'Never being it', text: 'Swaps places with whoever it hits.' },
+    hush: { name: 'Professor Hush', cost: 5, hp: 680, atk: 210, mv: 2, rng: 3, ab: 'chain', cd: 1, trick: 'Jumping spell', fear: 'Reading past bedtime', text: 'The spell jumps to one more enemy beside the target for half damage.' },
+    witch: { name: 'Broom Hilda', cost: 3, hp: 430, atk: 150, mv: 4, rng: 1, ab: 'poison', fly: 1, trick: 'Bad brew', fear: 'The house at the end of the road', text: 'Flies. Poisons: 70 damage a turn for 3 turns.' },
+    wick: { name: 'Wanda Wick', cost: 3, hp: 420, atk: 150, mv: 3, rng: 2, ab: 'burn', cd: 2, trick: 'First spell', fear: 'Playing with matches', text: 'Sets targets on fire: 70 damage a turn for 3 turns.' },
+    block: { name: 'Blockhead', cost: 5, hp: 1200, atk: 215, mv: 2, rng: 1, ab: 'guard', trick: 'Stand behind me', fear: 'Stepping on toys', text: 'Friends next to it take 60 less from attacks.' },
+    mo: { name: 'One-Eye Mo', cost: 6, hp: 1120, atk: 270, mv: 2, rng: 1, ab: 'quake', cd: 1, trick: 'Club slam', fear: 'Giants on the roof', text: 'Half damage to every enemy around the target.' },
+    bull: { name: 'Bullybull', cost: 4, hp: 720, atk: 200, mv: 3, rng: 1, ab: 'shove', trick: 'Head down', fear: 'The school yard', text: 'Shoves its target back. If it can\u2019t move, 100 extra.' },
+    owl: { name: 'Screech', cost: 3, hp: 430, atk: 140, mv: 4, rng: 1, ab: 'twice', fly: 1, trick: 'Two claws', fear: 'Noises in the tree', text: 'Flies. Strikes twice. The second does half.' },
+    sphinx: { name: 'Riddle Mittens', cost: 5, hp: 960, atk: 230, mv: 2, rng: 1, ab: 'reflect', trick: 'Wrong answer', fear: 'Questions in class', text: 'Throws back a third of the damage from every attack, at any distance.' },
+    scarab: { name: 'Pocket Scarab', cost: 2, hp: 410, atk: 120, mv: 3, rng: 1, ab: 'thorns', trick: 'Spiky shell', fear: 'Bugs in your shoes', text: 'Melee attackers take 90.' },
+    squid: { name: 'Sink Squid', cost: 4, hp: 680, atk: 200, mv: 2, rng: 2, ab: 'snare', cd: 1, trick: 'Long arms', fear: 'Pulling the plug', text: 'The target can\u2019t move on its next turn.' },
+    shark: { name: 'Tub Shark', cost: 3, hp: 480, atk: 160, mv: 3, rng: 1, ab: 'finish', trick: 'Smells fear', fear: 'The deep end', text: 'Does 150 extra to anyone below half health.' },
+    mimic: { name: 'Toy Box Tina', cost: 4, hp: 760, atk: 210, mv: 2, rng: 1, ab: 'gobble', trick: 'Lid shut', fear: 'Tidying up', text: 'Swallows what it smashes and heals 400.' },
+    gourd: { name: 'Old Gourdon', cost: 4, hp: 680, atk: 200, mv: 3, rng: 1, ab: 'curse', fam: 'undead', trick: 'Last candle', fear: 'The last house on Halloween', text: 'Whoever smashes it takes 220 damage.' },
+    reaper: { name: 'Grim Sweeper', cost: 6, hp: 820, atk: 240, mv: 3, rng: 1, ab: 'finish', fam: 'undead', trick: 'Swept away', fear: 'The last page', text: 'Does 150 extra to anyone below half health.' },
+    imp: { name: 'Stairs Imp', cost: 1, hp: 190, atk: 90, mv: 4, rng: 1, ab: 'sneak', trick: 'Too quick', fear: 'The cupboard under the stairs', text: 'Too small to aim at. Only creatures next to it can attack it.' },
+    gutter: { name: 'Gutterface', cost: 3, hp: 540, atk: 140, mv: 3, rng: 1, ab: 'tough', fly: 1, trick: 'Stone skin', fear: 'Faces on the roof', text: 'Flies. Every attack on it does 40 less.' },
+    rex: { name: 'Mecha Molars', cost: 6, hp: 900, atk: 230, mv: 2, rng: 3, ab: 'pierce', fam: 'machine', trick: 'Straight through', fear: 'Things that went extinct', text: 'Goes right through and hits the enemy behind as well.' },
+    ninja: { name: 'Fold Ninja', cost: 2, hp: 350, atk: 110, mv: 4, rng: 1, ab: 'ambush', trick: 'Out of the fold', fear: 'Paper cuts', text: 'Its first attack does 200 extra damage.' },
+    ash: { name: 'Ash Hen', cost: 4, hp: 560, atk: 190, mv: 3, rng: 1, ab: 'undead', fly: 1, trick: 'From the ashes', fear: 'The smoke alarm', text: 'Flies. The first time it is smashed, it gets up again with 40% health.' },
+    spore: { name: 'Sporeloser', cost: 1, hp: 200, atk: 80, mv: 3, rng: 1, ab: 'poison', trick: 'Puff', fear: 'Mushrooms in the bathroom', text: 'Poisons: 70 damage a turn for 3 turns.' },
+    moon: { name: 'The Night Shift', cost: 8, hp: 1500, atk: 360, mv: 2, rng: 2, ab: 'storm', trick: 'Moonfall', fear: 'What is behind the moon', text: 'At the start of each turn, enemies within 2 hexes take 60 damage.' },
     fetch: { name: 'Good Boy Bones', cost: 1, hp: 180, atk: 90, mv: 4, rng: 1, ab: 'undead', fam: 'undead', fear: 'What the dog dug up', text: 'The first time it is smashed, it gets up again with 40% health.' },
     hop: { name: 'Hopscotch', cost: 3, hp: 500, atk: 190, mv: 3, rng: 1, ab: 'fly', fam: 'undead', trick: 'Stiff knees', fear: 'Thumps in the hall', text: 'Hops clean over furniture and pits.' },
     tut: { name: 'Toiletankhamun', cost: 3, hp: 600, atk: 170, mv: 2, rng: 1, ab: 'curse', fam: 'undead', fear: 'Running out of paper', text: 'Cursed: whoever smashes him takes 220 damage.' },
@@ -76,14 +112,15 @@ const module: any = { exports: {} };
   // In code a battery is a `key`, a socket a `lock`, a dream shard a `heart` and a mouse hole a `hole`.
   // Odd rows are one hex shorter, which makes each map an exact mirror.
   // `cap` is how many creatures each side may have out at once: 5 on small boards, 8 on large ones.
+  // a and b are the mouse holes. The play mat, the rug and the mattress have one a side, the others two.
   const MAPS = {
     pillow: { name: 'The Little Pillow', cap: 5, rows: ['           ', ' a......b ', '  ..#.#..  ', ' A..xx..B ', '  ..#.#..  ', ' a......b ', '           '] },
     quilt: { name: 'The Patchwork Quilt', cap: 8, rows: ['a..x...x..b', '.#..##..#.', '...........', 'A.#.xx.#.B', '...........', '.#..##..#.', 'a..x...x..b'] },
-    rug: { name: 'The Starry Play Mat', cap: 8, rows: ['.a..#.#..b.', '..x....x..', '#....#....#', 'A..#..#..B', '#....x....#', '..x....x..', '.a..#.#..b.'] },
+    rug: { name: 'The Starry Play Mat', cap: 8, rows: ['.a..#.#..b.', '..x....x..', '#....#....#', 'A..#..#..B', '#....x....#', '..x....x..', '....#.#....'] },
     picnic: { name: 'The Midnight Picnic', cap: 8, rows: ['a..#...#..b', '...x..x...', '..oo...oo..', 'A..o..o..B', '..oo.x.oo..', '...x..x...', 'a..#...#..b'] },
     bog: { name: 'The Spilled Swamp', cap: 8, rows: ['a...x.x...b', '.~..##..~.', '.~~.%.%.~~.', 'A..~xx~..B', '.~~.%.%.~~.', '.~..##..~.', 'a...x.x...b'] },
-    hearth: { name: 'The Burning Rug', cap: 8, rows: ['a..#...#..b', '..x.^^.x..', '.#..^.^..#.', 'A.^.xx.^.B', '.#..^.^..#.', '..x.^^.x..', 'a..#...#..b'] },
-    edge: { name: 'The Torn Mattress', cap: 8, rows: ['a.x..#..x.b', '..@....@..', '..#.@.@.#..', 'A...xx...B', '..#.@.@.#..', '..@....@..', 'a.x..#..x.b'] }
+    hearth: { name: 'The Burning Rug', cap: 8, rows: ['a..#...#..b', '..x.^^.x..', '.#..^.^..#.', 'A.^.xx.^.B', '.#..^.^..#.', '..x.^^.x..', '...#...#...'] },
+    edge: { name: 'The Torn Mattress', cap: 8, rows: ['a.x..#..x.b', '..@....@..', '..#.@.@.#..', 'A...xx...B', '..#.@.@.#..', '..@....@..', '..x..#..x..'] }
   };
   // Ground that bites. Flyers don't care. Lava burns whoever stops or starts a turn there, swamp costs two steps,
   // poison ground poisons, and an abyss is a hole: nobody walks in, but anyone thrown in is gone.
@@ -123,7 +160,9 @@ const module: any = { exports: {} };
   const holes = (m, p) => { const l = []; for (let i = 0; i < W * H; i++) if (at(m, i) === 'ab'[p]) l.push(i); return l; };
   const solid = (s, i, fly) => { const t = at(s.map, i); return t === ' ' || t === 'A' || t === 'B' || (!fly && (t === '#' || t === 'o' || t === '@')); };
   const ground = (s, i, u) => (i < 0 || u && flies(u) ? '' : GROUND[at(s.map, i)] || '');
-  const canLand = (s, i) => i >= 0 && !solid(s, i, false) && !unitAt(s, i);
+  // Nobody may stop on a mouse hole, so neither side can shut the other in. Walking over one is fine.
+  const hole = (s, i) => 'ab'.includes(at(s.map, i));
+  const canLand = (s, i) => i >= 0 && !solid(s, i, false) && !hole(s, i) && !unitAt(s, i);
   const stat = (k, lv) => { const c = CREATURES[k], f = 1 + 0.06 * (lv - 1); return { hp: Math.round(c.hp * f / 5) * 5, atk: Math.round(c.atk * f / 5) * 5 }; };
 
   function shuffle(a, rnd) { for (let i = a.length - 1; i > 0; i--) { const j = (rnd() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -134,7 +173,7 @@ const module: any = { exports: {} };
     players.forEach(p => {
       const deck = shuffle(p.team.slice(), rnd);
       // Never open with a hand you can't afford anything from.
-      const cheap = deck.findIndex(k => CREATURES[k].cost <= 3);
+      const at = n => deck.findIndex(k => CREATURES[k].cost <= n), cheap = at(2) < 0 ? at(3) : at(2);
       if (cheap >= HAND) [deck[0], deck[cheap]] = [deck[cheap], deck[0]];
       s.P.push({ name: p.name, face: p.face || p.team[0], keys: 0, reserve: RESERVE, heart: HEART, hand: deck.splice(0, HAND), deck, lv: p.lv || {} });
     });
@@ -278,7 +317,7 @@ const module: any = { exports: {} };
       if (ab === 'poison' && !CREATURES[main.k].fam) { main.poison = 3; main.burn = false; ev.push({ t: 'status', id: main.id, s: 'poison' }); }
       if (ab === 'burn') { main.poison = 3; main.burn = true; ev.push({ t: 'status', id: main.id, s: 'burn' }); }
       if (ab === 'weaken' && main.atk > 40) { const n = Math.min(60, main.atk - 40); main.atk -= n; ev.push({ t: 'grow', id: main.id, n: -n }); }
-      if (ab === 'swap' && !solid(s, u.at, false) && !solid(s, to, false)) { main.at = u.at; u.at = to; ev.push({ t: 'swap', id, to, id2: main.id, to2: main.at }); capture(s, u, ev); capture(s, main, ev); }
+      if (ab === 'swap' && !solid(s, u.at, false) && !solid(s, to, false) && !hole(s, u.at) && !hole(s, to)) { main.at = u.at; u.at = to; ev.push({ t: 'swap', id, to, id2: main.id, to2: main.at }); capture(s, u, ev); capture(s, main, ev); }
       if (ab === 'freeze') { main.frozen = 1; ev.push({ t: 'status', id: main.id, s: 'frozen' }); }
       if (ab === 'snare') { main.snared = 1; ev.push({ t: 'status', id: main.id, s: 'snared' }); }
       if (ab === 'pull') { const d = dist(u.at, to), j = NB[to].find(j => canLand(s, j) && dist(u.at, j) < d); if (d > 1 && j !== undefined) { main.at = j; ev.push({ t: 'shove', id: main.id, to: j, pull: true }); capture(s, main, ev); } }
