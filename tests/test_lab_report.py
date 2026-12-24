@@ -134,7 +134,7 @@ def test_a_test_bot_out_of_play_sol_gets_more_and_keeps_its_settings(t):
 def test_replay_leaves_the_lab_limits_alone(tmp_path):
     (tmp_path / "r").write_text("")
     live_replay.replay([str(tmp_path / "r")])
-    assert labsim.MAX_OPEN == 4
+    assert (labsim.MAX_OPEN, labsim.LAB_OPEN) == (4, 8)
 
 
 def test_copy_report_is_above_the_long_ranking():

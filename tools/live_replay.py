@@ -95,11 +95,11 @@ def load(path: str):
 def replay(paths: list[str]):
     """The Lab engine on the recordings, with fixed settings (no tuning) and always enough play SOL. Returns its store."""
     from app import labsim
-    was, labsim.MAX_OPEN = labsim.MAX_OPEN, 40  # every coin a rule picks counts, not just the first four
+    was, labsim.MAX_OPEN, labsim.LAB_OPEN = (labsim.MAX_OPEN, labsim.LAB_OPEN), 40, 40  # every coin a rule picks counts, not just the first ones
     try:
         return _replay(paths, labsim)
     finally:
-        labsim.MAX_OPEN = was
+        labsim.MAX_OPEN, labsim.LAB_OPEN = was
 
 
 def _replay(paths: list[str], labsim):
