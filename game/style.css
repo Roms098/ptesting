@@ -301,3 +301,15 @@ html.nogap .w1 > *:not(:last-child) { margin-left: 9px; }
 html.nogap #online::before, html.nogap dialog .online::before { margin-right: 8px; }
 html.nogap dialog.end.won > .loot > * { margin: 0 0 6px; }
 html.nogap .stats span > svg, html.nogap .rule span > svg, html.nogap .who .keys > svg, html.nogap .who .crew > svg, html.nogap #vs .keys > svg, html.nogap .card .nx span > svg, html.nogap #board .res span > svg { margin-right: 4px; }
+/* Putting new cards in the team, from a pack or all at once */
+#shelf h3.mine { display: flex; align-items: center; justify-content: space-between; } #auto { min-height: 0; padding: 4px 12px 9px; font-size: 16px; }
+.got .put { min-height: 0; width: 100%; margin-top: 6px; padding: 5px 4px 10px; font-size: 15px; white-space: nowrap; } .got .in { display: block; margin-top: 8px; color: #8dffa8; }
+.got .put, .got .in { opacity: 0; animation: fade .3s calc(var(--i) * .45s + .9s) forwards; } #cards.still * { animation-duration: 0s; animation-delay: 0s; }
+.eight { grid-template-columns: repeat(4, minmax(0, 104px)); justify-content: center; margin-top: 10px; }
+@media (min-aspect-ratio: 1/1) and (max-height: 520px) { .eight { grid-template-columns: repeat(8, minmax(0, 78px)); gap: 8px; } }
+.got .put b { font-size: 15px; } .eight .cost { min-width: 22px; padding: 2px 5px 3px; font-size: 16px; } .eight .lv { right: 3px; top: 4px; font-size: 12px; }
+@media (min-aspect-ratio: 1/1) and (max-height: 520px) { .haul .got { width: 88px; } .got .put { margin-top: 3px; padding: 3px 2px 8px; } .got .put b { font-size: 13px; } .haul #cards { margin-top: 4px; } .haul .got p { margin-top: 4px; font-size: 15px; } .haul > .row { margin-top: 8px; } dialog.haul { padding-top: 10px; padding-bottom: 12px; } }
+@media (min-aspect-ratio: 1/1) and (max-height: 520px) { .haul .got .nm { padding: 4px 2px 5px; font-size: 11.500px; } .haul .got .tier { padding: 2px 3px 1px; } .haul .got .tier b { font-size: 9px; margin-left: 2px; } .haul .got .tier svg { width: 8px; height: 8px; } }
+html.nogap .eight { margin-bottom: 8px; }
+@supports not (font-size: 1cqw) { .eight .card .nm { font-size: 10px; } .eight .card .tier b { font-size: 7px; } .eight .card .tier svg { width: 7px; height: 7px; } }
+@media (min-aspect-ratio: 1/1) and (max-height: 520px) { html:not([lang=en]) .haul .got .nm { font-size: 10.500px; } }
