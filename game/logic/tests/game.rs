@@ -1,7 +1,7 @@
 //! Runs without a network: `builda logic test`.
 use cysj_logic_sdk::testworld::TestWorld;
 use cysj_logic_sdk::Game;
-use game_logic::{Bought, Card, DuelPaid, GameLogic, Paid, Save, State};
+use game_logic::{Bought, Card, DuelPaid, GameLogic, Joined, MailRow, Opened, Paid, Save, State};
 use serde_json::json;
 
 type World = TestWorld<GameLogic>;
@@ -324,4 +324,115 @@ fn settings_are_kept_and_an_older_save_has_none() {
     assert_eq!((s.prefs.as_str(), s.candy), (mine, 0));
     refused(w.call::<State>(&p, "set_prefs", json!("x".repeat(1001))), "bad_prefs");
     assert_eq!(load(&mut w, &p).prefs, mine);
+}
+
+// ---------- Night Mail ----------
+fn eight() -> serde_json::Value {
+    json!({"face": "sock", "team": ["ticktock", "sock", "crumb", "brolly", "peeper", "prickle", "waxy", "molar"]})
+}
+fn letters(w: &mut World, p: &cysj_logic_sdk::ActorRef) -> Vec<MailRow> {
+    w.call(p, "mails", json!(null)).unwrap()
+}
+/// Two players and the letter between them. The second to come starts.
+fn paired(w: &mut World) -> (cysj_logic_sdk::ActorRef, cysj_logic_sdk::ActorRef, cysj_logic_sdk::ActorRef) {
+    let (a, b, post) = (w.player("a"), w.player("b"), w.entity("Post", "post-1"));
+    let first: Joined = w.call_entity(&a, &post, "join", eight()).unwrap();
+    assert!(!first.paired);
+    let again: Joined = w.call_entity(&a, &post, "join", eight()).unwrap();
+    assert_eq!(first, again); // nobody is paired with themselves
+    let second: Joined = w.call_entity(&b, &post, "join", eight()).unwrap();
+    assert_eq!((second.paired, &second.id), (true, &first.id));
+    w.run_until_idle();
+    let night = w.entity("Night", &first.id);
+    (a, b, night)
+}
+fn sent(n: i64) -> serde_json::Value {
+    json!({"n": n, "from": if n == 0 { "{0}" } else { "" }, "evs": format!("[{n}]"), "now": format!("{{{}}}", n + 1), "over": false, "win": -1})
+}
+
+#[test]
+fn two_players_take_turns_by_letter() {
+    let mut w = World::new();
+    let (a, b, night) = paired(&mut w);
+    assert_eq!((letters(&mut w, &a)[0].st, letters(&mut w, &b)[0].st), (0, 1));
+    refused(w.call_entity::<i64>(&a, &night, "turn", sent(0)), "not_your_turn");
+    assert_eq!(w.call_entity::<i64>(&b, &night, "turn", sent(0)).unwrap(), 1);
+    assert_eq!(w.call_entity::<i64>(&b, &night, "turn", sent(0)).unwrap(), 1); // sent twice, counted once
+    w.run_until_idle();
+    assert_eq!((letters(&mut w, &a)[0].st, letters(&mut w, &b)[0].st), (1, 0));
+    let o: Opened = w.call_entity(&a, &night, "read", json!(null)).unwrap();
+    assert_eq!((o.me, o.n, o.from.as_str(), o.evs.as_str(), o.now.as_str()), (1, 1, "{0}", "[0]", "{1}"));
+    assert_eq!(w.call_entity::<i64>(&a, &night, "turn", sent(1)).unwrap(), 2);
+    let o: Opened = w.call_entity(&b, &night, "read", json!(null)).unwrap();
+    assert_eq!((o.me, o.from.as_str(), o.now.as_str()), (0, "{1}", "{2}"));
+    let c = w.player("c");
+    refused(w.call_entity::<Opened>(&c, &night, "read", json!(null)), "not_yours");
+    refused(w.call_entity::<()>(&c, &night, "give_up", json!(null)), "not_yours");
+}
+
+#[test]
+fn a_finished_letter_pays_both_once() {
+    let mut w = World::new();
+    let (a, b, night) = paired(&mut w);
+    let (ca, cb) = (load(&mut w, &a).candy, load(&mut w, &b).candy);
+    for n in 0..6 {
+        let p = if n % 2 == 0 { &b } else { &a };
+        w.call_entity::<i64>(p, &night, "turn", sent(n)).unwrap();
+    }
+    let mut end = sent(6);
+    end["over"] = json!(true);
+    end["win"] = json!(0);
+    for _ in 0..2 {
+        w.call_entity::<i64>(&b, &night, "turn", end.clone()).unwrap();
+        w.run_until_idle();
+    }
+    let extra = json!({"id": letters(&mut w, &a)[0].id, "n": 17, "st": 2, "win": 1, "pay": true, "foe": "", "face": "", "turn": 1});
+    assert!(w.call::<()>(&a, "mail_note", extra).is_err()); // a player cannot write their own news
+    assert_eq!((load(&mut w, &a).candy - ca, load(&mut w, &b).candy - cb), (15, 35));
+    let (la, lb) = (letters(&mut w, &a), letters(&mut w, &b));
+    assert_eq!((la[0].st, la[0].win, lb[0].win, lb[0].gain), (2, -1, 1, 35));
+    assert_eq!((la[0].foe.as_str(), lb[0].foe.as_str(), la[0].face.as_str()), ("b", "a", "sock"));
+    refused(w.call_entity::<i64>(&a, &night, "turn", sent(7)), "over");
+    w.call::<()>(&a, "mail_drop", &lb[0].id).unwrap();
+    assert!(letters(&mut w, &a).is_empty());
+}
+
+#[test]
+fn two_silent_days_lose_the_letter() {
+    let mut w = World::new();
+    let (a, b, night) = paired(&mut w);
+    w.advance_ms(DAY_MS + DAY_MS / 2);
+    w.call_entity::<i64>(&b, &night, "turn", sent(0)).unwrap(); // starts the two days again
+    w.advance_ms(DAY_MS + DAY_MS / 2);
+    assert_eq!(letters(&mut w, &a)[0].st, 1);
+    w.advance_ms(DAY_MS / 2 + 60_000);
+    let (la, lb) = (letters(&mut w, &a), letters(&mut w, &b));
+    assert_eq!((la[0].win, lb[0].win, lb[0].gain), (-1, 1, 0)); // too short to pay
+    w.advance_ms(8 * DAY_MS);
+    refused(w.call_entity::<Opened>(&a, &night, "read", json!(null)), "not_ready");
+}
+
+#[test]
+fn a_letter_can_be_called_back_or_given_up() {
+    let mut w = World::new();
+    let (a, post) = (w.player("a"), w.entity("Post", "post-1"));
+    let j: Joined = w.call_entity(&a, &post, "join", eight()).unwrap();
+    w.run_until_idle();
+    assert_eq!(letters(&mut w, &a).len(), 1);
+    assert!(w.call_entity::<bool>(&a, &post, "cancel", &j.id).unwrap());
+    w.run_until_idle();
+    assert!(letters(&mut w, &a).is_empty());
+    refused(w.call_entity::<Joined>(&a, &post, "join", json!({"face": "sock", "team": ["sock"]})), "bad_team");
+    // Whoever waited two days is not paired any more.
+    w.call_entity::<Joined>(&a, &post, "join", eight()).unwrap();
+    w.advance_ms(2 * DAY_MS);
+    let b = w.player("b");
+    assert!(!w.call_entity::<Joined>(&b, &post, "join", eight()).unwrap().paired);
+    w.run_until_idle();
+    assert!(letters(&mut w, &a).is_empty());
+    let mut w = World::new();
+    let (a, b, night) = paired(&mut w);
+    w.call_entity::<()>(&a, &night, "give_up", json!(null)).unwrap();
+    w.run_until_idle();
+    assert_eq!((letters(&mut w, &a)[0].win, letters(&mut w, &b)[0].win), (-1, 1));
 }

@@ -16,6 +16,16 @@ const SEEN: i64 = 100;
 /// Also the topic that tells every open game how many there are.
 const SEEK: &str = "seek";
 const SEEKING: i64 = 45;
+/// Night Mail: battles played by letter. A player who stays silent this long loses.
+const SILENCE: i64 = 2 * DAY;
+/// How long a finished letter can still be opened.
+const SHELF: i64 = 7 * DAY;
+/// Letters paid a day. Turns are played on the device, like ladder matches, so the pay is the ladder's and small.
+const MAIL_CAP: i64 = 5;
+/// Turns before a finished battle pays. Real ones need more.
+const MAIL_MIN: i64 = 6;
+const STATE: usize = 12_000;
+const MOVES: usize = 24_000;
 
 #[derive(LogicObject, Clone, Default)]
 pub struct Save {
@@ -200,6 +210,50 @@ pub struct Bought {
     pub me: State,
     pub got: Vec<Card>,
 }
+/// A player's letters. `st`: 0 the rival is writing, 1 your turn, 2 finished, 3 put away. One that was put away stays
+/// known for a while, because news of it may come again.
+#[derive(LogicObject, Clone, Default)]
+pub struct Mail {
+    pub by: Map<String, Letter>,
+    pub day: i64,
+    pub paid: i64,
+}
+#[derive(LogicObject, Clone, Default)]
+pub struct Letter {
+    pub n: i64,
+    pub st: i64,
+    pub at: i64,
+    pub win: i64,
+    pub gain: i64,
+    pub foe: String,
+    pub face: String,
+    pub turn: i64,
+}
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+pub struct MailRow {
+    pub id: String,
+    pub st: i64,
+    pub win: i64,
+    pub gain: i64,
+    /// The rival's id, or nothing while nobody has been paired.
+    pub foe: String,
+    pub face: String,
+    pub turn: i64,
+    /// Milliseconds until silence decides it.
+    pub left: i64,
+}
+#[derive(Serialize, Deserialize, Debug)]
+pub struct MailNote {
+    pub id: String,
+    pub n: i64,
+    pub st: i64,
+    pub win: i64,
+    pub pay: bool,
+    pub foe: String,
+    pub face: String,
+    pub turn: i64,
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Finish {
     pub id: String,
@@ -240,6 +294,8 @@ pub struct Player {
     duels: Key<Duels>,
     #[key]
     quest: Key<Quest>,
+    #[key]
+    mail: Key<Mail>,
 }
 
 impl Player {
@@ -614,6 +670,70 @@ impl Player {
         Ok(DuelPaid { gain: self.duels.gain })
     }
 
+    /// The player's letters, newest first.
+    #[command(callers = [client])]
+    fn mails(&mut self, ctx: &mut Ctx, _req: ()) -> Result<Vec<MailRow>, Reject> {
+        let mut l: Vec<_> = self.mail.by.iter().filter(|(_, m)| m.st < 3).collect();
+        l.sort_by_key(|(_, m)| -m.at);
+        let now = ctx.now_ms();
+        Ok(l.into_iter()
+            .map(|(id, m)| MailRow {
+                id: id.clone(),
+                st: m.st,
+                win: m.win,
+                gain: m.gain,
+                foe: m.foe.clone(),
+                face: m.face.clone(),
+                turn: m.turn,
+                left: (m.at + SILENCE - now).max(0),
+            })
+            .collect())
+    }
+
+    /// Puts a finished letter away.
+    #[command(callers = [client])]
+    fn mail_drop(&mut self, _ctx: &mut Ctx, id: String) -> Result<(), Reject> {
+        if let Some(m) = self.mail.by.get_mut(&id).filter(|m| m.st == 2) {
+            m.st = 3;
+        }
+        Ok(())
+    }
+
+    /// News from a letter or the post box. It may arrive twice or late, so an older or repeated one changes nothing.
+    #[command(callers = [actor])]
+    fn mail_note(&mut self, ctx: &mut Ctx, note: MailNote) -> Result<(), Reject> {
+        let num = self.open(ctx)?;
+        if self.mail.by.get(&note.id).map_or(false, |m| m.n >= note.n) {
+            return Ok(());
+        }
+        let mut gain = 0;
+        if note.st == 2 && note.pay {
+            let day = ctx.now_ms() / DAY;
+            if self.mail.day != day {
+                self.mail.day = day;
+                self.mail.paid = 0;
+            }
+            if self.mail.paid < MAIL_CAP {
+                self.mail.paid += 1;
+                gain = if note.win > 0 { num.again } else { num.lose };
+                self.save.candy += gain;
+                self.tally(ctx, &num, note.win > 0, if note.win > 0 { num.pt_win } else { num.pt_lose });
+            }
+        }
+        // A forgotten pile must not grow for ever: the oldest finished letters go first.
+        while self.mail.by.len() >= 24 {
+            let old = self.mail.by.iter().min_by_key(|(_, m)| (m.st < 2, m.at)).map(|(id, _)| id.clone());
+            match old {
+                Some(id) => self.mail.by.remove(&id),
+                None => break,
+            };
+        }
+        self.mail.by.insert(note.id, Letter { n: note.n, st: note.st, at: ctx.now_ms(), win: note.win, gain, foe: note.foe, face: note.face, turn: note.turn });
+        let n = self.mail.by.values().filter(|m| m.st == 1 || m.st == 2).count() as i64;
+        ctx.push(Event::new("mail").field("n", n));
+        Ok(())
+    }
+
     /// Matches are played on the device, so who won is the client's word. The reward is not: it is worked out here,
     /// once per match, and only after as much time as a real match needs.
     #[command(callers = [client])]
@@ -655,4 +775,283 @@ impl Player {
     }
 }
 
-export_game!(GameLogic { actors: [Player], config_tables: ["num", "packs", "rivals", "cards", "missions"] });
+/// Who waits for a pen friend. One place is enough: the next player to come takes it.
+#[derive(LogicObject, Clone, Default)]
+pub struct Ticket {
+    pub id: String,
+    pub role: String,
+    pub face: String,
+    pub team: String,
+    pub at: i64,
+}
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Join {
+    pub face: String,
+    pub team: Vec<String>,
+}
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+pub struct Joined {
+    pub id: String,
+    pub paired: bool,
+}
+#[derive(Serialize, Deserialize, Debug)]
+pub struct OpenLetter {
+    pub roles: [String; 2],
+    pub faces: [String; 2],
+    pub teams: [String; 2],
+}
+
+fn tell(ctx: &mut Ctx, role: &str, note: MailNote) -> Result<(), Reject> {
+    ctx.send::<Player>(role, "mail_note", note).fire().map_err(|e| Reject::new("send").message(format!("{e:?}")))?;
+    Ok(())
+}
+fn waiting(id: &str, n: i64, st: i64) -> MailNote {
+    MailNote { id: id.into(), n, st, win: 0, pay: false, foe: String::new(), face: String::new(), turn: 0 }
+}
+fn player(ctx: &Ctx) -> Result<String, Reject> {
+    ctx.caller_role().map(String::from).ok_or_else(|| Reject::new("players_only"))
+}
+
+/// The post box: pairs two players for a battle by letter.
+#[actor(entity = "Post")]
+pub struct Post {
+    #[key]
+    wait: Key<Ticket>,
+}
+#[handlers]
+impl Post {
+    #[command(callers = [client])]
+    fn join(&mut self, ctx: &mut Ctx, req: Join) -> Result<Joined, Reject> {
+        let role = player(ctx)?;
+        let num: Num = row(ctx, "num", "all")?;
+        let twice = req.team.iter().enumerate().any(|(i, k)| req.team[..i].contains(k));
+        if req.team.len() != num.team || twice || req.team.iter().chain([&req.face]).any(|k| !known(ctx, k)) {
+            return Err(Reject::new("bad_team"));
+        }
+        let (team, now) = (req.team.join(","), ctx.now_ms());
+        let w = (*self.wait).clone();
+        if !w.id.is_empty() && w.role == role {
+            self.wait.at = now;
+            return Ok(Joined { id: w.id, paired: false });
+        }
+        if !w.id.is_empty() && now - w.at >= SILENCE {
+            tell(ctx, &w.role, waiting(&w.id, 2, 3))?; // waited so long that they are probably gone
+        } else if !w.id.is_empty() {
+            // The one who comes second starts, because the first may be asleep.
+            let open = OpenLetter { roles: [role, w.role], faces: [req.face, w.face], teams: [team, w.team] };
+            ctx.send::<Night>(&w.id, "open", open).fire().map_err(|e| Reject::new("send").message(format!("{e:?}")))?;
+            *self.wait = Ticket::default();
+            return Ok(Joined { id: w.id, paired: true });
+        }
+        let id = ctx.new_id();
+        *self.wait = Ticket { id: id.clone(), role: role.clone(), face: req.face, team, at: now };
+        tell(ctx, &role, waiting(&id, 1, 0))?;
+        Ok(Joined { id, paired: false })
+    }
+
+    /// Stops waiting. Answers false when a rival was quicker.
+    #[command(callers = [client])]
+    fn cancel(&mut self, ctx: &mut Ctx, id: String) -> Result<bool, Reject> {
+        let role = player(ctx)?;
+        if self.wait.id != id || self.wait.role != role {
+            return Ok(false);
+        }
+        *self.wait = Ticket::default();
+        tell(ctx, &role, waiting(&id, 2, 3))?;
+        Ok(true)
+    }
+}
+fn known(ctx: &Ctx, k: &str) -> bool {
+    (0..).map_while(|n: i64| ctx.config::<Vec<String>>("cards", &n.to_string())).any(|l| l.iter().any(|c| c == k))
+}
+
+/// One battle by letter. The server keeps whose turn it is and the last turn; the boards are the game's own JSON,
+/// which the other player's game checks before it shows them.
+#[derive(LogicObject, Clone, Default)]
+pub struct Desk {
+    pub role0: String,
+    pub role1: String,
+    pub face0: String,
+    pub face1: String,
+    pub team0: String,
+    pub team1: String,
+    /// Turns played. The even ones belong to seat 0.
+    pub n: i64,
+    pub at: i64,
+    pub over: bool,
+    /// The seat that won, or -1.
+    pub win: i64,
+    pub why: String,
+}
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Opened {
+    /// False while nobody has been paired with this letter.
+    pub ready: bool,
+    pub me: i64,
+    pub roles: [String; 2],
+    pub faces: [String; 2],
+    pub teams: [String; 2],
+    pub n: i64,
+    pub at: i64,
+    pub over: bool,
+    pub win: i64,
+    pub why: String,
+    /// The board before the last turn, what happened in it, and the board now.
+    pub from: String,
+    pub evs: String,
+    pub now: String,
+}
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Turn {
+    pub n: i64,
+    /// The opening board, only with the very first turn.
+    pub from: String,
+    pub evs: String,
+    pub now: String,
+    pub over: bool,
+    pub win: i64,
+}
+
+#[actor(entity = "Night")]
+pub struct Night {
+    #[key]
+    desk: Key<Desk>,
+    #[key]
+    from: Key<String>,
+    #[key]
+    evs: Key<String>,
+    #[key]
+    now: Key<String>,
+}
+impl Night {
+    fn seat(&self, ctx: &Ctx) -> Result<i64, Reject> {
+        let role = player(ctx)?;
+        if self.desk.role0.is_empty() {
+            return Err(Reject::new("not_ready"));
+        }
+        if role == self.desk.role0 {
+            Ok(0)
+        } else if role == self.desk.role1 {
+            Ok(1)
+        } else {
+            Err(Reject::new("not_yours"))
+        }
+    }
+    /// Tells both players where the letter is now.
+    fn news(&self, ctx: &mut Ctx) -> Result<(), Reject> {
+        let (id, d) = (ctx.me().id.clone(), (*self.desk).clone());
+        for (i, role, foe, face) in [(0, &d.role0, &d.role1, &d.face1), (1, &d.role1, &d.role0, &d.face0)] {
+            let st = if d.over { 2 } else { (d.n % 2 == i) as i64 };
+            let win = if !d.over || d.win < 0 { 0 } else if d.win == i { 1 } else { -1 };
+            let n = 10 + d.n + if d.over { 1 } else { 0 };
+            tell(ctx, role, MailNote { id: id.clone(), n, st, win, pay: d.over && d.n >= MAIL_MIN, foe: foe.clone(), face: face.clone(), turn: d.n + 1 })?;
+        }
+        Ok(())
+    }
+    fn close(&mut self, ctx: &mut Ctx, win: i64, why: &str) -> Result<(), Reject> {
+        self.desk.over = true;
+        self.desk.win = win;
+        self.desk.why = why.into();
+        self.desk.at = ctx.now_ms();
+        ctx.timer_once("late", SHELF as u64, ()).map_err(|e| Reject::new("timer").message(e))?;
+        self.news(ctx)
+    }
+}
+#[handlers]
+impl Night {
+    #[command(callers = [actor])]
+    fn open(&mut self, ctx: &mut Ctx, req: OpenLetter) -> Result<(), Reject> {
+        if !self.desk.role0.is_empty() {
+            return Ok(());
+        }
+        let [role0, role1] = req.roles;
+        let [face0, face1] = req.faces;
+        let [team0, team1] = req.teams;
+        *self.desk = Desk { role0, role1, face0, face1, team0, team1, at: ctx.now_ms(), win: -1, ..Desk::default() };
+        ctx.timer_once("late", SILENCE as u64, ()).map_err(|e| Reject::new("timer").message(e))?;
+        self.news(ctx)
+    }
+
+    #[command(callers = [client])]
+    fn read(&mut self, ctx: &mut Ctx, _req: ()) -> Result<Opened, Reject> {
+        let me = self.seat(ctx)?;
+        let d = (*self.desk).clone();
+        Ok(Opened {
+            ready: true,
+            me,
+            roles: [d.role0, d.role1],
+            faces: [d.face0, d.face1],
+            teams: [d.team0, d.team1],
+            n: d.n,
+            at: d.at,
+            over: d.over,
+            win: d.win,
+            why: d.why,
+            from: (*self.from).clone(),
+            evs: (*self.evs).clone(),
+            now: (*self.now).clone(),
+        })
+    }
+
+    /// Hands in a turn and answers how many have been played. Sending the same one again changes nothing.
+    #[command(callers = [client])]
+    fn turn(&mut self, ctx: &mut Ctx, req: Turn) -> Result<i64, Reject> {
+        let me = self.seat(ctx)?;
+        let n = self.desk.n;
+        if req.n + 1 == n && req.n % 2 == me {
+            return Ok(n);
+        }
+        if self.desk.over {
+            return Err(Reject::new("over"));
+        }
+        if req.n != n || n % 2 != me {
+            return Err(Reject::new("not_your_turn"));
+        }
+        let board = |s: &str| !s.is_empty() && s.len() <= STATE;
+        if !board(&req.now) || req.evs.is_empty() || req.evs.len() > MOVES || (n == 0 && !board(&req.from)) {
+            return Err(Reject::new("bad_turn"));
+        }
+        if req.over && !(-1..=1).contains(&req.win) {
+            return Err(Reject::new("bad_turn"));
+        }
+        *self.from = if n == 0 { req.from } else { (*self.now).clone() };
+        *self.evs = req.evs;
+        *self.now = req.now;
+        self.desk.n = n + 1;
+        self.desk.at = ctx.now_ms();
+        if req.over {
+            self.close(ctx, req.win, "")?;
+        } else {
+            ctx.timer_once("late", SILENCE as u64, ()).map_err(|e| Reject::new("timer").message(e))?;
+            self.news(ctx)?;
+        }
+        Ok(n + 1)
+    }
+
+    #[command(callers = [client])]
+    fn give_up(&mut self, ctx: &mut Ctx, _req: ()) -> Result<(), Reject> {
+        let me = self.seat(ctx)?;
+        if self.desk.over {
+            return Ok(());
+        }
+        self.close(ctx, 1 - me, "gone")
+    }
+
+    /// Nobody wrote for two days: the one who kept quiet loses. A week after the end the letter is burnt.
+    #[timer]
+    fn late(&mut self, ctx: &mut Ctx, _t: TimerFired<()>) {
+        if self.desk.role0.is_empty() {
+            return;
+        }
+        if self.desk.over {
+            *self.desk = Desk::default();
+            *self.from = String::new();
+            *self.evs = String::new();
+            *self.now = String::new();
+        } else if self.close(ctx, 1 - self.desk.n % 2, "late").is_err() {
+            ctx.log("a late letter could not be closed");
+        }
+    }
+}
+
+export_game!(GameLogic { actors: [Player, Post, Night], config_tables: ["num", "packs", "rivals", "cards", "missions"] });
