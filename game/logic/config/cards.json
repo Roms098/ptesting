@@ -9,7 +9,10 @@
     "knit",
     "web",
     "rat",
-    "sprout"
+    "sprout",
+    "dust",
+    "fish",
+    "fetch"
   ],
   "1": [
     "peeper",
@@ -19,7 +22,12 @@
     "pins",
     "ringer",
     "sheet",
-    "doll"
+    "doll",
+    "kettle",
+    "coat",
+    "hop",
+    "tut",
+    "nag"
   ],
   "2": [
     "hoover",
@@ -31,12 +39,21 @@
     "manor",
     "cuckoo",
     "toast",
-    "bin"
+    "bin",
+    "tv",
+    "hat",
+    "snow",
+    "grub",
+    "rider",
+    "tome"
   ],
   "3": [
     "tub",
     "ted",
     "bed",
-    "piano"
+    "piano",
+    "washer",
+    "sheep",
+    "closet"
   ]
 }

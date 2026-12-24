@@ -1,0 +1,1 @@
+{ "name": "dreadlings-online", "private": true, "type": "module", "scripts": { "mock": "builda-room-mock --room room/room.ts --source-root room --sdk node_modules/@cysj/room --scenario scenario.json --online-config ../builda.online.json" }, "dependencies": { "@cysj/room": "file:../server/typescript", "@cysj/room-mock": "file:../server/mock/typescript" } }

@@ -4,6 +4,9 @@ use cysj_logic_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
 const RECEIPTS: usize = 20;
+const DAY: i64 = 86_400_000;
+/// Every player's points. One index holds 10 000 players; past that it needs sharding (guide: "Big leaderboard").
+const BOARD: &str = "points";
 
 #[derive(LogicObject, Clone, Default)]
 pub struct Save {
@@ -42,6 +45,27 @@ pub struct Receipt {
     pub cards: String,
 }
 
+/// Online battles paid today. The latest one is remembered, so a repeated report pays nothing.
+#[derive(LogicObject, Clone, Default)]
+pub struct Duels {
+    pub day: i64,
+    pub n: i64,
+    pub last: String,
+    pub gain: i64,
+}
+
+/// Ranking points and what missions count. `got` lists the missions already paid, joined by commas.
+#[derive(LogicObject, Clone, Default)]
+pub struct Quest {
+    pub points: i64,
+    pub day: i64,
+    pub fights: i64,
+    pub wins: i64,
+    pub duels: i64,
+    pub total: i64,
+    pub got: String,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Num {
@@ -58,6 +82,15 @@ struct Num {
     again_step: i64,
     lose: i64,
     min_ms: i64,
+    duel_win: i64,
+    duel_lose: i64,
+    duel_cap: i64,
+    pt_win: i64,
+    pt_step: i64,
+    pt_lose: i64,
+    pt_duel: i64,
+    pt_duel_lose: i64,
+    pt_cap: i64,
     start: Vec<String>,
 }
 #[derive(Deserialize)]
@@ -66,6 +99,13 @@ struct Pack {
     n: usize,
     odds: Vec<u64>,
     sure: bool,
+}
+#[derive(Deserialize)]
+struct Mission {
+    stat: String,
+    need: i64,
+    pack: i64,
+    daily: bool,
 }
 #[derive(Deserialize)]
 struct Rival {
@@ -80,6 +120,27 @@ pub struct State {
     pub lv: Map<String, i64>,
     /// Id of the latest ladder match, empty before the first.
     pub run: String,
+    pub points: i64,
+    pub q: Counts,
+}
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Counts {
+    pub day: i64,
+    pub fights: i64,
+    pub wins: i64,
+    pub duels: i64,
+    pub total: i64,
+    pub got: Vec<i64>,
+}
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Claim {
+    pub mission: i64,
+    pub id: String,
+}
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+pub struct Place {
+    pub id: String,
+    pub points: i64,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct LevelUp {
@@ -108,6 +169,16 @@ pub struct Finish {
     pub win: bool,
 }
 #[derive(Serialize, Deserialize, Debug)]
+pub struct DuelDone {
+    #[serde(rename = "match")]
+    pub id: String,
+    pub win: bool,
+}
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+pub struct DuelPaid {
+    pub gain: i64,
+}
+#[derive(Serialize, Deserialize, Debug)]
 pub struct Paid {
     pub me: State,
     pub gain: i64,
@@ -128,6 +199,10 @@ pub struct Player {
     run: Key<Run>,
     #[key]
     receipts: Key<Receipts>,
+    #[key]
+    duels: Key<Duels>,
+    #[key]
+    quest: Key<Quest>,
 }
 
 impl Player {
@@ -143,7 +218,74 @@ impl Player {
                 lv: num.start.iter().map(|k| (k.clone(), 1)).collect(),
             };
         }
+        let day = ctx.now_ms() / DAY;
+        if self.quest.day != day {
+            let daily = |i: &str| row::<Mission>(ctx, "missions", i).map_or(true, |m| m.daily);
+            let got = self.quest.got.split(',').filter(|i| !i.is_empty() && !daily(i)).collect::<Vec<_>>().join(",");
+            let (points, total) = (self.quest.points, self.quest.total);
+            *self.quest = Quest { points, day, total, got, ..Quest::default() };
+        }
         Ok(num)
+    }
+    /// Counts a finished battle for missions and, for the first `pt_cap` a day, for the ranking.
+    fn tally(&mut self, ctx: &mut Ctx, num: &Num, win: bool, points: i64) {
+        if self.quest.fights < num.pt_cap {
+            self.quest.points += points;
+            let (me, total) = (ctx.me().id.clone(), self.quest.points);
+            if ctx.game_data().sorted_set_score(BOARD, &me, total).fire().is_err() {
+                ctx.log("ranking write refused");
+            }
+        }
+        self.quest.fights += 1;
+        if win {
+            self.quest.wins += 1;
+            self.quest.total += 1;
+        }
+    }
+    /// Cards shown before under this request id, so a repeat never draws again.
+    fn drawn(&self, id: &str) -> Result<Option<Vec<Card>>, Reject> {
+        let safe = id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        if !(8..=40).contains(&id.len()) || !safe {
+            return Err(Reject::new("bad_id"));
+        }
+        Ok(self.receipts.by.get(id).map(|seen| {
+            let got = seen.cards.split(',').filter_map(|c| {
+                let mut p = c.split(':');
+                Some(Card { k: p.next()?.into(), from: p.next()?.parse().ok()?, to: p.next()?.parse().ok()? })
+            });
+            got.collect()
+        }))
+    }
+    /// Opens a pack that is already paid for.
+    fn draw(&mut self, ctx: &mut Ctx, num: &Num, pack: &Pack, id: String) -> Result<Vec<Card>, Reject> {
+        let mut got = Vec::new();
+        for j in 0..pack.n {
+            let mut odds = pack.odds.clone();
+            if pack.sure && j + 1 == pack.n {
+                odds[..2].fill(0);
+            }
+            let (mut roll, mut rarity) = (ctx.random() % odds.iter().sum::<u64>(), 0);
+            while roll >= odds[rarity] {
+                roll -= odds[rarity];
+                rarity += 1;
+            }
+            let cards: Vec<String> = row(ctx, "cards", &rarity.to_string())?;
+            let k = cards[(ctx.random() % cards.len() as u64) as usize].clone();
+            let from = self.save.lv.get(&k).copied().unwrap_or(0);
+            let to = (from + 1).min(num.max_lv);
+            if from == to {
+                self.save.candy += num.full;
+            } else {
+                self.save.lv.insert(k.clone(), to);
+            }
+            got.push(Card { k, from, to });
+        }
+        self.receipts.count += 1;
+        let cards = got.iter().map(|c| format!("{}:{}:{}", c.k, c.from, c.to)).collect::<Vec<_>>().join(",");
+        let nr = self.receipts.count;
+        self.receipts.by.insert(id, Receipt { nr, cards });
+        self.receipts.by.retain(|_, r| r.nr > nr - RECEIPTS as i64);
+        Ok(got)
     }
     fn state(&self) -> State {
         State {
@@ -152,6 +294,15 @@ impl Player {
             team: self.save.team.split(',').map(str::to_string).collect(),
             lv: self.save.lv.clone(),
             run: self.run.id.clone(),
+            points: self.quest.points,
+            q: Counts {
+                day: self.quest.day,
+                fights: self.quest.fights,
+                wins: self.quest.wins,
+                duels: self.quest.duels,
+                total: self.quest.total,
+                got: self.quest.got.split(',').filter_map(|i| i.parse().ok()).collect(),
+            },
         }
     }
     fn paid(&self) -> Paid {
@@ -202,50 +353,64 @@ impl Player {
     #[command(callers = [client])]
     fn buy_pack(&mut self, ctx: &mut Ctx, req: Buy) -> Result<Bought, Reject> {
         let num = self.open(ctx)?;
-        let safe = req.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
-        if !(8..=40).contains(&req.id.len()) || !safe {
-            return Err(Reject::new("bad_id"));
-        }
-        if let Some(seen) = self.receipts.by.get(&req.id) {
-            let got = seen.cards.split(',').filter_map(|c| {
-                let mut p = c.split(':');
-                Some(Card { k: p.next()?.into(), from: p.next()?.parse().ok()?, to: p.next()?.parse().ok()? })
-            });
-            return Ok(Bought { got: got.collect(), me: self.state() });
+        if let Some(got) = self.drawn(&req.id)? {
+            return Ok(Bought { got, me: self.state() });
         }
         let pack: Pack = row(ctx, "packs", &req.pack.to_string())?;
         if self.save.candy < pack.price {
             return Err(Reject::new("too_poor"));
         }
         self.save.candy -= pack.price;
-        let mut got = Vec::new();
-        for j in 0..pack.n {
-            let mut odds = pack.odds.clone();
-            if pack.sure && j + 1 == pack.n {
-                odds[..2].fill(0);
-            }
-            let (mut roll, mut rarity) = (ctx.random() % odds.iter().sum::<u64>(), 0);
-            while roll >= odds[rarity] {
-                roll -= odds[rarity];
-                rarity += 1;
-            }
-            let cards: Vec<String> = row(ctx, "cards", &rarity.to_string())?;
-            let k = cards[(ctx.random() % cards.len() as u64) as usize].clone();
-            let from = self.save.lv.get(&k).copied().unwrap_or(0);
-            let to = (from + 1).min(num.max_lv);
-            if from == to {
-                self.save.candy += num.full;
-            } else {
-                self.save.lv.insert(k.clone(), to);
-            }
-            got.push(Card { k, from, to });
-        }
-        self.receipts.count += 1;
-        let cards = got.iter().map(|c| format!("{}:{}:{}", c.k, c.from, c.to)).collect::<Vec<_>>().join(",");
-        let nr = self.receipts.count;
-        self.receipts.by.insert(req.id, Receipt { nr, cards });
-        self.receipts.by.retain(|_, r| r.nr > nr - RECEIPTS as i64);
+        let got = self.draw(ctx, &num, &pack, req.id)?;
         Ok(Bought { got, me: self.state() })
+    }
+
+    /// Hands over a finished mission's pack, once (once a day for the daily ones).
+    #[command(callers = [client])]
+    fn claim(&mut self, ctx: &mut Ctx, req: Claim) -> Result<Bought, Reject> {
+        let num = self.open(ctx)?;
+        if let Some(got) = self.drawn(&req.id)? {
+            return Ok(Bought { got, me: self.state() });
+        }
+        let nr = req.mission.to_string();
+        let m: Mission = row(ctx, "missions", &nr)?;
+        if self.quest.got.split(',').any(|i| i == nr) {
+            return Err(Reject::new("claimed"));
+        }
+        let done = match m.stat.as_str() {
+            "fights" => self.quest.fights,
+            "wins" => self.quest.wins,
+            "duels" => self.quest.duels,
+            "total" => self.quest.total,
+            _ => self.save.won,
+        };
+        if done < m.need {
+            return Err(Reject::new("not_done"));
+        }
+        let pack: Pack = row(ctx, "packs", &m.pack.to_string())?;
+        let got = self.draw(ctx, &num, &pack, req.id)?;
+        self.quest.got = if self.quest.got.is_empty() { nr } else { format!("{},{nr}", self.quest.got) };
+        Ok(Bought { got, me: self.state() })
+    }
+
+    /// Asks for the ranking. The answer comes as two events: `board`, the best fifty, and `rank`, this player's place.
+    #[command(callers = [client])]
+    fn board(&mut self, ctx: &mut Ctx, _req: ()) -> Result<(), Reject> {
+        let me = ctx.me().id.clone();
+        ctx.game_data().sorted_range(BOARD).descending().limit(50).on_result("on_board").map_err(|e| Reject::new(e.code()))?;
+        ctx.game_data().sorted_rank(BOARD, &me).descending().on_result("on_rank").map_err(|e| Reject::new(e.code()))?;
+        Ok(())
+    }
+    #[game_data_result]
+    fn on_board(&mut self, ctx: &mut Ctx, r: GameDataReply) {
+        if let Some(page) = r.sorted_page() {
+            let list: Vec<Place> = page.items.into_iter().map(|i| Place { id: i.member, points: i.score }).collect();
+            ctx.push(Event::new("board").field("list", list));
+        }
+    }
+    #[game_data_result]
+    fn on_rank(&mut self, ctx: &mut Ctx, r: GameDataReply) {
+        ctx.push(Event::new("rank").field("rank", r.rank()));
     }
 
     /// Opens a ladder match and returns its id. An older unfinished match stops counting.
@@ -259,6 +424,31 @@ impl Player {
         let id = ctx.new_id();
         *self.run = Run { id: id.clone(), foe, started_ms: ctx.now_ms(), ..Run::default() };
         Ok(id)
+    }
+
+    /// An online battle ended. Only the battle server may say so; the first `duel_cap` a day pay candy.
+    #[command(callers = [room])]
+    fn duel_done(&mut self, ctx: &mut Ctx, req: DuelDone) -> Result<DuelPaid, Reject> {
+        let num = self.open(ctx)?;
+        if req.id.is_empty() || req.id.len() > 128 {
+            return Err(Reject::new("bad_id"));
+        }
+        if self.duels.last != req.id {
+            let day = ctx.now_ms() / DAY;
+            let n = if self.duels.day == day { self.duels.n } else { 0 };
+            let gain = match (n < num.duel_cap, req.win) {
+                (false, _) => 0,
+                (true, true) => num.duel_win,
+                (true, false) => num.duel_lose,
+            };
+            self.save.candy += gain;
+            *self.duels = Duels { day, n: n + 1, last: req.id, gain };
+            self.tally(ctx, &num, req.win, if req.win { num.pt_duel } else { num.pt_duel_lose });
+            if req.win {
+                self.quest.duels += 1;
+            }
+        }
+        Ok(DuelPaid { gain: self.duels.gain })
     }
 
     /// Matches are played on the device, so who won is the client's word. The reward is not: it is worked out here,
@@ -293,6 +483,7 @@ impl Player {
                 }
             }
         }
+        self.tally(ctx, &num, req.win, if req.win { num.pt_win + n * num.pt_step } else { num.pt_lose });
         self.save.candy += gain;
         self.run.paid = true;
         self.run.gain = gain;
@@ -301,4 +492,4 @@ impl Player {
     }
 }
 
-export_game!(GameLogic { actors: [Player], config_tables: ["num", "packs", "rivals", "cards"] });
+export_game!(GameLogic { actors: [Player], config_tables: ["num", "packs", "rivals", "cards", "missions"] });

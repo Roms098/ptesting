@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "room": { "room_id": "local-duel", "room_name": "duel", "game_id": "local-game", "tick_rate": 10, "max_players": 2, "match_key": "duel", "room_origin": "public_match", "match_mode": "pool", "room_type": "authoritative" },
+  "actors": [{ "player_id": "a", "seat_id": "s0", "team_id": "0" }, { "player_id": "b", "seat_id": "s1", "team_id": "1" }],
+  "bots": [],
+  "logic": { "delay_ticks": 1, "commands": { "duel_done": { "result": { "gain": 50 } } } }
+}

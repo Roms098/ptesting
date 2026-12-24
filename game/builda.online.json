@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 3,
+  "onlineCompatibilityRevision": 1,
+  "roomTransfer": {
+    "snapshotSchemaVersion": 1,
+    "authoritativeState": ["state.phase", "state.order", "state.players", "state.game", "state.n", "state.clock", "state.pays"],
+    "failureRecovery": "latest-checkpoint",
+    "pauseBudgetMillis": 1000
+  },
+  "source": "online/room",
+  "roomRoute": "authoritative",
+  "roomType": "authoritative",
+  "version": "v1",
+  "tickRate": 10,
+  "matchKeys": {
+    "duel": { "mode": "pool", "teamCount": 2, "teamSize": 1, "publicMatchmaking": true, "confirmTimeoutSeconds": 30 },
+    "friend": { "mode": "room", "teamCount": 2, "teamSize": 1, "publicMatchmaking": false, "privateRoomsEnabled": true, "createPublicRoom": false }
+  },
+  "roomParameters": {}
+}
