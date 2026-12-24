@@ -119,8 +119,8 @@ test('grow, dodge, rage, twice, burn, guard, quake', () => {
   let s = game(), a = put(s, 'sprout', 0, T(3, 1)), b; for (let k = 0; k < 14; k++) E.endTurn(s); assert.equal(a.atk, C.sprout.atk + 100);
   s = game(); a = put(s, 'crumb', 0, T(3, 1)); b = put(s, 'sheet', 1, T(4, 1)); let ev = E.attack(s, a.id, b.at); assert.equal(b.hp, b.max); assert.ok(!b.poison && ev.some(e => e.t === 'miss')); a.acted = false; E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - a.atk);
   s = game(); a = put(s, 'doll', 0, T(3, 1), { hp: C.doll.hp / 2 }); b = put(s, 'molar', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - C.doll.atk - 70);
-  s = game(); a = put(s, 'cuckoo', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - a.atk * 1.5);
-  s = game(); a = put(s, 'cuckoo', 0, T(3, 1)); b = put(s, 'sheet', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - a.atk / 2);
+  s = game(); a = put(s, 'cuckoo', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - Math.round(a.atk * 1.5));
+  s = game(); a = put(s, 'cuckoo', 0, T(3, 1)); b = put(s, 'sheet', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - Math.round(a.atk / 2));
   s = game(); a = put(s, 'toast', 0, T(3, 1)); b = put(s, 'plug', 1, T(4, 1)); E.attack(s, a.id, b.at); E.endTurn(s); assert.equal(b.hp, b.max - a.atk - 70);
   s = game(); a = put(s, 'piano', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); const c = put(s, 'bin', 1, T(5, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - (a.atk - 60)); assert.equal(c.hp, c.max - Math.round(a.atk / 2));
 });
@@ -272,3 +272,19 @@ test('an enemy Rattlewing smashes becomes an egg, which hatches two turns later 
   assert.ok(!E.CARDS.includes('egg') && !E.CARDS.includes('whelp'));
 });
 test('Jackpop lobs three hexes, not four', () => { assert.equal(E.CREATURES.jack.rng, 3); });
+
+test('Peekabox brings one puzzle piece every second turn, on top of the usual ones', () => {
+  const s = E.create({ players: [{ name: 'a', team: ['gift', ...all.filter(k => k !== 'gift').slice(0, 7)] }, { name: 'b', team: all.slice(8, 16) }] }), P = s.P[0], h = P.hand.indexOf('gift');
+  if (h < 0) P.hand[0] = 'gift'; P.keys = 9; E.summon(s, P.hand.indexOf('gift'), E.openHoles(s)[0]); const u = s.units[0], extra = [];
+  for (let i = 0; i < 5; i++) { E.endTurn(s); const k = P.keys, r = P.reserve; E.endTurn(s); extra.push(P.keys - k - (r - P.reserve)); if (i === 2) u.frozen = 1; }
+  assert.deepEqual(extra, [0, 1, 0, 0, 1]); // frozen on the fourth turn: the piece comes a turn later
+});
+
+test('Nine Volt electrifies what runs on power, and only then rests', () => {
+  for (const [k, on] of [['tin', true], ['hoover', true], ['molar', false], ['plug', false]]) {
+    const s = E.create({ players: [0, 1].map(() => ({ name: 'a', team: all.slice(0, 8) })) }), a = E.NB[40].find(j => j >= 0), mk = (id, k, p, at) => { const st = E.stat(k, 1); s.units.push({ id, k, p, at, hp: 5000, max: 5000, atk: st.atk, lv: 1, frozen: 0, poison: 0 }); return s.units[s.units.length - 1]; };
+    const u = mk(901, 'bolt', 0, 40), o = mk(902, k, 1, a), ev = E.attack(s, 901, a);
+    assert.equal(5000 - o.hp, C.bolt.atk + (on ? 100 : 0) - (k === 'tin' ? 40 : 0), k); assert.equal(!!o.frozen, on); assert.equal(!!u.cool, on); assert.equal(ev.some(e => e.s === 'shocked'), on);
+    if (on) { E.endTurn(s); assert.equal(o.frozen, 2); assert.ok(!E.mayAttack(o)); E.endTurn(s); assert.ok(!o.frozen && !o.zap); }
+  }
+});

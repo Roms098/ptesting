@@ -3,25 +3,26 @@
 (function (root) {
   'use strict';
   const START = ['ticktock', 'sock', 'crumb', 'brolly', 'peeper', 'prickle', 'waxy', 'molar', 'jack'];
-  const RARE = { common: ['ticktock', 'sock', 'crumb', 'brolly', 'molar', 'moth', 'knit', 'web', 'rat', 'sprout', 'dust', 'fish', 'tin', 'gloop'], uncommon: ['peeper', 'prickle', 'waxy', 'jack', 'pins', 'ringer', 'sheet', 'doll', 'kettle', 'coat', 'fang', 'cat', 'scrap', 'slime', 'pilot', 'nag'], rare: ['hoover', 'needle', 'chill', 'plug', 'snip', 'nell', 'manor', 'cuckoo', 'toast', 'bin', 'tv', 'hat', 'snow', 'kite', 'icicle', 'rider'], 'ultra rare': ['tub', 'ted', 'bed', 'piano', 'washer', 'rattle'] };
-  const ODDS = Object.keys(RARE), CARDS = Object.values(RARE);
+  const RARE = { common: ['ticktock', 'sock', 'crumb', 'brolly', 'molar', 'moth', 'knit', 'web', 'rat', 'sprout', 'dust', 'fish', 'tin', 'gloop'], uncommon: ['peeper', 'prickle', 'waxy', 'jack', 'pins', 'ringer', 'sheet', 'doll', 'kettle', 'coat', 'fang', 'cat', 'scrap', 'slime', 'pilot', 'nag'], rare: ['hoover', 'needle', 'chill', 'plug', 'snip', 'nell', 'manor', 'cuckoo', 'toast', 'bin', 'tv', 'hat', 'snow', 'kite', 'icicle', 'rider', 'bolt'], 'ultra rare': ['tub', 'ted', 'bed', 'piano', 'washer', 'rattle'], event: ['gift'] }; // event: only from an event, so packs have no odds for it
+  const ODDS = Object.keys(RARE).slice(0, 4), CARDS = Object.values(RARE);
   // Percent per rarity. sure: the last card is always rare or better.
   // first: in the first one a player buys, the last card is at least this rarity (3 = ultra rare).
   const PACKS = [{ price: 90, n: 1, odds: [70, 25, 5, 0], first: 1 }, { price: 240, n: 3, odds: [60, 28, 10, 2], first: 2 }, { price: 480, n: 4, odds: [40, 35, 18, 7], sure: true, first: 3 }];
   const GIFTS = [null, 'hoover', null, 'needle', 'chill', 'tub', null, 'ted', null]; // creature each rival hands over, first win only
   // minMs: no real match ends faster, so the server refuses a result that arrives sooner.
-  const NUM = { candy: 60, welcome: 2000, daily: [50, 60, 80, 100, 120, 150], dailyPack: 1, team: 8, maxLv: 10, lvBase: 30, lvStep: 30, needStep: 1, copies: [5, 4, 3, 2], full: 60, dupGift: 100, first: 70, firstStep: 20, again: 35, againStep: 5, lose: 15, minMs: 20000, duelWin: 50, duelLose: 10, duelCap: 10, ptWin: 10, ptStep: 2, ptLose: 2, ptDuel: 30, ptDuelLose: 5, ptCap: 20, eventFrom: 1796032800000, eventTo: 1799409600000 };
+  const NUM = { candy: 60, welcome: 2000, daily: [50, 60, 80, 100, 120, 150], dailyPack: 1, team: 8, maxLv: 10, lvBase: 30, lvStep: 30, needStep: 1, copies: [5, 4, 3, 2], full: 60, dupGift: 100, first: 70, firstStep: 20, again: 35, againStep: 5, lose: 15, minMs: 20000, duelWin: 50, duelLose: 10, duelCap: 10, ptWin: 10, ptStep: 2, ptLose: 2, ptDuel: 30, ptDuelLose: 5, ptCap: 20, evWin: 30, evDuel: 50, evLose: 10, eventFrom: 1796032800000, eventTo: 1799409600000 };
   // stat: what counts. fights, wins and duels (online wins) start over every day; total and won (rivals beaten) never do.
   const MISSIONS = [
     { text: 'Fight 3 battles', stat: 'fights', need: 3, pack: 0, daily: true }, { text: 'Win 2 battles', stat: 'wins', need: 2, pack: 0, daily: true }, { text: 'Win an online battle', stat: 'duels', need: 1, pack: 1, daily: true },
     { text: 'Beat Nibs', stat: 'won', need: 1, pack: 0, daily: false }, { text: 'Win 10 battles', stat: 'total', need: 10, pack: 1, daily: false }, { text: 'Beat Count Drizzle', stat: 'won', need: 6, pack: 1, daily: false }, { text: 'Beat the Bedtime King', stat: 'won', need: 9, pack: 2, daily: false },
     // Tutorials run on the device, so the server takes the player's word that one is done. Each pays once, in coins if it has them, else a pack. Their order is LESSONS in lesson.js, then the one on the team screen.
     { text: 'Tutorial 1: Summon and fight', stat: 'lesson', need: 1, pack: 0, daily: false, coins: 50 }, { text: 'Tutorial 2: Range and skills', stat: 'lesson', need: 1, pack: 0, daily: false, coins: 75 }, { text: 'Tutorial 3: Gaps and lava', stat: 'lesson', need: 1, pack: 0, daily: false, coins: 100 }, { text: 'Tutorial 4: Build your team', stat: 'lesson', need: 1, pack: 0, daily: false },
-    // The Christmas event: wins between NUM.eventFrom and eventTo (30 November 10:00 to 8 January 12:00 UTC, so it covers 1 December to 7 January everywhere). Another event needs its own count.
-    { text: 'Win 1 battle', stat: 'gifts', need: 1, pack: 0, daily: false, coins: 100 }, { text: 'Win 5 battles', stat: 'gifts', need: 5, pack: 0, daily: false, coins: 200 }, { text: 'Win 10 battles', stat: 'gifts', need: 10, pack: 1, daily: false }
+    // The Christmas event: points from battles between NUM.eventFrom and eventTo (30 November 10:00 to 8 January 12:00 UTC, so it covers 1 December to 7 January everywhere). Another event needs its own count.
+    // coins, else a card of its own, else a pack.
+    { stat: 'gifts', need: 30, pack: 0, daily: false }, { stat: 'gifts', need: 120, pack: 0, daily: false, coins: 50 }, { stat: 'gifts', need: 180, pack: 0, daily: false, coins: 75 }, { stat: 'gifts', need: 240, pack: 0, daily: false, coins: 100 }, { stat: 'gifts', need: 300, pack: 0, daily: false }, { stat: 'gifts', need: 360, pack: 0, daily: false, coins: 100 }, { stat: 'gifts', need: 420, pack: 1, daily: false }, { stat: 'gifts', need: 480, pack: 0, daily: false, coins: 125 }, { stat: 'gifts', need: 540, pack: 0, daily: false }, { stat: 'gifts', need: 600, pack: 0, daily: false, coins: 125 }, { stat: 'gifts', need: 660, pack: 1, daily: false }, { stat: 'gifts', need: 720, pack: 0, daily: false, coins: 150 }, { stat: 'gifts', need: 780, pack: 0, daily: false, card: 'bolt' }, { stat: 'gifts', need: 840, pack: 0, daily: false, coins: 150 }, { stat: 'gifts', need: 900, pack: 0, daily: false }, { stat: 'gifts', need: 960, pack: 0, daily: false, coins: 150 }, { stat: 'gifts', need: 1020, pack: 1, daily: false }, { stat: 'gifts', need: 1080, pack: 0, daily: false, coins: 175 }, { stat: 'gifts', need: 1140, pack: 0, daily: false }, { stat: 'gifts', need: 1200, pack: 0, daily: false, coins: 175 }, { stat: 'gifts', need: 1260, pack: 1, daily: false }, { stat: 'gifts', need: 1320, pack: 0, daily: false, coins: 200 }, { stat: 'gifts', need: 1380, pack: 0, daily: false }, { stat: 'gifts', need: 1440, pack: 0, daily: false, coins: 250 }, { stat: 'gifts', need: 1500, pack: 0, daily: false, card: 'gift' }
   ];
   // The next level takes coins and copies, and both grow with every level. A double brings copies, more for common cards.
-  const price = lv => NUM.lvBase + NUM.lvStep * lv, need = lv => NUM.needStep * lv;
+  const price = lv => NUM.lvBase + NUM.lvStep * lv, need = (lv, k) => RARE.event.includes(k) ? 0 : NUM.needStep * lv; // an event card has no doubles, so it only takes coins
 
   // The save: own = creatures in the album, lv = their levels (missing means 1), won = rivals beaten.
   const fresh = () => ({ v: 1, welcomed: false, candy: NUM.candy, won: 0, team: START.slice(0, NUM.team), own: START.slice(), lv: {}, copies: {}, firsts: [], points: 0, q: { day: 0, fights: 0, wins: 0, duels: 0, total: 0, got: [], login_day: 0, logins: 0, gifts: 0 } });
@@ -29,8 +30,8 @@
   const levelUp = (me, k, to) => {
     const lv = me.lv[k] || 1; if (!me.own.includes(k)) no('not_owned'); if (lv >= to) return; // already done
     if (to !== lv + 1 || to > NUM.maxLv) no('bad_level'); if (me.candy < price(lv)) no('too_poor');
-    if ((me.copies[k] || 0) < need(lv)) no('no_copies');
-    me.candy -= price(lv); me.copies[k] -= need(lv); me.lv[k] = to;
+    if ((me.copies[k] || 0) < need(lv, k)) no('no_copies');
+    me.candy -= price(lv); if (need(lv, k)) me.copies[k] -= need(lv, k); me.lv[k] = to;
   };
   // Saves from before the first set can hold creatures that are not in it: they are left out, and their places in the team go to others the player owns.
   const inSet = s => { const has = k => CARDS.some(l => l.includes(k)), own = s.own.filter(has), team = s.team.filter(has); for (const k of own) if (team.length < NUM.team && !team.includes(k)) team.push(k); return { ...s, own, team }; };
@@ -62,12 +63,15 @@
   // A new day clears the daily counts and the daily rewards taken (got lists mission numbers).
   function today(me, now = Date.now()) { const day = Math.floor(now / 864e5), q = me.q; if (q.day !== day) Object.assign(q, { day, fights: 0, wins: 0, duels: 0, got: q.got.filter(i => !MISSIONS[i].daily) }); return q; }
   // Ranking points only ever go up. The first ptCap battles a day count.
-  function tally(me, win, points) { const q = today(me); if (q.fights++ < NUM.ptCap) me.points += points; if (win) { q.wins++; q.total++; if (event()) q.gifts++; } }
+  function tally(me, win, points) { // the device only plays the computer: beating a real player (evDuel) is counted by the server
+    const q = today(me); if (q.fights++ < NUM.ptCap) me.points += points; if (win) { q.wins++; q.total++; } if (event()) q.gifts += win ? NUM.evWin : NUM.evLose; }
   const event = (now = Date.now()) => now >= NUM.eventFrom && now < NUM.eventTo;
   const progress = (me, i) => { const m = MISSIONS[i]; return m.stat === 'lesson' ? +me.q.got.includes(i) : Math.min(m.need, m.stat === 'won' ? me.won : me.q[m.stat] || 0); };
   function claim(me, i, rnd = Math.random) {
     const m = MISSIONS[i]; if (!m) no('bad_mission'); const q = today(me); if (q.got.includes(i)) no('claimed'); if (m.stat !== 'lesson' && progress(me, i) < m.need) no('not_done');
-    q.got.push(i); if (m.coins) { me.candy += m.coins; return []; } return deal(me, PACKS[m.pack], rnd);
+    q.got.push(i); if (m.coins) { me.candy += m.coins; return []; }
+    if (m.card) { if (me.own.includes(m.card)) { me.candy += NUM.dupGift; return []; } me.own.push(m.card); return [{ k: m.card, from: 0, to: 1, n: 0 }]; }
+    return deal(me, PACKS[m.pack], rnd);
   }
   function finish(me, n, win) {
     tally(me, win, win ? NUM.ptWin + n * NUM.ptStep : NUM.ptLose);

@@ -30,7 +30,7 @@
 <main id="home" class="screen">
   <svg id="room" aria-hidden="true"></svg>
   <div class="snow" aria-hidden="true"><i></i><i></i></div>
-  <header><h1 data-raw>Dreadlings</h1><p>What scares you fights for you.</p><span id="online" hidden></span><button id="soon"><img alt=""><span><b>Christmas event</b><small>Until January 7</small></span></button></header>
+  <header><h1 data-raw>Dreadlings</h1><p>What scares you fights for you.</p><span id="online" hidden></span><button id="soon"><img alt=""><span><b>Christmas event</b><small>Until January 7</small></span><span class="dot" id="gifts" hidden></span></button></header>
   <div class="purse"><svg><use href="#i-candy"/></svg><b data-candy></b></div>
   <button id="go-name" aria-label="Change your name"><b></b><svg><use href="#i-pen"/></svg></button>
   <nav>
@@ -68,6 +68,11 @@
 <main id="missions" class="screen barred" hidden>
   <header class="bar"><h2>Missions</h2><p>Finish one to get its reward.</p><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
   <ul id="tasks"></ul>
+</main>
+
+<main id="event" class="screen barred" hidden>
+  <header class="bar"><h2>Christmas event</h2><p id="event-left"></p><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
+  <div class="sky"><div class="snow" aria-hidden="true"><i></i><i></i></div><div id="lights"></div><div id="event-foot"></div></div>
 </main>
 
 <main id="ranks" class="screen barred" hidden>

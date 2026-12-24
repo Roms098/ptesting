@@ -94,7 +94,7 @@ pub struct Quest {
     /// Daily present: the last day it was taken and how many were taken.
     pub login_day: Option<i64>,
     pub logins: Option<i64>,
-    /// Wins during the Christmas event.
+    /// Points earned during the Christmas event.
     pub gifts: Option<i64>,
 }
 
@@ -130,6 +130,13 @@ struct Num {
     pt_duel: i64,
     pt_duel_lose: i64,
     pt_cap: i64,
+    /// Event points for a win, a win over a real player and a loss.
+    #[serde(default)]
+    ev_win: i64,
+    #[serde(default)]
+    ev_duel: i64,
+    #[serde(default)]
+    ev_lose: i64,
     #[serde(default)]
     event_from: i64,
     #[serde(default)]
@@ -153,6 +160,7 @@ struct Mission {
     daily: bool,
     #[serde(default)]
     coins: i64, // paid in place of the pack
+    card: Option<String>, // given in place of the pack
 }
 #[derive(Deserialize)]
 struct Rival {
@@ -339,7 +347,7 @@ impl Player {
         Ok(num)
     }
     /// Counts a finished battle for missions and, for the first `pt_cap` a day, for the ranking.
-    fn tally(&mut self, ctx: &mut Ctx, num: &Num, win: bool, points: i64) {
+    fn tally(&mut self, ctx: &mut Ctx, num: &Num, win: bool, points: i64, real: bool) {
         if self.quest.fights < num.pt_cap {
             self.quest.points += points;
             let (me, total) = (ctx.me().id.clone(), self.quest.points);
@@ -351,9 +359,14 @@ impl Player {
         if win {
             self.quest.wins += 1;
             self.quest.total += 1;
-            if (num.event_from..num.event_to).contains(&ctx.now_ms()) {
-                self.quest.gifts = Some(self.quest.gifts.unwrap_or(0) + 1);
-            }
+        }
+        if (num.event_from..num.event_to).contains(&ctx.now_ms()) {
+            let n = match (win, real) {
+                (true, true) => num.ev_duel,
+                (true, false) => num.ev_win,
+                (false, _) => num.ev_lose,
+            };
+            self.quest.gifts = Some(self.quest.gifts.unwrap_or(0) + n);
         }
     }
     /// Cards shown before under this request id, so a repeat never draws again.
@@ -455,7 +468,9 @@ impl Player {
             if self.save.candy < price {
                 return Err(Reject::new("too_poor"));
             }
-            let need = num.need_step * lv;
+            // An event card has no doubles, so it only takes coins.
+            let own: Vec<String> = ctx.config("cards", EVENT_CARDS).unwrap_or_default();
+            let need = if own.contains(&req.k) { 0 } else { num.need_step * lv };
             let copies = self.save.copies.get_or_insert_with(Map::new).entry(req.k.clone()).or_insert(0);
             if *copies < need {
                 return Err(Reject::new("no_copies"));
@@ -539,6 +554,14 @@ impl Player {
         let got = if m.coins > 0 {
             self.save.candy += m.coins;
             Vec::new()
+        } else if let Some(k) = m.card {
+            if self.save.lv.contains_key(&k) {
+                self.save.candy += num.dup_gift;
+                Vec::new()
+            } else {
+                self.save.lv.insert(k.clone(), 1);
+                vec![Card { k, from: 0, to: 1, n: 0 }]
+            }
         } else {
             let pack: Pack = row(ctx, "packs", &m.pack.to_string())?;
             self.draw(ctx, &num, &pack, req.id, 0)?
@@ -682,7 +705,7 @@ impl Player {
             };
             self.save.candy += gain;
             *self.duels = Duels { day, n: n + 1, last: req.id, gain };
-            self.tally(ctx, &num, req.win, if req.win { num.pt_duel } else { num.pt_duel_lose });
+            self.tally(ctx, &num, req.win, if req.win { num.pt_duel } else { num.pt_duel_lose }, true);
             if req.win {
                 self.quest.duels += 1;
             }
@@ -737,7 +760,7 @@ impl Player {
                 self.mail.paid += 1;
                 gain = if note.win > 0 { num.again } else { num.lose };
                 self.save.candy += gain;
-                self.tally(ctx, &num, note.win > 0, if note.win > 0 { num.pt_win } else { num.pt_lose });
+                self.tally(ctx, &num, note.win > 0, if note.win > 0 { num.pt_win } else { num.pt_lose }, true);
             }
         }
         // A forgotten pile must not grow for ever: the oldest finished letters go first.
@@ -786,7 +809,7 @@ impl Player {
                 }
             }
         }
-        self.tally(ctx, &num, req.win, if req.win { num.pt_win + n * num.pt_step } else { num.pt_lose });
+        self.tally(ctx, &num, req.win, if req.win { num.pt_win + n * num.pt_step } else { num.pt_lose }, false);
         self.save.candy += gain;
         self.run.paid = true;
         self.run.gain = gain;
@@ -881,6 +904,8 @@ impl Post {
         Ok(true)
     }
 }
+/// The row of `cards` after the four rarities: cards that only an event gives.
+const EVENT_CARDS: &str = "4";
 fn known(ctx: &Ctx, k: &str) -> bool {
     (0..).map_while(|n: i64| ctx.config::<Vec<String>>("cards", &n.to_string())).any(|l| l.iter().any(|c| c == k))
 }

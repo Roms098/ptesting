@@ -44,7 +44,7 @@ test('saves from before the first set lose only what is not in it, and keep a fu
 });
 test('every creature in the set has its picture, its line and only it', () => {
   const Ink = require('./ink.js'); globalThis.window = globalThis.window || {}; require('./lore.js');
-  assert.deepEqual(Object.keys(Ink.I).sort(), [...E.CARDS, 'nod', 'egg', 'whelp', 'gift' /* the Christmas monster: drawn, its card is still to come */].sort()); assert.deepEqual(Object.keys(window.Lore).sort(), E.CARDS.slice().sort());
+  assert.deepEqual(Object.keys(Ink.I).sort(), [...E.CARDS, 'nod', 'egg', 'whelp'].sort()); assert.deepEqual(Object.keys(window.Lore).sort(), E.CARDS.slice().sort());
 });
 test('the picked team is eight different creatures the player owns, a mix of prices, best levels first', () => {
   const cost = k => E.CREATURES[k].cost, me = R.fresh(); R.setTeam(me, R.bestTeam(me, cost));
@@ -58,12 +58,18 @@ test('tutorials pay coins and only the team one gives a pack, each once', () => 
   assert.deepEqual(l.map(i => R.claim(me, i).length), [0, 0, 0, 1]); assert.ok(me.candy >= had + 225); for (const i of l) assert.throws(() => R.claim(me, i));
 });
 
-test('the Christmas event counts wins only while it runs, over many days, and pays each present once', () => {
+test('the Christmas event counts points only while it runs, over many days, and pays each present once', () => {
   const R = require('./rules.js'), real = Date.now, l = R.MISSIONS.map((m, i) => (m.stat === 'gifts' ? i : -1)).filter(i => i >= 0); let now = R.NUM.eventFrom - 1; Date.now = () => now;
+  assert.equal(l.length, 25); assert.deepEqual(l.map(i => R.MISSIONS[i].need), l.map(i => R.MISSIONS[i].need).sort((a, b) => a - b)); assert.ok(l.every(i => R.MISSIONS[i].pack < 2), 'no Cursed pack');
   try {
     const me = R.fresh(); R.finish(me, 0, true); assert.equal(me.q.gifts, 0); assert.throws(() => R.claim(me, l[0]));
-    now = R.NUM.eventFrom; R.finish(me, 0, false); assert.equal(me.q.gifts, 0); for (let i = 0; i < 10; i++) { now += 864e5; R.finish(me, 0, true); } assert.equal(me.q.gifts, 10);
-    now = R.NUM.eventTo; R.finish(me, 0, true); assert.equal(me.q.gifts, 10);
-    assert.deepEqual(l.map(i => R.claim(me, i).length), [0, 0, 3]); for (const i of l) assert.throws(() => R.claim(me, i));
+    now = R.NUM.eventFrom; R.finish(me, 0, false); assert.equal(me.q.gifts, 10); for (let i = 0; i < 50; i++) { now += 6e7; R.finish(me, 0, true); } assert.equal(me.q.gifts, 1510);
+    now = R.NUM.eventTo; R.finish(me, 0, true); assert.equal(me.q.gifts, 1510);
+    const got = l.map(i => R.claim(me, i)); assert.deepEqual(got[24], [{ k: 'gift', from: 0, to: 1, n: 0 }]); assert.ok(me.own.includes('gift') && me.own.includes('bolt')); for (const i of l) assert.throws(() => R.claim(me, i));
+    me.candy = R.price(1); R.levelUp(me, 'gift', 2); assert.equal(me.lv.gift, 2); assert.equal(me.candy, 0);
   } finally { Date.now = real; }
+});
+
+test('no pack holds the event card', () => {
+  const R = require('./rules.js'), me = R.fresh(); for (let i = 0; i < 1500; i++) { me.candy = 999; R.buyPack(me, i % 3); } assert.ok(!me.own.includes('gift')); assert.equal(me.own.length, 53);
 });
