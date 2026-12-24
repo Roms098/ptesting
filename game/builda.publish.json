@@ -1,7 +1,7 @@
 {
   "title": "Dreadlings",
   "tagline": "What scares you fights for you.",
-  "desc": "Your fears just switched sides. Collect 52 cartoon nightmares, from a hungry washing machine to a headless knight, and build a team of eight. Summon them, capture puzzle spaces, and shatter your rival's dream crystal before they shatter yours. Watch out for lava, swamps and the abyss! Beat nine rivals, battle real players online, or pass the phone to a friend.",
+  "desc": "Your fears just switched sides! Collect 52 cartoon nightmares, build a team of eight, capture puzzle spaces and shatter your rival's dream crystal. Beat nine rivals, battle online, or share one phone with a friend.\n\n中文：害怕的东西为你而战！收集52只怪物，组队八只，打碎对手的水晶。支持在线对战。\n\nРусский: Собери 52 кошмара и разбей кристалл соперника! Есть бои онлайн.\n\n日本語：52体の悪夢を集め、相手のクリスタルを壊そう！オンライン対戦あり。",
   "category": "strategy",
   "engine": "h5",
   "tags": [
@@ -13,18 +13,21 @@
   "minChromeMajor": 111,
   "minIOSMajor": 17,
   "languages": [
-    "en"
+    "en",
+    "zh",
+    "ru",
+    "ja"
   ],
   "coverKind": "palette",
   "coverPalette": "ember",
-  "buildPrefix": "builds/90fe25181c9677e44121b8cf6e79e277",
+  "buildPrefix": "builds/728f129eac457978176859506a45cbfb",
   "buildEntry": "index.html",
-  "buildSize": 1768909,
-  "bundleUrl": "https://builda-godot-play.poni.fun/cysj2/release/bundles/90fe25181c9677e44121b8cf6e79e277.zip",
-  "bundleMd5": "79fcc1615b5526402fe13ae53ea3ace8",
-  "bundleVersion": "90fe25181c9677e44121b8cf6e79e277",
+  "buildSize": 1774093,
+  "bundleUrl": "https://builda-godot-play.poni.fun/cysj2/release/bundles/728f129eac457978176859506a45cbfb.zip",
+  "bundleMd5": "e46968ab9bc44b5bd075566ccfbd9441",
+  "bundleVersion": "728f129eac457978176859506a45cbfb",
   "bundleEntry": "index.html",
-  "bundleSize": 619235,
+  "bundleSize": 621025,
   "assetsVersion": "",
   "assetsBaseUrl": "",
   "assetsManifestUrl": "",

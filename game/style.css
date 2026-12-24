@@ -249,3 +249,13 @@ body.seat1 { --blue: #f0392b; --red: #2f8dff; } body.seat1 #vs .h0 { background:
 html:not([lang=en]) .sign b, html:not([lang=en]) h2 { letter-spacing: 0; }
 @media (max-aspect-ratio: 1/1) { #home nav .tongue { grid-column: 1 / -1; } html[lang=ru] .bar h2 { font-size: 27px; } }
 @media (min-aspect-ratio: 1/1) and (max-width: 1000px) { html[lang=ru] #home nav .sign:not(.play), html[lang=ja] #home nav .sign:not(.play) { padding-left: 13px; padding-right: 13px; } html[lang=ru] #home nav .sign:not(.play) b { font-size: 18px; } }
+/* The result: on a short, wide screen the picture stands beside the words, so the buttons are in view. */
+dialog.end .tip { max-width: 34em; margin-inline: auto; color: #ffe27a; }
+@media (min-aspect-ratio: 1/1) and (max-height: 520px) {
+  dialog.end[open]:has(> img) { display: grid; grid-template-columns: 116px minmax(0, 1fr); column-gap: 16px; align-content: start; padding: 14px 18px 18px; }
+  dialog.end:has(> img) > * { grid-column: 2; margin-top: 0; margin-bottom: 6px; } dialog.end:has(> img) > img { grid-area: 1 / 1 / span 6; width: 116px; align-self: center; }
+  dialog.end:has(> img) > .row { grid-column: 1 / -1; margin: 6px 0 0; }
+  /* A monster won takes the picture's place. */
+  dialog.end:has(.loot .card) > img { display: none; } dialog.end[open]:has(.loot .card) > .loot { grid-area: 1 / 1 / span 6; flex-direction: column; gap: 6px; }
+  dialog.end:has(> img) > .row { flex-wrap: nowrap; } dialog.end:has(> img) > .row .sign { padding-left: 16px; padding-right: 16px; white-space: nowrap; }
+}
