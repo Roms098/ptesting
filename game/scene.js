@@ -519,7 +519,7 @@
     await tween(470, t => { const q = Math.sin(t * PI); v.sy = 1 + 0.18 * q; v.sx = 1 - 0.07 * q; v.hop = 0.22 * q; un.uF.value = 0.35 * t * t; }, ease.lin); un.uF.value = v.hop = 0; v.sx = v.sy = 1; v.act = '';
   }
   // Ranged attacks: colour, height of the arc, and how it travels.
-  const SHOT = { bolt: ['#ffe45c', 0, 'bolt'], kite: ['#ff7a1c', 0, 'fire'], pilot: ['#ff8a2c', 0.8], icicle: ['#a7efff', 0.5], queen: ['#ff4a6e', 0.3], joker: ['#e07aff', 0.4], hush: ['#ffe45c', 0, 'bolt'], wick: ['#ff8a2c', 0.8], squid: ['#ff9ab8', 0.7], rex: ['#7dffb0', 0, 'beam'], moon: ['#ffe9a0', 1.6], gloop: ['#8bd450', 0.9], peeper: ['#ff3b2a', 0, 'beam'], jack: ['#2a2430', 3.2], waxy: ['#ffa02e', 0.8], chill: ['#a7efff', 0.5], pins: ['#ff9ad0', 0.35], web: ['#ffffff', 0.9], ringer: ['#5ff0d0', 0, 'beam'], plug: ['#ffe45c', 0, 'bolt'], cuckoo: ['#ffd23f', 0.15], toast: ['#ff7a1c', 1.3], kettle: ['#ffffff', 0, 'jet'], tv: ['#7fe8dc', 0, 'beam'], hat: ['#e07aff', 1], tome: ['#8fe0a0', 0.9] };
+  const SHOT = { bolt: ['#ffe45c', 0, 'bolt'], kite: ['#ff7a1c', 0, 'fire'], pilot: ['#ff8a2c', 0.8], icicle: ['#a7efff', 0.5], queen: ['#ff4a6e', 0.3], joker: ['#e07aff', 0.4], hush: ['#ffe45c', 0, 'bolt'], wick: ['#ff8a2c', 0.8], squid: ['#ff9ab8', 0.7], rex: ['#7dffb0', 0, 'beam'], moon: ['#ffe9a0', 1.6], gloop: ['#8bd450', 0.9], peeper: ['#ff3b2a', 0, 'beam'], jack: ['#2a2430', 3.2], gift: ['#ffd35c', 0, 'gift'], waxy: ['#ffa02e', 0.8], chill: ['#a7efff', 0.5], pins: ['#ff9ad0', 0.35], web: ['#ffffff', 0.9], ringer: ['#5ff0d0', 0, 'beam'], plug: ['#ffe45c', 0, 'bolt'], cuckoo: ['#ffd23f', 0.15], toast: ['#ff7a1c', 1.3], kettle: ['#ffffff', 0, 'jet'], tv: ['#7fe8dc', 0, 'beam'], hat: ['#e07aff', 1], tome: ['#8fe0a0', 0.9] };
   const face = (v, to) => { const r = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), q = to.clone().sub(v.g.position), d = q.dot(r); if (Math.abs(d) > 0.2) v.dir = Math.sign(d); };
   // Turning left or right is a quick spin on the heel: narrow, then wide the other way.
   function turning(v, dt) { v.look += Math.sign(v.dir - v.look) * Math.min(Math.abs(v.dir - v.look), dt / 70); return Math.abs(v.look) < 0.1 ? 0.1 * v.dir : v.look; }
@@ -573,7 +573,7 @@
       await tween(300, t => { v.off.copy(dir).multiplyScalar(-0.35 * t); v.lean = -0.24 * t; v.sx = 1 + 0.16 * t; v.sy = 1 - 0.2 * t; if (!calm) v.off.x += 0.035 * Math.sin(t * 60) * t; v.off.y = 0; un.uF.value = 0.35 * t; un.uC.value.set(c); if (!calm && n++ % 2) { const q = Math.random() * 6.3, r = 1.3; bit('dot', a.clone().add(new T.Vector3(Math.cos(q) * r, Math.sin(q) * r, 0)), { c, add: 1, s: 0.3, e: 0.1, life: 200, v: new T.Vector3(-Math.cos(q) * r * 4.5, -Math.sin(q) * r * 4.5, 0) }); } });
       mood(MOOD.rage); un.uF.value = 0; v.act = 'hit'; wait(420).then(() => v.act === 'hit' && (v.act = ''));
       if (far) {
-        const kind = far[2], s0 = a.clone().addScaledVector(dir, 0.6); blast(s0, 0.9, c, 160); Sfx.play(kind ? 'zap' : 'throw');
+        const kind = far[2], s0 = a.clone().addScaledVector(dir, 0.6); if (kind !== 'gift') blast(s0, 0.9, c, 160); Sfx.play(kind && kind !== 'gift' ? 'zap' : 'throw');
         tween(260, t => { v.off.copy(dir).multiplyScalar(-0.35 - 0.3 * Math.sin(t * Math.PI) + 0.35 * t); v.lean = -0.24 * (1 - t); v.sx = v.sy = 1 + 0.14 * Math.sin(Math.min(1, t * 1.15) * Math.PI); un.uC.value.set('#fff6c8'); un.uF.value = 0.6 * (1 - t); }).then(() => { v.off.set(0, 0, 0); v.sx = v.sy = 1; un.uF.value = 0; });
         if (kind === 'beam') { beam(s0, b, c, 480); await wait(70); }
         else if (kind === 'bolt') {
@@ -586,6 +586,13 @@
           const mouth = a.clone().addScaledVector(dir, 0.75).add(new T.Vector3(0, 0.35, 0)), n = calm ? 1 : 16; Sfx.play('poison');
           await Promise.all(Array.from({ length: n }, (_, k) => wait(k * 26).then(() => { const q = Math.random() * 6.3, r = 0.15 + 0.4 * Math.random(); return sprite('p:flame', mouth.clone(), 210, (m, t) => { m.position.lerpVectors(mouth, b, t); m.position.x += Math.cos(q) * r * t; m.position.y += Math.sin(q) * r * t; m.scale.setScalar(0.35 + 0.75 * t); m.material.rotation = -s1 * 1.571 * (1 - t); m.material.opacity = t < 0.75 ? 1 : 4 * (1 - t); }, k % 3 ? '#ffffff' : '#ffd9a0', false); })));
           if (!calm) for (let k = 0; k < 5; k++) bit('p:flame', b.clone().add(new T.Vector3((k - 2) * 0.3, -0.5, 0.1)), { s: 0.7, e: 0.1, life: 480, v: new T.Vector3(0, 1.8, 0) });
+        }
+        else if (kind === 'gift') {
+          // Peekabox opens and spits out a small present. It lands on the target, swells, and its lid blows off.
+          const top = headOf(v).add(new T.Vector3(0, -0.35, 0)), hit = b.clone().add(new T.Vector3(0, 0.3, 0)), bits2 = ['#ff5a4a', '#ffd23f', '#58d86a', '#4aa8ff', '#ffffff']; v.act = 'wind'; burst(top, 8, 'dot', bits2, { sp: 2, up: 5, s: 0.34, g: 9 }); let n2 = 0;
+          await fly('parcel', calm ? 200 : 430, (m, t) => { m.position.lerpVectors(top, hit, t); m.position.y += 1.7 * Math.sin(t * PI); m.scale.setScalar(0.45 + 0.5 * Math.min(1, t * 2.5)); m.material.rotation = -s1 * t * 6.283; if (!calm && n2++ % 2) bit('star', m.position, { c, s: 0.28, e: 0.04, life: 300 }); }, ease.lin, 0); v.act = 'hit'; Sfx.play('card');
+          if (!calm) await fly('parcel', 190, (m, t) => { m.position.copy(hit); m.position.x += 0.05 * Math.sin(t * 60); m.scale.set(0.95 + 0.35 * t, 0.95 + 0.2 * t - 0.25 * Math.sin(t * PI), 1); m.material.rotation = 0.1 * Math.sin(t * 45); }, ease.lin, 0);
+          Sfx.play('boom'); ring(to.clone().setY(0.3), 2.6, c, 380); glow(hit, 2.8, c, 420); burst(hit, 34, 'dot', bits2, { sp: 4.6, up: 7, s: 0.5, g: 9 }); fly('lid', 620, (m, t) => { m.position.copy(hit).add(new T.Vector3(s1 * 1.3 * t, 0.3 + 2.6 * t - 3.1 * t * t, 0.2)); m.scale.setScalar(1.05); m.material.rotation = -s1 * t * 8; m.material.opacity = t < 0.7 ? 1 : (1 - t) / 0.3; }, ease.lin, 0);
         }
         else if (kind === 'jet') { const end = b.clone().addScaledVector(dir, 1.9); for (let k = 0; k < 12; k++) wait(k * 14).then(() => bit('puff', s0.clone(), { s: 0.2, e: 0.55, life: 330, o: 0.85, v: end.clone().sub(s0).multiplyScalar(3).add(new T.Vector3((Math.random() - 0.5) * 2, Math.random(), (Math.random() - 0.5) * 2)) })); await wait(190); }
         else {
