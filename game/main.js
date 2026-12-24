@@ -24,7 +24,7 @@
   const KEY = 'dreadlings', store = Bank.put, prefs = { mute: false, taught: false, timer: true, ...(Bank.get(KEY + '-prefs') || (({ mute, taught }) => ({ mute, taught }))(Bank.get(KEY) || {})) };
   const savePrefs = () => store(KEY + '-prefs', prefs);
   // A finished ladder match is kept until its reward has been paid.
-  { const m = Bank.get(KEY + '-match'); if (m && m.s && m.s.v === 1 && ![...m.s.units.map(u => u.k), ...m.s.P.flatMap(p => [...p.hand, ...p.deck])].some(k => k && !E.CARDS.includes(k)) && (!m.s.over || m.mode !== 'duel')) { if (E.MAPS[m.s.map]) match = m; else if (m.s.over) { m.s.map = 'quilt'; m.s.units = []; match = m; } } } // boards from before the redesign are gone
+  { const m = Bank.get(KEY + '-match'); if (m && m.s && m.s.v === 1 && ![...m.s.units.map(u => u.k), ...m.s.P.flatMap(p => [...p.hand, ...p.deck])].some(k => k && k !== 'nod' && !E.CARDS.includes(k)) && (!m.s.over || m.mode !== 'duel')) { if (E.MAPS[m.s.map]) match = m; else if (m.s.over) { m.s.map = 'quilt'; m.s.units = []; match = m; } } } // boards from before the redesign are gone
   // Every call can safely be repeated, so "Try again" sends the same one. Answers null if the player puts it off.
   async function bank(name, ...a) {
     if (working) return null; working = true; $('#busy').textContent = name === 'load' ? 'Loading your save' : 'Saving'; document.body.classList.add('working');
