@@ -237,3 +237,21 @@ test('Night Mare hits harder the farther she gallops', () => {
   const s = game(), a = put(s, 'nag', 0, T(3, 1)), b = put(s, 'molar', 1, T(6, 1)), to = E.stops(E.reach(s, a)).find(i => E.dist(i, b.at) === 1), ran = E.move(s, a.id, to)[0].path.length - 1; E.attack(s, a.id, b.at); assert.ok(ran > 0); assert.equal(b.max - b.hp, C.nag.atk + 30 * ran);
   a.acted = false; const hp = b.hp; E.attack(s, a.id, b.at); assert.equal(hp - b.hp, C.nag.atk, 'standing still: the plain bite');
 });
+test('Kite Wyrm sets the hex on fire from two away: 100 to whoever starts a turn or stops there, until the rival\u2019s next turn ends', () => {
+  const s = game(), k = put(s, 'kite', 0, T(3, 1)), o = put(s, 'bed', 1, T(5, 1)); assert.equal(E.dist(k.at, o.at), 2);
+  assert.ok(E.attack(s, k.id, o.at).some(e => e.t === 'fire' && e.at === o.at)); assert.ok(E.burning(s, o.at) && !o.poison); const hp = o.hp, i = o.at; assert.equal(k.cool, 3); // rests two turns
+  E.endTurn(s); assert.equal(o.hp, hp - 100);
+  o.at = T(8, 5); const fly = put(s, 'moth', 1, T(6, 1)); E.move(s, fly.id, i); assert.equal(fly.max - fly.hp, 100);
+  assert.ok(E.endTurn(s).some(e => e.t === 'fire' && e.at === i && !e.n)); assert.ok(!E.burning(s, i)); const was = fly.hp; E.endTurn(s); assert.equal(fly.hp, was);
+  const z = game(), k2 = put(z, 'kite', 0, T(3, 1)), o2 = put(z, 'bed', 1, T(5, 1)); E.attack(z, k2.id, o2.at, true); assert.ok(!E.burning(z, o2.at)); // a plain attack lights nothing
+  const old = game(); delete old.fires; E.endTurn(old); // matches saved before there was fire
+});
+test('an enemy Rattlewing smashes becomes an egg, which hatches two turns later unless it is smashed', () => {
+  const kill = () => { const s = game(), a = put(s, 'rattle', 0, T(3, 1)), b = put(s, 'molar', 1, T(4, 1), { hp: 50 }); E.attack(s, a.id, b.at); return [s, E.unitAt(s, T(4, 1))]; };
+  const [s, egg] = kill(); assert.deepEqual([egg.k, egg.p, egg.cool, egg.hp], ['egg', 0, 2, 150]);
+  E.endTurn(s); E.endTurn(s); assert.deepEqual([egg.k, egg.cool], ['egg', 1]); assert.equal(E.targets(s, egg).length, 0); assert.equal(E.stops(E.reach(s, egg)).filter(i => i !== egg.at).length, 0);
+  E.endTurn(s); assert.ok(E.endTurn(s).some(e => e.t === 'hatch' && e.id === egg.id)); assert.deepEqual([egg.k, egg.hp, egg.max, egg.atk], ['whelp', 160, 160, 90]); assert.ok(E.stops(E.reach(s, egg)).length > 1);
+  const [z, e2] = kill(), foe = put(z, 'ted', 1, T(5, 1)); E.endTurn(z); E.attack(z, foe.id, e2.at); for (let n = 0; n < 4; n++) E.endTurn(z); assert.ok(!z.units.some(u => u.k === 'egg' || u.k === 'whelp'));
+  assert.ok(!E.CARDS.includes('egg') && !E.CARDS.includes('whelp'));
+});
+test('Jackpop lobs three hexes, not four', () => { assert.equal(E.CREATURES.jack.rng, 3); });

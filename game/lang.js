@@ -429,7 +429,7 @@ Mount up|上马|По коням|騎乗
 Nine lives|九条命|Девять жизней|九つの命
 Finders keepers|谁捡归谁|Что нашёл, то моё|ひろった者勝ち
 Slurp|吸溜|Хлюп|ずるずる
-Cut the string|断线|Обрыв нити|糸を切れ
+Dragon fire|龙焰|Драконье пламя|竜の炎
 Little flame|小火苗|Огонёк|小さな炎
 Cold breath|寒冷吐息|Ледяное дыхание|つめたい息
 Bone call|白骨召唤|Зов костей|骨のよび声
@@ -494,7 +494,17 @@ Thorns: melee attackers take 90.|尖刺：近战攻击者受90伤害。|Шипы
 Each turn, heals friends next to it by 110.|每回合为相邻队友恢复110生命。|Каждый ход лечит соседних друзей на 110.|毎ターン、となりの味方を110回復。
 Lobs bombs over furniture. Half damage around the target.|隔着家具扔炸弹，目标周围受一半伤害。|Кидает бомбы через мебель. Вокруг цели половина урона.|家具ごしに爆弾を投げる。まわりには半分のダメージ。
 Shoves its target back. If it can't move, 100 extra.|把目标推后一格。推不动则额外100伤害。|Толкает цель назад. Если некуда, ещё 100 урона.|相手を1マス押す。動けなければ+100ダメージ。
+Flies. Its fire burns on the hex for 1 turn: 100 damage to whoever stands there. Rests 2 turns.|会飞。喷出的火在格子上燃烧1回合：站在上面的受100伤害。休息2回合。|Летает. Её огонь горит на клетке 1 ход: 100 урона тому, кто там стоит. Отдых 2 хода.|飛行。炎がマスで1ターン燃え、そこに立つ者に100ダメージ。使用後2ターン休む。
 Flies. Heals itself by half the damage it deals.|会飞。恢复造成伤害一半的生命。|Летает. Лечится на половину урона.|飛行。与えたダメージの半分を回復。
+An enemy it smashes becomes a bone egg. A little skeleton dragon hatches from it 2 turns later.|被它打碎的敌人变成骨蛋，2回合后孵出小骨龙。|Разбитый враг становится костяным яйцом. Через 2 хода из него вылупится маленький костяной дракон.|倒した敵は骨のタマゴになる。2ターン後に小さな骨ドラゴンがかえる。
+Hatches in {n} turn|{0}回合后孵化|Вылупится через {0} х.|あと{0}ターンでかえる
+Hatches in {n} turns|{0}回合后孵化|Вылупится через {0} х.|あと{0}ターンでかえる
+Bone Egg|骨蛋|Костяное яйцо|骨のタマゴ
+Can't move or attack. Hatches in 2 turns, unless someone smashes it first.|不能移动或攻击。2回合后孵化，除非先被打碎。|Не ходит и не бьёт. Вылупится через 2 хода, если его не разобьют.|動けず攻撃もできない。壊されなければ2ターンでかえる。
+Hatched|孵化了|Вылупился|かえった！
+Rattlet|小骨龙|Костик|コツドラ
+Small, brittle and loud.|又小又脆又吵。|Маленький, хрупкий и шумный.|小さくてもろくて、うるさい。
+On fire: 100 damage to anyone who stops or starts a turn here|燃烧中：在此停留或开始回合的受100伤害|В огне: 100 урона тому, кто остановится или начнёт ход здесь|炎上中：ここで止まるかターンを始めると100ダメージ
 Freezes: the target loses its next turn. Rests 2 turns.|冰冻：目标跳过下一回合。休息2回合。|Замораживает: цель пропускает ход. Отдых 2 хода.|凍結：相手は次のターン休み。使用後2ターン休む。
 Hits every enemy next to it at once. Rests 1 turn.|同时攻击所有相邻敌人。休息1回合。|Бьёт всех врагов рядом. Отдых 1 ход.|となりの敵全員を攻撃。使用後1ターン休む。
 Padded: every attack on it does 40 less.|厚垫：受到的每次攻击减少40。|Мягкий: каждая атака слабее на 40.|ふかふか：受ける攻撃を40減らす。

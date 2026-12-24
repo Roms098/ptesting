@@ -44,7 +44,7 @@ test('saves from before the first set lose only what is not in it, and keep a fu
 });
 test('every creature in the set has its picture, its line and only it', () => {
   const Ink = require('./ink.js'); globalThis.window = globalThis.window || {}; require('./lore.js');
-  assert.deepEqual(Object.keys(Ink.I).sort(), [...E.CARDS, 'nod'].sort()); assert.deepEqual(Object.keys(window.Lore).sort(), E.CARDS.slice().sort());
+  assert.deepEqual(Object.keys(Ink.I).sort(), [...E.CARDS, 'nod', 'egg', 'whelp'].sort()); assert.deepEqual(Object.keys(window.Lore).sort(), E.CARDS.slice().sort());
 });
 test('the picked team is eight different creatures the player owns, a mix of prices, best levels first', () => {
   const cost = k => E.CREATURES[k].cost, me = R.fresh(); R.setTeam(me, R.bestTeam(me, cost));
