@@ -65,6 +65,8 @@ const module: any = { exports: {} };
   // cd: how many turns an ability rests once used. The plain attack always works.
   for (const c of Object.values(CREATURES)) if (c.cd) c.text += c.cd > 1 ? ` Rests ${c.cd} turns.` : ' Rests 1 turn.';
   const ready = u => u.cool ? '' : CREATURES[u.k].ab;
+  // Skills the player fires at a chosen enemy: they rest afterwards. (Flurry's storm rests too, but blows by itself.)
+  const aims = u => !!CREATURES[u.k].cd && CREATURES[u.k].ab !== 'storm';
   const rest = (u, ev) => { if (CREATURES[u.k].cd) { u.cool = CREATURES[u.k].cd + 1; ev.push({ t: 'cool', id: u.id, n: u.cool - 1 }); } };
   // Everyone who has a card. The rest only come about during a battle.
   const CARDS = Object.keys(CREATURES).filter(k => !CREATURES[k].made);
@@ -86,6 +88,7 @@ const module: any = { exports: {} };
   // Ground that bites. Flyers don't care. Lava burns whoever stops or starts a turn there, swamp costs two steps,
   // poison ground poisons, and an abyss is a hole: nobody walks in, but anyone thrown in is gone.
   const GROUND = { '^': 'lava', '~': 'swamp', '%': 'poison', '@': 'abyss' }, LAVA = 100;
+  const ZAP = 50; // what claiming a socket does to the rival's shard
   const W = 11, H = 7, HEART = 1000, RESERVE = 42, HAND = 4;
 
   const at = (m, i) => { const c = i % W, r = (i / W) | 0; return MAPS[m].rows[r][c] || ' '; };
@@ -176,7 +179,7 @@ const module: any = { exports: {} };
   }
 
   function capture(s, u, ev) {
-    if (u.at in s.locks && s.locks[u.at] !== u.p) { s.locks[u.at] = u.p; ev.push({ t: 'lock', at: u.at, p: u.p }); }
+    if (u.at in s.locks && s.locks[u.at] !== u.p) { s.locks[u.at] = u.p; ev.push({ t: 'lock', at: u.at, p: u.p }); hurtHeart(s, 1 - u.p, ZAP, ev, u.at); }
     tread(s, u, ev);
   }
   function tread(s, u, ev) {
@@ -222,10 +225,10 @@ const module: any = { exports: {} };
       if (CREATURES[dead.k].ab === 'hatch' && !dead.fell) spawn(s, 'moth', dead.p, dead.at, dead.lv, ev);
     }
   }
-  function hurtHeart(s, p, n, ev) {
+  function hurtHeart(s, p, n, ev, from) {
     if (s.over) return;
     const P = s.P[p]; P.heart = Math.max(0, P.heart - n);
-    ev.push({ t: 'heart', p, n, hp: P.heart });
+    ev.push({ t: 'heart', p, n, hp: P.heart, ...(from === undefined ? {} : { from }) });
     if (!P.heart) { s.over = { win: 1 - p, why: 'heart' }; }
   }
   const finish = (s, ev) => { if (s.over && !ev.some(e => e.t === 'over')) ev.push({ t: 'over', ...s.over }); return ev; };
@@ -252,14 +255,15 @@ const module: any = { exports: {} };
   }
   // The hex straight behind the target, seen from the attacker.
   const behind = (from, to) => { const l = line(from, to), i = NB[l.length ? l[l.length - 1] : from].indexOf(to); return i < 0 ? -1 : NB[to][i]; };
-  function attack(s, id, to) {
+  // plain: attack without the skill, to save it. Only skills that rest can be saved.
+  function attack(s, id, to, plain) {
     const u = s.units.find(x => x.id === id);
     if (!u || u.p !== s.cur || s.over || !targets(s, u).includes(to)) return null;
-    const ab = ready(u), ev = [{ t: 'attack', id, to, k: u.k }];
+    const save = plain === true && aims(u), ab = save ? '' : ready(u), ev = [{ t: 'attack', id, to, k: u.k, ...(save ? { plain: true } : {}) }];
     u.acted = u.moved = true;
     const hitTile = (i, n) => { const o = unitAt(s, i), h = heartAt(s, i); if (o && o.p !== u.p) return hurt(s, o, n, ev) === null ? undefined : o; if (h === 1 - u.p) hurtHeart(s, h, n, ev); };
     const prey = unitAt(s, to), before = prey ? prey.hp : 0;
-    if (prey && !u.cool) rest(u, ev);
+    if (prey && !u.cool && !save) rest(u, ev);
     let main = hitTile(to, power(u, prey)); if (ab === 'ambush') u.struck = true;
     if (ab === 'pierce') { const j = behind(u.at, to); if (j >= 0) hitTile(j, u.atk); }
     if (ab === 'twice' && !s.over && (!prey || prey.hp > 0)) { ev.push({ t: 'again', id, to }); main = hitTile(to, Math.round(u.atk / 2)); }
@@ -390,7 +394,7 @@ const module: any = { exports: {} };
   function tileValue(s, u, i) {
     const c = CREATURES[u.k], foe = heartTile(s, 1 - u.p), home = heartTile(s, u.p);
     let v = -2.2 * Math.max(0, steps(s, foe, flies(u))[i] - c.rng);
-    if (i in s.locks) v += s.locks[i] === u.p ? 1.5 : s.locks[i] < 0 ? 9 : 12;
+    if (i in s.locks) v += s.locks[i] === u.p ? 1.5 : s.P[1 - u.p].heart <= ZAP ? 500 : s.locks[i] < 0 ? 9 : 12;
     if (PAIR[u.k] && s.units.some(o => o.p === u.p && o.k === PAIR[u.k] && dist(o.at, i) <= 1)) v += 14;
     const g = ground(s, i, u); if (g === 'lava') v -= u.hp <= LAVA ? 60 : 13; if (g === 'poison' && !c.fam) v -= u.hp <= 70 ? 40 : 11;
     let danger = 0;
@@ -434,7 +438,7 @@ const module: any = { exports: {} };
     return a.hit === undefined ? ev : ev.concat(attack(s, a.id, a.hit) || []);
   }
 
-  const api = { ground, CREATURES, CARDS, ready, MAPS, W, H, HEART, RESERVE, NB, crew, full, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
+  const api = { ZAP, aims, ground, CREATURES, CARDS, ready, MAPS, W, H, HEART, RESERVE, NB, crew, full, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);
 const E: any = module.exports;

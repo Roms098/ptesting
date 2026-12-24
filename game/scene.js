@@ -552,7 +552,7 @@
     async attack(e) {
       const v = units.get(e.id), to = pos(e.to), from = v.g.position.clone(), dir = to.clone().sub(from), d = dir.length(), un = v.body.userData.un; dir.normalize(); face(v, to); blow = dir.clone();
       const far = d > 2 && SHOT[e.k], b = to.clone().setY(1.1), a = mid(v), foe = [...units.values(), ...hearts].find(o => (o.u ? o.u.at : o.at) === e.to), [go, fx, prop, c, shot, many] = OWN[e.k], s1 = Math.sign(dir.dot(right())) || 1;
-      if (E.CREATURES[e.k].cd && !v.u.cool) await cast(v, prop, c); if (legend(e.k)) await gather(v, prop, c);
+      if (E.CREATURES[e.k].cd && !v.u.cool && !e.plain) await cast(v, prop, c); if (legend(e.k)) await gather(v, prop, c);
       // Wind up: lean away, gather sparks, glow, while the room turns red.
       focus(from.clone().lerp(to, 0.55), 1.25); Sfx.play('charge'); glow(a, 1.8, c, 320); let n = 0; v.act = 'wind';
       await tween(300, t => { v.off.copy(dir).multiplyScalar(-0.35 * t); v.lean = -0.24 * t; v.sx = 1 + 0.16 * t; v.sy = 1 - 0.2 * t; if (!calm) v.off.x += 0.035 * Math.sin(t * 60) * t; v.off.y = 0; un.uF.value = 0.35 * t; un.uC.value.set(c); if (!calm && n++ % 2) { const q = Math.random() * 6.3, r = 1.3; bit('dot', a.clone().add(new T.Vector3(Math.cos(q) * r, Math.sin(q) * r, 0)), { c, add: 1, s: 0.3, e: 0.1, life: 200, v: new T.Vector3(-Math.cos(q) * r * 4.5, -Math.sin(q) * r * 4.5, 0) }); } });
@@ -636,7 +636,7 @@
       await wait(300);
     },
     async heart(e) {
-      const h = hearts[e.p], q = h.g.position.clone().setY(1.4), c = e.p ? '#ff8a1c' : '#4fb0ff', un = h.body.userData.un; focus(q, 1.35); mood(MOOD.dark, [h], true); h.hp = e.hp; h.act = 12; h.till = 0; h.lb.userData.draw(e.hp, E.HEART, e.p); h.lb.visible = false;
+      const h = hearts[e.p], q = h.g.position.clone().setY(1.4), c = e.p ? '#ff8a1c' : '#4fb0ff', un = h.body.userData.un; if (e.from !== undefined) { Sfx.play('zap'); beam(pos(e.from).setY(0.4), q, '#ffe45c', 420); await wait(200); } focus(q, 1.35); mood(MOOD.dark, [h], true); h.hp = e.hp; h.act = 12; h.till = 0; h.lb.userData.draw(e.hp, E.HEART, e.p); h.lb.visible = false;
       Sfx.play('glass'); shake = 0.25; un.uC.value.set('#fff6b0'); for (let k = 0; k < (calm ? 4 : 9); k++) { const a = Math.random() * 6.3, d = 1.4 + Math.random() * 4; bit('chip', q, { c: k % 3 ? TEAM[e.p] : '#fff', s: 0.3 + Math.random() * 0.4, e: 0.2, g: 12, w: (Math.random() - 0.5) * 22, life: 900 + Math.random() * 500, v: new T.Vector3(Math.cos(a) * d, 3 + Math.random() * 5, Math.sin(a) * d) }); } glow(q, 3.4, c, 600); blast(q, 1.9, '#fff', 220); stop(70);
       say(h.g.position.clone().setY(3), '\u2212' + e.n, 'red loud');
       await tween(620, t => { const k = 1 + 0.35 * (t < 0.12 ? t / 0.12 : (1 - t) / 0.88); h.big = 1 + (k - 1) * 0.6; const j = Math.sin(t * 21) * (1 - t) ** 1.6; h.sx = 1 + 0.3 * j; h.sy = 1 - 0.2 * j; h.dark = t < 0.75 && Math.random() < 0.4 ? 0.35 : 0; h.tilt = 0.13 * Math.sin(t * 26) * (1 - t); un.uF.value = Math.max(0, 0.9 - t * 2.6); }, ease.lin);
@@ -774,14 +774,14 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
   }
 
   // A hex you can step on: yellow with a dark rim and a dot. Everything out of reach goes dark.
-  const stepTex = () => { const c = cv(192, 192), g = c.getContext('2d'); g.translate(96, 96); g.rotate(Math.PI / 6); hexPath(g, 0, 0, 90); g.fillStyle = 'rgba(255,220,30,.26)'; g.fill(); g.lineJoin = 'round'; for (const [w, s] of [[20, '#15100f'], [10, '#ffe11f']]) { hexPath(g, 0, 0, 80); g.lineWidth = w; g.strokeStyle = s; g.stroke(); } g.beginPath(); g.arc(0, 0, 17, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 7; g.strokeStyle = '#15100f'; g.stroke(); return texture(c); };
-  const LOOK = { off: ['#0b0618', 0.42], go: ['#ffffff', 1], hit: ['#ff2f2a', 0.62], far: ['#ff6a3a', 0.4], spawn: ['#ffffff', 0.5], sel: ['#ffffff', 0.5] };
+  const stepTex = foe => { const c = cv(192, 192), g = c.getContext('2d'); g.translate(96, 96); g.rotate(Math.PI / 6); hexPath(g, 0, 0, 90); g.fillStyle = foe ? 'rgba(255,30,30,.62)' : 'rgba(255,220,30,.26)'; g.fill(); g.lineJoin = 'round'; for (const [w, s] of [[20, '#15100f'], [10, foe ? '#ff4a3a' : '#ffe11f']]) { hexPath(g, 0, 0, 80); g.lineWidth = w; g.strokeStyle = s; g.stroke(); } if (foe) return texture(c); g.beginPath(); g.arc(0, 0, 17, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 7; g.strokeStyle = '#15100f'; g.stroke(); return texture(c); };
+  const LOOK = { off: ['#0b0618', 0.42], go: ['#ffffff', 1], hit: ['#ffffff', 1], far: ['#ffffff', 0.72], spawn: ['#ffffff', 0.5], sel: ['#ffffff', 0.5] };
   const api = {
     names: {},
     speed: 1, onTap: null, TEAM,
     async init(c, o) {
       canvas = c; over = o; renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.outputColorSpace = T.LinearSRGBColorSpace;
-      scene = new T.Scene(); cam = new T.PerspectiveCamera(27, 1, 1, 200); world = new T.Group(); scene.add(world); tex._dot = softDot(); tex._puff = puffTex(); tex._star = starTex(); tex._go = stepTex(); const blank = cv(2, 2), bg = blank.getContext('2d'); bg.fillStyle = '#fff'; bg.fillRect(0, 0, 2, 2); tex._blank = texture(blank); const flat = cv(2, 2), fg = flat.getContext('2d'); fg.fillStyle = '#8080ff'; fg.fillRect(0, 0, 2, 2); tex._flat = texture(flat); tex._ring = ringTex(); tex._blast = blastTex(); tex._scr = scrTex(); tex._scrap = scrapTex(); tex._fade = fadeTex(); tex._sigil = sigilTex(); tex._chip = chipTex();
+      scene = new T.Scene(); cam = new T.PerspectiveCamera(27, 1, 1, 200); world = new T.Group(); scene.add(world); tex._dot = softDot(); tex._puff = puffTex(); tex._star = starTex(); tex._go = stepTex(); tex._hit = stepTex(1); const blank = cv(2, 2), bg = blank.getContext('2d'); bg.fillStyle = '#fff'; bg.fillRect(0, 0, 2, 2); tex._blank = texture(blank); const flat = cv(2, 2), fg = flat.getContext('2d'); fg.fillStyle = '#8080ff'; fg.fillRect(0, 0, 2, 2); tex._flat = texture(flat); tex._ring = ringTex(); tex._blast = blastTex(); tex._scr = scrTex(); tex._scrap = scrapTex(); tex._fade = fadeTex(); tex._sigil = sigilTex(); tex._chip = chipTex();
       await Promise.all([loadImg('_grave', Art.grave()), ...Art.props.map(k => loadImg('_p:' + k, Art.prop(k), 128))]);
       listen(); new ResizeObserver(resize).observe(canvas); requestAnimationFrame(frame);
     },
@@ -813,7 +813,7 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
       for (const v of [...units.values()]) if (!s.units.some(u => u.id === v.id)) removeUnit(v);
     },
     rest() { for (const v of units.values()) v.ready = false; },
-    light(o) { lit = o || {}; pulse = []; const on = Object.keys(lit).length > 0; for (const m of tiles) if (m) { const w = lit[m.userData.at] || (on ? 'off' : ''), k = LOOK[w]; m.visible = !!k; if (k) { m.material.map = w === 'go' ? tex._go : tex._blank; m.material.color.set(k[0]); m.material.opacity = m.userData.o = k[1]; if (w !== 'go' && w !== 'off') pulse.push(m); } } for (const b of beams) b.hot = lit[b.at] === 'spawn'; },
+    light(o) { lit = o || {}; pulse = []; const on = Object.keys(lit).length > 0; for (const m of tiles) if (m) { const w = lit[m.userData.at] || (on ? 'off' : ''), k = LOOK[w]; m.visible = !!k; if (k) { m.material.map = w === 'go' ? tex._go : w === 'hit' || w === 'far' ? tex._hit : tex._blank; m.material.color.set(k[0]); m.material.opacity = m.userData.o = k[1]; if (w !== 'go' && w !== 'off') pulse.push(m); } } for (const b of beams) b.hot = lit[b.at] === 'spawn'; },
     look(i) { if (zoom > 1.05 && i >= 0) { const a = pan.clone(), b = pos(i).sub(fit.t).multiplyScalar(0.8); tween(260, t => { pan.lerpVectors(a, b, t); clampPan(); }); } },
     stop() { map = null; tweens = []; pops = []; },
     base: p => hearts[p].at, gloat,

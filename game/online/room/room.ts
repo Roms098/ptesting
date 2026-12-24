@@ -82,7 +82,7 @@ class Duel extends Room<State> {
     for (const a of steps) {
       if (!a || g.over || ended) break;
       const n = (v: any) => (Number.isInteger(v) ? v : -1);
-      const e = a.t === "move" ? E.move(g, n(a.id), n(a.to)) : a.t === "hit" ? E.attack(g, n(a.id), n(a.to)) : a.t === "summon" ? E.summon(g, n(a.h), n(a.to)) : a.t === "end" ? E.endTurn(g) : null;
+      const e = a.t === "move" ? E.move(g, n(a.id), n(a.to)) : a.t === "hit" ? E.attack(g, n(a.id), n(a.to), a.plain === true) : a.t === "summon" ? E.summon(g, n(a.h), n(a.to)) : a.t === "end" ? E.endTurn(g) : null;
       if (!e) break;
       evs = evs.concat(e); ended = a.t === "end";
     }
