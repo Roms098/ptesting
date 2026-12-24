@@ -125,7 +125,7 @@ Sockets that spark|冒火花的插座|Искрящие розетки|火花の�
 Electrifies machines and anything with a plug: 100 extra damage, and they lose their next turn. Rests 2 turns.|让机器和带插头的怪物触电：额外造成100伤害，并使其失去下一回合。冷却2回合。|Бьёт током машины и всё, что с вилкой: ещё 100 урона, и они пропускают следующий ход. Отдых: 2 хода.|機械やプラグつきの相手を感電させる：追加で100ダメージ、次のターンは動けない。2ターン休む。
 Can be electrified.|会触电。|Боится тока.|感電する。
 Electrified|触电|Удар током|感電
-He was thrown away once. He came back with a fork.|他被扔掉过一次。回来时，他带了把叉子。|Однажды его выбросили. Он вернулся с вилкой.|一度すてられた。フォークを持って帰ってきた。
+He was thrown away once. He came back charged.|他被扔掉过一次。回来时，他充满了电。|Однажды его выбросили. Он вернулся заряженным.|一度すてられた。充電して帰ってきた。
 Peekabox|咬人礼盒|Коробка-кусака|かみつきギフト
 Little present|小礼物|Маленький подарок|小さなプレゼント
 What is in the box|盒子里的东西|То, что в коробке|箱の中身
