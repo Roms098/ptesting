@@ -4,7 +4,7 @@
 (function (root) {
   'use strict';
 
-  // fam 'machine': cannot be poisoned.
+  // fam 'machine' or 'undead': cannot be poisoned.
   // ab: ability id. text: what the card says.
   const CREATURES = {
     ticktock: { name: 'Tick-Tock', cost: 1, hp: 280, atk: 130, mv: 3, rng: 1, ab: 'boom', fam: 'machine', fear: 'Being late', text: 'Blows up when smashed: 160 to everything next to it.' },
@@ -18,15 +18,15 @@
     jack: { name: 'Jackpop', cost: 4, hp: 430, atk: 200, mv: 2, rng: 4, ab: 'lob', fear: 'Surprises', text: 'Lobs bombs over furniture. Half damage around the target.' },
     hoover: { name: 'Hoovermaw', cost: 4, hp: 740, atk: 210, mv: 3, rng: 1, ab: 'shove', fam: 'machine', fear: 'Loud noises', text: 'Shoves its target back. If it can\u2019t move, 100 extra.' },
     needle: { name: 'Nurse Nip', cost: 5, hp: 560, atk: 260, mv: 4, rng: 1, ab: 'drain', fly: 1, fear: 'Injections', text: 'Flies. Heals itself by half the damage it deals.' },
-    chill: { name: 'Chillbert', cost: 5, hp: 860, atk: 180, mv: 2, rng: 2, ab: 'freeze', fam: 'machine', fear: 'Midnight snacks', text: 'Freezes: the target loses its next turn.' },
-    tub: { name: 'The Plughole', cost: 6, hp: 1050, atk: 270, mv: 2, rng: 1, ab: 'sweep', fear: 'Bath time', text: 'Hits every enemy next to it at once.' },
+    chill: { name: 'Chillbert', cost: 5, hp: 860, atk: 180, mv: 2, rng: 2, ab: 'freeze', cd: 2, fam: 'machine', fear: 'Midnight snacks', text: 'Freezes: the target loses its next turn.' },
+    tub: { name: 'The Plughole', cost: 6, hp: 1050, atk: 270, mv: 2, rng: 1, ab: 'sweep', cd: 1, fear: 'Bath time', text: 'Hits every enemy next to it at once.' },
     ted: { name: 'Big Ted', cost: 7, hp: 1500, atk: 430, mv: 2, rng: 1, ab: '', fear: 'Old toys', text: 'Remembers when you stopped playing.' },
     moth: { name: 'Mothilda', cost: 1, hp: 210, atk: 90, mv: 4, rng: 1, ab: 'fly', fear: 'Things that flutter', text: 'Flies over furniture and pits.' },
     knit: { name: 'Knit Wit', cost: 2, hp: 440, atk: 130, mv: 3, rng: 1, ab: 'tough', fear: 'Loose threads', text: 'Padded: every attack on it does 40 less.' },
     pins: { name: 'Pip Cushion', cost: 2, hp: 330, atk: 130, mv: 3, rng: 2, ab: '', fear: 'Needles in the carpet', text: 'Throws its own pins 2 hexes.' },
-    web: { name: 'Webster', cost: 3, hp: 480, atk: 150, mv: 3, rng: 2, ab: 'snare', fear: 'Spiders', text: 'Snares: the target can\u2019t move on its next turn.' },
-    ringer: { name: 'Dial M', cost: 4, hp: 640, atk: 200, mv: 2, rng: 3, ab: 'pull', fam: 'machine', fear: 'Calls after midnight', text: 'Pulls its target one hex closer.' },
-    plug: { name: 'Zapkins', cost: 4, hp: 560, atk: 210, mv: 3, rng: 2, ab: 'chain', fam: 'machine', fear: 'Bare wires', text: 'The shock jumps to one more enemy beside the target for half damage.' },
+    web: { name: 'Webster', cost: 3, hp: 480, atk: 150, mv: 3, rng: 2, ab: 'snare', cd: 1, fear: 'Spiders', text: 'Snares: the target can\u2019t move on its next turn.' },
+    ringer: { name: 'Dial M', cost: 4, hp: 640, atk: 200, mv: 2, rng: 3, ab: 'pull', cd: 1, fam: 'machine', fear: 'Calls after midnight', text: 'Pulls its target one hex closer.' },
+    plug: { name: 'Zapkins', cost: 4, hp: 560, atk: 210, mv: 3, rng: 2, ab: 'chain', cd: 1, fam: 'machine', fear: 'Bare wires', text: 'The shock jumps to one more enemy beside the target for half damage.' },
     snip: { name: 'Snippy', cost: 4, hp: 580, atk: 230, mv: 4, rng: 1, ab: 'finish', fear: 'Sharp corners', text: 'Does 150 extra to anyone below half health.' },
     nell: { name: 'Cracked Nell', cost: 5, hp: 900, atk: 230, mv: 3, rng: 1, ab: 'reflect', fear: 'Your own reflection', text: 'Throws back a third of the damage from every attack, at any distance.' },
     manor: { name: 'Moth Manor', cost: 6, hp: 1000, atk: 280, mv: 2, rng: 1, ab: 'hatch', fear: 'Open wardrobe doors', text: 'When smashed, a Mothilda flutters out.' },
@@ -36,18 +36,36 @@
     sheet: { name: 'Dusty', cost: 3, hp: 400, atk: 180, mv: 3, rng: 1, ab: 'dodge', fear: 'Ghosts', text: 'The first attack on it goes straight through and does nothing.' },
     doll: { name: 'Patience', cost: 3, hp: 620, atk: 140, mv: 3, rng: 1, ab: 'rage', fear: 'Dolls that blink', text: 'The more she is hurt, the harder she hits: up to 140 extra.' },
     cuckoo: { name: 'Cuckoo Klaus', cost: 4, hp: 520, atk: 150, mv: 2, rng: 3, ab: 'twice', fam: 'machine', fear: 'Waking at three', text: 'Strikes twice. The second peck does half.' },
-    toast: { name: 'Toastmonger', cost: 4, hp: 640, atk: 170, mv: 2, rng: 2, ab: 'burn', fam: 'machine', fear: 'Leaving something on', text: 'Sets targets on fire: 70 damage a turn for 3 turns. Machines burn too.' },
+    toast: { name: 'Toastmonger', cost: 4, hp: 640, atk: 170, mv: 2, rng: 2, ab: 'burn', cd: 2, fam: 'machine', fear: 'Leaving something on', text: 'Sets targets on fire: 70 damage a turn for 3 turns. Machines burn too.' },
     bin: { name: 'Binjamin', cost: 5, hp: 1200, atk: 230, mv: 2, rng: 1, ab: 'guard', fear: 'What moves in the bins', text: 'Friends next to it take 60 less from attacks.' },
-    piano: { name: 'Grand Slammer', cost: 7, hp: 1300, atk: 340, mv: 2, rng: 1, ab: 'quake', fear: 'Piano lessons', text: 'Slams down: half damage to every enemy around the target.' },
+    piano: { name: 'Grand Slammer', cost: 7, hp: 1300, atk: 340, mv: 2, rng: 1, ab: 'quake', cd: 1, fear: 'Piano lessons', text: 'Slams down: half damage to every enemy around the target.' },
     dust: { name: 'Dustin', cost: 1, hp: 210, atk: 120, mv: 4, rng: 1, ab: 'sneak', fear: 'Under the sofa', text: 'Too small to aim at. Only creatures next to it can attack it.' },
-    fish: { name: 'Goldie Gone', cost: 2, hp: 380, atk: 140, mv: 3, rng: 1, ab: 'undead', fear: 'Pets that come back', text: 'The first time it is smashed, it gets up again with 40% health.' },
+    fish: { name: 'Goldie Gone', cost: 2, hp: 380, atk: 140, mv: 3, rng: 1, ab: 'undead', fam: 'undead', fear: 'Pets that come back', text: 'The first time it is smashed, it gets up again with 40% health.' },
     kettle: { name: 'Miss Piper', cost: 3, hp: 470, atk: 170, mv: 2, rng: 2, ab: 'pierce', fear: 'Screaming kettles', text: 'Her steam goes right through and hits the enemy behind as well.' },
     coat: { name: 'Mister Hook', cost: 4, hp: 560, atk: 180, mv: 3, rng: 1, ab: 'ambush', fear: 'The shape by the door', text: 'Lies in wait: his first attack does 200 extra damage.' },
-    tv: { name: 'Static Stan', cost: 5, hp: 760, atk: 200, mv: 2, rng: 3, ab: 'weaken', fam: 'machine', fear: 'Dead channels', text: 'Each hit takes 60 off the target\u2019s attack for good, down to 40.' },
-    hat: { name: 'Abra Cadaver', cost: 5, hp: 700, atk: 230, mv: 3, rng: 3, ab: 'swap', fear: 'Magicians', text: 'Swaps places with whoever it hits.' },
-    snow: { name: 'Flurry', cost: 6, hp: 1000, atk: 210, mv: 2, rng: 1, ab: 'storm', fear: 'Being snowed in', text: 'At the start of each turn, enemies within 2 hexes take 60 damage.' },
-    washer: { name: 'Spin Cyclone', cost: 7, hp: 1400, atk: 320, mv: 2, rng: 1, ab: 'fling', fam: 'machine', fear: 'The spin cycle', text: 'Flings every enemy next to it one hex away. The others take half damage.' }
+    tv: { name: 'Static Stan', cost: 5, hp: 760, atk: 200, mv: 2, rng: 3, ab: 'weaken', cd: 1, fam: 'machine', fear: 'Dead channels', text: 'Each hit takes 60 off the target\u2019s attack for good, down to 40.' },
+    hat: { name: 'Abra Cadaver', cost: 5, hp: 700, atk: 230, mv: 3, rng: 3, ab: 'swap', cd: 1, fear: 'Magicians', text: 'Swaps places with whoever it hits.' },
+    snow: { name: 'Flurry', cost: 6, hp: 1080, atk: 220, mv: 2, rng: 1, ab: 'storm', cd: 1, fear: 'Being snowed in', text: 'At the start of each turn, enemies within 2 hexes take 60 damage.' },
+    washer: { name: 'Spin Cyclone', cost: 7, hp: 1400, atk: 320, mv: 2, rng: 1, ab: 'fling', cd: 1, fam: 'machine', fear: 'The spin cycle', text: 'Flings every enemy next to it one hex away. The others take half damage.' },
+    fetch: { name: 'Good Boy Bones', cost: 1, hp: 180, atk: 90, mv: 4, rng: 1, ab: 'undead', fam: 'undead', fear: 'What the dog dug up', text: 'The first time it is smashed, it gets up again with 40% health.' },
+    hop: { name: 'Hopscotch', cost: 3, hp: 500, atk: 190, mv: 3, rng: 1, ab: 'fly', fam: 'undead', trick: 'Stiff knees', fear: 'Thumps in the hall', text: 'Hops clean over furniture and pits.' },
+    tut: { name: 'Toiletankhamun', cost: 3, hp: 600, atk: 170, mv: 2, rng: 1, ab: 'curse', fam: 'undead', fear: 'Running out of paper', text: 'Cursed: whoever smashes him takes 220 damage.' },
+    grub: { name: 'Sleepwalker Sid', cost: 5, hp: 860, atk: 220, mv: 2, rng: 1, ab: 'turn', fam: 'undead', fear: 'Footsteps at night', text: 'Whatever he smashes gets up on your side with 35% health.' },
+    nag: { name: 'Night Mare', cost: 3, hp: 480, atk: 130, mv: 4, rng: 1, ab: 'pair', fam: 'undead', fear: 'Hooves outside the window', text: 'Next to Sir Nodsoff he climbs on: they become The Dullahan, stronger than both added up.' },
+    rider: { name: 'Sir Nodsoff', cost: 4, hp: 640, atk: 220, mv: 2, rng: 1, ab: 'pair', fam: 'undead', fear: 'Losing your head', text: 'Next to Night Mare he climbs on: they become The Dullahan, stronger than both added up.' },
+    nod: { name: 'The Dullahan', cost: 7, hp: 1320, atk: 410, mv: 4, rng: 1, ab: 'charge', fam: 'undead', made: true, fear: 'Losing your head', text: 'Rider and horse as one. Charges: 40 extra damage for every hex moved this turn.' },
+    sheep: { name: 'Count Sheep', cost: 6, hp: 820, atk: 260, mv: 3, rng: 1, ab: 'vamp', fly: 1, fam: 'undead', fear: 'Not falling asleep', text: 'Flies. Heals itself by all the damage it deals.' },
+    tome: { name: 'Madam Overdue', cost: 6, hp: 680, atk: 190, mv: 2, rng: 3, ab: 'raise', fam: 'undead', fear: 'The library after closing', text: 'At the start of your next two turns, raises a Good Boy Bones beside her.' },
+    closet: { name: 'Closet Case', cost: 8, hp: 1600, atk: 400, mv: 2, rng: 1, ab: 'grave', fam: 'undead', fear: 'Skeletons in the closet', text: 'Gains 40 attack each time anything is smashed, six times.' }
   };
+
+  // cd: how many turns an ability rests once used. The plain attack always works.
+  for (const c of Object.values(CREATURES)) if (c.cd) c.text += c.cd > 1 ? ` Rests ${c.cd} turns.` : ' Rests 1 turn.';
+  const ready = u => u.cool ? '' : CREATURES[u.k].ab;
+  const rest = (u, ev) => { if (CREATURES[u.k].cd) { u.cool = CREATURES[u.k].cd + 1; ev.push({ t: 'cool', id: u.id, n: u.cool - 1 }); } };
+  // Everyone who has a card. The rest only come about during a battle.
+  const CARDS = Object.keys(CREATURES).filter(k => !CREATURES[k].made);
+  const PAIR = { nag: 'rider', rider: 'nag' };
 
   // . floor   # toys   o spill   x socket   A/B dream shards   a/b mouse holes
   // In code a battery is a `key`, a socket a `lock`, a dream shard a `heart` and a mouse hole a `hole`.
@@ -164,6 +182,11 @@
     u.hp = Math.max(0, u.hp - n);
     ev.push({ t: 'hurt', id: u.id, n, hp: u.hp, why }); return n;
   }
+  // Someone new on the board who was not paid for.
+  function spawn(s, k, p, at, lv, ev, part = 1) {
+    const st = stat(k, lv), u = { id: s.nid++, k, p, at, hp: Math.round(st.hp * part / 5) * 5, max: st.hp, atk: st.atk, lv, moved: false, acted: false, fresh: true, frozen: 0, poison: 0 };
+    s.units.push(u); ev.push({ t: 'summon', u: { ...u }, hatch: true }); return u;
+  }
   function bury(s, ev) {
     for (let dead; (dead = s.units.find(u => u.hp <= 0));) {
       if (CREATURES[dead.k].ab === 'undead' && !dead.back) { dead.back = true; dead.poison = 0; dead.hp = Math.round(dead.max * 0.4 / 5) * 5; ev.push({ t: 'rise', id: dead.id, hp: dead.hp }); continue; }
@@ -176,7 +199,8 @@
         if (o) hurt(s, o, 160, ev, 'boom');
         if (h >= 0) hurtHeart(s, h, 160, ev);
       }
-      if (CREATURES[dead.k].ab === 'hatch') { const st = stat('moth', dead.lv), u = { id: s.nid++, k: 'moth', p: dead.p, at: dead.at, hp: st.hp, max: st.hp, atk: st.atk, lv: dead.lv, moved: false, acted: false, fresh: true, frozen: 0, poison: 0 }; s.units.push(u); ev.push({ t: 'summon', u: { ...u }, hatch: true }); }
+      for (const u of s.units) if (CREATURES[u.k].ab === 'grave' && u.hp > 0 && (u.grown || 0) < 6) { u.grown = (u.grown || 0) + 1; u.atk += 40; ev.push({ t: 'grow', id: u.id, n: 40 }); }
+      if (CREATURES[dead.k].ab === 'hatch') spawn(s, 'moth', dead.p, dead.at, dead.lv, ev);
     }
   }
   function hurtHeart(s, p, n, ev) {
@@ -187,57 +211,67 @@
   }
   const finish = (s, ev) => { if (s.over && !ev.some(e => e.t === 'over')) ev.push({ t: 'over', ...s.over }); return ev; };
 
+  // Horse and rider side by side become one, where the newcomer stands: both added up, plus 200 health and 60 attack.
+  function pair(s, u, ev) {
+    const o = PAIR[u.k] && s.units.find(o => o.p === u.p && o.k === PAIR[u.k] && dist(o.at, u.at) === 1); if (!o) return;
+    s.units.splice(s.units.indexOf(o), 1);
+    Object.assign(u, { k: 'nod', hp: u.hp + o.hp + 200, max: u.max + o.max + 200, atk: u.atk + o.atk + 60, lv: Math.max(u.lv, o.lv), acted: u.acted || o.acted, fresh: u.fresh && o.fresh, frozen: 0, snared: 0, poison: 0 });
+    ev.push({ t: 'join', id: u.id, id2: o.id, u: { ...u } });
+  }
   function move(s, id, to) {
     const u = s.units.find(x => x.id === id), r = u && u.p === s.cur && !s.over && reach(s, u);
     if (!r || to === u.at || !r.has(to) || r.get(to) < -1) return null;
     const ev = [{ t: 'move', id, path: pathTo(r, to) }];
-    u.at = to; u.moved = true; capture(s, u, ev);
+    u.at = to; u.moved = true; u.ran = ev[0].path.length - 1; capture(s, u, ev); pair(s, u, ev);
     return ev;
   }
 
   // Attack strength right now, against whoever stands on the target hex.
-  function power(u, aim) {
+  function power(u, aim, ran = u.ran || 0) {
     const ab = CREATURES[u.k].ab;
-    return u.atk + (ab === 'finish' && aim && aim.hp * 2 < aim.max ? 150 : ab === 'rage' ? Math.round(140 * (1 - u.hp / u.max)) : ab === 'ambush' && !u.struck ? 200 : 0);
+    return u.atk + (ab === 'finish' && aim && aim.hp * 2 < aim.max ? 150 : ab === 'rage' ? Math.round(140 * (1 - u.hp / u.max)) : ab === 'ambush' && !u.struck ? 200 : ab === 'charge' ? 40 * ran : 0);
   }
   // The hex straight behind the target, seen from the attacker.
   const behind = (from, to) => { const l = line(from, to), i = NB[l.length ? l[l.length - 1] : from].indexOf(to); return i < 0 ? -1 : NB[to][i]; };
   function attack(s, id, to) {
     const u = s.units.find(x => x.id === id);
     if (!u || u.p !== s.cur || s.over || !targets(s, u).includes(to)) return null;
-    const c = CREATURES[u.k], ev = [{ t: 'attack', id, to, k: u.k }];
+    const ab = ready(u), ev = [{ t: 'attack', id, to, k: u.k }];
     u.acted = u.moved = true;
     const hitTile = (i, n) => { const o = unitAt(s, i), h = heartAt(s, i); if (o && o.p !== u.p) return hurt(s, o, n, ev) === null ? undefined : o; if (h === 1 - u.p) hurtHeart(s, h, n, ev); };
     const prey = unitAt(s, to), before = prey ? prey.hp : 0;
-    let main = hitTile(to, power(u, prey)); if (c.ab === 'ambush') u.struck = true;
-    if (c.ab === 'pierce') { const j = behind(u.at, to); if (j >= 0) hitTile(j, u.atk); }
-    if (c.ab === 'twice' && !s.over && (!prey || prey.hp > 0)) { ev.push({ t: 'again', id, to }); main = hitTile(to, Math.round(u.atk / 2)); }
-    if (c.ab === 'chain') { const j = NB[to].find(j => j >= 0 && j !== u.at && (unitAt(s, j) || {}).p === 1 - u.p); if (j !== undefined) { ev.push({ t: 'arc', from: to, to: j }); hitTile(j, Math.round(u.atk / 2)); } }
-    if (c.ab === 'sweep') for (const j of NB[u.at]) if (j >= 0 && j !== to) hitTile(j, u.atk);
-    if (c.ab === 'lob' || c.ab === 'quake') for (const j of NB[to]) if (j >= 0) hitTile(j, Math.round(u.atk / 2));
-    if (c.ab === 'drain') { const n = Math.min(u.max - u.hp, Math.round(u.atk / 2)); if (n > 0) { u.hp += n; ev.push({ t: 'heal', id, n, hp: u.hp }); } }
+    if (prey && !u.cool) rest(u, ev);
+    let main = hitTile(to, power(u, prey)); if (ab === 'ambush') u.struck = true;
+    if (ab === 'pierce') { const j = behind(u.at, to); if (j >= 0) hitTile(j, u.atk); }
+    if (ab === 'twice' && !s.over && (!prey || prey.hp > 0)) { ev.push({ t: 'again', id, to }); main = hitTile(to, Math.round(u.atk / 2)); }
+    if (ab === 'chain') { const j = NB[to].find(j => j >= 0 && j !== u.at && (unitAt(s, j) || {}).p === 1 - u.p); if (j !== undefined) { ev.push({ t: 'arc', from: to, to: j }); hitTile(j, Math.round(u.atk / 2)); } }
+    if (ab === 'sweep') for (const j of NB[u.at]) if (j >= 0 && j !== to) hitTile(j, u.atk);
+    if (ab === 'lob' || ab === 'quake') for (const j of NB[to]) if (j >= 0) hitTile(j, Math.round(u.atk / 2));
+    if (ab === 'drain' || ab === 'vamp') { const n = Math.min(u.max - u.hp, ab === 'drain' ? Math.round(u.atk / 2) : prey ? before - prey.hp : u.atk); if (n > 0) { u.hp += n; ev.push({ t: 'heal', id, n, hp: u.hp }); } }
     if (main && main.hp > 0) {
-      if (c.ab === 'poison' && !CREATURES[main.k].fam) { main.poison = 3; main.burn = false; ev.push({ t: 'status', id: main.id, s: 'poison' }); }
-      if (c.ab === 'burn') { main.poison = 3; main.burn = true; ev.push({ t: 'status', id: main.id, s: 'burn' }); }
-      if (c.ab === 'weaken' && main.atk > 40) { const n = Math.min(60, main.atk - 40); main.atk -= n; ev.push({ t: 'grow', id: main.id, n: -n }); }
-      if (c.ab === 'swap' && !solid(s, u.at, false) && !solid(s, to, false)) { main.at = u.at; u.at = to; ev.push({ t: 'swap', id, to, id2: main.id, to2: main.at }); capture(s, u, ev); capture(s, main, ev); }
-      if (c.ab === 'freeze') { main.frozen = 1; ev.push({ t: 'status', id: main.id, s: 'frozen' }); }
-      if (c.ab === 'snare') { main.snared = 1; ev.push({ t: 'status', id: main.id, s: 'snared' }); }
-      if (c.ab === 'pull') { const d = dist(u.at, to), j = NB[to].find(j => canLand(s, j) && dist(u.at, j) < d); if (d > 1 && j !== undefined) { main.at = j; ev.push({ t: 'shove', id: main.id, to: j, pull: true }); capture(s, main, ev); } }
-      if (c.ab === 'shove') {
+      if (ab === 'poison' && !CREATURES[main.k].fam) { main.poison = 3; main.burn = false; ev.push({ t: 'status', id: main.id, s: 'poison' }); }
+      if (ab === 'burn') { main.poison = 3; main.burn = true; ev.push({ t: 'status', id: main.id, s: 'burn' }); }
+      if (ab === 'weaken' && main.atk > 40) { const n = Math.min(60, main.atk - 40); main.atk -= n; ev.push({ t: 'grow', id: main.id, n: -n }); }
+      if (ab === 'swap' && !solid(s, u.at, false) && !solid(s, to, false)) { main.at = u.at; u.at = to; ev.push({ t: 'swap', id, to, id2: main.id, to2: main.at }); capture(s, u, ev); capture(s, main, ev); }
+      if (ab === 'freeze') { main.frozen = 1; ev.push({ t: 'status', id: main.id, s: 'frozen' }); }
+      if (ab === 'snare') { main.snared = 1; ev.push({ t: 'status', id: main.id, s: 'snared' }); }
+      if (ab === 'pull') { const d = dist(u.at, to), j = NB[to].find(j => canLand(s, j) && dist(u.at, j) < d); if (d > 1 && j !== undefined) { main.at = j; ev.push({ t: 'shove', id: main.id, to: j, pull: true }); capture(s, main, ev); } }
+      if (ab === 'shove') {
         const j = NB[to][NB[u.at].indexOf(to)];
         if (canLand(s, j)) { main.at = j; ev.push({ t: 'shove', id: main.id, to: j }); capture(s, main, ev); }
         else hurt(s, main, 100, ev, 'slam');
       }
     }
-    if (c.ab === 'fling') NB[u.at].map((j, i) => [j >= 0 && unitAt(s, j), i]).forEach(([o, i]) => {
+    if (ab === 'fling') NB[u.at].map((j, i) => [j >= 0 && unitAt(s, j), i]).forEach(([o, i]) => {
       if (!o || o.p === u.p) return; if (o !== main && hurt(s, o, Math.round(u.atk / 2), ev) === null) return;
       const j = NB[o.at][i]; if (o.hp > 0 && canLand(s, j)) { o.at = j; ev.push({ t: 'shove', id: o.id, to: j }); capture(s, o, ev); }
     });
     if (main && CREATURES[main.k].ab === 'thorns' && dist(u.at, to) === 1) hurt(s, u, 90, ev, 'thorns');
     if (main && CREATURES[main.k].ab === 'reflect') hurt(s, u, Math.round((before - main.hp) / 3), ev, 'mirror');
+    if (s.units.some(o => o.p !== u.p && o.hp <= 0 && CREATURES[o.k].ab === 'curse')) hurt(s, u, 220, ev, 'curse');
     bury(s, ev);
-    if (c.ab === 'gobble' && main && main.hp <= 0 && u.hp > 0 && u.hp < u.max) { const n = Math.min(400, u.max - u.hp); u.hp += n; ev.push({ t: 'heal', id, n, hp: u.hp }); }
+    if (ab === 'turn' && main && main.hp <= 0 && u.hp > 0 && !s.over && !full(s, u.p) && canLand(s, to)) capture(s, spawn(s, main.k, u.p, to, main.lv, ev, 0.35), ev);
+    if (ab === 'gobble' && main && main.hp <= 0 && u.hp > 0 && u.hp < u.max) { const n = Math.min(400, u.max - u.hp); u.hp += n; ev.push({ t: 'heal', id, n, hp: u.hp }); }
     return finish(s, ev);
   }
 
@@ -246,11 +280,12 @@
     const P = s.P[s.cur], k = P.hand[h];
     if (!k || s.over || CREATURES[k].cost > P.keys || !openHoles(s).includes(to) || full(s)) return null;
     P.keys -= CREATURES[k].cost;
-    P.hand[h] = P.deck.shift(); P.deck.push(k);
+    // Every card works once a battle: it leaves the hand for good and the next one takes its place.
+    if (P.deck.length) P.hand[h] = P.deck.shift(); else P.hand.splice(h, 1);
     const lv = P.lv[k] || 1, st = stat(k, lv);
     const u = { id: s.nid++, k, p: s.cur, at: to, hp: st.hp, max: st.hp, atk: st.atk, lv, moved: false, acted: false, fresh: true, frozen: 0, poison: 0 };
     s.units.push(u);
-    return [{ t: 'summon', u: { ...u } }];
+    const ev = [{ t: 'summon', u: { ...u } }]; pair(s, u, ev); return ev;
   }
 
   function startTurn(s, ev) {
@@ -260,16 +295,17 @@
     P.reserve -= n; P.keys += n;
     ev.push({ t: 'turn', p: s.cur, turn: s.turn, keys: n });
     for (const u of s.units) if (u.p === s.cur) {
-      u.moved = u.acted = u.fresh = false;
+      u.moved = u.acted = u.fresh = false; u.ran = 0; if (u.cool) { u.cool--; ev.push({ t: 'cool', id: u.id, n: Math.max(0, u.cool) }); }
       if (u.frozen === 1) u.frozen = 2; // sits this turn out; thaws in endTurn
       if (u.snared === 1) u.snared = 2;
       if (CREATURES[u.k].ab === 'grow' && (u.grown || 0) < 5) { u.grown = (u.grown || 0) + 1; u.atk += 20; ev.push({ t: 'grow', id: u.id, n: 20 }); }
-      if (CREATURES[u.k].ab === 'storm' && !u.frozen) { const l = s.units.filter(o => o.p !== u.p && dist(o.at, u.at) <= 2); if (l.length) { ev.push({ t: 'storm', id: u.id }); for (const o of l) hurt(s, o, 60, ev, 'storm'); } }
+      if (ready(u) === 'storm' && !u.frozen) { const l = s.units.filter(o => o.p !== u.p && dist(o.at, u.at) <= 2); if (l.length) { ev.push({ t: 'storm', id: u.id }); rest(u, ev); for (const o of l) hurt(s, o, 60, ev, 'storm'); } }
       if (CREATURES[u.k].ab === 'heal' && !u.frozen) for (const j of NB[u.at]) {
         const o = j >= 0 && unitAt(s, j);
         if (o && o.p === u.p && o.hp < o.max) { const h = Math.min(110, o.max - o.hp); o.hp += h; ev.push({ t: 'heal', id: o.id, n: h, hp: o.hp }); }
       }
     }
+    for (const u of s.units.filter(u => u.p === s.cur && u.hp > 0 && !u.frozen && CREATURES[u.k].ab === 'raise' && (u.raised || 0) < 2)) { const j = NB[u.at].find(j => canLand(s, j)); if (j !== undefined && !full(s)) { u.raised = (u.raised || 0) + 1; capture(s, spawn(s, 'fetch', u.p, j, u.lv, ev), ev); } }
     for (const u of s.units) if (u.p === s.cur && u.poison) { u.poison--; hurt(s, u, 70, ev, u.burn ? 'burn' : 'poison'); }
     bury(s, ev);
     if (s.left === null && !s.P[0].reserve && !s.P[1].reserve) { s.left = 6; ev.push({ t: 'lights', left: 3 }); }
@@ -300,7 +336,7 @@
     return (mapCache[key] = d);
   }
   function hitValue(s, u, from, to) {
-    const c = CREATURES[u.k]; let v = 0;
+    const ab = ready(u); let v = 0;
     const one = (i, n) => {
       const h = heartAt(s, i), o = unitAt(s, i);
       if (h === 1 - u.p) v += n >= s.P[h].heart ? 9999 : 20 + 80 * n / s.P[h].heart;
@@ -308,18 +344,21 @@
       else if (o && o.p !== u.p) { const w = CREATURES[o.k].cost + 1; v += w * 5 * Math.min(1, n / o.hp) + (n >= o.hp ? w * 5 : 0); }
     };
     const aim = unitAt(s, to);
-    one(to, power(u, aim) * (c.ab === 'twice' ? 1.5 : 1));
-    if (c.ab === 'chain') { const j = NB[to].find(j => j >= 0 && j !== from && (unitAt(s, j) || {}).p === 1 - u.p); if (j !== undefined) one(j, u.atk / 2); }
-    if (c.ab === 'sweep' || c.ab === 'fling') for (const j of NB[from]) if (j >= 0 && j !== to) one(j, c.ab === 'fling' ? u.atk / 2 : u.atk);
-    if (c.ab === 'pierce') { const j = behind(from, to); if (j >= 0) one(j, u.atk); }
-    if (c.ab === 'lob' || c.ab === 'quake') for (const j of NB[to]) if (j >= 0) one(j, u.atk / 2);
+    one(to, power(u, aim, from === u.at ? u.ran : dist(u.at, from)) * (ab === 'twice' ? 1.5 : 1));
+    if (ab === 'chain') { const j = NB[to].find(j => j >= 0 && j !== from && (unitAt(s, j) || {}).p === 1 - u.p); if (j !== undefined) one(j, u.atk / 2); }
+    if (ab === 'sweep' || ab === 'fling') for (const j of NB[from]) if (j >= 0 && j !== to) one(j, ab === 'fling' ? u.atk / 2 : u.atk);
+    if (ab === 'pierce') { const j = behind(from, to); if (j >= 0) one(j, u.atk); }
+    if (ab === 'lob' || ab === 'quake') for (const j of NB[to]) if (j >= 0) one(j, u.atk / 2);
     const o = unitAt(s, to);
+    if (o && ab === 'turn' && u.atk >= o.hp && !full(s, u.p)) v += CREATURES[o.k].cost * 3;
+    if (ab === 'vamp') v += Math.min(u.max - u.hp, u.atk) / 40;
+    if (o && CREATURES[o.k].ab === 'curse' && u.atk >= o.hp) v -= 220 / u.hp * 10;
     if (o && u.atk < o.hp) {
-      if (c.ab === 'weaken') v += Math.min(60, o.atk - 40) / 10;
-      if (c.ab === 'freeze') v += CREATURES[o.k].cost * 2;
-      if (c.ab === 'snare' && !o.snared) v += CREATURES[o.k].cost;
-      if (c.ab === 'poison' && !o.poison && !CREATURES[o.k].fam) v += 6;
-      if (c.ab === 'burn' && !o.poison) v += 6;
+      if (ab === 'weaken') v += Math.min(60, o.atk - 40) / 10;
+      if (ab === 'freeze') v += CREATURES[o.k].cost * 2;
+      if (ab === 'snare' && !o.snared) v += CREATURES[o.k].cost;
+      if (ab === 'poison' && !o.poison && !CREATURES[o.k].fam) v += 6;
+      if (ab === 'burn' && !o.poison) v += 6;
     }
     if (o && CREATURES[o.k].ab === 'thorns' && dist(from, to) === 1) v -= 90 / u.hp * 12;
     if (o && CREATURES[o.k].ab === 'reflect') v -= Math.min(u.atk, o.hp) / 3 / u.hp * 12;
@@ -330,6 +369,7 @@
     const c = CREATURES[u.k], foe = heartTile(s, 1 - u.p), home = heartTile(s, u.p);
     let v = -2.2 * Math.max(0, steps(s, foe, flies(u))[i] - c.rng);
     if (i in s.locks) v += s.locks[i] === u.p ? 1.5 : s.locks[i] < 0 ? 9 : 12;
+    if (PAIR[u.k] && s.units.some(o => o.p === u.p && o.k === PAIR[u.k] && dist(o.at, i) <= 1)) v += 14;
     let danger = 0;
     for (const o of s.units) if (o.p !== u.p) {
       const oc = CREATURES[o.k], d = dist(i, o.at);
@@ -368,9 +408,9 @@
     if (!a) return endTurn(s);
     if ('summon' in a) return summon(s, a.summon, a.to);
     const u = s.units.find(x => x.id === a.id), ev = a.to !== u.at ? move(s, a.id, a.to) : [];
-    return a.hit === undefined ? ev : ev.concat(attack(s, a.id, a.hit));
+    return a.hit === undefined ? ev : ev.concat(attack(s, a.id, a.hit) || []);
   }
 
-  const api = { CREATURES, MAPS, W, H, HEART, RESERVE, NB, crew, full, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
+  const api = { CREATURES, CARDS, ready, MAPS, W, H, HEART, RESERVE, NB, crew, full, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

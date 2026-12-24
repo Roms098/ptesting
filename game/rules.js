@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const START = ['ticktock', 'sock', 'crumb', 'brolly', 'peeper', 'prickle', 'waxy', 'molar', 'jack'];
-  const RARE = { common: ['ticktock', 'sock', 'crumb', 'brolly', 'molar', 'moth', 'knit', 'web', 'rat', 'sprout', 'dust', 'fish'], uncommon: ['peeper', 'prickle', 'waxy', 'jack', 'pins', 'ringer', 'sheet', 'doll', 'kettle', 'coat'], rare: ['hoover', 'needle', 'chill', 'plug', 'snip', 'nell', 'manor', 'cuckoo', 'toast', 'bin', 'tv', 'hat', 'snow'], 'ultra rare': ['tub', 'ted', 'bed', 'piano', 'washer'] };
+  const RARE = { common: ['ticktock', 'sock', 'crumb', 'brolly', 'molar', 'moth', 'knit', 'web', 'rat', 'sprout', 'dust', 'fish', 'fetch'], uncommon: ['peeper', 'prickle', 'waxy', 'jack', 'pins', 'ringer', 'sheet', 'doll', 'kettle', 'coat', 'hop', 'tut', 'nag'], rare: ['hoover', 'needle', 'chill', 'plug', 'snip', 'nell', 'manor', 'cuckoo', 'toast', 'bin', 'tv', 'hat', 'snow', 'grub', 'rider', 'tome'], 'ultra rare': ['tub', 'ted', 'bed', 'piano', 'washer', 'sheep', 'closet'] };
   const ODDS = Object.keys(RARE), CARDS = Object.values(RARE);
   // Percent per rarity. sure: the last card is always rare or better.
   const PACKS = [{ price: 90, n: 1, odds: [70, 25, 5, 0] }, { price: 240, n: 3, odds: [60, 28, 10, 2] }, { price: 480, n: 4, odds: [40, 35, 18, 7], sure: true }];

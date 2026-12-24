@@ -3,7 +3,7 @@ const no = (f, code) => assert.throws(f, e => e.authorCode === code);
 
 test('the server tables match rules.js (if not: node rules.js)', () => { for (const [k, v] of Object.entries(R.tables())) assert.deepEqual(require(`./logic/config/${k}.json`), JSON.parse(JSON.stringify(v)), k); });
 test('every creature has one rarity and every pack adds up to 100%', () => {
-  assert.deepEqual(Object.values(R.RARE).flat().sort(), Object.keys(E.CREATURES).sort()); for (const p of R.PACKS) assert.equal(p.odds.reduce((a, b) => a + b), 100);
+  assert.deepEqual(Object.values(R.RARE).flat().sort(), E.CARDS.slice().sort()); for (const p of R.PACKS) assert.equal(p.odds.reduce((a, b) => a + b), 100);
 });
 test('level up pays once and needs the candy', () => {
   const me = R.fresh(); me.candy = 100; R.levelUp(me, 'sock', 2); R.levelUp(me, 'sock', 2); assert.deepEqual([me.candy, me.lv.sock], [40, 2]);

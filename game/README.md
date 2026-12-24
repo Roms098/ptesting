@@ -32,3 +32,5 @@ The server decides pack contents, prices, level-ups and rewards. Matches are pla
 - `three.min.js` three.js r160 (MIT)
 
 To add a creature: an entry in `CREATURES` (engine.js), a drawing in `DRAW` (art.js), and a rarity in `rules.js` (then `node rules.js`), and a colour and ability name in main.js.
+
+Battle rules worth knowing when adding cards: each card is used once per battle; `cd` makes a creature rest that many turns after its ability; `pair` names two cards that merge into a `made` card (one that never appears in packs). Give each creature its own attack in `OWN` (scene.js); Legendary ones also need a `FINISH` entry.

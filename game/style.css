@@ -165,4 +165,11 @@ dialog.haul { width: min(720px, 95vw); text-align: center; } .haul .row { justif
 .flip .big { overflow: hidden; }
 #time { display: block; margin-top: 3px; text-align: center; font-variant-numeric: tabular-nums; } #time[hidden] { display: none; } #time.low { color: #ff6a5a; animation: gain 1s infinite; }
 @media (max-aspect-ratio: 1/1) { .who .crew { display: flex; width: max-content; margin: 4px 0 0; } .w1 .crew { margin-left: auto; } }
-.white { position: absolute; inset: 0; background: #fffaf0; pointer-events: none; }
+#hand .more { align-self: center; padding: 4px 9px; border-radius: 9px; background: #1b1330cc; color: #ffe9b8; font-size: 13px; white-space: nowrap }
+/* how rare a card is, in words */
+.tier b { margin-left: 3px; font: 900 12px/1 var(--title); letter-spacing: .02em; vertical-align: 1px; }
+.card .tier { white-space: nowrap; } #hand .card .tier b { font-size: 11px; }
+.odds { width: 100%; margin: 6px 0; border-collapse: collapse; font-size: 15px; } .odds caption { padding-bottom: 3px; text-align: left; font-family: var(--title); } .odds td { padding: 2px 0; border-top: 1px solid #ffffff26; } .odds td + td { text-align: right; }
+.join img { float: right; width: 74px; margin: -4px 0 0 4px; }
+.pop.gold { font-size: 42px; color: #ffd35c; }
+.pop.skill { font-size: 25px; color: #c9f1ff; }

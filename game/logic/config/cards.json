@@ -11,7 +11,8 @@
     "rat",
     "sprout",
     "dust",
-    "fish"
+    "fish",
+    "fetch"
   ],
   "1": [
     "peeper",
@@ -23,7 +24,10 @@
     "sheet",
     "doll",
     "kettle",
-    "coat"
+    "coat",
+    "hop",
+    "tut",
+    "nag"
   ],
   "2": [
     "hoover",
@@ -38,13 +42,18 @@
     "bin",
     "tv",
     "hat",
-    "snow"
+    "snow",
+    "grub",
+    "rider",
+    "tome"
   ],
   "3": [
     "tub",
     "ted",
     "bed",
     "piano",
-    "washer"
+    "washer",
+    "sheep",
+    "closet"
   ]
 }
