@@ -10,7 +10,7 @@ Turn-based hex tactics with creepy household creatures. Plain static files, no b
 
 In the published Builda game, on Builda's server (Builda Logic). In a Builda draft or on a plain web page, on the device: Builda does not connect drafts to the server. `bank.js` picks one; the rest of the game does not know which.
 
-The server decides pack contents, prices, level-ups and rewards. Matches are played on the device, so who won is the client's word; the server pays each match once, only for unlocked rivals, and not before 20 seconds have passed. Sound and the match on the board stay on the device.
+The server decides pack contents, prices, level-ups and rewards. Matches are played on the device, so who won is the client's word; the server pays each match once, only for unlocked rivals, and not before 20 seconds have passed. Sound, the turn timer switch, the avatar and the match on the board stay on the device.
 
 - Prices, odds and rewards: change `rules.js`, then run `node rules.js` to rewrite the server's tables in `logic/config/`. `rules.test.js` fails if they differ.
 - Server tests: `./.builda-agent/builda logic test`. Whole game against a local server: `./pack.sh`, then `./.builda-agent/builda logic dev --web dist`.

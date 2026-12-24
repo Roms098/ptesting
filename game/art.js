@@ -21,8 +21,8 @@
   // An arm or leg swings from where its line starts. `more` is what it holds.
   const limb = (d, c, w = 9, more = '') => {
     const s = l(d, INK, w + 9) + l(d, c, w) + more; if (!pose) return s;
-    const n = d.match(/-?[\d.]+/g).map(Number), x = n[0], y = n[1], leg = n[n.length - 1] > 165, up = n[n.length - 1] < y ? -0.75 : 1, side = x < 100 ? -1 : 1, i = arms++;
-    return `<g transform="rotate(${leg ? pose.leg * (i & 1 ? 1 : -1) : -side * up * pose[side < 0 ? 'left' : 'right'] + (pose.wave || 0) * (i & 1 ? 1 : -1)} ${x} ${y})">${s}</g>`;
+    const n = d.match(/-?[\d.]+/g).map(Number), x = n[0], y = n[1], leg = n[n.length - 1] > 165, up = n[n.length - 1] < y ? -0.75 : 1, side = x < 100 ? -1 : 1, i = arms++, far = Math.min(1, 52 / Math.hypot(n[n.length - 2] - x, n[n.length - 1] - y));
+    return `<g transform="rotate(${leg ? pose.leg * (i & 1 ? 1 : -1) : -side * up * far * pose[side < 0 ? 'left' : 'right'] + (pose.wave || 0) * (i & 1 ? 1 : -1)} ${x} ${y})">${s}</g>`;
   };
   // A part that turns on a hinge: a lamp's head, a lid, a scissor blade.
   const hinge = (x, y, a, s) => pose && pose.part ? `<g transform="rotate(${a * pose.part} ${x} ${y})">${s}</g>` : s;
@@ -221,7 +221,39 @@
     piano: () =>
       p('M36 160H56L52 192H40ZM150 160H170L166 192H154Z', '#2a2430') + b('M22 60Q26 4 84 8Q132 10 146 34Q184 36 182 66L186 108H18Z', '#4a3f5c', '#1f1a2a') + l('M44 32Q62 18 92 22', '#8f83ab', 5) + b('M10 96H192V122H10Z', '#6a5b80', '#2c2438') +
       p('M16 118H186V148Q100 162 16 148Z', '#33101c', 5) + [0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => p(`M${20 + i * 18} 120h17v${19 + (i % 3) * 3}h-17Z`, '#fff4da', 3)).join('') + [0, 1, 3, 4, 5, 7].map(i => p(`M${32 + i * 18} 119h10v12h-10Z`, INK, 2)).join('') + b('M12 150Q100 168 190 150V170Q100 182 12 170Z', '#6a5b80', '#2c2438') +
-      l('M54 56L90 72M146 52L116 70', INK, 11) + l('M54 54L90 70M146 50L116 68', '#e8452f', 4) + o(78, 80, 14, '#ffe45c') + o(126, 79, 16, '#ffe45c') + dot(83, 82, 6, '#c4261d') + dot(131, 81, 7, '#c4261d') + limb('M20 112Q-4 118 0 146', '#4a3f5c', 13) + limb('M184 110Q206 116 202 142', '#4a3f5c', 13) + p('M88 6l0-20 14-4v16M88 6a5 4 0 1 1-3-3M102 0a5 4 0 1 1-3-3', INK, 3)
+      l('M54 56L90 72M146 52L116 70', INK, 11) + l('M54 54L90 70M146 50L116 68', '#e8452f', 4) + o(78, 80, 14, '#ffe45c') + o(126, 79, 16, '#ffe45c') + dot(83, 82, 6, '#c4261d') + dot(131, 81, 7, '#c4261d') + limb('M20 112Q-4 118 0 146', '#4a3f5c', 13) + limb('M184 110Q206 116 202 142', '#4a3f5c', 13) + p('M88 6l0-20 14-4v16M88 6a5 4 0 1 1-3-3M102 0a5 4 0 1 1-3-3', INK, 3),
+    dust: () =>
+      limb('M74 166L66 188L50 190', '#4d4757', 7) + limb('M126 166L136 188L152 190', '#4d4757', 7) + limb('M48 122Q22 124 14 104', '#8d8798', 7) + limb('M152 122Q178 122 188 100', '#8d8798', 7) +
+      b('M100 40Q112 26 122 44Q142 34 146 56Q170 56 164 80Q186 94 170 114Q184 136 160 144Q160 168 136 162Q124 180 104 168Q84 182 70 164Q46 170 44 146Q20 138 32 116Q16 98 36 82Q30 58 54 56Q60 34 80 46Q88 28 100 40Z', '#a9a3b4', '#6f687e') + l('M52 74Q60 64 72 68M138 66Q150 72 152 84M46 130Q50 144 62 146M150 126Q150 142 138 148', '#dcd7e4', 5) + l('M126 46Q140 20 164 24M66 52Q56 26 36 30', '#ffd23f', 3) + p('M160 16l12 2-2 12-12-2Z', '#e8452f', 3) + o(38, 28, 6, '#5aa9e0', 3) +
+      l('M60 80L88 94M142 80L114 94', INK, 9) + o(80, 104, 15, '#fff') + o(122, 104, 17, '#fff') + dot(85, 105, 7) + dot(127, 104, 8) + p('M66 130Q100 122 136 130Q130 156 102 156Q74 156 66 130Z', '#4a1a2c', 5) + teeth(72, 130, 129, 11, 6),
+    fish: () =>
+      limb('M72 164L62 188L46 190', '#d9d2bd', 7) + limb('M128 164L138 188L154 190', '#d9d2bd', 7) + limb('M30 112Q6 118 6 142', '#d9d2bd', 7) + limb('M170 112Q194 116 194 140', '#d9d2bd', 7) +
+      b('M54 36H146Q184 70 176 118Q166 170 100 172Q34 170 24 118Q16 70 54 36Z', '#bfe8f2', '#6fb3cc') + b('M26 88Q60 78 100 88Q140 98 175 86Q182 162 100 168Q22 164 26 88Z', '#58b7d8', '#2c7da6', 4) + p('M50 26H150V44H50Z', '#e8f8fc', 5) + l('M44 62Q32 80 34 98', '#fff', 6) + f('M50 150Q100 166 150 150Q140 166 100 168Q60 166 50 150Z', '#e9c46a') +
+      l('M62 116H34', INK, 9) + p('M40 116L18 92Q28 116 18 142Z', '#f4ecd6', 4) + l('M50 102V130M62 98V134M74 100V132', INK, 9) + l('M36 116H80M50 102V130M62 98V134M74 100V132', '#f4ecd6', 4) + b('M80 92Q100 74 128 82Q158 92 162 114Q150 142 118 144Q90 142 80 124Z', '#fff6e0', '#cdbf9c') +
+      o(124, 104, 14, INK, 2) + dot(127, 104, 6, '#ff4a3a') + l('M106 84L132 90', INK, 7) + p('M112 122Q136 128 158 118Q152 140 124 138Z', '#33101c', 4) + teeth(118, 154, 123, 8, 5) + o(168, 72, 5, '#e8f8fc', 3) + o(156, 58, 7, '#e8f8fc', 3),
+    kettle: () =>
+      limb('M72 168L64 188L48 190', '#3a3446', 8) + limb('M124 168L134 188L150 190', '#3a3446', 8) + limb('M36 120Q8 116 8 90', '#c23a3a', 9) + p('M50 48Q44 -4 100 -4Q156 -4 150 48L136 48Q138 14 100 14Q62 14 64 48Z', '#3a3446', 5) + b('M148 112Q178 106 176 74L196 66Q202 124 154 146Z', '#c23a3a', '#7c2030') + p('M168 74L200 58L204 70L174 84Z', '#ffd23f', 4) +
+      b('M100 46Q168 48 168 118Q166 174 100 176Q34 174 32 118Q32 48 100 46Z', '#e2524a', '#96283a') + l('M50 88Q56 70 72 64', '#ffb0a4', 7) + p('M64 50Q70 34 100 34Q130 34 136 50Q100 60 64 50Z', '#c23a3a', 5) + o(100, 30, 8, '#ffd23f', 4) +
+      l('M62 84L92 98M140 82L110 97', INK, 9) + o(82, 106, 14, '#fff') + o(122, 105, 16, '#fff') + dot(87, 107, 6) + dot(127, 106, 7) + p('M66 132Q100 124 138 131Q132 162 102 162Q72 162 66 132Z', '#4a1520', 5) + teeth(72, 132, 130, 12, 6),
+    coat: () =>
+      p('M94 -4H106V30H94Z', '#8a5a30', 4) + l('M100 164V186M72 190L100 176L128 190', INK, 15) + l('M100 164V186M72 190L100 176L128 190', '#8a5a30', 7) + limb('M50 68Q18 90 16 130', '#4a4258', 17, p('M4 136l6 18 6-12 7 14 5-20Z', '#fff4da', 3)) + limb('M150 68Q182 86 186 122', '#4a4258', 17, p('M174 128l5 20 7-14 7 13 5-19Z', '#fff4da', 3)) +
+      b('M58 46Q100 30 142 46Q168 104 160 172Q130 182 100 176Q70 182 40 172Q32 104 58 46Z', '#5a5070', '#322b42') + p('M74 44Q100 60 126 44L116 172Q100 178 84 172Z', '#1c1626', 4) + p('M60 46L84 44L82 96L58 74ZM140 46L116 44L118 96L142 74Z', '#746889', 5) + b('M56 26Q52 -8 100 -8Q148 -8 144 26Z', '#3f364e', '#241d30') + p('M34 24Q100 40 166 24Q170 38 100 46Q30 38 34 24Z', '#3f364e', 5) + p('M56 16Q100 26 144 16L145 26Q100 36 55 26Z', '#c23a3a', 3) +
+      o(86, 62, 11, '#ffe45c') + o(114, 61, 12, '#ffe45c') + dot(89, 63, 4) + dot(117, 62, 5) + l('M74 50L94 58M126 49L106 57', INK, 6) + p('M84 90Q100 84 116 90Q114 122 100 124Q86 122 84 90Z', '#4a1a2c', 4) + teeth(87, 113, 89, 10, 4) + o(74, 120, 5, '#ffd23f', 3) + o(74, 144, 5, '#ffd23f', 3) + o(127, 120, 5, '#ffd23f', 3) + o(127, 144, 5, '#ffd23f', 3),
+    tv: () =>
+      limb('M64 164L54 188L38 190', '#7c4b25', 8) + limb('M136 164L146 188L162 190', '#7c4b25', 8) + l('M94 40L62 -4M106 40L142 -8', INK, 8) + l('M94 40L62 -4M106 40L142 -8', '#cfd6d8', 3) + o(62, -4, 6, '#e8452f', 4) + o(142, -8, 6, '#e8452f', 4) + limb('M24 110Q-2 116 0 144', '#b5733c', 9) + limb('M178 108Q202 110 202 138', '#b5733c', 9) +
+      b('M30 38H172Q184 38 184 52V154Q184 168 170 168H32Q18 168 18 154V52Q18 38 30 38Z', '#c98546', '#7c4b25') + p('M34 54Q88 46 138 54Q144 102 138 152Q88 160 34 152Q28 102 34 54Z', '#9fd8d2', 6) + f('M34 66H139V74H34ZM32 90H141V95H32ZM33 116H140V126H33Z', '#7ab8b8') + f('M44 60l14-3-6 12Z', '#e8fffa') + o(162, 68, 9, '#f6ead0', 4) + l('M162 68l4-6', INK, 3) + o(162, 94, 9, '#f6ead0', 4) + l('M162 94l-5-5', INK, 3) + l('M154 118h16M154 128h16M154 138h16', INK, 4) +
+      l('M48 72L76 86M126 70L98 85', INK, 9) + o(68, 94, 14, '#fff') + o(106, 93, 16, '#fff') + dot(72, 95, 6, '#c4261d') + dot(111, 94, 7, '#c4261d') + p('M50 120Q86 112 124 119Q118 148 88 148Q56 148 50 120Z', '#16302f', 5) + teeth(56, 118, 118, 12, 6),
+    hat: () =>
+      limb('M78 168L70 188L54 190', '#f3f0f8', 7) + limb('M122 168L132 188L148 190', '#f3f0f8', 7) + limb('M50 112Q20 108 12 80', '#f3f0f8', 10, o(11, 76, 9, '#fff9ee', 4)) + limb('M146 110Q168 108 174 82', '#f3f0f8', 10, l('M174 86L184 46', INK, 9) + l('M174 86L184 46', '#3a3446', 4) + l('M182 54L184 46', '#fff', 5)) +
+      p('M70 42Q56 -4 68 -20Q84 -18 86 38ZM118 38Q122 -18 138 -18Q148 0 132 42Z', '#f3f0f8', 5) + f('M74 32Q66 4 70 -8Q80 0 80 32ZM124 32Q128 0 136 -8Q140 6 128 32Z', '#ff9db0') + b('M44 72H156L148 172Q100 182 52 172Z', '#3f3658', '#231c36') + b('M58 66Q52 26 100 24Q148 26 142 66Z', '#fdfbff', '#cbc3dc') + p('M22 62Q100 86 178 62Q186 78 100 92Q14 78 22 62Z', '#57497a', 5) + p('M47 92Q100 106 153 92L151 110Q100 122 49 110Z', '#e8452f', 4) +
+      l('M70 40L92 50M130 38L108 49', INK, 7) + o(84, 54, 10, '#ffe45c', 4) + o(117, 53, 12, '#ffe45c', 4) + dot(87, 55, 4, '#c4261d') + dot(121, 54, 5, '#c4261d') + p('M66 126Q100 118 136 125Q132 158 102 158Q70 158 66 126Z', '#4a1030', 5) + teeth(72, 130, 124, 13, 6) + teeth(80, 124, 157, -8, 4),
+    snow: () =>
+      limb('M66 170L58 188L42 190', '#7c4b25', 8) + limb('M134 170L144 188L160 190', '#7c4b25', 8) + limb('M32 104Q6 98 2 70', '#eaf6ff', 9) + limb('M168 102Q194 94 198 66', '#eaf6ff', 9) + b('M100 4Q174 8 174 80Q172 142 100 144Q28 142 26 80Q26 8 100 4Z', '#a9dcf6', '#5f9fd0') + p('M34 108Q60 94 88 106Q120 94 166 108Q150 144 100 144Q50 144 34 108Z', '#f7fcff', 3) + p('M136 104V80L152 64L168 80V100Z', '#e8654a', 4) + f('M148 84h8v12h-8Z', '#ffd23f') + p('M46 106L56 78L66 106Z', '#4f9a5a', 4) + l('M48 50Q54 32 72 24', '#fff', 8) +
+      [[64, 44], [112, 26], [140, 50], [50, 72], [96, 40], [130, 72]].map(q => dot(q[0], q[1], 4, '#fff')).join('') + b('M36 138H164L176 174Q100 184 24 174Z', '#b5733c', '#6d3b2a') + p('M70 152H130V166H70Z', '#ffd23f', 4) +
+      l('M66 58L92 72M136 56L110 71', INK, 9) + o(84, 80, 14, '#fff') + o(120, 79, 16, '#fff') + dot(88, 81, 6, '#2f6fd6') + dot(125, 80, 7, '#2f6fd6') + p('M72 106Q102 98 132 105Q126 134 102 134Q78 134 72 106Z', '#123250', 5) + teeth(77, 128, 104, 11, 6),
+    washer: () =>
+      p('M34 172H62V190H34ZM138 172H166V190H138Z', '#39474f') + limb('M24 100Q-4 104 0 136', '#cfe0ea', 12) + limb('M176 98Q206 100 202 132', '#cfe0ea', 12) + b('M30 2H170Q180 2 180 12V168Q180 178 170 178H30Q20 178 20 168V12Q20 2 30 2Z', '#eef4f8', '#a3b9c9') + p('M22 34H178V42H22Z', '#a3b9c9', 3) + p('M32 12H78V28H32Z', '#5aa9e0', 4) + o(148, 19, 10, '#ffd23f', 4) + l('M148 19l5-5', INK, 3) + dot(120, 20, 5, '#e8452f') + dot(102, 20, 5, '#5fc46a') +
+      l('M46 46L84 60M154 44L116 59', INK, 10) + o(72, 66, 13, '#ffe45c') + o(128, 65, 15, '#ffe45c') + dot(76, 67, 6) + dot(133, 66, 7) + o(100, 124, 47, '#8fa6b4', 6) + p('M62 124Q64 88 100 86Q138 88 138 124Q136 162 100 162Q64 160 62 124Z', '#123250', 5) + p('M66 132Q84 118 102 130Q120 142 135 128Q132 160 100 160Q70 158 66 132Z', '#e6fbff', 3) + l('M82 142Q92 134 104 146', '#e8452f', 7) + teeth(70, 130, 93, 14, 6)
   };
 
   const wrap = (body, box = '-6 -10 212 206') => `<svg xmlns="http://www.w3.org/2000/svg" width="424" height="412" viewBox="${box}"><g stroke-linejoin="round" stroke-linecap="round">${body}</g></svg>`;
@@ -230,20 +262,44 @@
   // The card and album images; the scene turns the same pictures into textures.
   const creature = k => cache[k] || (cache[k] = uri(wrap(DRAW[k]())));
 
-  // Eight poses side by side, for the 3D scene: rest, blink, two strides, wind-up, strike, ouch, shuffle.
-  const POSES = [null, { part: 0.1, shut: 1, left: 0, right: 0, leg: 0 }, { part: 0.5, leg: 24, left: 24, right: -20 }, { part: -0.5, leg: -24, left: -20, right: 24 }, { part: -1.2, leg: 6, left: 34, right: 46, mouth: 0.86, wave: 6 }, { part: 1.4, leg: -10, left: 62, right: 78, mouth: 1.42, wave: 10 }, { part: -1.5, leg: 14, left: 74, right: 70, mouth: 1.22, shut: 2, wave: 14 }, { part: 0.3, leg: 0, left: 9, right: 11, wave: 6 }];
-  const sheet = k => `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1000 486" preserveAspectRatio="none"><g stroke-linejoin="round" stroke-linecap="round">${POSES.map((q, i) => { pose = q; arms = 0; lids = []; maw = null; const x = i % 4 * 250, y = (i >> 2) * 243, s = `<svg x="${x}" y="${y}" width="250" height="243" viewBox="-25 -47 250 243">${DRAW[k]()}</svg>`; pose = null; return s; }).join('')}</g></svg>`;
+  // Sixteen poses on one sheet, for the 3D scene. Halfway poses are worked out, so movement flows instead of jumping.
+  // 0 rest, 1 blink, 2-5 idle sway, 6-9 stride, 10-11 wind-up, 12 strike, 13 follow-through, 14 ouch, 15 showing off.
+  const REST = { part: 0, leg: 0, left: 0, right: 0, mouth: 1, wave: 0, shut: 0 };
+  const mix = (a, k) => Object.fromEntries(Object.entries({ ...REST, ...a }).map(([n, v]) => [n, n === 'shut' ? v : REST[n] + (v - REST[n]) * k]));
+  const SWAY = { part: 0.45, left: 15, right: 17, wave: 5, leg: 3 }, STEP = { part: 0.6, leg: 27, left: 28, right: -26 }, WIND = { part: -1.2, leg: 7, left: 36, right: 50, mouth: 0.84, wave: 6 }, HIT = { part: 1.4, leg: -12, left: 66, right: 82, mouth: 1.45, wave: 10 };
+  const POSES = [REST, { ...REST, shut: 1 }, mix(SWAY, -1), mix(SWAY, -0.5), mix(SWAY, 0.5), mix(SWAY, 1), mix(STEP, 1), mix(STEP, 0.5), mix(STEP, -0.5), mix(STEP, -1), mix(WIND, 0.5), mix(WIND, 1), mix(HIT, 1), mix(HIT, 0.5), { part: -1.5, leg: 16, left: 78, right: 74, mouth: 1.22, shut: 2, wave: 14 }, { part: 1, leg: 4, left: 58, right: 62, mouth: 1.36, shut: 1, wave: -10 }];
+  const SHEET = { n: 4, w: 1152, h: 1120 };
+  const sheet = k => `<svg xmlns="http://www.w3.org/2000/svg" width="${SHEET.w}" height="${SHEET.h}" viewBox="0 0 1000 972" preserveAspectRatio="none"><g stroke-linejoin="round" stroke-linecap="round">${POSES.map((q, i) => { pose = q; arms = 0; lids = []; maw = null; const x = i % 4 * 250, y = (i >> 2) * 243, s = `<svg x="${x}" y="${y}" width="250" height="243" viewBox="-25 -47 250 243">${DRAW[k]()}</svg>`; pose = null; return s; }).join('')}</g></svg>`;
 
-  // The thing you defend: a beating heart kept in a bell jar.
-  function heart(p) {
-    const [hi, lo, glow] = p ? ['#ff9a2e', '#c22a12', '#ffd35c'] : ['#3f9dff', '#1b36c4', '#8fe3ff'];
-    return uri(wrap(
-      b('M40 176L160 176L172 192L28 192Z', '#7a4a2c', '#3f2318') +
-      `<path d="M52 176V84Q52 30 100 30Q148 30 148 84V176Z" fill="${glow}" fill-opacity=".22" stroke="${INK}" stroke-width="6"/>` +
-      l('M100 176V150', INK, 9) + b('M100 156Q58 124 62 92Q68 70 88 78Q98 82 102 92Q108 74 126 76Q146 84 138 110Q130 136 100 156Z', hi, lo) +
-      b('M80 80Q74 60 86 58L94 60L94 82ZM106 82L108 56L122 60L120 78Z', hi, lo, 5) + f('M76 96Q78 86 88 90Q82 98 82 108Q76 104 76 96Z', glow) + l('M118 92q6 14-6 24q8 4 2 16', lo, 4) +
-      l('M66 88Q68 54 88 46', '#ffffff', 6) + o(100, 24, 9, '#d9a441')));
+  // The thing you defend: a floating dream shard, cut like a jewel, with a creature sealed inside. Rows 1 to 3 of its
+  // sheet go from whole to nearly broken, four frames each as the light slides over the facets. The last row is
+  // one-offs: hit, blown, gloating (two frames).
+  const GEM = 'M100 -40L148 18L170 78L100 190L30 78L52 18Z';
+  // `th` is the blanket it floats over: its light falls in from the upper left and its colours show in the lower facets.
+  function shard(side, th = { lit: '#fff', cloth: ['#fff'], dark: '#201040' }) {
+    const [lite, hi, mid, lo, deep] = side ? ['#fff0b8', '#ffb648', '#ff7a26', '#d23a12', '#7d1220'] : ['#e2fbff', '#74d8ff', '#2f9bff', '#1b55d6', '#1b2289'];
+    const one = k => {
+      const row = k >> 2, at = k & 3, hurt = row === 3 ? [1, 2, 0, 0][at] : row, hit = k === 12, blown = k === 13, joy = k > 13, id = 's' + n++;
+      const x = (row === 3 ? [70, 40, 60, 120][at] : -20 + at * 62), slide = `M${x} -60h26l-60 270h-26ZM${x + 38} -60h9l-60 270h-9Z`;
+      const gem = f('M100 -40L148 18L170 78L100 190L30 78L52 18Z', mid) +
+        f('M100 -40L52 18L66 40Z', lite) + f('M100 -40L148 18L134 40Z', mid) + f('M100 -40L66 40H134Z', hi) + f('M52 18L30 78L66 40Z', hi) + f('M148 18L170 78L134 40Z', lo) +
+        f('M30 78L66 40L62 112L100 190Z', mid) + f('M170 78L134 40L138 112L100 190Z', deep) + f('M62 112H138L100 190Z', lo) + f('M62 112L100 190L84 112Z', hi) +
+        // the window the creature looks out of
+        f('M66 40H134L138 112H62Z', joy ? '#fff' : lite) + f('M66 40H134L136 62L63 92Z', '#fff');
+      const env = `<g opacity=".34">${f('M30 78L62 112L100 190Z', th.cloth[0])}${f('M62 112H138L100 190Z', th.cloth[2 % th.cloth.length])}</g><g opacity=".3">${f('M134 40L170 78L100 190L138 112Z', th.dark)}</g><g opacity=".4">${f('M100 -40L52 18L30 78L66 40Z', th.lit)}${f('M66 40H134L138 112H62Z', th.lit)}</g>`;
+      const facets = l('M100 -40L66 40H134ZM52 18L66 40L30 78M148 18L134 40L170 78M66 40L62 112L30 78M134 40L138 112L170 78M62 112H138L100 190Z', lite, 2.5);
+      const cracks = hurt ? l('M134 40L150 56L140 70L160 92M62 112L48 106L52 124', INK, 5) + l('M100 -40L92 -8L104 8L96 30', INK, 5) : '', wreck = hurt === 2 ? l('M100 190L112 150L98 136L108 116M30 78L50 74L44 58', INK, 6) : '';
+      // Corners that have snapped off hang beside the stone.
+      const bite = hurt === 2 ? 'M124 -60L200 -60V60L158 44L150 22L136 26Z M-20 88L36 92L48 122L70 140L40 200H-20Z' : hurt === 1 ? 'M150 -60L200 -60V44L160 40L152 24Z' : '';
+      const bits = (hurt === 2 ? [[176, 2, 15], [196, 34, 9], [22, 132, 14], [4, 106, 8]] : hurt === 1 ? [[180, 16, 11]] : []).map(([x, y, r]) => p(`M${x} ${y - r}L${x + r * 0.7} ${y}L${x} ${y + r * 1.2}L${x - r * 0.7} ${y}Z`, hi, 5) + f(`M${x} ${y - r}L${x + r * 0.7} ${y}L${x} ${y + r * 1.2}Z`, lo)).join('');
+      const glint = (x, y, r) => f(`M${x} ${y - r}Q${x} ${y} ${x + r} ${y}Q${x} ${y} ${x} ${y + r}Q${x} ${y} ${x - r} ${y}Q${x} ${y} ${x} ${y - r}Z`, '#fff');
+      return `<defs><clipPath id="${id}"><path d="${GEM}"/></clipPath><mask id="${id}m"><path d="M-30 -60H230V230H-30Z" fill="#fff"/>${bite ? `<path d="${bite}" fill="#000"/>` : ''}</mask></defs>` +
+        `<g mask="url(#${id}m)" transform="${blown ? 'rotate(7 100 80)' : ''} translate(4 3) scale(.96)">${l(GEM, INK, 13)}<g clip-path="url(#${id})">${gem}${f(slide, '#ffffff8c')}${env}${facets}</g>${cracks}${wreck}${l(GEM + 'Z', INK, 6)}</g>` + bits + (hurt < 2 ? glint(...[[56, 14, 20], [146, 90, 14], [100, -36, 22], [44, 84, 16]][at]) : '') + (hit || joy ? glint(150, 20, 26) + glint(48, 100, 20) : '');
+    };
+    return uri(`<svg xmlns="http://www.w3.org/2000/svg" width="${SHEET.w}" height="${SHEET.h}" viewBox="0 0 1000 972" preserveAspectRatio="none"><g stroke-linejoin="round" stroke-linecap="round">${POSES.map((_, k) => `<svg x="${k % 4 * 250}" y="${(k >> 2) * 243}" width="250" height="243" viewBox="-25 -47 250 243">${one(k)}</svg>`).join('')}</g></svg>`);
   }
+  // Glass in front of the creature: hard streaks of light.
+  const glass = () => uri(`<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="-25 -47 250 243" preserveAspectRatio="none"><g stroke="#fff" stroke-linecap="round"><path d="M72 46L62 104" stroke-width="7" opacity=".85"/><path d="M83 44L79 66" stroke-width="4" opacity=".7"/><path d="M134 84L136 108" stroke-width="5" opacity=".7"/></g></svg>`);
   const grave = () => uri(wrap(b('M58 190V110Q58 62 100 62Q142 62 142 110V190Z', '#b9bcc4', '#70727f') + o(100, 112, 19, '#f3ead2') + dot(93, 111, 5) + dot(108, 111, 5) + p('M91 126h18v11h-18Z', '#f3ead2', 4) + l('M100 127v9', INK, 3) + l('M44 190h112', INK, 7)));
-  window.Art = { sheet: k => uri(sheet(k)), creature, heart, grave, keys: Object.keys(DRAW), b, p, f, l, o, dot, teeth, wrap, uri };
+  window.Art = { SHEET, sheet: k => uri(sheet(k)), creature, shard, glass, grave, keys: Object.keys(DRAW), b, p, f, l, o, dot, teeth, wrap, uri };
 })();
