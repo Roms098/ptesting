@@ -13,7 +13,7 @@
     picnic: { lit: '#f6dd9a', mid: '#b98a45', dark: '#4a2a20', far: '#1c0f0c', sun: '#fff6d8', cloth: ['#f5e8c8', '#e6bf62', '#d59a48'], toys: 'picnic' }
   };
   const pos = i => { const c = i % E.W, r = (i / E.W) | 0; return new T.Vector3(S3 * (c + (r & 1) * 0.5 - 5), 0, 1.5 * (r - 3)); };
-  const ELEV = 0.88, TALL = 1 / Math.cos(ELEV) * 0.94; // stretch upright cut-outs to undo the camera's tilt
+  const ELEV = 0.78, TALL = 1 / Math.cos(ELEV) * 0.94; // stretch upright cut-outs to undo the camera's tilt
 
   let renderer, scene, cam, world, canvas, over, W = 1, H = 1, theme, map;
   let units = new Map(), hearts = [], tiles = [], locks = {}, beams = [], tweens = [], bits = [], pulse = [];
@@ -39,7 +39,7 @@
   const SHEET = 1.179; // the sheet leaves this much more room around a creature than its card picture
   function sheet(k) {
     if (tex[k]) return; const { w, h } = Art.SHEET, c = cv(w, h), t = tex[k] = texture(c), im = new Image();
-    im.onload = () => { c.getContext('2d').drawImage(im, 0, 0, w, h); t.needsUpdate = true; delete masks[k]; }; im.src = k[0] === '@' ? Art.shard(+k[1], theme) : Art.sheet(k);
+    im.onload = () => { c.getContext('2d').drawImage(im, 0, 0, w, h); t.needsUpdate = true; delete masks[k]; }; im.src = Art.sheet(k);
   }
   function softDot() { const c = cv(64, 64), g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(0.35, 'rgba(255,255,255,.55)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return texture(c); }
   function puffTex() { const c = cv(64, 64), g = c.getContext('2d'); g.fillStyle = '#fff'; for (const [x, y, r] of [[24, 34, 17], [40, 30, 17], [33, 44, 15]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } return texture(c); }
@@ -76,6 +76,8 @@
     if (kind === 3) { g.globalAlpha = 0.18; for (let i = -1; i < 2; i++) { g.fillRect(x + i * 0.66 - 0.16, y - 1, 0.32, 2); g.fillRect(x - 1, y + i * 0.66 - 0.16, 2, 0.32); } }
     if (kind === 4) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - 1.57, q = i & 1 ? 0.2 : 0.46; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.closePath(); g.fill(); }
     if (kind === 5) { g.beginPath(); g.arc(x, y, 0.42, 0.7, 5.1); g.arc(x + 0.2, y - 0.08, 0.32, 4.9, 1, true); g.fill(); }
+    // Padding: every patch swells in the middle and dips at the seam.
+    g.globalAlpha = 1; const R = g.createRadialGradient(x - 0.24, y - 0.3, 0.05, x, y, 1.05); R.addColorStop(0, 'rgba(255,252,235,.42)'); R.addColorStop(0.5, 'rgba(255,252,235,.08)'); R.addColorStop(0.72, 'rgba(30,10,60,.08)'); R.addColorStop(1, 'rgba(24,8,50,.62)'); g.fillStyle = R; g.fillRect(x - 1.1, y - 1.1, 2.2, 2.2);
     g.restore();
     // Shade inside the seam, then the stitches.
     g.globalAlpha = 0.28; g.strokeStyle = th.dark; g.lineWidth = 0.12; hexPath(g, x, y, 0.97); g.stroke(); g.globalAlpha = 0.75; g.strokeStyle = '#fff8e8'; g.lineWidth = 0.045; g.setLineDash([0.17, 0.12]); hexPath(g, x, y, 0.84); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
@@ -144,7 +146,9 @@
     const b = propsBuilder(th), set = TOYS[th.toys], [ex, ez] = cloth(), back = 6.7 - ez, side = 11.6 - ex;
     for (let i = 0; i < E.W * E.H; i++) if (E.at(map, i) === '#') { const q = pos(i); some(set, rnd)(b, q.x, q.z, rnd); }
     // Each shard floats over a sewn cushion with a button and tassels.
-    for (let i = 0; i < E.W * E.H; i++) { const p = 'AB'.indexOf(E.at(map, i)); if (p < 0) continue; const q = pos(i), c = new T.Color(p ? '#ee8a4e' : '#5f9fe6').lerp(new T.Color(th.cloth[0]), 0.22).getStyle(), d = new T.Color(c).lerp(new T.Color('#fff3da'), 0.75).getStyle(); b.add(soft(0.86, 0.23, 0.68), c, q.x, 0.23, q.z); b.add(round(new T.TorusGeometry(0.2, 0.045, 8, 18)), d, q.x, 0.45, q.z, 0, Math.PI / 2); for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { b.add(round(new T.SphereGeometry(0.11, 9, 7)), d, q.x + x * 0.8, 0.2, q.z + z * 0.6); b.add(new T.ConeGeometry(0.12, 0.26, 7), d, q.x + x * 0.9, 0.12, q.z + z * 0.68, 0, 0, x * 0.9); } }
+    for (let i = 0; i < E.W * E.H; i++) { const p = 'AB'.indexOf(E.at(map, i)); if (p < 0) continue; const q = pos(i), c = new T.Color(p ? '#ee8a4e' : '#5f9fe6').lerp(new T.Color(th.cloth[0]), 0.22).getStyle(), d = new T.Color(c).lerp(new T.Color('#fff3da'), 0.75).getStyle(); b.add(soft(0.72, 0.21, 0.58), c, q.x, 0.23, q.z); b.add(round(new T.TorusGeometry(0.17, 0.04, 8, 18)), d, q.x, 0.41, q.z, 0, Math.PI / 2); for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { b.add(round(new T.SphereGeometry(0.11, 9, 7)), d, q.x + x * 0.67, 0.18, q.z + z * 0.51); b.add(new T.ConeGeometry(0.12, 0.26, 7), d, q.x + x * 0.76, 0.12, q.z + z * 0.58, 0, 0, x * 0.9); } }
+    // The rest of the duvet, heaped up in the dark on either side.
+    for (const k of [-1, 1]) for (let z = -8; z < 9; z += 3.1) b.add(soft(2.6 + rnd(), 2.1 + rnd() * 1.6, 2.5), th.mid, k * (17.6 - side + rnd() * 1.2), 0.2, z + rnd(), rnd() * 0.8, 0, k * 0.2, 0.42);
     // The head of the bed: a rail with posts, and a row of pillows leaning on it.
     b.add(box(27, 2.5, 0.5, rnd, 0.06), '#8a5a4a', 0, 1.3, back - 10.2, 0, 0, 0, 0.7); b.add(box(27.6, 0.35, 0.8, rnd, 0.04), '#b07a5c', 0, 2.7, back - 10.2, 0, 0, 0, 0.8); for (const x of [-13.4, 13.4]) { b.add(new T.CylinderGeometry(0.45, 0.5, 4, 10), '#8a5a4a', x, 2, back - 10.1, 0, 0, 0, 0.8); b.add(new T.SphereGeometry(0.62, 10, 8), '#b07a5c', x, 4.2, back - 10.1, 0, 0, 0, 0.8); }
     for (let x = -10.6; x < 11; x += 3.5) b.add(soft(1.55, 0.9, 0.55), some(['#e9dcec', '#cfd9ee', '#f0cfd6', '#d9c6ea'], rnd), x + rnd() * 0.4, 0.85, back - 8.5 - rnd() * 0.3, (rnd() - 0.5) * 0.3, -0.5, (rnd() - 0.5) * 0.16, 0.72);
@@ -172,12 +176,13 @@
   }
 
   // ---------- cut-outs ----------
-  function cutout(name, size) {
+  // `part` 0 is the painted front, 1 the thickness behind it, 2 the shadow it throws on the blanket.
+  function cutout(name, size, part = 0, of) {
     const many = name[0] !== '_', big = many ? SHEET : 1;
-    const m = new T.MeshBasicMaterial({ map: tex[name], alphaTest: 0.3, side: T.DoubleSide, alphaToCoverage: true });
+    const m = new T.MeshBasicMaterial({ map: tex[name], alphaTest: 0.3, side: T.DoubleSide, ...(part === 2 ? { transparent: true, opacity: 0.4, depthWrite: false } : { alphaToCoverage: true }) });
     // All cut-outs share one compiled shader, so anything that differs between them must be a uniform, not text.
     // uN pose on the sheet, uZ size and sheet scale, uF/uC flash, uE/uEC x-ray, uK takes the room's dimming, uB lean, uW/uP walk, uL wing beat, uS idle sway
-    const un = { uF: { value: 0 }, uC: { value: new T.Color('#fff') }, uE: { value: 0 }, uEC: { value: new T.Color('#fff') }, uK: { value: 1 }, uB: { value: 0 }, uW: { value: 0 }, uP: { value: 0 }, uL: { value: 0 }, uS: { value: 0 }, uN: { value: 0 }, uZ: { value: new T.Vector2(size, big) }, uD: dim, uT: time };
+    const un = of ? { ...of.userData.un, uPt: { value: part } } : { uX: { value: 1 }, uPt: { value: part }, uF: { value: 0 }, uC: { value: new T.Color('#fff') }, uE: { value: 0 }, uEC: { value: new T.Color('#fff') }, uK: { value: 1 }, uB: { value: 0 }, uW: { value: 0 }, uP: { value: 0 }, uL: { value: 0 }, uS: { value: 0 }, uN: { value: 0 }, uZ: { value: new T.Vector2(size, big) }, uD: dim, uT: time };
     // vC cuts the outermost sliver, so a pose never shows a neighbour from the sheet.
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, un);
@@ -189,13 +194,25 @@
         transformed.x += (uB * h * h + uS * .022 * sin(uT * 1.7) * h * h + uW * .05 * sin(uP) * h) * sz;
         transformed.x *= 1. + uS * .025 * sin(uT * 2.4) * sin(h * 3.1416);
         float out1 = abs(ux - .5) * 2.; transformed.y += uL * sz * .16 * out1 * out1 * sin(uT * 11.);`);
-      s.fragmentShader = s.fragmentShader.replace('void main() {', 'uniform float uF, uE, uK, uT; uniform vec3 uC, uEC, uD; varying vec2 vC;\nvoid main() { if (min(min(vC.x, 1. - vC.x), min(vC.y, 1. - vC.y)) < .014) discard;').replace('#include <opaque_fragment>', `#include <opaque_fragment>
-        vec3 q = gl_FragColor.rgb; float ink = smoothstep(.34, .1, dot(q, vec3(.33))); q *= mix(vec3(1.), uD, uK);
-        q = mix(q, mix(uEC * (.62 + .2 * sin(vMapUv.y * 220. - uT * 14.)), vec3(1.), ink), uE); gl_FragColor.rgb = mix(q, uC, uF);`);
+      s.fragmentShader = s.fragmentShader.replace('void main() {', `uniform float uF, uE, uK, uT, uX, uPt; uniform vec2 uZ; uniform vec3 uC, uEC, uD; varying vec2 vC;
+        float solid(vec2 o) { vec2 c = vC + o; return c.x < .015 || c.y < .015 || c.x > .985 || c.y > .985 ? 0. : texture2D(map, vMapUv + o * (uZ.y > 1. ? .25 : 1.)).a; }
+        void main() { if (min(min(vC.x, 1. - vC.x), min(vC.y, 1. - vC.y)) < .014) discard;`).replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        vec3 q = gl_FragColor.rgb; float ink = smoothstep(.34, .1, dot(q, vec3(.33)));
+        // Rounds the picture off: how near is the edge on the lit side, and on the far side?
+        if (uPt < .5) { vec2 L = vec2(-.55 * uX, .83); float hi = 1. - (solid(L * .035) + solid(L * .065) + solid(L * .1)) / 3., lo = 1. - (solid(L * -.05) + solid(L * -.095) + solid(L * -.15)) / 3.;
+          q = mix(q, vec3(1., .97, .88), hi * .42 * (1. - ink)); q *= mix(vec3(1.), vec3(.5, .42, .66), lo * .85); q *= .9 + .14 * vC.y; }
+        else q = q * .34 + vec3(.05, .03, .08);
+        q *= mix(vec3(1.), uD, uK);
+        q = mix(q, mix(uEC * (.62 + .2 * sin(vMapUv.y * 220. - uT * 14.)), vec3(1.), ink), uE); gl_FragColor.rgb = mix(q, uC, uF); if (uPt > 1.5) gl_FragColor.rgb = vec3(.05, .02, .12);`);
     };
     const g = new T.PlaneGeometry(size * big, size * big * TALL, 12, 12); g.translate(0, size * big * TALL / 2 - 0.04 * size, 0);
-    const mesh = new T.Mesh(g, m); mesh.userData = { un, name }; return mesh;
+    const mesh = new T.Mesh(g, m); mesh.userData = { un, name }; if (part) mesh.raycast = () => {}; return mesh;
   }
+  // Gives a cut-out a body: two darker layers behind the front, like something cut from thick felt.
+  function thicken(body, name, size) { for (const k of [1, 2]) { const m = cutout(name, size, 1, body); m.position.z = -0.075 * k; body.add(m); } }
+  // The outline of a cut-out laid on the ground, pointing away from the lamp.
+  const slant = new T.Matrix4().set(1, 0.42, 0, 0, 0, 0, 0, 0.055, 0, -0.4, 0, 0, 0, 0, 0, 1), turn = new T.Matrix4(), squash = new T.Matrix4();
+  function castShadow(m, x, y, z, up) { m.matrix.makeRotationY(yaw).multiply(slant).multiply(squash.makeScale(x, y, 1)); m.matrix.setPosition(0, 0.055, 0); m.matrix.premultiply(turn.makeTranslation(z.x + up * 0.42 * Math.cos(yaw), 0, z.z - up * 0.4 * Math.cos(yaw))); }
   function label(w) {
     const c = cv(192, 64), t = texture(c); t.generateMipmaps = false; t.minFilter = T.LinearFilter;
     const s = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false, transparent: true })); s.scale.set(w, w / 3, 1); s.renderOrder = 20;
@@ -218,14 +235,39 @@
   }
   const level = (x, l) => l[Math.round((x + 1) / 2 * (l.length - 1))];
   function addUnit(u) {
-    const c = E.CREATURES[u.k], size = 1.72 + c.cost * 0.09, g = new T.Group(), body = cutout(u.k, size), sh = blob(0.62 + c.cost * 0.03), lb = label(1.55);
+    const c = E.CREATURES[u.k], size = 1.72 + c.cost * 0.09, g = new T.Group(), body = cutout(u.k, size), sh = blob(0.5 + c.cost * 0.025), cast = cutout(u.k, size, 2, body), lb = label(1.55); thicken(body, u.k, size); cast.matrixAutoUpdate = false; cast.renderOrder = 1;
     const ring = new T.Mesh(new T.RingGeometry(0.74, 0.88, 6, 1), new T.MeshBasicMaterial({ color: TEAM[u.p], transparent: true, depthWrite: false })); ring.rotation.set(-Math.PI / 2, 0, Math.PI / 6); ring.position.y = 0.04;
-    const lift = E.flies(u) ? 0.5 : 0; lb.position.y = size * TALL * 0.93 + lift; g.add(ring, sh, body, lb); g.position.copy(pos(u.at)); world.add(g);
-    const v = { id: u.id, g, body, sh, ring, lb, lift, u: { ...u }, dir: u.p ? -1 : 1, hop: 0, sx: 1, sy: 1, lean: 0, walk: 0, step: 0, spin: 0, tilt: 0, fid: Math.random() * 7, act: '', was: '', run: [], at: 0, over: true, idle: 4 + Math.random() * 9, blink: Math.random() * 4, off: new T.Vector3(), ph: Math.random() * 6, ready: false, size };
+    const lift = E.flies(u) ? 0.5 : 0; lb.position.y = size * TALL * 0.93 + lift; g.add(ring, sh, cast, body, lb); g.position.copy(pos(u.at)); world.add(g);
+    const v = { id: u.id, g, body, sh, cast, ring, lb, lift, u: { ...u }, dir: u.p ? -1 : 1, hop: 0, sx: 1, sy: 1, lean: 0, walk: 0, step: 0, spin: 0, tilt: 0, fid: Math.random() * 7, act: '', was: '', run: [], at: 0, over: true, idle: 4 + Math.random() * 9, blink: Math.random() * 4, off: new T.Vector3(), ph: Math.random() * 6, ready: false, size };
     units.set(u.id, v); paint(v); return v;
   }
   function paint(v) { const u = v.u; v.lb.userData.draw(u.hp, u.max, u.p, [u.frozen && '#8fe6ff', u.snared && '#ffffff', u.poison && (u.burn ? '#ff8a1f' : '#8bd450')].filter(Boolean)); v.body.material.color.set(u.frozen ? '#8fc4ff' : u.poison ? u.burn ? '#ffc79a' : '#cdf0a0' : '#ffffff'); }
   function removeUnit(v) { world.remove(v.g); units.delete(v.id); v.g.traverse(o => { if (o.geometry && !o.isSprite) o.geometry.dispose(); if (o === v.lb) o.material.map.dispose(); if (o.material) o.material.dispose(); }); }
+
+  // ---------- the shard ----------
+  // A real cut stone. Six sides, a waist and two points; the worse it is hurt, the more corners are knocked in.
+  // In `tri`, `hide` leaves out the seam opposite that corner, so four-sided facets stay whole.
+  function gemGeo(mood) {
+    const N = 6, dent = mood ? (mood > 1 ? [[1, 1, 0.5], [2, 3, 0.62], [1, 4, 0.66]] : [[1, 1, 0.68]]) : [], ringAt = (k, r, y) => [...Array(N)].map((_, i) => { const a = i / N * 6.283, d = (dent.find(q => q[0] === k && q[1] === i) || [0, 0, 1])[2]; return [Math.cos(a) * r * d, y * (d < 1 ? 0.96 : 1), Math.sin(a) * r * d]; });
+    const up = ringAt(1, 0.4, 1.38), mid = ringAt(2, 0.6, 0.98), top = [mood > 1 ? 0.12 : 0, mood > 1 ? 1.68 : 1.95, 0], low = [0, 0, 0], P = [], B = [];
+    const tri = (a, b, c, hide) => { P.push(...a, ...b, ...c); const m = [1, 0, 0, 0, 1, 0, 0, 0, 1]; if (hide !== undefined) for (const k of [0, 3, 6]) m[k + hide] = 1; B.push(...m); }; for (let i = 0; i < N; i++) { const j = (i + 1) % N; tri(top, up[j], up[i]); tri(up[i], up[j], mid[i], 0); tri(up[j], mid[j], mid[i], 1); tri(mid[i], mid[j], low); }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('bary', new T.Float32BufferAttribute(B, 3)); g.computeVertexNormals(); return g;
+  }
+  // Cel-shaded: four flat tones by the way each facet faces, white seams, and a glint that runs up it now and then.
+  const gemMat = (p, un, back) => new T.ShaderMaterial({ side: back ? T.BackSide : T.FrontSide, transparent: !back, depthWrite: !!back, uniforms: { ...un, uTone: { value: (p ? ['#fff3c4', '#ffb648', '#ff7424', '#a82a16'] : ['#e9fcff', '#7bdcff', '#2f97ff', '#2340b8']).map(c => new T.Color(c)) }, uBack: { value: back ? 1 : 0 }, uD: dim, uT: time },
+    vertexShader: 'attribute vec3 bary; varying vec3 vB, vN, vP, vW; void main() { vB = bary; vP = position; vN = mat3(modelMatrix) * normal; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `uniform vec3 uTone[4], uC, uD, uEnv; uniform float uF, uK, uT, uHurt, uBack; varying vec3 vB, vN, vP, vW;
+      void main() { vec3 n = normalize(vN) * (uBack > .5 ? -1. : 1.), v = normalize(cameraPosition - vW); float t = dot(n, normalize(vec3(-.5, .72, .48))), e = min(vB.x, min(vB.y, vB.z)), fr = pow(1. - abs(dot(n, v)), 2.);
+        vec3 c = t > .62 ? uTone[0] : t > .22 ? uTone[1] : t > -.25 ? uTone[2] : uTone[3]; c = mix(c, uEnv, .16 + .2 * max(0., -n.y)); c = mix(c, uTone[1], fr * .4);
+        float seam = 1. - smoothstep(.0, .035, e), run = smoothstep(.1, .0, abs(fract(vW.y * .22 - vW.x * .14 - uT * .2) - .5) * 2.), al = uBack > .5 ? 1. : .1 + .2 * smoothstep(.3, .8, t) + fr * .5;
+        c = mix(c, vec3(1.), max(seam * .85, run * .7)); al = max(al, max(seam * .75, run * .7)); if (uBack > .5) c = mix(mix(uTone[2], uTone[1], step(.0, t)), uTone[3], step(.35, -t) * .6) + seam * .25;
+        float k = abs(fract(vP.x * 1.1 + vP.z * .8 + .22 * abs(fract(vP.y * 3.) * 2. - 1.)) - .5); float cr = uHurt * step(k, .012 + .01 * uHurt) * step(.35, vP.y); if (uBack < .5) { c = mix(c, vec3(.08, .05, .1), cr); al = max(al, cr); }
+        c *= mix(vec3(1.), uD, uK); gl_FragColor = vec4(mix(c, uC, uF), max(al, uF)); }` });
+  function gem(p, face) {
+    const g = new T.Group(), un = { uF: { value: 0 }, uC: { value: new T.Color('#fff') }, uK: { value: 1 }, uHurt: { value: 0 }, uEnv: { value: new T.Color(theme.cloth[2 % theme.cloth.length]) } }, geo = [0, 1, 2].map(gemGeo), spin = new T.Group();
+    const hull = new T.Mesh(geo[0], new T.MeshBasicMaterial({ color: '#15100f', side: T.BackSide })), back = new T.Mesh(geo[0], gemMat(p, un, 1)), front = new T.Mesh(geo[0], gemMat(p, un, 0)), av = cutout(face, 0.96); hull.scale.set(1.1, 1.055, 1.1); hull.position.y = -0.05; front.renderOrder = 6; av.position.y = 0.42; av.scale.y = 0.82;
+    spin.add(hull, back, front); g.add(spin, av); return { core: g, spin, front, av, gu: un, shape(m) { for (const o of [hull, back, front]) o.geometry = geo[m]; un.uHurt.value = m / 2; } };
+  }
 
   // ---------- particles ----------
   function bit(kind, at, o = {}) {
@@ -295,7 +337,7 @@
   const face = (v, to) => { const r = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), d = to.clone().sub(v.g.position).dot(r); if (Math.abs(d) > 0.2) v.dir = Math.sign(d); };
   const mid = v => v.g.position.clone().setY(v.size * 0.55 + v.lift);
   let blow = null; // direction of the last attack, for knockback
-  const setMood = h => { h.power = 0.3 + 0.7 * h.hp / E.HEART; h.mood = h.hp > 660 ? 0 : h.hp > 330 ? 1 : 2; };
+  const setMood = h => { h.power = 0.3 + 0.7 * h.hp / E.HEART; h.mood = h.hp > 660 ? 0 : h.hp > 330 ? 1 : 2; h.shape(h.mood); };
   // Somebody was scared off: the other side's shard flares up.
   const gloat = p => { const h = hearts[p]; if (!h.act) { h.act = 14; h.till = clock + 1.1; } };
   const PLAY = {
@@ -395,9 +437,9 @@
       await wait(300);
     },
     async heart(e) {
-      const h = hearts[e.p], q = h.g.position.clone().setY(1.6), c = e.p ? '#ff8a1c' : '#4fb0ff', un = h.body.userData.un; focus(q, 1.6); mood(MOOD.dark, [h], true); h.hp = e.hp; h.act = 12; h.till = 0; h.lb.userData.draw(e.hp, E.HEART, e.p); h.lb.visible = false;
-      Sfx.play('glass'); shake = 0.55; un.uC.value.set('#fff6b0'); const pillar = rod(q.clone().setY(0), q.clone().setY(9), c, 0.35); column(q.clone().setY(0), c, 1.3, 1000, 9); whirl(q.clone().setY(0), c, 1.6, 800); for (let k = 0; k < (calm ? 4 : 16); k++) { const a = Math.random() * 6.3, d = 2 + Math.random() * 4; bit('chip', q, { c: k % 3 ? TEAM[e.p] : '#fff', s: 0.3 + Math.random() * 0.4, e: 0.2, g: 12, w: (Math.random() - 0.5) * 22, life: 900 + Math.random() * 500, v: new T.Vector3(Math.cos(a) * d, 3 + Math.random() * 5, Math.sin(a) * d) }); } whiteout(e.hp ? 0.5 : 0.9); glow(q, 9, c, 900); blast(q, 5, '#fff', 260); stop(70);
-      say(h.g.position.clone().setY(3.9), "\u2212" + e.n, "red huge"); burst(q, 26, 'dot', ['#fff', c, '#ff3a2a'], { sp: 5, up: 7, s: 0.5, g: 9 }); burst(q, 8, 'star', '#fff', { sp: 4.5, s: 0.4 });
+      const h = hearts[e.p], q = h.g.position.clone().setY(1.4), c = e.p ? '#ff8a1c' : '#4fb0ff', un = h.body.userData.un; focus(q, 1.6); mood(MOOD.dark, [h], true); h.hp = e.hp; h.act = 12; h.till = 0; h.lb.userData.draw(e.hp, E.HEART, e.p); h.lb.visible = false;
+      Sfx.play('glass'); shake = 0.55; un.uC.value.set('#fff6b0'); const pillar = rod(q.clone().setY(0), q.clone().setY(9), c, 0.22); column(q.clone().setY(0), c, 0.95, 1000, 8); whirl(q.clone().setY(0), c, 1.15, 800); for (let k = 0; k < (calm ? 4 : 16); k++) { const a = Math.random() * 6.3, d = 2 + Math.random() * 4; bit('chip', q, { c: k % 3 ? TEAM[e.p] : '#fff', s: 0.3 + Math.random() * 0.4, e: 0.2, g: 12, w: (Math.random() - 0.5) * 22, life: 900 + Math.random() * 500, v: new T.Vector3(Math.cos(a) * d, 3 + Math.random() * 5, Math.sin(a) * d) }); } whiteout(e.hp ? 0.5 : 0.9); glow(q, 7, c, 900); blast(q, 4, '#fff', 260); stop(70);
+      say(h.g.position.clone().setY(3), "\u2212" + e.n, "red huge"); burst(q, 26, 'dot', ['#fff', c, '#ff3a2a'], { sp: 5, up: 7, s: 0.5, g: 9 }); burst(q, 8, 'star', '#fff', { sp: 4.5, s: 0.4 });
       await tween(620, t => { const k = 1 + 0.75 * (t < 0.12 ? t / 0.12 : (1 - t) / 0.88); h.big = 1 + (k - 1) * 0.6; const j = Math.sin(t * 21) * (1 - t) ** 1.6; h.sx = 1 + 0.3 * j; h.sy = 1 - 0.2 * j; h.dark = t < 0.75 && Math.random() < 0.4 ? 0.35 : 0; h.tilt = 0.13 * Math.sin(t * 26) * (1 - t); un.uF.value = Math.max(0, 0.9 - t * 2.6); pillar.material.opacity = (1 - t) * 0.8; pillar.scale.x = pillar.scale.z = 1 - t * 0.7; }, ease.lin);
       drop(pillar); h.big = h.sx = h.sy = 1; h.dark = 0; setMood(h); h.tilt = 0; h.act = e.hp ? 0 : 13; un.uF.value = 0; h.lb.visible = true;
       if (!e.hp) {
@@ -429,7 +471,7 @@
     if (!map) return;
     for (const i in locks) locks[i].rotation.z = yaw; beams.forEach(b => (b.userData.d.rotation.z = yaw));
     // Pull back until every hex fits between the top bar and the cards.
-    const pts = []; for (let i = 0; i < E.W * E.H; i++) if (E.at(map, i) !== ' ') { const q = pos(i); pts.push(q.clone().setY(0), q.clone().setY(E.heartAt({ map }, i) < 0 ? 1.7 : 4.4)); }
+    const pts = []; for (let i = 0; i < E.W * E.H; i++) if (E.at(map, i) !== ' ') { const q = pos(i); pts.push(q.clone().setY(0), q.clone().setY(E.heartAt({ map }, i) < 0 ? 1.7 : 3.1)); }
     let t = new T.Vector3(), d = 42; const x1 = 1 - 2 * inset.side / W, y1 = 1 - 2 * inset.top / H, y0 = -1 + 2 * inset.bottom / H;
     for (let k = 0; k < 14; k++) {
       aim(t, d); let a = 9, b = -9, c = 9, e = -9; for (const p of pts) { const q = p.clone().project(cam); a = Math.min(a, q.x); b = Math.max(b, q.x); c = Math.min(c, q.y); e = Math.max(e, q.y); }
@@ -461,19 +503,19 @@
       // Every so often it puts on a little show: rears up, roars and lets off steam.
       if (alive && !v.act && !v.walk && !v.hop && (v.idle -= dt / 1000) < 0) { v.idle = 7 + Math.random() * 11; showOff(v); }
       un.uB.value = v.lean + fid * 0.09; un.uW.value = v.walk; un.uP.value = v.step; un.uS.value = alive; un.uL.value = v.lift ? alive : 0;
-      v.body.rotation.y = yaw + v.spin; v.body.rotation.z = v.tilt; v.body.scale.set(v.dir * v.sx * (1 - s * 0.012 * alive), v.sy * (1 + s * 0.028 * alive), 1); v.body.position.set(v.off.x, v.hop + v.lift + (v.lift ? s * 0.09 : 0), v.off.z); v.sh.position.x = v.off.x; v.sh.position.z = v.off.z;
+      v.body.rotation.y = yaw + v.spin; v.body.rotation.z = v.tilt; v.body.scale.set(v.dir * v.sx * (1 - s * 0.012 * alive), v.sy * (1 + s * 0.028 * alive), 1); v.body.position.set(v.off.x, v.hop + v.lift + (v.lift ? s * 0.09 : 0), v.off.z); v.sh.position.x = v.off.x; v.sh.position.z = v.off.z; un.uX.value = v.dir; castShadow(v.cast, v.dir * v.sx * Math.cos(v.spin), v.sy, v.off, v.hop + v.lift);
       v.ring.material.opacity = v.ready ? 0.75 + 0.25 * Math.sin(clock * 5) : 0.55; v.ring.scale.setScalar(v.ready ? 1.06 + 0.05 * Math.sin(clock * 5) : 1);
     }
     // The shards hover and turn their light; splinters circle them. Hurt ones sink, flicker and shed dust.
     for (const h of hearts) {
       const un = h.body.userData.un, t = clock * [3.2, 4.2, 6][h.mood] + h.p * 2, k = Math.floor(t), wild = h.act === 14 ? 1 : 0, slow = calm ? 0 : clock; if (h.act && h.till && clock > h.till) h.act = h.till = 0;
-      un.uN.value = h.act === 14 ? 14 + (k & 1) : h.act || (calm ? h.mood * 4 : h.mood * 4 + (k & 3));
+un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 : h.mood === 2 ? [4, 14, 5, 4][k & 3] : [0, 3, 1, 4][k & 3]; un.uX.value = h.p ? -1 : 1;
       if (!calm && k !== h.tick && h.g.visible) { h.tick = k; const q = Math.random() * 6.3, at = h.g.position.clone().add(new T.Vector3(Math.cos(q) * 1.1, 0.3 + Math.random() * 2.4, 0.3)); bit('star', at, { c: k & 1 ? '#fff' : TEAM[h.p], add: 1, s: 0.05, e: 0.34, life: 700, v: new T.Vector3(0, 0.5, 0) }); if (h.mood && k % (5 - h.mood * 2) === 0) bit('chip', h.g.position.clone().add(new T.Vector3((Math.random() - 0.5) * 1.2, 1 + Math.random(), 0.3)), { c: TEAM[h.p], s: 0.2, e: 0.12, g: 9, w: 9, life: 800, v: new T.Vector3(Math.random() - 0.5, 1, 0) }); }
-      const bob = 0.62 - h.mood * 0.07 + Math.sin(slow * 1.9 + h.p * 2) * 0.12 + wild * 0.25, jit = h.mood === 2 && !calm ? 0.02 * Math.sin(clock * 47) : 0;
-      h.core.position.set(jit, bob, 0); h.core.rotation.set(0, yaw, h.tilt + h.g.position.dot(right()) * 0.02 + Math.sin(slow * 1.1 + h.p) * 0.035 + h.mood * 0.04); h.core.scale.set(h.big * h.sx, h.big * h.sy, 1);
-      const au = h.av.userData.un; au.uF.value = un.uF.value; au.uK.value = un.uK.value; au.uC.value.copy(un.uC.value);
-      au.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 : h.mood === 2 ? [4, 14, 5, 4][k & 3] : [0, 3, 1, 4][k & 3];
-      h.chips.forEach((m, i) => { const a = slow * (0.9 + wild * 0.1) + i * 6.283 / 6 + h.p; m.visible = h.act !== 13 && i < 6 - h.mood * 2; m.position.set(Math.cos(a) * 1.5 * h.big, bob + 1.25 + Math.sin(a * 2 + i) * 0.22 + wild * 0.4, Math.sin(a) * 0.95 * h.big); m.material.rotation = Math.sin(a) * 0.5; });
+      const bob = 0.56 - h.mood * 0.05 + Math.sin(slow * 1.9 + h.p * 2) * 0.09 + wild * 0.2, jit = h.mood === 2 && !calm ? 0.018 * Math.sin(clock * 47) : 0;
+      h.turn += calm ? 0 : dt / 1000 * (0.55 + wild * 5 + (h.act === 12 ? 9 : 0)); h.spin.rotation.set(0, h.turn, 0);
+      h.core.position.set(jit, bob, 0); h.core.rotation.set(0, 0, 0); h.core.rotateY(yaw); h.core.rotateZ(h.tilt + Math.sin(slow * 1.1 + h.p) * 0.04 + h.g.position.dot(right()) * 0.03); h.core.scale.set(h.big * h.sx, h.big * h.sy * 1.22, h.big * h.sx); h.av.scale.x = h.p ? -1 : 1;
+      h.gu.uF.value = un.uF.value; h.gu.uK.value = un.uK.value; h.gu.uC.value.copy(un.uC.value);
+      h.chips.forEach((m, i) => { const a = slow * (0.9 + wild * 0.1) + i * 6.283 / 6 + h.p; m.visible = h.act !== 13 && i < 6 - h.mood * 2; m.position.set(Math.cos(a) * 1.02 * h.big, bob + 0.95 + Math.sin(a * 2 + i) * 0.2 + wild * 0.3, Math.sin(a) * 1.02 * h.big); m.material.rotation = Math.sin(a) * 0.5; });
       const pulse = Math.sin(slow * 1.9), dim = h.power * (1 - h.dark * 2); h.sigil.material.color.copy(h.thread).multiply(wash.now); h.sigil.material.opacity = 0.9;
       h.light.material.opacity = (0.5 + 0.14 * pulse + wild * 0.3) * dim; h.glow.material.opacity = (0.26 + 0.08 * pulse + wild * 0.4) * dim;
     }
@@ -517,8 +559,8 @@
     return m[(Math.min(23, (1 - uv.y) * 24 | 0) * 24 + Math.min(23, uv.x * 24 | 0)) * 4 + 3] > 40;
   }
   function pick(x, y) {
-    const foe = i => lit[i] === 'hit' || lit[i] === 'far', ray = new T.Raycaster(), all = [...units.values(), ...hearts.filter(h => foe(h.at)).flatMap(h => [h, { at: h.at, body: h.av }])], under = [], near = []; ray.setFromCamera(new T.Vector2(x / W * 2 - 1, 1 - y / H * 2), cam);
-    for (const h of ray.intersectObjects(all.map(v => v.body))) { const v = all.find(v => v.body === h.object), i = v.u ? v.u.at : v.at; if (inked(v.body.userData.name, h.uv)) under.push(i); else if (h.uv.x > 0.2 && h.uv.x < 0.8 && h.uv.y < 0.77) near.push(i); }
+    const foe = i => lit[i] === 'hit' || lit[i] === 'far', ray = new T.Raycaster(), all = [...units.values(), ...hearts.filter(h => foe(h.at)).flatMap(h => [h, { at: h.at, body: h.front, gem: 1 }])], under = [], near = []; ray.setFromCamera(new T.Vector2(x / W * 2 - 1, 1 - y / H * 2), cam);
+    for (const h of ray.intersectObjects(all.map(v => v.body))) { const v = all.find(v => v.body === h.object), i = v.u ? v.u.at : v.at; if (v.gem || inked(v.body.userData.name, h.uv)) under.push(i); else if (h.uv.x > 0.2 && h.uv.x < 0.8 && h.uv.y < 0.77) near.push(i); }
     const body = under.find(foe) ?? under.find(i => lit[i] !== 'sel'); if (body !== undefined) return body;
     const g = ray.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), 0), new T.Vector3()); let best = -1, bd = 1.05;
     if (g) for (let i = 0; i < E.W * E.H; i++) if (E.at(map, i) !== ' ') { const d = pos(i).distanceTo(g); if (d < bd) { bd = d; best = i; } }
@@ -530,8 +572,8 @@
     speed: 1, onTap: null, TEAM,
     async init(c, o) {
       canvas = c; over = o; renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.outputColorSpace = T.LinearSRGBColorSpace;
-      scene = new T.Scene(); cam = new T.PerspectiveCamera(17, 1, 1, 200); world = new T.Group(); scene.add(world); tex._dot = softDot(); tex._puff = puffTex(); tex._star = starTex(); tex._ring = ringTex(); tex._blast = blastTex(); tex._scr = scrTex(); tex._slash = slashTex(); tex._splat = splatTex(); tex._jaw = jawTex(); tex._scrap = scrapTex(); tex._fade = fadeTex(); tex._sigil = sigilTex(); tex._chip = chipTex();
-      await Promise.all([loadImg('_grave', Art.grave()), loadImg('_glass', Art.glass())]);
+      scene = new T.Scene(); cam = new T.PerspectiveCamera(27, 1, 1, 200); world = new T.Group(); scene.add(world); tex._dot = softDot(); tex._puff = puffTex(); tex._star = starTex(); tex._ring = ringTex(); tex._blast = blastTex(); tex._scr = scrTex(); tex._slash = slashTex(); tex._splat = splatTex(); tex._jaw = jawTex(); tex._scrap = scrapTex(); tex._fade = fadeTex(); tex._sigil = sigilTex(); tex._chip = chipTex();
+      await Promise.all([loadImg('_grave', Art.grave())]);
       listen(); new ResizeObserver(resize).observe(canvas); requestAnimationFrame(frame);
     },
     inset(v) { inset = v; if (map) resize(); },
@@ -547,10 +589,10 @@
       for (const i in s.locks) setLock(+i, s.locks[i]);
       for (const p of [0, 1]) {
         for (const i of E.holes(map, p)) { const b = mouseHole(p); b.at = i; b.position.copy(pos(i)); world.add(b); beams.push(b); }
-        const id = '@' + p; if (tex[id]) { tex[id].dispose(); delete tex[id]; delete masks[id]; } sheet(id); const g = new T.Group(), body = cutout('@' + p, 2.75), av = cutout(s.P[p].face, 1.46), lb = label(2.3), glow = new T.Sprite(new T.SpriteMaterial({ map: tex._dot, color: TEAM[p], transparent: true, depthWrite: false, blending: T.AdditiveBlending })), at = E.heartTile(s, p), core = new T.Group();
-        const front = new T.Mesh(body.geometry, new T.MeshBasicMaterial({ map: tex._glass, transparent: true, depthWrite: false })), sigil = new T.Mesh(new T.PlaneGeometry(3.7, 3.7), new T.MeshBasicMaterial({ map: tex._sigil, color: new T.Color(p ? '#ffc48a' : '#a9dcff').lerp(new T.Color('#fff8e8'), 0.35), transparent: true, depthWrite: false })), light = new T.Mesh(new T.PlaneGeometry(5.6, 4.8), new T.MeshBasicMaterial({ map: tex._dot, color: TEAM[p], transparent: true, depthWrite: false, blending: T.AdditiveBlending })), chips = [0, 1, 2, 3, 4, 5].map(i => { const m = new T.Sprite(new T.SpriteMaterial({ map: tex._chip, color: p ? '#ffb648' : '#74d8ff', transparent: true, alphaTest: 0.3 })); m.scale.set(0.2 + i % 3 * 0.05, 0.32 + i % 3 * 0.08, 1); return m; });
-        av.position.set(0, 0.86, 0.04); av.scale.x = p ? -1 : 1; front.position.z = 0.08; front.renderOrder = 5; sigil.rotation.x = -Math.PI / 2; sigil.position.y = 0.05; light.rotation.x = -Math.PI / 2; light.position.set(0, 0.045, 0.25); core.add(body, av, front);
-        glow.scale.setScalar(5.8); glow.position.set(0, 1.9, -0.7); lb.position.y = 4.95; g.add(blob(1.02), light, sigil, glow, core, ...chips, lb); g.position.copy(pos(at)); world.add(g); lb.userData.draw(s.P[p].heart, E.HEART, p); hearts.push({ p, at, g, body, av, core, sigil, light, thread: sigil.material.color.clone(), chips, lb, glow, hp: s.P[p].heart, sx: 1, sy: 1, big: 1, tilt: 0, dark: 0, act: 0, till: 0, tick: 0 }); setMood(hearts[p]);
+        const g = new T.Group(), stone = gem(p, s.P[p].face), { core, av } = stone, lb = label(1.9), glow = new T.Sprite(new T.SpriteMaterial({ map: tex._dot, color: TEAM[p], transparent: true, depthWrite: false, blending: T.AdditiveBlending })), at = E.heartTile(s, p);
+        const sigil = new T.Mesh(new T.PlaneGeometry(2.9, 2.9), new T.MeshBasicMaterial({ map: tex._sigil, color: new T.Color(p ? '#ffc48a' : '#a9dcff').lerp(new T.Color('#fff8e8'), 0.35), transparent: true, depthWrite: false })), light = new T.Mesh(new T.PlaneGeometry(4.6, 4), new T.MeshBasicMaterial({ map: tex._dot, color: TEAM[p], transparent: true, depthWrite: false, blending: T.AdditiveBlending })), chips = [0, 1, 2, 3, 4, 5].map(i => { const m = new T.Sprite(new T.SpriteMaterial({ map: tex._chip, color: p ? '#ffb648' : '#74d8ff', transparent: true, alphaTest: 0.3 })); m.scale.set(0.13 + i % 3 * 0.03, 0.21 + i % 3 * 0.05, 1); return m; });
+        sigil.rotation.x = light.rotation.x = -Math.PI / 2; sigil.position.y = 0.05; light.position.set(0, 0.045, 0.2);
+        glow.scale.setScalar(3.8); glow.position.set(0, 1.3, -0.6); lb.position.y = 3.3; g.add(blob(0.84), light, sigil, glow, core, ...chips, lb); g.position.copy(pos(at)); world.add(g); lb.userData.draw(s.P[p].heart, E.HEART, p); hearts.push({ ...stone, p, at, g, body: av, sigil, light, thread: sigil.material.color.clone(), chips, lb, glow, hp: s.P[p].heart, sx: 1, sy: 1, big: 1, tilt: 0, dark: 0, act: 0, till: 0, tick: 0, turn: p }); setMood(hearts[p]);
       }
       for (const u of s.units) addUnit(u);
       resize();

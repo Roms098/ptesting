@@ -271,35 +271,6 @@
   const SHEET = { n: 4, w: 1152, h: 1120 };
   const sheet = k => `<svg xmlns="http://www.w3.org/2000/svg" width="${SHEET.w}" height="${SHEET.h}" viewBox="0 0 1000 972" preserveAspectRatio="none"><g stroke-linejoin="round" stroke-linecap="round">${POSES.map((q, i) => { pose = q; arms = 0; lids = []; maw = null; const x = i % 4 * 250, y = (i >> 2) * 243, s = `<svg x="${x}" y="${y}" width="250" height="243" viewBox="-25 -47 250 243">${DRAW[k]()}</svg>`; pose = null; return s; }).join('')}</g></svg>`;
 
-  // The thing you defend: a floating dream shard, cut like a jewel, with a creature sealed inside. Rows 1 to 3 of its
-  // sheet go from whole to nearly broken, four frames each as the light slides over the facets. The last row is
-  // one-offs: hit, blown, gloating (two frames).
-  const GEM = 'M100 -40L148 18L170 78L100 190L30 78L52 18Z';
-  // `th` is the blanket it floats over: its light falls in from the upper left and its colours show in the lower facets.
-  function shard(side, th = { lit: '#fff', cloth: ['#fff'], dark: '#201040' }) {
-    const [lite, hi, mid, lo, deep] = side ? ['#fff0b8', '#ffb648', '#ff7a26', '#d23a12', '#7d1220'] : ['#e2fbff', '#74d8ff', '#2f9bff', '#1b55d6', '#1b2289'];
-    const one = k => {
-      const row = k >> 2, at = k & 3, hurt = row === 3 ? [1, 2, 0, 0][at] : row, hit = k === 12, blown = k === 13, joy = k > 13, id = 's' + n++;
-      const x = (row === 3 ? [70, 40, 60, 120][at] : -20 + at * 62), slide = `M${x} -60h26l-60 270h-26ZM${x + 38} -60h9l-60 270h-9Z`;
-      const gem = f('M100 -40L148 18L170 78L100 190L30 78L52 18Z', mid) +
-        f('M100 -40L52 18L66 40Z', lite) + f('M100 -40L148 18L134 40Z', mid) + f('M100 -40L66 40H134Z', hi) + f('M52 18L30 78L66 40Z', hi) + f('M148 18L170 78L134 40Z', lo) +
-        f('M30 78L66 40L62 112L100 190Z', mid) + f('M170 78L134 40L138 112L100 190Z', deep) + f('M62 112H138L100 190Z', lo) + f('M62 112L100 190L84 112Z', hi) +
-        // the window the creature looks out of
-        f('M66 40H134L138 112H62Z', joy ? '#fff' : lite) + f('M66 40H134L136 62L63 92Z', '#fff');
-      const env = `<g opacity=".34">${f('M30 78L62 112L100 190Z', th.cloth[0])}${f('M62 112H138L100 190Z', th.cloth[2 % th.cloth.length])}</g><g opacity=".3">${f('M134 40L170 78L100 190L138 112Z', th.dark)}</g><g opacity=".4">${f('M100 -40L52 18L30 78L66 40Z', th.lit)}${f('M66 40H134L138 112H62Z', th.lit)}</g>`;
-      const facets = l('M100 -40L66 40H134ZM52 18L66 40L30 78M148 18L134 40L170 78M66 40L62 112L30 78M134 40L138 112L170 78M62 112H138L100 190Z', lite, 2.5);
-      const cracks = hurt ? l('M134 40L150 56L140 70L160 92M62 112L48 106L52 124', INK, 5) + l('M100 -40L92 -8L104 8L96 30', INK, 5) : '', wreck = hurt === 2 ? l('M100 190L112 150L98 136L108 116M30 78L50 74L44 58', INK, 6) : '';
-      // Corners that have snapped off hang beside the stone.
-      const bite = hurt === 2 ? 'M124 -60L200 -60V60L158 44L150 22L136 26Z M-20 88L36 92L48 122L70 140L40 200H-20Z' : hurt === 1 ? 'M150 -60L200 -60V44L160 40L152 24Z' : '';
-      const bits = (hurt === 2 ? [[176, 2, 15], [196, 34, 9], [22, 132, 14], [4, 106, 8]] : hurt === 1 ? [[180, 16, 11]] : []).map(([x, y, r]) => p(`M${x} ${y - r}L${x + r * 0.7} ${y}L${x} ${y + r * 1.2}L${x - r * 0.7} ${y}Z`, hi, 5) + f(`M${x} ${y - r}L${x + r * 0.7} ${y}L${x} ${y + r * 1.2}Z`, lo)).join('');
-      const glint = (x, y, r) => f(`M${x} ${y - r}Q${x} ${y} ${x + r} ${y}Q${x} ${y} ${x} ${y + r}Q${x} ${y} ${x - r} ${y}Q${x} ${y} ${x} ${y - r}Z`, '#fff');
-      return `<defs><clipPath id="${id}"><path d="${GEM}"/></clipPath><mask id="${id}m"><path d="M-30 -60H230V230H-30Z" fill="#fff"/>${bite ? `<path d="${bite}" fill="#000"/>` : ''}</mask></defs>` +
-        `<g mask="url(#${id}m)" transform="${blown ? 'rotate(7 100 80)' : ''} translate(4 3) scale(.96)">${l(GEM, INK, 13)}<g clip-path="url(#${id})">${gem}${f(slide, '#ffffff8c')}${env}${facets}</g>${cracks}${wreck}${l(GEM + 'Z', INK, 6)}</g>` + bits + (hurt < 2 ? glint(...[[56, 14, 20], [146, 90, 14], [100, -36, 22], [44, 84, 16]][at]) : '') + (hit || joy ? glint(150, 20, 26) + glint(48, 100, 20) : '');
-    };
-    return uri(`<svg xmlns="http://www.w3.org/2000/svg" width="${SHEET.w}" height="${SHEET.h}" viewBox="0 0 1000 972" preserveAspectRatio="none"><g stroke-linejoin="round" stroke-linecap="round">${POSES.map((_, k) => `<svg x="${k % 4 * 250}" y="${(k >> 2) * 243}" width="250" height="243" viewBox="-25 -47 250 243">${one(k)}</svg>`).join('')}</g></svg>`);
-  }
-  // Glass in front of the creature: hard streaks of light.
-  const glass = () => uri(`<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="-25 -47 250 243" preserveAspectRatio="none"><g stroke="#fff" stroke-linecap="round"><path d="M72 46L62 104" stroke-width="7" opacity=".85"/><path d="M83 44L79 66" stroke-width="4" opacity=".7"/><path d="M134 84L136 108" stroke-width="5" opacity=".7"/></g></svg>`);
   const grave = () => uri(wrap(b('M58 190V110Q58 62 100 62Q142 62 142 110V190Z', '#b9bcc4', '#70727f') + o(100, 112, 19, '#f3ead2') + dot(93, 111, 5) + dot(108, 111, 5) + p('M91 126h18v11h-18Z', '#f3ead2', 4) + l('M100 127v9', INK, 3) + l('M44 190h112', INK, 7)));
-  window.Art = { SHEET, sheet: k => uri(sheet(k)), creature, shard, glass, grave, keys: Object.keys(DRAW), b, p, f, l, o, dot, teeth, wrap, uri };
+  window.Art = { SHEET, sheet: k => uri(sheet(k)), creature, grave, keys: Object.keys(DRAW), b, p, f, l, o, dot, teeth, wrap, uri };
 })();
