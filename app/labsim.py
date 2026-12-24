@@ -28,7 +28,8 @@ log = logging.getLogger("labsim")
 
 START_SOL = 1.0
 SIZE_SOL = 0.1
-MAX_OPEN = 4
+MAX_OPEN = 4         # the arena (Bot #11) and Arena #1 + rug
+LAB_OPEN = 8         # the other Lab bots (owner asked for more trades, Dec 24)
 FEE = 0.01          # per side
 SLIP = 0.03         # per side
 MUTATE_EVERY = 10   # champion closed trades between challengers
@@ -222,7 +223,7 @@ DEX_DAY_LOSS, DEX_LOSSES, DEX_PAUSE_S = 0.20 * START_SOL, 4, 1800   # pause leng
 
 
 def max_open(trader: str) -> int:
-    return DEX[trader]["open"] if trader in DEX else MAX_OPEN
+    return DEX[trader]["open"] if trader in DEX else MAX_OPEN if trader == "quality" else LAB_OPEN
 
 
 def desk_score(soc, ratio, top, dev, h, c5, vol, bond, complete) -> float:
@@ -253,7 +254,7 @@ def cand_score(c: dict) -> float:
                       c.get("vol_usd"), c.get("bonding"), c.get("complete"))
 
 
-STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED + ("fomo", "fomocrowd", "nextup", "runner2", "runner3", "quickdip", "ofall", "deeppool")     # these learn only from their own param sets, and no older bot learns from them
+STYLE_BOTS = ("dip", "runner", "grad", "safe") + LOCKED + ("fomo", "fomocrowd", "nextup", "runner2", "runner3", "quickdip", "ofall", "deeppool", "claudedip")     # these learn only from their own param sets, and no older bot learns from them
 # 🧭 Owner asked, Dec 23: only order flow + anti-rug, 1m + 15m + 1h in one bot, nothing random. The buy signal is orderflow.combined_call; the
 # numbers here are the anti-rug part (1 h also because a 1h view needs an hour) and the exits. Never tuned.
 SPECS["ofall"] = _fixed(age_min_m=60, liq_min=15000, of_max_age_s=60, tp_pct=30, sl_pct=15, max_hold_m=60)
@@ -261,9 +262,12 @@ SPECS["ofall"] = _fixed(age_min_m=60, liq_min=15000, of_max_age_s=60, tp_pct=30,
 # with fixed settings: compare it with Scalper #11 after 50+ coins.
 SPECS["deeppool"] = _fixed(liq_mc_min=0.15, age_min_m=60, top10_max=30, buy_ratio_min=0.55, liq_min=10000, min_tx_m5=15, chg_m5_min=0,
                            tp_pct=30, sl_pct=14, max_hold_m=15)
-FIXED = ("ofall", "deeppool")
+# 🤖 Claude's Dip (owner asked, Dec 24: "your own strategy"): a deeper dip than Quick Dip, a small profit target, and room to come back. Fixed settings.
+SPECS["claudedip"] = _fixed(drop_min=12, drop_max=25, rise_min_pct=1, buy_ratio_min=0.5, min_tx_m5=15, liq_min=15000, mc_min=15000, mc_max=20000000,
+                            tp_pct=20, sl_pct=40, max_hold_m=20)
+FIXED = ("ofall", "deeppool", "claudedip")
 COPY_ONLY = {"fomocrowd": "The Agent can't see FOMO traders", "nextup": "The Agent can't see how close the other Lab bots are",
-             "quickdip": "The Agent can't see a coin's 10-minute high", "ofall": "The Agent looks at one order flow timeframe at a time",
+             "quickdip": "The Agent can't see a coin's 10-minute high", "claudedip": "The Agent can't see a coin's 10-minute high", "ofall": "The Agent looks at one order flow timeframe at a time",
              "deeppool": "Its pool filter would stay on in your other presets"}   # no Copy to Agent
 OF_COPY_KEYS = {"of1m": OF_B11_FLOW + OF_B11_SIZE, "of15m": OF_B11_FLOW, "of1h": ("tp_pct", "sl_pct")}
 OF_SEED_TAG = "SEEDED from Bot #11"
@@ -278,7 +282,7 @@ LABELS = {
     "of1h": "Bot #11 + Orderflow 1h (older than 6 h)",
     "dip": "Dip Bounce", "runner": "Runner", "grad": "New Graduate", "safe": "Safe & Slow", "dexlab": "DexLab",
     "dexearly": "Dex Early", "dexfinal": "Dex Final", "dexmig": "Dex Migration", "fomo": "FOMO", "fomocrowd": "FOMO Crowd", "nextup": "Next Up", "runner2": "Runner 2",
-    "runner3": "Runner 3", "quickdip": "Quick Dip", "ofall": "Orderflow 1m+15m+1h", "deeppool": "Deep Pool",
+    "runner3": "Runner 3", "quickdip": "Quick Dip", "ofall": "Orderflow 1m+15m+1h", "deeppool": "Deep Pool", "claudedip": "Claude's Dip",
 }
 ORDER = ("quality", "momentum", "scalper", "copy", "heaters", "early", "of1m", "of15m", "of1h") + STYLE_BOTS
 RETIRED = frozenset({"quality", "copy"})     # owner removed them for good (Dec 24): no buys, no tuning, on no list. Trades stay saved.
@@ -920,7 +924,7 @@ def style_check(trader: str, p: dict, c: dict) -> tuple[bool, str]:
             return False, "falling too hard"
         if low("ret60", max(0.01, p["rise_min_pct"])):
             return False, "not rising"
-    if trader == "quickdip":           # keep last: the only rule that reads the price history (slow on the phone)
+    if trader in ("quickdip", "claudedip"):           # keep last: the only rule that reads the price history (slow on the phone)
         if c.get("rug_level") == "rug":
             return False, "rug badge"
         d = quick_dip(c)
@@ -1107,7 +1111,7 @@ def entry_score(trader: str, c: dict) -> float:
         return near_bots(c, NEXTUP_LOOSE["gap_max"])
     if trader == "fomo":                       # biggest rush first
         return vol_surge(c) or 0
-    if trader in ("quickdip", "ofall", "deeppool"):        # deepest pool first
+    if trader in ("quickdip", "ofall", "deeppool", "claudedip"):        # deepest pool first
         return c.get("liq") or 0
     if trader in ("dip", "runner", "runner2", "runner3"):  # strongest hour first
         return c.get("chg_h1") or 0
@@ -1401,7 +1405,7 @@ def exit_actions(trader: str, p: dict, pos: dict, c: dict | None, now: float) ->
             return [(1.0, "of-sell")]
         if held_m >= p["max_hold_m"]:
             return [(1.0, "time")]
-    elif trader in ("scalper", "heaters", "early", "dip", "grad", "safe", "fomo", "fomocrowd", "nextup", "quickdip", "deeppool"):
+    elif trader in ("scalper", "heaters", "early", "dip", "grad", "safe", "fomo", "fomocrowd", "nextup", "quickdip", "deeppool", "claudedip"):
         if gain <= -p["sl_pct"]:
             return [(1.0, "sl")]
         if gain >= p["tp_pct"]:

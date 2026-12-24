@@ -38,10 +38,10 @@ class E(unittest.TestCase):
         self.assertAlmostEqual(sc.balance, 1.0 + tr["pnl"], 6)
 
     def test_max_open_and_win(self):
-        self.step([tok(f"C{i}AA", 1.0) for i in range(6)])
+        self.step([tok(f"C{i}AA", 1.0) for i in range(12)])
         sc = self.e.champion("scalper")
-        self.assertEqual(len(sc.positions), 4)
-        self.step([tok(f"C{i}AA", 1.4) for i in range(6)])   # +40% >= tp
+        self.assertEqual(len(sc.positions), 8)
+        self.step([tok(f"C{i}AA", 1.4) for i in range(12)])   # +40% >= tp
         self.assertTrue(all(t["pnl"] > 0 for t in self.st.q("SELECT pnl FROM trades WHERE pid=?", sc.pid)))
 
     def test_mutate_promote(self):

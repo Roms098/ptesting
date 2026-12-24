@@ -200,11 +200,16 @@ def _lab_bots(lab, name: str) -> list:
     return out
 
 
+def _cap(trader: str, b) -> int:
+    """How many coins this bot may hold. Bot #11 runs in the arena, which has its own limit."""
+    return labsim.max_open(trader) if isinstance(b, labsim.Variant) else labsim.MAX_OPEN
+
+
 def _state(lab, name: str, trader: str, b, rugs, now: float) -> tuple[bool, str]:
     """(can it buy a new coin now, why not)."""
     gone = lab is not None and rugs is lab.rugs and trader in getattr(lab, "off", ()) and name[:5] != "Bot #" and not getattr(b, "seeded", False)
     rest = lab.hold_why(b, now) if trader in labsim.DEX and hasattr(lab, "hold_why") else ""
-    full, broke = len(b.positions) >= labsim.max_open(trader), b.balance < labsim.SIZE_SOL
+    full, broke = len(b.positions) >= _cap(trader, b), b.balance < labsim.SIZE_SOL
     return not (gone or rest or full or broke) and getattr(b, "entries", True), \
         "removed in the Lab" if gone else "full" if full else "no play SOL left" if broke else rest
 
@@ -212,7 +217,7 @@ def _state(lab, name: str, trader: str, b, rugs, now: float) -> tuple[bool, str]
 def near_map(lab, arena, cands: dict, track: Track, now: float) -> int:
     """👀 For the Next Up bot: puts near = [{bot, gap, move}] on each coin worth asking about. Only bots that can buy it now count.
     Bot #11 speaks for the arena (16 near copies), Runner for Runner 2 and 3, Dip Bounce for Quick Dip. Returns how many coins were asked about."""
-    bots = [(t, t, b) for t in labsim.ORDER if t not in ("nextup", "quickdip", "ofall", "deeppool") and t not in labsim.FOLLOW for b in lab.variants(t, "champion")]
+    bots = [(t, t, b) for t in labsim.ORDER if t not in ("nextup", "quickdip", "ofall", "deeppool", "claudedip") and t not in labsim.FOLLOW for b in lab.variants(t, "champion")]
     seat = arena.bots.get(labarena.PINNED_SLOT) if arena is not None else None
     bots += [(f"Bot #{labarena.PINNED_SLOT}", arena.TRADER, seat)] if seat is not None else []
     bots = [x for x in bots if _state(lab, *x, lab.rugs, now)[0]]
@@ -244,7 +249,7 @@ def view(seats: list[int], names: list[str], arena, lab, cands: dict, tokens: di
             continue
         open_ = list(b.positions.items())
         can, why_not = _state(lab, name, trader, b, rugs, now)
-        bots.append({"name": name, "open": len(open_), "max": labsim.max_open(trader), "can_buy": can, "why": why_not})
+        bots.append({"name": name, "open": len(open_), "max": _cap(trader, b), "can_buy": can, "why": why_not})
         for m, pos in open_:
             h = holds.setdefault(m, {"mint": m, "symbol": pos.get("symbol") or "?", "bots": [], "pnl_pct": None, "since": pos.get("entry_ts"),
                                      "mine": m in mine})

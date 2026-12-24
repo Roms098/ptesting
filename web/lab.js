@@ -43,7 +43,7 @@
     if (s < 5400) return Math.round(s / 60) + "m";
     return (s / 3600).toFixed(1) + "h";
   }
-  var ICON = { quality: "🧪", momentum: "📈", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎", of1m: "📊", of15m: "📊", of1h: "📊", dip: "🪂", runner: "🚀", grad: "🎓", safe: "🛡", dexlab: "🧬", dexearly: "🌱", dexfinal: "🎯", dexmig: "🚚", fomo: "🔥", fomocrowd: "👥", nextup: "👀", runner2: "🚀", runner3: "🪜", quickdip: "🎣", ofall: "🧭", deeppool: "💧" };
+  var ICON = { quality: "🧪", momentum: "📈", scalper: "⚡", copy: "🪞", heaters: "🔥", early: "💎", of1m: "📊", of15m: "📊", of1h: "📊", dip: "🪂", runner: "🚀", grad: "🎓", safe: "🛡", dexlab: "🧬", dexearly: "🌱", dexfinal: "🎯", dexmig: "🚚", fomo: "🔥", fomocrowd: "👥", nextup: "👀", runner2: "🚀", runner3: "🪜", quickdip: "🎣", ofall: "🧭", deeppool: "💧", claudedip: "🤖" };
   var ABOUT = {
     dip: "Buys a coin that is up in the last hour but just dropped, once the price turns up again.",
     runner: "Buys strong coins and has no fixed profit target. It sells when the price falls back from its top.",
@@ -60,6 +60,7 @@
     runner3: "A test of Runner: same buy rules, stop loss and time limits, always kept the same as Runner's. It sells half at +20%, then the rest when the price falls 20% from its top, and never waits below break-even. So a coin that reached +20% should end as a win, unless the price drops too fast. Big winners pay less, because half is already sold.",
     quickdip: "Buys a coin that fell 8 to 25% from its highest price of the last 10 minutes and is turning up again. Starts with +30% profit, 15% stop loss, 10 min at most. In a small test this kind of buy lost less than the others, but it still lost after fees. This bot is here to find out more.",
     deeppool: "Buys only coins with a big pool for their size: at least 15% of the market cap and $10K. The coin is at least 1 h old, the top 10 holders have 30% or less, 55% or more are buyers, the price did not fall in the last 5 min, and the rug check is not RED. It sells like Scalper #11 started: +30% profit, 14% stop loss, 15 min at most. Its settings never change by themselves. Not proven: this bot is here to find out.",
+    claudedip: "Claude's own strategy. It buys a coin that fell 12 to 25% from its highest price of the last 10 minutes and is turning up again, with half or more buyers and a pool of $15K or more. It sells at +20% profit, 40% stop loss or after 20 min. The small profit target means more wins; the wide stop means a loss can be big. Its settings never change by themselves. Not proven: watch the profit, not only the win rate.",
     ofall: "Uses only order flow and anti-rug checks. It buys when real trades show BUY NOW on the 1m chart while buyers also lead over the last 15 min and the last hour, even without the biggest wallet. Anti-rug: coin at least 1 h old, pool of $15K or more, rug check OK. Sells on SELL NOW once the 15 min turn too, or at +30% profit, 15% stop loss, 60 min. Its settings never change by themselves. Not tested on old prices, so nobody knows yet if it wins."
   };
   var OWN_NAMES = { mc_min: "market cap at least", mc_max: "market cap at most", liq_min: "pool at least", holders_min: "holders at least", top10_max: "top 10 at most", buy_ratio_min: "buyers at least", vol_m5_min: "5 min volume at least", chg_m5_min: "5 min move at least", chg_m5_max: "5 min move at most", age_min_m: "coin age at least", age_max_m: "coin age at most" };
@@ -67,7 +68,7 @@
     if (/^(mc|liq|vol)/.test(k)) return "$" + Math.round(v).toLocaleString("en-US");
     return k === "buy_ratio_min" ? Math.round(v * 100) + "%" : /^(top10|chg)/.test(k) ? v + "%" : /^age/.test(k) ? v + " min" : String(v);
   }
-  var COPY_ONLY = { fomocrowd: "the Agent can't see FOMO traders", nextup: "the Agent can't see how close the other Lab bots are", quickdip: "the Agent can't see a coin's 10-minute high", ofall: "the Agent looks at one order flow timeframe at a time", deeppool: "its pool filter would stay on in your other presets" };
+  var COPY_ONLY = { fomocrowd: "the Agent can't see FOMO traders", nextup: "the Agent can't see how close the other Lab bots are", quickdip: "the Agent can't see a coin's 10-minute high", claudedip: "the Agent can't see a coin's 10-minute high", ofall: "the Agent looks at one order flow timeframe at a time", deeppool: "its pool filter would stay on in your other presets" };
   var REASON = { "of-sell": "SELL NOW (orderflow)", tp: "take profit", half: "sold half", sl: "stop loss", time: "max hold", trail: "trailing stop", "copy-sell": "copy sell", stale: "no price (stale)", rug: "rug", drop: "dropped", retired: "variant retired" };
   function reason(r) { return REASON[r] || String(r || "—").replace(/_/g, " "); }
 
@@ -117,7 +118,7 @@
       ((data.left_out || {}).trades ? '<p class="lab-note muted">' + data.left_out.trades + " old rug and no-price sales (" + sol(data.left_out.pnl_sol, true) + ") are left out of the scores. They were sold at the last price seen, which an empty pool can't pay.</p>" : "") + "</section>";
   }
 
-  var NO_TUNE = /^(dex|runner[23]$|ofall$|deeppool$)/;      // fixed settings, or settings that follow another bot
+  var NO_TUNE = /^(dex|runner[23]$|ofall$|deeppool$|claudedip$)/;      // fixed settings, or settings that follow another bot
   function traderCard(t) {
     var st = t.stats || {}, all = t.stats_all_variants || {};
     var view = sub[t.trader] || "open";
@@ -138,7 +139,7 @@
     if (ABOUT[t.trader]) h += '<p class="lab-about">' + ABOUT[t.trader] + (COPY_ONLY[t.trader] ? " Copy buys follows it exactly. It has no Copy to Agent, because " + COPY_ONLY[t.trader] + ".</p>" : " Copy buys follows it exactly. Copy to Agent is only close, because the Agent does not have all of its rules.</p>");
     h += statStrip(st, t.champion_balance);
     if (t.low_wr && !t.removed) h += '<p class="lab-about"><b class="down">Low win rate</b>: ' + Math.round(st.win_rate) + "% after " + st.trades + " trades. You can remove this bot below.</p>";
-    h += '<p class="lab-note muted">Champion stats since it was promoted. ' + (/^(runner[23]|ofall|deeppool)$/.test(t.trader) ? 'At 0.5 SOL or less it gets 1 SOL again and keeps its settings. ' : NO_TUNE.test(t.trader) ? '' : 'At 0.5 SOL or less it starts again with new settings and 1 SOL. ') + 'All variants of this trader: ' + (all.trades || 0) +
+    h += '<p class="lab-note muted">Champion stats since it was promoted. ' + (/^(runner[23]|ofall|deeppool|claudedip)$/.test(t.trader) ? 'At 0.5 SOL or less it gets 1 SOL again and keeps its settings. ' : NO_TUNE.test(t.trader) ? '' : 'At 0.5 SOL or less it starts again with new settings and 1 SOL. ') + 'All variants of this trader: ' + (all.trades || 0) +
       " trades · " + (all.win_rate == null ? "—" : all.win_rate.toFixed(0) + "%") + ' win · <span class="' + cls(all.pnl_sol) + '">' + sol(all.pnl_sol, true) + "</span></p>";
     var rs = t.exit_reasons || {}, rk = Object.keys(rs).sort(function (a, b) { return rs[b] - rs[a]; });
     var fl = t.trader === "ofall" && (data.status || {}).of_all;
@@ -503,7 +504,7 @@
         .then(function (r) {
           if (data) data.mirror_lab = (r.cfg && r.cfg.mirror_lab) || nextL;
           render();
-          var nm = { of1m: "Orderflow 1m", of15m: "Orderflow 15m", of1h: "Orderflow 1h", arenarug: "Arena #1 + rug", quality: "Quality", momentum: "Alert momentum", scalper: "Scalper", copy: "Copy Trade", heaters: "Heaters", early: "Early", dip: "Dip Bounce", runner: "Runner", grad: "New Graduate", safe: "Safe & Slow", dexlab: "DexLab", dexearly: "Dex Early", dexfinal: "Dex Final", dexmig: "Dex Migration", fomo: "FOMO", fomocrowd: "FOMO Crowd", nextup: "Next Up", runner2: "Runner 2", runner3: "Runner 3", quickdip: "Quick Dip", ofall: "Orderflow 1m+15m+1h", deeppool: "Deep Pool" }[tr] || tr;
+          var nm = { of1m: "Orderflow 1m", of15m: "Orderflow 15m", of1h: "Orderflow 1h", arenarug: "Arena #1 + rug", quality: "Quality", momentum: "Alert momentum", scalper: "Scalper", copy: "Copy Trade", heaters: "Heaters", early: "Early", dip: "Dip Bounce", runner: "Runner", grad: "New Graduate", safe: "Safe & Slow", dexlab: "DexLab", dexearly: "Dex Early", dexfinal: "Dex Final", dexmig: "Dex Migration", fomo: "FOMO", fomocrowd: "FOMO Crowd", nextup: "Next Up", runner2: "Runner 2", runner3: "Runner 3", quickdip: "Quick Dip", ofall: "Orderflow 1m+15m+1h", deeppool: "Deep Pool", claudedip: "Claude's Dip" }[tr] || tr;
           if (DD().toast) DD().toast(wantL ? "Copy buys ON for " + nm + ". The Agent copies its next buys and sells" + (r.cfg && r.cfg.guide_on ? " and keeps looking for GMGN Guide coins" : " instead of scanning") + ". Make sure the Agent is started." : "Copy buys OFF for " + nm);
         })
         .catch(function (ex) { lb.disabled = false; if (DD().toast) DD().toast("Copy buys failed: " + (ex.message || "error")); });
