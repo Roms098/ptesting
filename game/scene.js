@@ -380,9 +380,11 @@
   async function beam(a, b, c, ms = 700) { const m = [rod(a, b, '#ffffff', 0.05), rod(a, b, c, 0.15)]; const L = a.distanceTo(b), pts = []; for (let i = 0; i <= 60; i++) { const k = i / 60; pts.push(new T.Vector3(Math.cos(k * L * 3.4) * 0.34 * Math.sin(k * Math.PI) ** 0.5, (k - 0.5) * L, Math.sin(k * L * 3.4) * 0.34 * Math.sin(k * Math.PI) ** 0.5)); }
     const coil = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 90, 0.03, 4), new T.MeshBasicMaterial({ color: c, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); coil.position.copy(m[0].position); coil.quaternion.copy(m[0].quaternion); coil.renderOrder = 13; world.add(coil); m.push(coil); let was = 0;
     await tween(ms, t => { coil.rotateY((t - was) * 12); was = t; coil.scale.x = coil.scale.z = 0.7 + t * 0.4; coil.material.opacity = (1 - t) ** 1.5; m[0].material.opacity = 1 - t; m[1].material.opacity = 0.75 * (1 - t); m[1].scale.x = m[1].scale.z = 1 + 1.6 * (1 - t) ** 6; }, ease.lin); m.forEach(drop); }
-  async function bolt(a, b, c) {
-    for (let k = 0; k < 4; k++) { const m = [], n = 6; let p = a; for (let i = 1; i <= n; i++) { const q = a.clone().lerp(b, i / n); if (i < n) q.add(new T.Vector3((Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.5)); m.push(rod(p, q, '#ffffff', 0.05), rod(p, q, c, 0.13)); p = q; } await wait(60); m.forEach(drop); }
+  async function bolt(a, b, c, w = 1) {
+    for (let k = 0; k < 4; k++) { const m = [], n = 6; let p = a; for (let i = 1; i <= n; i++) { const q = a.clone().lerp(b, i / n); if (i < n) q.add(new T.Vector3((Math.random() - 0.5) * 0.7 * w, (Math.random() - 0.5) * 0.8 * w, (Math.random() - 0.5) * 0.5 * w)); m.push(rod(p, q, '#ffffff', 0.05 * w), rod(p, q, c, 0.13 * w)); p = q; } await wait(60); m.forEach(drop); }
   }
+  // Current crawling over something: short sparks from one side of it to another.
+  function crackle(p, r, n, c) { if (!calm) for (let k = 0; k < n; k++) wait(k * 70).then(() => { const q = Math.random() * 6.3, o = i => new T.Vector3(Math.cos(q + i) * r, Math.sin(q + i) * r * 1.2, 0.25).add(p); bolt(o(0), o(1.9), c, 0.45); bit('dot', o(0), { c, add: 1, s: 0.2, e: 0.04, life: 320, v: new T.Vector3((Math.random() - 0.5) * 4, 3, 0) }); }); }
   // Pale copies of a moving creature, left behind for an instant, so the eye can follow a fast move.
   async function trail(v, c, go) {
     let on = !calm, last = new T.Vector3(1e3, 0, 0), n = 0; if (on) tween(900, () => {
@@ -503,7 +505,7 @@
     // On wheels: pops back on its heels to start, then tips forward to brake.
     roll: { ms: 175, go(v, t, w, all) { v.lean = (all < 0.3 ? -0.26 * Math.sin(all / 0.3 * PI) : 0.16) * w; v.tilt = 0.03 * Math.sin(t * PI * 8) * w; v.hop = 0.03 * Math.abs(Math.sin(t * PI * 6)) * w; v.sx = 1 + 0.08 * w; v.sy = 1 - 0.05 * w; } },
     fly: { ms: 165, go(v, t, w, all) { v.lean = 0.34 * w; v.hop = 0.55 * Math.sin(all * PI) + 0.08 * Math.sin(t * PI * 2) * w; v.tilt = 0.12 * Math.sin(all * PI * 2) * w; v.sy = 1 + 0.08 * Math.sin(t * PI * 2) * w; v.sx = 1; }, soft: 1 }
-  }, WAY = {}; for (const [g, l] of Object.entries({ hop: 'egg whelp gift sock sprout kettle pins hop toast fish waxy chill gloop fang slime pilot joker wick owl mimic ash spore', stomp: 'bed ted closet piano washer tub manor bin snow molar tin penny spork block mo gutter rex moon', gallop: 'nag nod fetch cat check bull rat icicle rattle', scuttle: 'web ticktock dust crumb plug sphinx scarab squid imp ninja', glide: 'sheet doll hat coat peeper nell kite queen hush witch shark reaper', shamble: 'grub tut tome gourd', roll: 'hoover jack ringer tv scrap bolt' })) for (const k of l.split(' ')) WAY[k] = GAIT[g];
+  }, WAY = {}; for (const [g, l] of Object.entries({ hop: 'egg whelp gift sock sprout kettle pins hop toast fish waxy chill gloop fang slime pilot joker wick owl mimic ash spore', stomp: 'bed ted closet piano washer tub manor bin snow molar tin penny spork block mo gutter rex moon bolt', gallop: 'nag nod fetch cat check bull rat icicle rattle', scuttle: 'web ticktock dust crumb plug sphinx scarab squid imp ninja', glide: 'sheet doll hat coat peeper nell kite queen hush witch shark reaper', shamble: 'grub tut tome gourd', roll: 'hoover jack ringer tv scrap' })) for (const k of l.split(' ')) WAY[k] = GAIT[g];
   // White dust from a footfall. It stays behind on the ground, lifts a little and shrinks to nothing.
   const kick = (p, dir) => { for (const [x, z, s] of [[-0.1, 0.12, 0.42], [0.14, 0.2, 0.3], [-0.38, 0.16, 0.32], [-0.6, 0.22, 0.2], [0.02, 0, 0.24]]) bit('puff', p.clone().add(new T.Vector3((x - 0.2) * dir, 0.12 + s * 0.25, z)), { c: '#f6f3ea', s, e: 0.02, o: 0.97, life: 480 + s * 700, v: new T.Vector3(-0.35 * dir * s, 0.42, 0) }); };
   // A hexagon of light that closes round a creature before its ability goes off.
@@ -567,14 +569,18 @@
       const foe = [...units.values(), ...hearts].find(o => (o.u ? o.u.at : o.at) === e.to), skill = E.CREATURES[e.k].cd && !v.u.cool && !e.plain && (e.k !== 'bolt' || !!foe && !!foe.u && E.powered(foe.u.k)), far = (d > 2 || skill && e.k === 'kite' || e.k === 'bolt') && SHOT[e.k], b = to.clone().setY(1.1), a = mid(v), [go, fx, prop, c, shot, many] = OWN[e.k], s1 = Math.sign(dir.dot(right())) || 1;
       if (skill) await cast(v, prop, c); if (legend(e.k)) await gather(v, prop, c);
       // Wind up: lean away, gather sparks, glow, while the room turns red.
-      focus(from.clone().lerp(to, 0.55), 1.25); Sfx.play('charge'); glow(a, 1.8, c, 320); let n = 0; v.act = 'wind';
+      focus(from.clone().lerp(to, 0.55), 1.25); Sfx.play('charge'); glow(a, 1.8, c, 320); let n = 0; v.act = 'wind'; if (e.k === 'bolt') crackle(a, 0.7, 4, c);
       await tween(300, t => { v.off.copy(dir).multiplyScalar(-0.35 * t); v.lean = -0.24 * t; v.sx = 1 + 0.16 * t; v.sy = 1 - 0.2 * t; if (!calm) v.off.x += 0.035 * Math.sin(t * 60) * t; v.off.y = 0; un.uF.value = 0.35 * t; un.uC.value.set(c); if (!calm && n++ % 2) { const q = Math.random() * 6.3, r = 1.3; bit('dot', a.clone().add(new T.Vector3(Math.cos(q) * r, Math.sin(q) * r, 0)), { c, add: 1, s: 0.3, e: 0.1, life: 200, v: new T.Vector3(-Math.cos(q) * r * 4.5, -Math.sin(q) * r * 4.5, 0) }); } });
       mood(MOOD.rage); un.uF.value = 0; v.act = 'hit'; wait(420).then(() => v.act === 'hit' && (v.act = ''));
       if (far) {
         const kind = far[2], s0 = a.clone().addScaledVector(dir, 0.6); blast(s0, 0.9, c, 160); Sfx.play(kind ? 'zap' : 'throw');
         tween(260, t => { v.off.copy(dir).multiplyScalar(-0.35 - 0.3 * Math.sin(t * Math.PI) + 0.35 * t); v.lean = -0.24 * (1 - t); v.sx = v.sy = 1 + 0.14 * Math.sin(Math.min(1, t * 1.15) * Math.PI); un.uC.value.set('#fff6c8'); un.uF.value = 0.6 * (1 - t); }).then(() => { v.off.set(0, 0, 0); v.sx = v.sy = 1; un.uF.value = 0; });
         if (kind === 'beam') { beam(s0, b, c, 480); await wait(70); }
-        else if (kind === 'bolt') { if (skill) bolt(b.clone().add(new T.Vector3(0.2, 2.6, 0)), b, c); await bolt(s0, b, c); }
+        else if (kind === 'bolt') {
+          // Rusty v2 fires both plugs; when it shocks something, the sky joins in and the current stays on the target.
+          if (e.k === 'bolt') { s0.y += 0.2; bolt(a.clone().addScaledVector(dir, 0.4).setY(a.y - 0.4), b, c, 0.6); }
+          if (skill) { bolt(b.clone().add(new T.Vector3(0.2, 2.6, 0)), b, c, 1.5); crackle(b, 0.65, 8, c); ring(to.clone().setY(0.3), 2.6, c, 380); } await bolt(s0, b, c, e.k === 'bolt' ? 1.2 : 1);
+        }
         else if (kind === 'fire') {
           // Dragon fire: a stream of flames from the mouth that widens on its way, white hot first, and licks up around the target.
           const mouth = a.clone().addScaledVector(dir, 0.75).add(new T.Vector3(0, 0.35, 0)), n = calm ? 1 : 16; Sfx.play('poison');
