@@ -274,7 +274,7 @@
     const c = E.CREATURES[u.k], size = 1.72 + c.cost * 0.09, g = new T.Group(), body = cutout(u.k, size), sh = blob(0.5 + c.cost * 0.025), cast = cutout(u.k, size, 2, body), lb = label(1.55); thicken(body, u.k, size); cast.matrixAutoUpdate = false; cast.renderOrder = 1;
     const ring = new T.Mesh(new T.RingGeometry(0.74, 0.88, 6, 1), new T.MeshBasicMaterial({ color: TEAM[u.p], transparent: true, depthWrite: false })); ring.rotation.set(-Math.PI / 2, 0, Math.PI / 6); ring.position.y = 0.04;
     const lift = E.flies(u) ? 0.5 : 0; lb.position.y = size * TALL * 0.93 + lift; g.add(ring, sh, cast, body, lb); g.position.copy(pos(u.at)); world.add(g);
-    const v = { id: u.id, g, body, sh, cast, ring, lb, lift, u: { ...u }, dir: u.p ? -1 : 1, hop: 0, sx: 1, sy: 1, lean: 0, walk: 0, step: 0, spin: 0, tilt: 0, fid: Math.random() * 7, act: '', was: '', run: [], at: 0, over: true, idle: 4 + Math.random() * 9, blink: Math.random() * 4, off: new T.Vector3(), ph: Math.random() * 6, ready: false, size };
+    const v = { id: u.id, g, body, sh, cast, ring, lb, lift, u: { ...u }, dir: u.p ? -1 : 1, hop: 0, sx: 1, sy: 1, lean: 0, walk: 0, step: 0, spin: 0, tilt: 0, look: u.p ? -1 : 1, fid: Math.random() * 7, act: '', was: '', run: [], at: 0, over: true, idle: 4 + Math.random() * 9, blink: Math.random() * 4, off: new T.Vector3(), ph: Math.random() * 6, ready: false, size };
     units.set(u.id, v); paint(v); return v;
   }
   function paint(v) { const u = v.u; v.lb.userData.draw(u.hp, u.max, u.p, [u.frozen && '#8fe6ff', u.snared && '#ffffff', u.poison && (u.burn ? '#ff8a1f' : '#8bd450'), u.cool && u.cool].filter(Boolean)); v.body.material.color.set(u.frozen ? '#8fc4ff' : u.poison ? u.burn ? '#ffc79a' : '#cdf0a0' : '#ffffff'); }
@@ -396,6 +396,7 @@
     bed: ['drop', 'rain', 'feather', '#b59cff'], rat: ['dash', 'spray', 'cheese', '#ffd23f'], sprout: ['burrow', 'grow', 'leaf', '#8bd450'], sheet: ['ghost', 'close', 'wisp', '#bcd0ff'], doll: ['spin', 'chop', 'knife', '#ff6a8a'],
     bin: ['leap', 'rain', 'can', '#b8d0a0'], piano: ['drop', 'spray', 'note', '#ffffff'], dust: ['roll', 'spray', 'fluff', '#c9c4d4'], fish: ['leap', 'grow', 'bubble', '#7fd8ff'], coat: ['burrow', 'stab', 'hook', '#a08ae0'],
     tin: ['lunge', 'spray', 'spark', '#9fe4ff'], gloop: ['stretch', 'grow', 'drop', '#8bd450', 'drop', 1], fang: ['leap', 'close', 'tooth', '#ff4a6e'], cat: ['leap', 'chop', 'claw', '#b6ff6a'], scrap: ['roll', 'rain', 'can', '#7fe8dc'], slime: ['leap', 'grow', 'bubble', '#5ac8ff'],
+    kite: ['swoop', 'spray', 'wing', '#59b8e8'], pilot: ['hop', 'grow', 'flame', '#ff8a2c', 'flame', 1], icicle: ['stretch', 'rain', 'ice', '#a7efff', 'ice', 3], rattle: ['leap', 'spray', 'bone', '#c9a0ff'], penny: ['swoop', 'rain', 'button', '#ffc23d'], spork: ['lunge', 'stab', 'sabre', '#dfe6f0'], check: ['leap', 'stab', 'lance', '#ffc23d'], queen: ['spin', 'close', 'card', '#ff4a6e', 'card', 5], joker: ['leap', 'close', 'card', '#e07aff', 'card', 4], hush: ['stretch', 'close', 'star', '#ffe45c', 'star', 4], witch: ['swoop', 'rain', 'bubble', '#8bd450'], wick: ['lunge', 'grow', 'flame', '#ff8a2c', 'flame', 2], block: ['drop', 'stamp', 'can', '#ffc23d'], mo: ['leap', 'stamp', 'paw', '#ffb04a'], bull: ['lunge', 'stamp', 'shoe', '#ffc23d'], owl: ['swoop', 'chop', 'claw', '#d8b0ff'], sphinx: ['lunge', 'chop', 'claw', '#ffd35c'], scarab: ['roll', 'spray', 'spike', '#3fb8b0'], squid: ['stretch', 'grow', 'bubble', '#ff9ab8', 'bubble', 3], shark: ['burrow', 'chop', 'tooth', '#a9ecff'], mimic: ['leap', 'close', 'tooth', '#ff7f9c'], gourd: ['spin', 'spray', 'leaf', '#ff9a34'], reaper: ['ghost', 'chop', 'feather', '#7dffb0'], imp: ['dash', 'stab', 'spike', '#ff5a3c'], gutter: ['drop', 'stamp', 'can', '#b9c4d8'], rex: ['stretch', 'close', 'eye', '#7dffb0'], ninja: ['dash', 'chop', 'star', '#dfe6f0'], ash: ['swoop', 'spray', 'feather', '#ff8a2c'], spore: ['hop', 'rain', 'fluff', '#b6ff6a'], moon: ['stretch', 'rain', 'star', '#ffe9a0', 'star', 6],
     fetch: ['hop', 'spray', 'bone', '#f4ecd6'], hop: ['leap', 'stamp', 'charm', '#ffe45c'], tut: ['spin', 'close', 'roll', '#ffffff'], grub: ['lunge', 'rain', 'zed', '#9fd07a'], nod: ['dash', 'stab', 'lance', '#9fe4ff'], nag: ['leap', 'stamp', 'shoe', '#9fe4ff'], rider: ['lunge', 'chop', 'sabre', '#9fe4ff'],
     sheep: ['swoop', 'close', 'bat', '#ff4a6e'], closet: ['burrow', 'grow', 'hand', '#f4ecd6'], tome: ['stretch', 'rain', 'book', '#8fe0a0', 'book', 3],
     snow: ['stretch', 'rain', 'flake', '#dff4ff'], washer: ['spin', 'close', 'bubble', '#dff6ff'],
@@ -444,6 +445,10 @@
   const fade = (m, t, q = 0.75) => { m.material.opacity = t > q ? (1 - t) / (1 - q) : 1; };
   const FINISH = {
     // Big Ted: one enormous paw comes down, and the floor shakes twice.
+    // Pennywyrm: a ring of coins closes in and bursts. Rattlewing: bones rise and snap shut. The Night Shift: the stars come down.
+    penny: b => { orbit('button', 9, 760, (m, t, q) => { const d = 1.9 * (1 - ease.in(t)) + 0.1; m.position.set(b.x + Math.cos(q + t * 7) * d, 0.5 + 1.1 * Math.sin(t * PI), b.z + Math.sin(q + t * 7) * d); m.scale.setScalar(0.55); fade(m, t, 0.9); }, 6); wait(740).then(() => { blast(b, 2.6, '#ffd23f', 320); ring(b.clone().setY(0.2), 3.4, '#ffd23f'); Sfx.play('boom'); shake = Math.max(shake, 0.25); }); },
+    rattle: b => { orbit('bone', 8, 860, (m, t, q) => { const d = t < 0.55 ? 1.5 : 1.5 - 1.25 * Math.min(1, (t - 0.55) * 5); m.position.set(b.x + Math.cos(q) * d, -0.6 + 1.7 * Math.min(1, t * 3), b.z + Math.sin(q) * d); m.scale.set(0.8, 1.2, 0.8); fade(m, t, 0.85); }, 2); dust(b.clone().setY(0), 10, 2); wait(660).then(() => { blast(b, 2.3, '#c9a0ff', 300); Sfx.play('slam'); shake = Math.max(shake, 0.25); }); },
+    moon: b => { for (let i = 0; i < 9; i++) wait(i * 65).then(() => fly('star', 330, (m, t) => { const x = Math.cos(i * 2.4) * 0.9, z = Math.sin(i * 2.4) * 0.6; m.position.set(b.x + x - 2 * (1 - t), 0.2 + 4.5 * (1 - t), b.z + z); m.scale.setScalar(0.75); }).then(() => { blast(b.clone().add(new T.Vector3(Math.cos(i * 2.4) * 0.9, 0, Math.sin(i * 2.4) * 0.6)), 1.1, '#ffe9a0', 200); Sfx.play('hit'); shake = Math.max(shake, 0.12); })); },
     ted: b => { fly('paw', 760, (m, t) => { const q = Math.min(1, t * 3.4); m.position.copy(b).add(new T.Vector3(0, 0.3 + 3.4 * (1 - q * q), 0)); m.scale.setScalar(2.1 + 0.25 * Math.sin(Math.max(0, t - 0.3) * 30) * (1 - t)); m.material.rotation = 0.5 * (1 - q); fade(m, t); }, ease.lin, 0); wait(225).then(() => { shake = Math.max(shake, 0.3); dust(b.clone().setY(0), 12, 3); ring(b.clone().setY(0.2), 3.2, '#ffd890'); Sfx.play('slam'); }); },
     // The Underbed: the pillows burst, and feathers rock slowly down.
     bed: b => orbit('feather', 12, 1250, (m, t, a, i) => { const q = ease.out(Math.min(1, t * 2.6)), d = (0.5 + i % 3 * 0.4) * q; m.position.set(b.x + Math.cos(a) * d + 0.2 * Math.sin(t * 9 + i), b.y + 1.7 * q - Math.max(0, t - 0.35) * 3.2, b.z + Math.sin(a) * d * 0.7); m.scale.setScalar(0.55); m.material.rotation = a + 0.8 * Math.sin(t * 9 + i); fade(m, t); }, 3),
@@ -491,18 +496,20 @@
     // On wheels: pops back on its heels to start, then tips forward to brake.
     roll: { ms: 175, go(v, t, w, all) { v.lean = (all < 0.3 ? -0.26 * Math.sin(all / 0.3 * PI) : 0.16) * w; v.tilt = 0.03 * Math.sin(t * PI * 8) * w; v.hop = 0.03 * Math.abs(Math.sin(t * PI * 6)) * w; v.sx = 1 + 0.08 * w; v.sy = 1 - 0.05 * w; } },
     fly: { ms: 165, go(v, t, w, all) { v.lean = 0.34 * w; v.hop = 0.55 * Math.sin(all * PI) + 0.08 * Math.sin(t * PI * 2) * w; v.tilt = 0.12 * Math.sin(all * PI * 2) * w; v.sy = 1 + 0.08 * Math.sin(t * PI * 2) * w; v.sx = 1; }, soft: 1 }
-  }, WAY = {}; for (const [g, l] of Object.entries({ hop: 'sock sprout kettle pins hop toast fish waxy chill gloop fang slime', stomp: 'bed ted closet piano washer tub manor bin snow molar tin', gallop: 'nag nod fetch cat', scuttle: 'rat web ticktock dust crumb plug', glide: 'sheet doll hat coat peeper nell', shamble: 'grub tut tome', roll: 'hoover jack ringer tv scrap' })) for (const k of l.split(' ')) WAY[k] = GAIT[g];
+  }, WAY = {}; for (const [g, l] of Object.entries({ hop: 'sock sprout kettle pins hop toast fish waxy chill gloop fang slime pilot joker wick owl mimic ash spore', stomp: 'bed ted closet piano washer tub manor bin snow molar tin icicle rattle penny spork block mo gutter rex moon', gallop: 'nag nod fetch cat check bull', scuttle: 'rat web ticktock dust crumb plug sphinx scarab squid imp ninja', glide: 'sheet doll hat coat peeper nell kite queen hush witch shark reaper', shamble: 'grub tut tome gourd', roll: 'hoover jack ringer tv scrap' })) for (const k of l.split(' ')) WAY[k] = GAIT[g];
   // Stars circling a creature that took a bad knock.
   const dizzy = v => { for (let i = 0; i < 4; i++) sprite('star', headOf(v), 900, (m, t) => { const a = i / 4 * 6.283 + t * 9; m.position.copy(v.g.position).add(v.off).add(new T.Vector3(Math.cos(a) * 0.55, v.size * 0.98 + v.hop + v.lift + 0.12 * Math.sin(a), Math.sin(a) * 0.3)); m.scale.setScalar(0.3 * Math.min(1, t * 8)); m.material.opacity = Math.min(1, (1 - t) * 4); }, '#ffe27a'); };
   // An ability going off: its name, and its own things drawn in.
   async function cast(v, prop, c) {
-    const p = v.g.position.clone(); say(headOf(v), api.names[E.CREATURES[v.u.k].ab] || '', 'skill'); if (legend(v.u.k) || calm) return; Sfx.play('charge'); ring(p.clone().setY(0.25), 2.8, c, 420); column(p, c, 0.3, 420, 2.6); v.act = 'show'; const un = v.body.userData.un; un.uC.value.set(c);
+    const p = v.g.position.clone(); say(headOf(v), E.CREATURES[v.u.k].trick || api.names[E.CREATURES[v.u.k].ab] || '', 'skill'); if (legend(v.u.k) || calm) return; Sfx.play('charge'); ring(p.clone().setY(0.25), 2.8, c, 420); column(p, c, 0.3, 420, 2.6); v.act = 'show'; const un = v.body.userData.un; un.uC.value.set(c);
     orbit(prop, 5, 360, (m, t, a) => { const w = a + t * 5, d = 1.35 * (1 - t * t); m.position.set(p.x + Math.cos(w) * d, 0.4 + v.lift + 0.8 * t, p.z + Math.sin(w) * d * 0.8); m.scale.setScalar(0.42 * Math.min(1, t * 5) * (1 - t * 0.5)); });
     await tween(360, t => { const q = Math.sin(t * PI); v.sy = 1 + 0.18 * q; v.sx = 1 - 0.07 * q; v.hop = 0.22 * q; un.uF.value = 0.35 * t * t; }, ease.lin); un.uF.value = v.hop = 0; v.sx = v.sy = 1; v.act = '';
   }
   // Ranged attacks: colour, height of the arc, and how it travels.
-  const SHOT = { peeper: ['#ff3b2a', 0, 'beam'], jack: ['#2a2430', 3.2], waxy: ['#ffa02e', 0.8], chill: ['#a7efff', 0.5], pins: ['#ff9ad0', 0.35], web: ['#ffffff', 0.9], ringer: ['#5ff0d0', 0, 'beam'], plug: ['#ffe45c', 0, 'bolt'], cuckoo: ['#ffd23f', 0.15], toast: ['#ff7a1c', 1.3], kettle: ['#ffffff', 0, 'jet'], tv: ['#7fe8dc', 0, 'beam'], hat: ['#e07aff', 1], tome: ['#8fe0a0', 0.9] };
-  const face = (v, to) => { const r = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), d = to.clone().sub(v.g.position).dot(r); if (Math.abs(d) > 0.2) v.dir = Math.sign(d); };
+  const SHOT = { pilot: ['#ff8a2c', 0.8], icicle: ['#a7efff', 0.5], queen: ['#ff4a6e', 0.3], joker: ['#e07aff', 0.4], hush: ['#ffe45c', 0, 'bolt'], wick: ['#ff8a2c', 0.8], squid: ['#ff9ab8', 0.7], rex: ['#7dffb0', 0, 'beam'], moon: ['#ffe9a0', 1.6], gloop: ['#8bd450', 0.9], peeper: ['#ff3b2a', 0, 'beam'], jack: ['#2a2430', 3.2], waxy: ['#ffa02e', 0.8], chill: ['#a7efff', 0.5], pins: ['#ff9ad0', 0.35], web: ['#ffffff', 0.9], ringer: ['#5ff0d0', 0, 'beam'], plug: ['#ffe45c', 0, 'bolt'], cuckoo: ['#ffd23f', 0.15], toast: ['#ff7a1c', 1.3], kettle: ['#ffffff', 0, 'jet'], tv: ['#7fe8dc', 0, 'beam'], hat: ['#e07aff', 1], tome: ['#8fe0a0', 0.9] };
+  const face = (v, to) => { const r = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), q = to.clone().sub(v.g.position), d = q.dot(r); if (Math.abs(d) > 0.2) v.dir = Math.sign(d); };
+  // Turning left or right is a quick spin on the heel: narrow, then wide the other way.
+  function turning(v, dt) { v.look += Math.sign(v.dir - v.look) * Math.min(Math.abs(v.dir - v.look), dt / 70); return Math.abs(v.look) < 0.1 ? 0.1 * v.dir : v.look; }
   const mid = v => v.g.position.clone().setY(v.size * 0.55 + v.lift);
   let blow = null; // direction of the last attack, for knockback
   const setMood = h => { h.power = 0.3 + 0.7 * h.hp / E.HEART; h.mood = h.hp > E.HEART * 0.66 ? 0 : h.hp > E.HEART * 0.33 ? 1 : 2; h.shape(h.mood); };
@@ -532,6 +539,7 @@
       let puff = 0; const go = (async () => {
         for (let k = 1; k <= n; k++) {
           const a = pos(e.path[k - 1]), b = pos(e.path[k]); let foot = 0; face(v, b); focus(b, 1.25); if (!v.lift && !g.soft) Sfx.play('step');
+          if (!calm) for (let i = 0; i < 14; i++) wait(i / 14 * g.ms).then(() => bit('scrap', a.clone().lerp(b, i / 14).add(new T.Vector3((Math.random() - 0.5) * 0.7, 0.12 + Math.random() * 0.15, (Math.random() - 0.5) * 0.5)), { c: i % 3 ? TEAM[v.u.p] : '#ffffff', s: 0.2 + Math.random() * 0.2, e: 0.02, o: 0.9, life: 700 + Math.random() * 500, w: (Math.random() - 0.5) * 6 }));
           await tween(g.ms, t => {
             const all = (k - 1 + t) / n, w = Math.min(1, all * 5 + 0.15, (1 - all) * 5 + 0.1); v.g.position.lerpVectors(a, b, g.slide ? g.slide(t) : t); v.walk = v.lift ? 0 : w; v.step = (k - 1 + t) * 6.283 * (g.quick || 1); g.go(v, t, w, all);
             if (g.thud && !calm && t * 2 >= foot + 0.9) { foot++; dust(v.g.position, 5, 1.7); shake = Math.max(shake, 0.07); Sfx.play('step'); }
@@ -699,11 +707,11 @@
       if (alive && !v.act && v.u.hp > 0 && v.u.hp < v.u.max * 0.3 && Math.random() < dt / 900) bit('dot', headOf(v).add(new T.Vector3((Math.random() - 0.5) * 0.7, -0.25, 0.15)), { c: '#9fe0ff', s: 0.2, e: 0.08, g: 6, life: 480, v: new T.Vector3((Math.random() - 0.5) * 2.4, 1.8, 0) });
       let fid = 0; if (alive && !v.walk) { v.fid -= dt / 1000; if (v.fid < 0) { fid = Math.sin(v.fid * -9) * (1 + v.fid); if (v.fid < -1) v.fid = 3 + Math.random() * 6; } }
       v.blink -= dt / 1000; if (v.blink < -0.13) v.blink = Math.random() < 0.2 ? 0.12 : 1.5 + Math.random() * 3.5;
-      const f = posed(v, dt); un.uN.value = f >= 0 ? f : !alive ? 0 : v.walk > 0.2 ? level(Math.cos(v.step), [9, 8, 0, 7, 6]) : v.blink < 0 ? 1 : level(Math.sin(clock * (fid ? 9 : 2.6) + v.ph), [2, 3, 0, 4, 5]);
+      const f = posed(v, dt); un.uN.value = f >= 0 ? f : !alive ? 0 : v.walk > 0.2 ? level(Math.cos(v.step), [9, 8, 0, 7, 6]) : v.blink < 0 ? 1 : level(Math.sin(clock * (fid ? 9 : 2.6) + v.ph), [2, 3, 0, 4, 5]); const thin = turning(v, dt);
       // Every so often it puts on a little show: rears up, roars and lets off steam.
       if (alive && !v.act && !v.walk && !v.hop && (v.idle -= dt / 1000) < 0) { v.idle = 7 + Math.random() * 11; showOff(v); }
       un.uB.value = v.lean + fid * 0.09; un.uW.value = v.walk; un.uP.value = v.step; un.uS.value = alive; un.uL.value = v.lift ? alive : 0;
-      v.body.rotation.y = yaw + v.spin; v.body.rotation.z = v.tilt; v.body.scale.set(v.dir * v.sx * (1 - s * 0.012 * alive), v.sy * (1 + s * 0.028 * alive), 1); v.body.position.set(v.off.x, v.hop + v.lift + (v.lift ? s * 0.09 : 0), v.off.z); v.sh.position.x = v.off.x; v.sh.position.z = v.off.z; un.uX.value = v.dir; castShadow(v.cast, v.dir * v.sx * Math.cos(v.spin), v.sy, v.off, v.hop + v.lift);
+      v.body.rotation.y = yaw + v.spin; v.body.rotation.z = v.tilt; v.body.scale.set(thin * v.sx * (1 - s * 0.012 * alive), v.sy * (1 + s * 0.028 * alive), 1); v.body.position.set(v.off.x, v.hop + v.lift + (v.lift ? s * 0.09 : 0), v.off.z); v.sh.position.x = v.off.x; v.sh.position.z = v.off.z; un.uX.value = v.dir; castShadow(v.cast, v.dir * v.sx * Math.cos(v.spin), v.sy, v.off, v.hop + v.lift);
       v.ring.material.opacity = v.ready ? 0.75 + 0.25 * Math.sin(clock * 5) : 0.55; v.ring.scale.setScalar(v.ready ? 1.06 + 0.05 * Math.sin(clock * 5) : 1);
     }
     // The shards hover and turn their light; splinters circle them. Hurt ones sink, flicker and shed dust.
@@ -755,7 +763,7 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
   let lit = {};
   // Is there ink at this spot of the picture, give or take a fingertip?
   function inked(name, uv) {
-    const m = masks[name] || (masks[name] = (() => { const c = cv(24, 24), g = c.getContext('2d'); const im = tex[name].image, n = name[0] !== '_'; g.drawImage(im, 0, 0, im.width / (n ? 4 : 1), im.height / (n ? 4 : 1), 0, 0, 24, 24); return g.getImageData(0, 0, 24, 24).data; })());
+    const m = masks[name] || (masks[name] = (() => { const c = cv(24, 24), g = c.getContext('2d'); const im = tex[name].image, n = name[0] !== '_'; g.drawImage(im, 0, 0, im.width / (n ? 4 : 1), im.height / (n ? Art.SHEET.rows : 1), 0, 0, 24, 24); return g.getImageData(0, 0, 24, 24).data; })());
     return m[(Math.min(23, (1 - uv.y) * 24 | 0) * 24 + Math.min(23, uv.x * 24 | 0)) * 4 + 3] > 40;
   }
   function pick(x, y) {

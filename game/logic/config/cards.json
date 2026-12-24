@@ -14,7 +14,13 @@
     "fish",
     "fetch",
     "tin",
-    "gloop"
+    "gloop",
+    "spork",
+    "owl",
+    "scarab",
+    "imp",
+    "ninja",
+    "spore"
   ],
   "1": [
     "peeper",
@@ -33,7 +39,17 @@
     "fang",
     "cat",
     "scrap",
-    "slime"
+    "slime",
+    "pilot",
+    "joker",
+    "witch",
+    "wick",
+    "bull",
+    "squid",
+    "shark",
+    "gourd",
+    "gutter",
+    "ash"
   ],
   "2": [
     "hoover",
@@ -51,7 +67,18 @@
     "snow",
     "grub",
     "rider",
-    "tome"
+    "tome",
+    "kite",
+    "icicle",
+    "check",
+    "queen",
+    "hush",
+    "block",
+    "mo",
+    "sphinx",
+    "mimic",
+    "reaper",
+    "rex"
   ],
   "3": [
     "tub",
@@ -60,6 +87,9 @@
     "piano",
     "washer",
     "sheep",
-    "closet"
+    "closet",
+    "rattle",
+    "penny",
+    "moon"
   ]
 }

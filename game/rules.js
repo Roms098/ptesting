@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const START = ['ticktock', 'sock', 'crumb', 'brolly', 'peeper', 'prickle', 'waxy', 'molar', 'jack'];
-  const RARE = { common: ['ticktock', 'sock', 'crumb', 'brolly', 'molar', 'moth', 'knit', 'web', 'rat', 'sprout', 'dust', 'fish', 'fetch', 'tin', 'gloop'], uncommon: ['peeper', 'prickle', 'waxy', 'jack', 'pins', 'ringer', 'sheet', 'doll', 'kettle', 'coat', 'hop', 'tut', 'nag', 'fang', 'cat', 'scrap', 'slime'], rare: ['hoover', 'needle', 'chill', 'plug', 'snip', 'nell', 'manor', 'cuckoo', 'toast', 'bin', 'tv', 'hat', 'snow', 'grub', 'rider', 'tome'], 'ultra rare': ['tub', 'ted', 'bed', 'piano', 'washer', 'sheep', 'closet'] };
+  const RARE = { common: ['ticktock', 'sock', 'crumb', 'brolly', 'molar', 'moth', 'knit', 'web', 'rat', 'sprout', 'dust', 'fish', 'fetch', 'tin', 'gloop', 'spork', 'owl', 'scarab', 'imp', 'ninja', 'spore'], uncommon: ['peeper', 'prickle', 'waxy', 'jack', 'pins', 'ringer', 'sheet', 'doll', 'kettle', 'coat', 'hop', 'tut', 'nag', 'fang', 'cat', 'scrap', 'slime', 'pilot', 'joker', 'witch', 'wick', 'bull', 'squid', 'shark', 'gourd', 'gutter', 'ash'], rare: ['hoover', 'needle', 'chill', 'plug', 'snip', 'nell', 'manor', 'cuckoo', 'toast', 'bin', 'tv', 'hat', 'snow', 'grub', 'rider', 'tome', 'kite', 'icicle', 'check', 'queen', 'hush', 'block', 'mo', 'sphinx', 'mimic', 'reaper', 'rex'], 'ultra rare': ['tub', 'ted', 'bed', 'piano', 'washer', 'sheep', 'closet', 'rattle', 'penny', 'moon'] };
   const ODDS = Object.keys(RARE), CARDS = Object.values(RARE);
   // Percent per rarity. sure: the last card is always rare or better.
   // first: in the first one a player buys, the last card is at least this rarity (3 = ultra rare).
