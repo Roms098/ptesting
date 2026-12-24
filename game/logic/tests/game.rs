@@ -286,6 +286,34 @@ fn players_seen_lately_are_online_and_old_ones_are_cleared() {
 }
 
 #[test]
+fn everyone_hears_how_many_players_are_looking_for_a_battle() {
+    let mut w = World::new();
+    let (p, q) = (rich(&mut w, 0), w.player("p2"));
+    let heard = |w: &World| w.topic_events("seek").last().map(|e| e["data"]["n"].as_u64().unwrap());
+    let seek = |w: &mut World, a, on: bool| {
+        w.call::<()>(a, "seek", json!(on)).unwrap();
+        w.run_until_idle();
+    };
+    seek(&mut w, &p, true);
+    assert_eq!(heard(&w), Some(1));
+    // Saying it again counts nobody twice.
+    w.advance_ms(20_000);
+    seek(&mut w, &p, true);
+    assert_eq!(heard(&w), Some(1));
+    seek(&mut w, &q, true);
+    assert_eq!(heard(&w), Some(2));
+    seek(&mut w, &q, false);
+    assert_eq!(heard(&w), Some(1));
+    // p1 closed the game without a word.
+    w.advance_ms(60_000);
+    seek(&mut w, &q, true);
+    assert_eq!(heard(&w), Some(1));
+    w.advance_ms(DAY_MS + 60_000);
+    seek(&mut w, &q, true);
+    assert_eq!(w.sorted_index("seek").iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["p2"]);
+}
+
+#[test]
 fn settings_are_kept_and_an_older_save_has_none() {
     let mut w = World::new();
     let p = rich(&mut w, 0);

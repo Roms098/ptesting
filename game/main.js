@@ -240,6 +240,25 @@
   }
   setInterval(checkIn, 45000); document.addEventListener('visibilitychange', checkIn);
 
+  // Players looking for an online opponent right now, this one left out. The server tells every open game when that changes,
+  // and again every 20 seconds while someone looks; silence for longer means that nobody does.
+  let waiting = 0, seeking = false, stale = 0, hush = 0, away = 0;
+  const waitText = () => `${waiting} player${waiting === 1 ? '' : 's'} looking for a battle`;
+  function looking(on) { if (seeking === on) return; seeking = on; if (on) unping(); else hush = Math.max(hush, Date.now() + 3000); /* a late word about this very search is not news */ if (Bank.where() === 'server') Bank.call('seek', on).catch(e => console.warn('seek', e.code)); }
+  setInterval(() => { if (seeking) { seeking = false; looking(true); } }, 20000);
+  function unping() { clearTimeout(away); $('#ping').hidden = true; }
+  Bank.onSeek = n => {
+    const was = waiting; waiting = Math.max(0, n - (seeking ? 1 : 0)); clearTimeout(stale); if (waiting) stale = setTimeout(() => Bank.onSeek(0), 50000);
+    $('#waiting').hidden = !waiting; $('#waiting').textContent = waiting; $('#go-duel').setAttribute('aria-label', waiting ? `Two players. ${waitText()}` : 'Two players');
+    const w = $('#dlg .waiting'); if (w) { w.hidden = !waiting; w.textContent = waitText(); }
+    if (!waiting) return unping(); $('#ping p').textContent = waitText();
+    // Only news is worth interrupting for, never in a battle between two people over the first tips or an open window, and not again for a while after a "not now".
+    if (was || seeking || document.hidden || dlg.open || Date.now() < hush || !$('#match').hidden && match && (net() || match.mode === 'duel' || !$('#coach').hidden)) return;
+    $('#ping').hidden = false; Sfx.play('card'); clearTimeout(away); away = setTimeout(unping, 10000);
+  };
+  $('#ping .no').onclick = () => { hush = Date.now() + 300000; Sfx.play('tap'); unping(); };
+  $('#ping .sign').onclick = () => { Sfx.play('tap'); unping(); net1({ kind: 'find' }, !$('#match').hidden && !!S && !S.over); };
+
   // ---------- ranking ----------
   const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   // Past battles, newest first. Kept on this device; the last 30.
@@ -441,7 +460,7 @@
   // ---------- online: the battle server holds the real match, this only shows it ----------
   let held = null, line = Promise.resolve(), pay = null, lag = 0, rival = '';
   function versusWho() {
-    ask(`<h2>Battle a player</h2>${crowd ? `<p class="online">${crowdText()}</p>` : ''}<div class="row"><button class="sign hot" data-a="find"><b>Find an opponent</b><br>Online, one on one</button><button class="sign" data-a="friend"><b>Play a friend</b><br>Online, with a code</button><button class="sign" data-a="here"><b>Same device</b><br>Take turns</button></div><p>Online you bring your own eight, and every card counts as level 1.</p>`, { find: () => net1({ kind: 'find' }), friend, here: () => { Online.asked = true; begin('duel'); } });
+    ask(`<h2>Battle a player</h2>${crowd ? `<p class="online">${crowdText()}</p>` : ''}<p class="online waiting" ${waiting ? '' : 'hidden'}>${waitText()}</p><div class="row"><button class="sign hot" data-a="find"><b>Find an opponent</b><br>Online, one on one</button><button class="sign" data-a="friend"><b>Play a friend</b><br>Online, with a code</button><button class="sign" data-a="here"><b>Same device</b><br>Take turns</button></div><p>Online you bring your own eight, and every card counts as level 1.</p>`, { find: () => net1({ kind: 'find' }), friend, here: () => { Online.asked = true; begin('duel'); } });
   }
   const noNet = () => ask('<h2>Online needs Builda</h2><p>Open Dreadlings in the Builda app to battle other players. Two players on one device works everywhere.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
   function friend() {
@@ -449,27 +468,28 @@
     ask('<h2>Play a friend</h2><label class="code">Got a code? <input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="Paste it here"></label><div class="row"><button class="sign hot" data-a="join"><b>Join</b></button><button class="sign" data-a="host"><b>Make a code</b></button><button class="sign" data-a="no"><b>Back</b></button></div>', { join: () => { const code = $('#code').value.trim(); if (code) net1({ kind: 'join', code }); else friend(); }, host: () => net1({ kind: 'host' }), no: versusWho });
   }
   const WRONG = { ROOM_FULL: 'That room is already full.', ROOM_NOT_FOUND: 'No room has that code. It may have closed.', ROOM_CLOSED: 'That room has closed.', MATCH_ROLE_BUSY: 'Your last battle is still closing. Wait half a minute, then try again.', MATCH_TICKET_TERMINAL: 'Nobody turned up this time. Try again, or play a friend.', RELEASE_ONLY: 'Online battles work once the game is published.', CLIENT_SERVER_VERSION_UNSUPPORTED: 'Update the game to battle online.' };
-  const net1 = how => (Online.can() ? need(() => search(how))() : noNet());
+  const net1 = (how, behind) => (Online.can() ? need(() => search(how, behind))() : noNet());
   // Nobody there after 40 seconds: play the computer, and the search goes on behind that match.
   // hunt numbers the searches, so an old one can tell that it was given up. aside: searching behind a match.
   const PATIENCE = 40000; let hunt = 0, aside = false;
   const seek = (text, off) => { const b = $('#seek'); b.hidden = !text; b.disabled = !!off; b.firstElementChild.textContent = text; };
-  function quit() { hunt++; aside = false; seek(''); line = Promise.resolve(); Online.leave(); }
+  function quit() { hunt++; looking(false); aside = false; seek(''); line = Promise.resolve(); Online.leave(); }
   function patience(h) {
     if (h !== hunt || net()) return;
     ask(`<h2>Nobody is here yet</h2><p>Play the computer while you wait. We keep looking, and your match is saved if a player turns up.</p><div class="row"><button class="sign hot" data-a="bot"><b>${match ? 'Continue my match' : 'Play the computer'}</b><br>while you wait</button><button class="sign" data-a="no"><b>Cancel</b></button></div>`, { bot: () => { if (h !== hunt || net()) return; aside = true; seek('Looking for an opponent'); match ? enter(false) : begin(nextFoe()); }, no: quit }, 'end');
   }
-  async function search(how) {
-    const h = ++hunt, find = how.kind === 'find'; aside = false; seek(''); if (find) setTimeout(patience, PATIENCE, h);
+  // behind: a match against the computer is on, so the search goes on behind it from the start.
+  async function search(how, behind) {
+    const h = ++hunt, find = how.kind === 'find'; aside = !!behind; seek(behind ? 'Looking for an opponent' : ''); looking(find); if (find && !behind) setTimeout(patience, PATIENCE, h);
     const wait = html => ask(`<h2>${how.kind === 'find' ? 'Looking for an opponent' : how.kind === 'host' ? 'Waiting for your friend' : 'Joining'}</h2>${html}<div class="row"><button class="sign" data-a="no"><b>Cancel</b></button></div>`, { no: quit }, 'end');
-    wait('<p class="dots">Under the bed\u2026</p>'); line = Promise.resolve(); let r = 0;
+    if (!behind) wait('<p class="dots">Under the bed\u2026</p>'); line = Promise.resolve(); let r = 0;
     const next = f => (line = line.then(f).catch(e => console.error(e))), clean = async m => { const foe = 1 - m.me; if (!m.name) m.name = rival || 'Rival'; m.s.P[foe].name = m.name; m.s.P[m.me].name = myName(); return m.s; };
     const got = (m, f) => next(async () => { if (!net() || run !== r) return; clearTimeout(lag); const s = await clean(m); match.s = S = s; match.n = m.n; await f(m); });
     const again = () => setTimeout(() => { if (h === hunt && !net()) go(); }, 1000);
     const go = async () => { const t0 = Date.now(); try {
       await Online.open(how, { team: me.team, face: avatar() }, {
         code: c => { wait(`<p>Send this code to your friend. They tap Two players, then Play a friend, and paste it there.</p><output class="code">${c.replace(/[^\w:.-]/g, '')}</output><button class="sign hot" id="copy"><b>Copy code</b></button>`); $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(c); } catch { const g = getSelection(); g.selectAllChildren($('output.code')); document.execCommand('copy'); } $('#copy b').textContent = 'Copied'; }; },
-        start: m => next(async () => { rival = (await Online.nameOf(m.ids[1 - m.me])).replace(/[<>&"']/g, '').trim().slice(0, 14); if (h !== hunt) return;
+        start: m => next(async () => { rival = (await Online.nameOf(m.ids[1 - m.me])).replace(/[<>&"']/g, '').trim().slice(0, 14); if (h !== hunt) return; looking(false);
           if (aside) { seek('Opponent found!', true); Sfx.play('slam'); await new Promise(ok => setTimeout(ok, 900)); }
           while (working) await new Promise(ok => setTimeout(ok, 100)); // a reward or a new match is being saved: let it finish
           aside = false; seek(''); dlg.close(); held = net() ? held : match; pay = null; match = { mode: 'online', me: m.me, n: m.n, s: await clean(m) }; const go = enter(true); r = run; await go; }),
@@ -482,7 +502,7 @@
     } catch (e) {
       console.warn('online', e.code || e); if (h !== hunt) return;
       if (find && e.code === 'MATCH_TICKET_TERMINAL' && Date.now() - t0 > 3000) return again(); // the queue gave up, the player has not
-      hunt++; if (aside) { aside = false; seek('Search stopped', true); return setTimeout(() => { if (!aside) seek(''); }, 3000); }
+      hunt++; looking(false); if (aside) { aside = false; seek('Search stopped', true); return setTimeout(() => { if (!aside) seek(''); }, 3000); }
       lost(WRONG[e.code] || 'Couldn\u2019t reach the battle server. Check your connection and try again.'); } };
     go();
   }

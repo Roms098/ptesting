@@ -12,6 +12,10 @@ const BOARD: &str = "points";
 /// When each player was last seen, in seconds. Someone seen within `SEEN` seconds is online; the game checks in every 45.
 const HERE: &str = "here";
 const SEEN: i64 = 100;
+/// Who is looking for an online opponent, by when they last said so, in seconds. The game repeats it every 20.
+/// Also the topic that tells every open game how many there are.
+const SEEK: &str = "seek";
+const SEEKING: i64 = 45;
 
 #[derive(LogicObject, Clone, Default)]
 pub struct Save {
@@ -536,6 +540,37 @@ impl Player {
         let me = ctx.me().id.clone();
         for i in r.sorted_page().map(|p| p.items).unwrap_or_default() {
             if i.member != me && ctx.game_data().sorted_remove(HERE, &i.member).fire().is_err() {
+                break;
+            }
+        }
+    }
+
+    /// Looking for an online opponent (true, repeated while it lasts) or not any more (false).
+    /// Everyone who follows the topic `seek` hears how many are looking now.
+    #[command(callers = [client])]
+    fn seek(&mut self, ctx: &mut Ctx, on: bool) -> Result<(), Reject> {
+        let (me, now) = (ctx.me().id.clone(), ctx.now_ms() / 1000);
+        let done = if on { ctx.game_data().sorted_set_score(SEEK, &me, now).fire().is_ok() } else { ctx.game_data().sorted_remove(SEEK, &me).fire().is_ok() };
+        if !done {
+            ctx.log("seek write refused");
+        }
+        ctx.game_data().sorted_count(SEEK).min_score(now - SEEKING).on_result("on_seek").map_err(|e| Reject::new(e.code()))?;
+        if on {
+            ctx.game_data().sorted_range(SEEK).max_score(now - DAY / 1000).limit(20).on_result("on_quit").map_err(|e| Reject::new(e.code()))?;
+        }
+        Ok(())
+    }
+    #[game_data_result]
+    fn on_seek(&mut self, ctx: &mut Ctx, r: GameDataReply) {
+        if let Some(n) = r.count() {
+            ctx.publish(SEEK, Event::new("seek").field("n", n), Delivery::LatestValue);
+        }
+    }
+    /// Clears out searches that never said they were over.
+    #[game_data_result]
+    fn on_quit(&mut self, ctx: &mut Ctx, r: GameDataReply) {
+        for i in r.sorted_page().map(|p| p.items).unwrap_or_default() {
+            if ctx.game_data().sorted_remove(SEEK, &i.member).fire().is_err() {
                 break;
             }
         }
