@@ -190,3 +190,16 @@ test('a shove into the abyss kills at once and for good; walkers can\u2019t step
   const ev = E.attack(s, u.id, v.at); assert.ok(ev.some(e => e.t === 'die' && e.fell)); assert.ok(!s.units.includes(v));
   const f = put(s, 'needle', 1, T(3, 2)), hp = f.hp; u.acted = false; E.attack(s, u.id, f.at); assert.ok(s.units.includes(f)); assert.equal(hp - f.hp, u.atk + 100);
 });
+test('claiming a socket zaps the rival shard once, and can win the match', () => {
+  const s = game(), u = put(s, 'sock', 0, T(4, 0)), h = s.P[1].heart, ev = E.move(s, u.id, T(5, 0));
+  assert.equal(s.P[1].heart, h - E.ZAP); assert.equal(ev.find(e => e.t === 'heart').from, T(5, 0));
+  const w = game(), v = put(w, 'sock', 0, T(4, 0)); w.P[1].heart = 30; E.move(w, v.id, T(5, 0));
+  assert.equal(w.P[1].heart, 0); assert.equal(w.over.win, 0);
+  const k = game(), x = put(k, 'sock', 0, T(4, 0)); k.locks[T(5, 0)] = 0; E.move(k, x.id, T(5, 0)); assert.equal(k.P[1].heart, h);
+});
+test('a skill that rests can be saved with a plain attack', () => {
+  const s = game(), u = put(s, 'chill', 0, T(4, 3)), v = put(s, 'ted', 1, T(5, 3)); u.fresh = v.fresh = false;
+  E.attack(s, u.id, v.at, true); assert.equal(v.frozen || 0, 0); assert.equal(u.cool || 0, 0); assert.ok(v.hp < v.max);
+  u.acted = false; E.attack(s, u.id, v.at); assert.equal(v.frozen, 1); assert.ok(u.cool > 0);
+  const p = game(), a = put(p, 'crumb', 0, T(4, 3)), b = put(p, 'ted', 1, T(5, 3)); a.fresh = false; E.attack(p, a.id, b.at, true); assert.equal(b.poison, 3);
+});
