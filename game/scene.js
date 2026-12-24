@@ -797,7 +797,7 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
       tweens = []; bits = []; units.clear(); locks = {}; hearts = []; beams = []; tiles = []; pulse = []; zoom = 1; pan.set(0, 0, 0);
       scene.remove(world); world.traverse(o => { if (o.geometry && !o.isSprite) o.geometry.dispose(); if (o.material) { if (o.material.map && !Object.values(tex).includes(o.material.map)) o.material.map.dispose(); o.material.dispose(); } }); world = new T.Group(); scene.add(world);
       // Only the creatures in this match are kept in memory.
-      const cast = new Set([...s.P.flatMap(p => [...p.hand, ...p.deck]), ...s.units.map(u => u.k), ...s.P.map(p => p.face), 'moth', 'fetch']); if (cast.has('nag') || cast.has('rider')) cast.add('nod'); for (const k of Art.keys) if (!cast.has(k) && tex[k]) { tex[k].dispose(); delete tex[k]; delete masks[k]; }
+      const cast = new Set([...s.P.flatMap(p => [...p.hand, ...p.deck]), ...s.units.map(u => u.k), ...s.P.map(p => p.face), 'moth']); if (cast.has('tome')) cast.add('fetch'); if (cast.has('nag') || cast.has('rider')) cast.add('nod'); for (const k of Art.keys) if (!cast.has(k) && tex[k]) { tex[k].dispose(); delete tex[k]; delete masks[k]; }
       for (const k of new Set([...s.units.map(u => u.k), ...s.P.map(p => p.face), ...s.P.flatMap(p => p.hand), ...cast])) if (Art.keys.includes(k)) sheet(k);
       map = s.map; theme = THEMES[map]; scene.background = new T.Color(theme.far); const rnd = rand(map.length * 977 + 5);
       room = [floor(theme, rnd), furnish(theme, rnd)]; world.add(...room);
