@@ -363,7 +363,9 @@ const POSES=[{},{shut:1},idle(-1),idle(-.5),idle(.5),idle(1),gait(1),gait(.5),ga
 const place=(k,q={},z=.5)=>{const s=I[k].z||z;return `<g transform="translate(100 190) scale(${s}) rotate(${q.r||0}) scale(${q.sx||1} ${q.sy||1}) translate(-207 -322)">${body(k,q)}</g>`},uri=s=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s),cache={},G='<g stroke-linejoin="round" stroke-linecap="round">';
 const creature=k=>cache[k]||(uid=0,cache[k]=uri(`<svg xmlns="http://www.w3.org/2000/svg" width="424" height="412" viewBox="-6 -10 212 206">${G}${place(k,{},I[k].card)}</g></svg>`));
 const sheet=k=>{uid=0;return uri(`<svg xmlns="http://www.w3.org/2000/svg" width="1152" height="1120" viewBox="0 0 1000 972" preserveAspectRatio="none">${G}${POSES.map((q,i)=>`<svg x="${i%4*250}" y="${(i>>2)*243}" width="250" height="243" viewBox="-25 -47 250 243">${place(k,q)}</svg>`).join('')}</g></svg>`)};
-const api={I,body,POSES,creature,sheet,tint:k=>I[k].a[0]};if(typeof module!=='undefined')module.exports=api;root.Ink=api;
+// Card pictures become small bitmaps one by one while nothing else is going on, so the album never has to redraw fifty drawings at once.
+const bake=async()=>{for(const k of Object.keys(I)){await new Promise(r=>(root.requestIdleCallback||(f=>setTimeout(f,60)))(r,{timeout:400}));try{const im=new Image();im.src=creature(k);await im.decode();const c=document.createElement('canvas');c.width=424;c.height=412;c.getContext('2d').drawImage(im,0,0,424,412);const b=await new Promise(r=>c.toBlob(r)),u=URL.createObjectURL(b),t=new Image();t.src=u;await t.decode();cache[k]=u}catch(e){return}}};
+const api={bake,I,body,POSES,creature,sheet,tint:k=>I[k].a[0]};if(typeof module!=='undefined')module.exports=api;root.Ink=api;
 // These replace the older pictures of the same creatures.
 if(root.Art){const old={creature:root.Art.creature,sheet:root.Art.sheet};root.Art.creature=k=>I[k]?creature(k):old.creature(k);root.Art.sheet=k=>I[k]?sheet(k):old.sheet(k);root.Art.keys=[...new Set([...Object.keys(I),...root.Art.keys])]}
 })(typeof window!=='undefined'?window:globalThis);

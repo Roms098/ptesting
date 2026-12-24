@@ -125,7 +125,7 @@ const module: any = { exports: {} };
   // Ground that bites. Flyers don't care. Lava burns whoever stops or starts a turn there, swamp costs two steps,
   // poison ground poisons, and an abyss is a hole: nobody walks in, but anyone thrown in is gone.
   const GROUND = { '^': 'lava', '~': 'swamp', '%': 'poison', '@': 'abyss' }, LAVA = 100;
-  const ZAP = 50; // what claiming a socket does to the rival's shard
+  const ZAP = 100; // what claiming a socket does to the rival's shard, if it puts the player ahead in sockets
   const W = 11, H = 7, HEART = 1500, RESERVE = 42, HAND = 4;
 
   const at = (m, i) => { const c = i % W, r = (i / W) | 0; return MAPS[m].rows[r][c] || ' '; };
@@ -220,8 +220,11 @@ const module: any = { exports: {} };
     return l.filter(i => canHit(s, u, from, i));
   }
 
+  const held = (s, p) => Object.values(s.locks).filter(o => o === p).length;
+  // How far ahead in sockets a player would be after claiming this one. Only a lead hurts the rival's shard.
+  const lead = (s, p, i) => held(s, p) + 1 - held(s, 1 - p) + (s.locks[i] === 1 - p ? 1 : 0);
   function capture(s, u, ev) {
-    if (u.at in s.locks && s.locks[u.at] !== u.p) { s.locks[u.at] = u.p; ev.push({ t: 'lock', at: u.at, p: u.p }); hurtHeart(s, 1 - u.p, ZAP, ev, u.at); }
+    if (u.at in s.locks && s.locks[u.at] !== u.p) { const d = lead(s, u.p, u.at); s.locks[u.at] = u.p; ev.push({ t: 'lock', at: u.at, p: u.p, d: Math.sign(d) }); if (d > 0) hurtHeart(s, 1 - u.p, ZAP, ev, u.at); }
     tread(s, u, ev);
   }
   function tread(s, u, ev) {
@@ -436,7 +439,7 @@ const module: any = { exports: {} };
   function tileValue(s, u, i) {
     const c = CREATURES[u.k], foe = heartTile(s, 1 - u.p), home = heartTile(s, u.p);
     let v = -2.2 * Math.max(0, steps(s, foe, flies(u))[i] - c.rng);
-    if (i in s.locks) v += s.locks[i] === u.p ? 1.5 : s.P[1 - u.p].heart <= ZAP ? 500 : s.locks[i] < 0 ? 9 : 12;
+    if (i in s.locks) v += s.locks[i] === u.p ? 1.5 : lead(s, u.p, i) > 0 ? (s.P[1 - u.p].heart <= ZAP ? 500 : 13) : s.locks[i] < 0 ? 8 : 11;
     if (PAIR[u.k] && s.units.some(o => o.p === u.p && o.k === PAIR[u.k] && dist(o.at, i) <= 1)) v += 14;
     const g = ground(s, i, u); if (g === 'lava') v -= u.hp <= LAVA ? 60 : 13; if (g === 'poison' && !c.fam) v -= u.hp <= 70 ? 40 : 11;
     let danger = 0;

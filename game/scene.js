@@ -43,21 +43,17 @@
   }
   // A creature's sixteen poses on one sheet. The canvas is there at once and the picture lands a moment later.
   const SHEET = 1.179; // the sheet leaves this much more room around a creature than its card picture
+  // One picture is unpacked at a time, with a frame in between, so a match never freezes while its creatures arrive.
+  let queue = [], busy = false;
   function sheet(k) {
-    if (tex[k]) return; const { w, h } = Art.SHEET, c = cv(w, h), t = tex[k] = texture(c), nc = cv(w / 2, h / 2), nt = tex['n:' + k] = texture(nc), im = new Image(); nc.getContext('2d').fillStyle = '#8080ff'; nc.getContext('2d').fillRect(0, 0, w / 2, h / 2);
-    im.onload = () => { c.getContext('2d').drawImage(im, 0, 0, w, h); t.needsUpdate = true; delete masks[k]; relief(im, nc); nt.needsUpdate = true; }; im.src = Art.sheet(k);
+    if (tex[k]) return; const { w, h } = Art.SHEET, c = cv(w, h); tex[k] = texture(c); tex[k].version = 0; queue.push([k, c, tex[k]]); if (!busy) unpack();
   }
-  // Models a flat drawing like clay: the whole body swells, and every patch between ink lines swells a little more.
-  // The result is a normal map, so the lamp can light a drawing as if it were round.
-  function relief(im, c) {
-    const w = c.width, h = c.height, g = c.getContext('2d', { willReadFrequently: true }); g.clearRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h); const px = g.getImageData(0, 0, w, h), d = px.data, n = w * h, body = new Float32Array(n), part = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const a = d[i * 4 + 3] / 255; body[i] = a; part[i] = a * Math.min(1, Math.max(0, (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2] - 90) / 90)); }
-    const blur = (f, r) => { const t = new Float32Array(n), k = 1 / (2 * r + 1); for (let z = 0; z < 2; z++) {
-      for (let y = 0; y < h; y++) { let q = 0; for (let x = -r; x < w; x++) { if (x + r < w) q += f[y * w + x + r]; if (x - r - 1 >= 0) q -= f[y * w + x - r - 1]; if (x >= 0) t[y * w + x] = q * k; } }
-      for (let x = 0; x < w; x++) { let q = 0; for (let y = -r; y < h; y++) { if (y + r < h) q += t[(y + r) * w + x]; if (y - r - 1 >= 0) q -= t[(y - r - 1) * w + x]; if (y >= 0) f[y * w + x] = q * k; } } } };
-    blur(body, 9); blur(part, 3); const H = body; for (let i = 0; i < n; i++) H[i] = 15 * Math.sqrt(Math.max(0, body[i] * 1.7 - 0.7)) + 5 * part[i];
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, dx = H[x ? i - 1 : i] - H[x < w - 1 ? i + 1 : i], dy = H[y < h - 1 ? i + w : i] - H[y ? i - w : i], l = 127 / Math.hypot(dx, dy, 1.5); d[i * 4] = 128 + dx * l; d[i * 4 + 1] = 128 + dy * l; d[i * 4 + 2] = 128 + 1.5 * l; d[i * 4 + 3] = 255; }
-    g.putImageData(px, 0, 0);
+  async function unpack() {
+    busy = true;
+    for (let job; (job = queue.shift());) { const [k, c, t] = job; if (tex[k] !== t) continue;
+      try { const im = new Image(); im.src = Art.sheet(k); await im.decode(); if (tex[k] === t) { c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); t.needsUpdate = true; delete masks[k]; } } catch (x) { console.error(k, x); }
+      await new Promise(r => setTimeout(r, 16)); }
+    busy = false;
   }
   function softDot() { const c = cv(64, 64), g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(0.35, 'rgba(255,255,255,.55)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return texture(c); }
   function puffTex() { const c = cv(64, 64), g = c.getContext('2d'); g.fillStyle = '#fff'; for (const [x, y, r] of [[24, 34, 17], [40, 30, 17], [33, 44, 15]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } return texture(c); }
@@ -219,7 +215,7 @@
     const m = new T.MeshBasicMaterial({ map: tex[name], alphaTest: 0.3, side: T.DoubleSide, ...(part === 2 ? { transparent: true, opacity: 0.4, depthWrite: false } : { alphaToCoverage: true }) });
     // All cut-outs share one compiled shader, so anything that differs between them must be a uniform, not text.
     // uN pose on the sheet, uZ size and sheet scale, uF/uC flash, uE/uEC x-ray, uK takes the room's dimming, uB lean, uW/uP walk, uL wing beat, uS idle sway
-    const un = of ? { ...of.userData.un, uPt: { value: part } } : { uX: { value: 1 }, uPt: { value: part }, uF: { value: 0 }, uC: { value: new T.Color('#fff') }, uE: { value: 0 }, uEC: { value: new T.Color('#fff') }, uK: { value: 1 }, uB: { value: 0 }, uW: { value: 0 }, uP: { value: 0 }, uL: { value: 0 }, uS: { value: 0 }, uN: { value: 0 }, uZ: { value: new T.Vector2(size, big) }, uD: dim, uT: time, uM: { value: tex['n:' + name] || tex._flat } };
+    const un = of ? { ...of.userData.un, uPt: { value: part } } : { uX: { value: 1 }, uPt: { value: part }, uF: { value: 0 }, uC: { value: new T.Color('#fff') }, uE: { value: 0 }, uEC: { value: new T.Color('#fff') }, uK: { value: 1 }, uB: { value: 0 }, uW: { value: 0 }, uP: { value: 0 }, uL: { value: 0 }, uS: { value: 0 }, uN: { value: 0 }, uZ: { value: new T.Vector2(size, big) }, uD: dim, uT: time };
     // vC cuts the outermost sliver, so a pose never shows a neighbour from the sheet.
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, un);
@@ -231,15 +227,13 @@
         transformed.x += (uB * h * h + uS * .022 * sin(uT * 1.7) * h * h + uW * .05 * sin(uP) * h) * sz;
         transformed.x *= 1. + uS * .025 * sin(uT * 2.4) * sin(h * 3.1416);
         float out1 = abs(ux - .5) * 2.; transformed.y += uL * sz * .16 * out1 * out1 * sin(uT * 11.);`);
-      s.fragmentShader = s.fragmentShader.replace('void main() {', `uniform float uF, uE, uK, uT, uX, uPt; uniform vec2 uZ; uniform vec3 uC, uEC, uD; uniform sampler2D uM; varying vec2 vC;
+      s.fragmentShader = s.fragmentShader.replace('void main() {', `uniform float uF, uE, uK, uT, uX, uPt; uniform vec2 uZ; uniform vec3 uC, uEC, uD; varying vec2 vC;
         float solid(vec2 o) { vec2 c = vC + o; return c.x < .015 || c.y < .015 || c.x > .985 || c.y > .985 ? 0. : texture2D(map, vMapUv + o * (uZ.y > 1. ? .25 : 1.)).a; }
         void main() { if (min(min(vC.x, 1. - vC.x), min(vC.y, 1. - vC.y)) < .014) discard;`).replace('#include <opaque_fragment>', `#include <opaque_fragment>
         vec3 q = gl_FragColor.rgb; float ink = smoothstep(.34, .1, dot(q, vec3(.33)));
         // Rounds the picture off: how near is the edge on the lit side, and on the far side?
-        if (uPt < .5) { vec2 L = vec2(-.55 * uX, .83); float hi = 1. - (solid(L * .035) + solid(L * .065) + solid(L * .1)) / 3., lo = 1. - (solid(L * -.05) + solid(L * -.095) + solid(L * -.15)) / 3.;
-          q = mix(q, vec3(1., .97, .88), hi * .08 * (1. - ink)); q *= mix(vec3(1.), vec3(.62, .56, .72), lo * .28);
-          vec3 N = normalize(texture2D(uM, vMapUv).xyz * 2. - 1.), S = normalize(vec3(-.5 * uX, .62, .62)); float df = dot(N, S);
-          q *= mix(vec3(.86, .83, .92), vec3(1.06, 1.05, 1.02), smoothstep(-.35, .95, df)); q += vec3(.35, .5, .8) * .07 * smoothstep(.55, 1., dot(N, normalize(vec3(.8 * uX, -.25, .1)))) * (1. - ink); }
+        if (uPt < .5) { vec2 L = vec2(-.55 * uX, .83); float hi = 1. - solid(L * .05), lo = 1. - solid(L * -.075);
+          q = mix(q, vec3(1., .97, .88), hi * .1 * (1. - ink)); q *= mix(vec3(1.02, 1.01, 1.), vec3(.72, .67, .8), lo * .32); }
         else q = q * .34 + vec3(.05, .03, .08);
         q *= mix(vec3(1.), uD, uK);
         q = mix(q, mix(uEC * (.62 + .2 * sin(vMapUv.y * 220. - uT * 14.)), vec3(1.), ink), uE); gl_FragColor.rgb = mix(q, uC, uF); if (uPt > 1.5) gl_FragColor.rgb = vec3(.05, .02, .12);`);
@@ -248,7 +242,7 @@
     const mesh = new T.Mesh(g, m); mesh.userData = { un, name }; if (part) mesh.raycast = () => {}; return mesh;
   }
   // Gives a cut-out a body: two darker layers behind the front, like something cut from thick felt.
-  function thicken(body, name, size) { for (const k of [1, 2]) { const m = cutout(name, size, 1, body); m.position.z = -0.035 * k; body.add(m); } }
+  function thicken(body, name, size) { { const m = cutout(name, size, 1, body); m.position.z = -0.06; body.add(m); } }
   // The outline of a cut-out laid on the ground, pointing away from the lamp.
   const slant = new T.Matrix4().set(1, 0.42, 0, 0, 0, 0, 0, 0.055, 0, -0.4, 0, 0, 0, 0, 0, 1), turn = new T.Matrix4(), squash = new T.Matrix4();
   function castShadow(m, x, y, z, up) { m.matrix.makeRotationY(yaw).multiply(slant).multiply(squash.makeScale(x, y, 1)); m.matrix.setPosition(0, 0.055, 0); m.matrix.premultiply(turn.makeTranslation(z.x + up * 0.42 * Math.cos(yaw), 0, z.z - up * 0.4 * Math.cos(yaw))); }
@@ -664,7 +658,7 @@
     async shove(e) { const v = units.get(e.id), a = v.g.position.clone(), b = pos(e.to); v.u.at = e.to; if (e.pull && blow) beam(a.clone().setY(1), a.clone().addScaledVector(blow, -3).setY(1), '#5ff0d0', 300); await tween(240, t => { v.g.position.lerpVectors(a, b, t); if (!calm && Math.random() < 0.5) bit('puff', v.g.position.clone().setY(0.12), { s: 0.35, e: 0.04, life: 360 }); }); },
     async lock(e) {
       const p = pos(e.at), o = locks[e.at], lay = -Math.PI / 2;
-      if (o) { await tween(130, t => { o.rotation.x = lay + t * Math.PI / 2; o.position.y = 0.025 + 0.5 * t; }, ease.in); world.remove(o); } const m = setLock(e.at, e.p); Sfx.play('lock'); burst(p.clone().setY(0.3), 10, 'star', TEAM[e.p], { add: 1, sp: 3, up: 3 }); ring(p.clone().setY(0.3), 3.6, TEAM[e.p]); glow(p.clone().setY(0.4), 3.6, TEAM[e.p], 460);
+      if (o) { await tween(130, t => { o.rotation.x = lay + t * Math.PI / 2; o.position.y = 0.025 + 0.5 * t; }, ease.in); world.remove(o); } const m = setLock(e.at, e.p); Sfx.play('lock'); burst(p.clone().setY(0.3), 10, 'star', TEAM[e.p], { add: 1, sp: 3, up: 3 }); ring(p.clone().setY(0.3), 3.6, TEAM[e.p]); glow(p.clone().setY(0.4), 3.6, TEAM[e.p], 460); say(p.clone().setY(1.6), e.d > 0 ? 'In the lead!' : e.d < 0 ? 'Still behind: no damage' : 'Even: no damage', e.d > 0 ? 'skill' : 'ice');
       m.material.side = T.DoubleSide; await tween(260, t => { m.rotation.x = lay - (1 - t) * Math.PI / 2; m.position.y = 0.025 + 0.5 * (1 - t); m.scale.setScalar(1 + 0.15 * Math.sin(Math.min(1, t) * Math.PI)); }, ease.out); m.rotation.x = lay; m.position.y = 0.025; }
   };
   function setLock(i, o) { const m = lockDecal(o); m.position.copy(pos(i)).setY(0.025); if (yaw) m.rotation.z = yaw; world.add(m); m.material.color.copy(wash.now); locks[i] = m; return m; }
@@ -673,7 +667,7 @@
   const fwd = () => new T.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), right = () => new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
   function aim(t, d) { cam.position.set(t.x + Math.sin(yaw) * Math.cos(ELEV) * d, Math.sin(ELEV) * d, t.z + Math.cos(yaw) * Math.cos(ELEV) * d); cam.lookAt(t); cam.updateMatrixWorld(); }
   function resize() {
-    W = canvas.clientWidth || 1; H = canvas.clientHeight || 1; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
+    W = canvas.clientWidth || 1; H = canvas.clientHeight || 1; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75) * sharp); renderer.setSize(W, H, false); cam.aspect = W / H; cam.updateProjectionMatrix();
     const y = W < H ? -Math.PI / 2 : 0; if (y !== yaw) { yaw = y; pan.set(0, 0, 0); zoom = 1; }
     if (!map) return;
     for (const i in locks) locks[i].rotation.z = yaw; beams.forEach(b => (b.userData.d.rotation.z = yaw));
@@ -694,9 +688,11 @@
     v.act = 'show'; const m = mid(v), c = STEAM[v.u.k]; if (c) for (let k = 0; k < 7; k++) wait(120 + k * 55).then(() => units.get(v.id) === v && bit('puff', m.clone().add(new T.Vector3(v.dir * 0.35 + Math.sin(k) * 0.12, 0.25, 0.2)), { c, s: 0.16 + k * 0.03, e: 0.46, o: 0.75, life: 850, v: new T.Vector3(v.dir * 0.5 + Math.sin(k * 1.7) * 0.7, 1.3, 0) }));
     await tween(640, t => { if (v.act === 'show') { v.sy = 1 + 0.09 * Math.sin(t * Math.PI); v.sx = 1 - 0.05 * Math.sin(t * Math.PI); } }, ease.lin); if (v.act === 'show') { v.act = ''; v.sx = v.sy = 1; }
   }
-  let last = 0;
+  let last = 0, sharp = 1, slow = 0, seen = 0;
+  // A phone that can't keep up gets a slightly coarser picture, step by step, until it runs smoothly.
+  function pace(ms) { if (ms > 150 || busy) return; slow += ms; if (++seen < 45) return; const mean = slow / seen; slow = seen = 0; const low = Math.max(0.55, 0.8 / Math.min(devicePixelRatio || 1, 1.75)); if (mean > 23 && sharp > low) { sharp = Math.max(low, sharp * 0.82); resize(); } }
   function frame(now) {
-    requestAnimationFrame(frame); const dt = Math.min(50, now - last); last = now; if (!map || document.hidden) return; clock += dt / 1000;
+    requestAnimationFrame(frame); const gap = now - last, dt = Math.min(50, gap); last = now; if (!map || document.hidden) return; pace(gap); clock += dt / 1000;
     if (still > 0) { still -= dt * api.speed; aimNow(dt); renderer.render(scene, cam); return; }
     // An animation step that throws is dropped and counts as finished, so one mistake can never freeze a match.
     for (const w of tweens.slice()) { w.t += dt * api.speed; let k = Math.min(1, w.t / w.ms); try { w.fn(w.e(k)); } catch (x) { console.error(x); k = 1; } if (k === 1) { tweens.splice(tweens.indexOf(w), 1); w.done(); } }
@@ -789,17 +785,20 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
     names: {},
     speed: 1, onTap: null, TEAM, seat,
     async init(c, o) {
-      canvas = c; over = o; renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.outputColorSpace = T.LinearSRGBColorSpace;
-      scene = new T.Scene(); cam = new T.PerspectiveCamera(27, 1, 1, 200); world = new T.Group(); scene.add(world); tex._dot = softDot(); tex._puff = puffTex(); tex._star = starTex(); tex._go = stepTex(); tex._hit = stepTex(1); const blank = cv(2, 2), bg = blank.getContext('2d'); bg.fillStyle = '#fff'; bg.fillRect(0, 0, 2, 2); tex._blank = texture(blank); const flat = cv(2, 2), fg = flat.getContext('2d'); fg.fillStyle = '#8080ff'; fg.fillRect(0, 0, 2, 2); tex._flat = texture(flat); tex._ring = ringTex(); tex._blast = blastTex(); tex._scr = scrTex(); tex._scrap = scrapTex(); tex._fade = fadeTex(); tex._sigil = sigilTex(); tex._chip = chipTex();
+      canvas = c; over = o; renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.outputColorSpace = T.LinearSRGBColorSpace; renderer.debug.checkShaderErrors = false;
+      scene = new T.Scene(); cam = new T.PerspectiveCamera(27, 1, 1, 200); world = new T.Group(); scene.add(world); tex._dot = softDot(); tex._puff = puffTex(); tex._star = starTex(); tex._go = stepTex(); tex._hit = stepTex(1); const blank = cv(2, 2), bg = blank.getContext('2d'); bg.fillStyle = '#fff'; bg.fillRect(0, 0, 2, 2); tex._blank = texture(blank); tex._ring = ringTex(); tex._blast = blastTex(); tex._scr = scrTex(); tex._scrap = scrapTex(); tex._fade = fadeTex(); tex._sigil = sigilTex(); tex._chip = chipTex();
       await Promise.all([loadImg('_grave', Art.grave()), ...Art.props.map(k => loadImg('_p:' + k, Art.prop(k), 128))]);
       listen(); new ResizeObserver(resize).observe(canvas); requestAnimationFrame(frame);
     },
+    // Gets creatures ready ahead of a match.
+    warm(list) { list.forEach(sheet); },
     inset(v) { inset = v; if (map) resize(); },
     load(s) {
       tweens = []; bits = []; units.clear(); locks = {}; hearts = []; beams = []; tiles = []; pulse = []; zoom = 1; pan.set(0, 0, 0);
       scene.remove(world); world.traverse(o => { if (o.geometry && !o.isSprite) o.geometry.dispose(); if (o.material) { if (o.material.map && !Object.values(tex).includes(o.material.map)) o.material.map.dispose(); o.material.dispose(); } }); world = new T.Group(); scene.add(world);
       // Only the creatures in this match are kept in memory.
-      const cast = new Set([...s.P.flatMap(p => [...p.hand, ...p.deck]), ...s.units.map(u => u.k), ...s.P.map(p => p.face), 'moth', 'fetch']); if (cast.has('nag') || cast.has('rider')) cast.add('nod'); for (const k of Art.keys) if (cast.has(k)) sheet(k); else if (tex[k]) { tex[k].dispose(); delete tex[k]; tex['n:' + k].dispose(); delete tex['n:' + k]; delete masks[k]; }
+      const cast = new Set([...s.P.flatMap(p => [...p.hand, ...p.deck]), ...s.units.map(u => u.k), ...s.P.map(p => p.face), 'moth', 'fetch']); if (cast.has('nag') || cast.has('rider')) cast.add('nod'); for (const k of Art.keys) if (!cast.has(k) && tex[k]) { tex[k].dispose(); delete tex[k]; delete masks[k]; }
+      for (const k of new Set([...s.units.map(u => u.k), ...s.P.map(p => p.face), ...s.P.flatMap(p => p.hand), ...cast])) if (Art.keys.includes(k)) sheet(k);
       map = s.map; theme = THEMES[map]; scene.background = new T.Color(theme.far); const rnd = rand(map.length * 977 + 5);
       room = [floor(theme, rnd), furnish(theme, rnd)]; world.add(...room);
       // Pairs of eyes in the dark around the board. They come and go.

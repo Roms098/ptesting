@@ -197,6 +197,11 @@ test('claiming a socket zaps the rival shard once, and can win the match', () =>
   assert.equal(w.P[1].heart, 0); assert.equal(w.over.win, 0);
   const k = game(), x = put(k, 'sock', 0, T(4, 0)); k.locks[T(5, 0)] = 0; E.move(k, x.id, T(5, 0)); assert.equal(k.P[1].heart, h);
 });
+test('a socket only hurts the shard when it puts the player ahead', () => {
+  const claim = own => { const s = game('quilt'), l = Object.keys(s.locks).map(Number), i = l.find(j => E.NB[j].some(n => n >= 0 && !(n in s.locks) && E.at(s.map, n) === '.')), from = E.NB[i].find(n => n >= 0 && !(n in s.locks) && E.at(s.map, n) === '.'); let q = 0; for (const j of l) if (j !== i && q < own.length) s.locks[j] = own[q++]; const u = put(s, 'sock', 0, from), h = s.P[1].heart, ev = E.move(s, u.id, i); return [h - s.P[1].heart, ev.find(e => e.t === 'lock').d]; };
+  assert.deepEqual(claim([]), [100, 1]); assert.deepEqual(claim([1]), [0, 0]); assert.deepEqual(claim([1, 1]), [0, -1]); assert.deepEqual(claim([0, 1]), [100, 1]);
+  const s = game(), u = put(s, 'sock', 0, T(4, 0)); s.locks[T(5, 0)] = 1; const h = s.P[1].heart; E.move(s, u.id, T(5, 0)); assert.equal(h - s.P[1].heart, 100, 'taking the rival\u2019s only one swings the lead');
+});
 test('a skill that rests can be saved with a plain attack', () => {
   const s = game(), u = put(s, 'chill', 0, T(4, 3)), v = put(s, 'ted', 1, T(5, 3)); u.fresh = v.fresh = false;
   E.attack(s, u.id, v.at, true); assert.equal(v.frozen || 0, 0); assert.equal(u.cool || 0, 0); assert.ok(v.hp < v.max);
