@@ -102,8 +102,8 @@ const module: any = { exports: {} };
 
   // The Christmas event's own card: its last reward, never in a pack.
   CREATURES.gift = { name: 'Peekabox', cost: 3, hp: 580, atk: 180, mv: 2, rng: 1, ab: 'present', trick: 'Little present', fear: 'What is in the box', text: 'Gives you 1 extra puzzle piece every 2 turns.' };
-  CREATURES.bolt = { name: 'Rumblewing', cost: 4, hp: 540, atk: 180, mv: 2, rng: 2, ab: 'zap', cd: 2, fly: 1, trick: 'Thunderclap', fear: 'Thunder in the night', text: 'Flies. Electrifies machines and anything with a plug: 100 extra damage, and they lose their next turn.' };
-  // Everything Rumblewing can electrify: the machines, and the ghosts that live in something with a plug.
+  CREATURES.bolt = { name: 'Rusty v2', cost: 4, hp: 540, atk: 180, mv: 2, rng: 2, ab: 'zap', cd: 2, fam: 'machine', trick: 'Short circuit', fear: 'Sockets that spark', text: 'Electrifies machines and anything with a plug: 100 extra damage, and they lose their next turn.' };
+  // Everything Rusty v2 can electrify: the machines, and the ghosts that live in something with a plug.
   const PLUGGED = ['hoover', 'chill', 'ringer', 'toast', 'tv', 'washer'], powered = k => CREATURES[k].fam === 'machine' || PLUGGED.includes(k), SURGE = 100;
   // cd: how many turns an ability rests once used. The plain attack always works.
   for (const c of Object.values(CREATURES)) if (c.cd) c.text += c.cd > 1 ? ` Rests ${c.cd} turns.` : ' Rests 1 turn.';
@@ -112,7 +112,7 @@ const module: any = { exports: {} };
   const aims = u => !!CREATURES[u.k].cd && CREATURES[u.k].ab !== 'storm';
   const rest = (u, ev) => { if (CREATURES[u.k].cd) { u.cool = CREATURES[u.k].cd + 1; ev.push({ t: 'cool', id: u.id, n: u.cool - 1 }); } };
   // The first set: the fifty creatures that have a card. The others wait for a later set and cannot be owned or played.
-  const CARDS = Object.keys(CREATURES).slice(0, 50).concat('nag', 'rider', 'gift'); // the first fifty, the two halves of the Dullahan and the Christmas card. Rumblewing (bolt) is kept for later
+  const CARDS = Object.keys(CREATURES).slice(0, 50).concat('nag', 'rider', 'gift', 'bolt'); // the first fifty, the two halves of the Dullahan, the Christmas card and Rusty v2
   const PAIR = { nag: 'rider', rider: 'nag' };
 
   // . floor   # toys   o spill   x socket   A/B dream shards   a/b mouse holes

@@ -181,7 +181,7 @@ test('lava burns whoever stops there and again at the start of their turn, and c
   assert.ok(ev.some(e => e.t === 'die')); assert.equal(s.units.length, n);
 });
 test('possessed appliances are ghosts, robots are machines, and only ghosts of the two can be poisoned', () => {
-  const G = ['ticktock', 'hoover', 'chill', 'ringer', 'plug', 'cuckoo', 'toast', 'tv', 'washer', 'jack', 'kettle', 'piano', 'sheet'], M = ['tin', 'scrap', 'rat', 'rex'];
+  const G = ['ticktock', 'hoover', 'chill', 'ringer', 'plug', 'cuckoo', 'toast', 'tv', 'washer', 'jack', 'kettle', 'piano', 'sheet'], M = ['tin', 'scrap', 'rat', 'rex', 'bolt'];
   assert.deepEqual(Object.keys(E.CREATURES).filter(k => E.CREATURES[k].fam === 'ghost').sort(), G.sort()); assert.deepEqual(Object.keys(E.CREATURES).filter(k => E.CREATURES[k].fam === 'machine').sort(), M.sort());
   const hit = k => { const s = game(), a = put(s, 'crumb', 0, T(3, 1)), b = put(s, k, 1, T(4, 1)); E.attack(s, a.id, b.at); const n = b.poison; b.at = T(8, 5); return n; };
   for (const k of M) assert.equal(hit(k), 0, k); for (const k of G) if (k !== 'sheet') assert.equal(hit(k), 3, k); // the first hit goes through a sheet
@@ -280,7 +280,7 @@ test('Peekabox brings one puzzle piece every second turn, on top of the usual on
   assert.deepEqual(extra, [0, 1, 0, 0, 1]); // frozen on the fourth turn: the piece comes a turn later
 });
 
-test('Rumblewing electrifies what runs on power, and only then rests', () => {
+test('Rusty v2 electrifies what runs on power, and only then rests', () => {
   for (const [k, on] of [['tin', true], ['hoover', true], ['molar', false], ['plug', false]]) {
     const s = E.create({ players: [0, 1].map(() => ({ name: 'a', team: all.slice(0, 8) })) }), a = E.NB[40].find(j => j >= 0), mk = (id, k, p, at) => { const st = E.stat(k, 1); s.units.push({ id, k, p, at, hp: 5000, max: 5000, atk: st.atk, lv: 1, frozen: 0, poison: 0 }); return s.units[s.units.length - 1]; };
     const u = mk(901, 'bolt', 0, 40), o = mk(902, k, 1, a), ev = E.attack(s, 901, a);

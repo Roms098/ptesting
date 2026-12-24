@@ -1,5 +1,5 @@
 // Rumblewing, the small thunder falcon. Not in the game for now: to bring it back, put this row in ink.js,
-// its line in lore.js ("Count the seconds. It is counting too.") and 'bolt' in CARDS (engine.js) and RARE (rules.js).
+// under a key of its own, and add it to lore.js, CARDS (engine.js) and RARE (rules.js). Its feather attack is in scene.js at commit 114cf52.
 module.exports = {
  bolt:{rig:{jaw:[262,196,10,30],head:[196,240,0,-1,150]},n:'Rumblewing',a:['#3b3f7c','#0f0d2c'],d:()=>{const c='#4a55b4',s='#262a6c',m='#6f7ddc',l='#a3b0f6',Y='#ffe04e',O='#f08f14',
   zig=(p,w=5)=>Ln(p,w+6)+Ln(p,w,Y)+Ln(p,w*.4,'#fffbe0'),
