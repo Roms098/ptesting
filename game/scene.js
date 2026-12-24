@@ -277,7 +277,7 @@
   }
   const level = (x, l) => l[Math.round((x + 1) / 2 * (l.length - 1))];
   function addUnit(u) {
-    sheet(u.k, true); const c = E.CREATURES[u.k], size = 1.66 + c.cost * 0.045, g = new T.Group(), body = cutout(u.k, size), sh = blob(0.5 + c.cost * 0.025), cast = cutout(u.k, size, 2, body), lb = label(1.55); thicken(body, u.k, size); cast.matrixAutoUpdate = false; cast.renderOrder = 1;
+    sheet(u.k, true); const c = E.CREATURES[u.k], size = (1.66 + c.cost * 0.045) * (u.k === 'bolt' ? 0.8 : 1), g = new T.Group(), body = cutout(u.k, size), sh = blob(0.5 + c.cost * 0.025), cast = cutout(u.k, size, 2, body), lb = label(1.55); thicken(body, u.k, size); cast.matrixAutoUpdate = false; cast.renderOrder = 1;
     const ring = new T.Mesh(new T.RingGeometry(0.74, 0.88, 6, 1), new T.MeshBasicMaterial({ color: TEAM[u.p], transparent: true, depthWrite: false })); ring.rotation.set(-Math.PI / 2, 0, Math.PI / 6); ring.position.y = 0.04;
     const lift = E.flies(u) ? 0.5 : 0; lb.position.y = size * TALL * 0.93 + lift; g.add(ring, sh, cast, body, lb); g.position.copy(pos(u.at)); world.add(g);
     const v = { id: u.id, g, body, sh, cast, ring, lb, lift, u: { ...u }, dir: u.p ? -1 : 1, hop: 0, sx: 1, sy: 1, lean: 0, walk: 0, step: 0, spin: 0, tilt: 0, look: u.p ? -1 : 1, fid: Math.random() * 7, act: '', was: '', run: [], at: 0, over: true, idle: 4 + Math.random() * 9, blink: Math.random() * 4, nap: 0.24, off: new T.Vector3(), ph: Math.random() * 6, ready: false, size };
@@ -380,8 +380,8 @@
   async function beam(a, b, c, ms = 700) { const m = [rod(a, b, '#ffffff', 0.05), rod(a, b, c, 0.15)]; const L = a.distanceTo(b), pts = []; for (let i = 0; i <= 60; i++) { const k = i / 60; pts.push(new T.Vector3(Math.cos(k * L * 3.4) * 0.34 * Math.sin(k * Math.PI) ** 0.5, (k - 0.5) * L, Math.sin(k * L * 3.4) * 0.34 * Math.sin(k * Math.PI) ** 0.5)); }
     const coil = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 90, 0.03, 4), new T.MeshBasicMaterial({ color: c, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); coil.position.copy(m[0].position); coil.quaternion.copy(m[0].quaternion); coil.renderOrder = 13; world.add(coil); m.push(coil); let was = 0;
     await tween(ms, t => { coil.rotateY((t - was) * 12); was = t; coil.scale.x = coil.scale.z = 0.7 + t * 0.4; coil.material.opacity = (1 - t) ** 1.5; m[0].material.opacity = 1 - t; m[1].material.opacity = 0.75 * (1 - t); m[1].scale.x = m[1].scale.z = 1 + 1.6 * (1 - t) ** 6; }, ease.lin); m.forEach(drop); }
-  async function bolt(a, b, c) {
-    for (let k = 0; k < 4; k++) { const m = [], n = 6; let p = a; for (let i = 1; i <= n; i++) { const q = a.clone().lerp(b, i / n); if (i < n) q.add(new T.Vector3((Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.5)); m.push(rod(p, q, '#ffffff', 0.05), rod(p, q, c, 0.13)); p = q; } await wait(60); m.forEach(drop); }
+  async function bolt(a, b, c, w = 1) {
+    for (let k = 0; k < 4; k++) { const m = [], n = 6; let p = a; for (let i = 1; i <= n; i++) { const q = a.clone().lerp(b, i / n); if (i < n) q.add(new T.Vector3((Math.random() - 0.5) * 0.7 * w, (Math.random() - 0.5) * 0.8 * w, (Math.random() - 0.5) * 0.5 * w)); m.push(rod(p, q, '#ffffff', 0.05 * w), rod(p, q, c, 0.13 * w)); p = q; } await wait(60); m.forEach(drop); }
   }
   // Pale copies of a moving creature, left behind for an instant, so the eye can follow a fast move.
   async function trail(v, c, go) {
@@ -517,7 +517,7 @@
     await tween(470, t => { const q = Math.sin(t * PI); v.sy = 1 + 0.18 * q; v.sx = 1 - 0.07 * q; v.hop = 0.22 * q; un.uF.value = 0.35 * t * t; }, ease.lin); un.uF.value = v.hop = 0; v.sx = v.sy = 1; v.act = '';
   }
   // Ranged attacks: colour, height of the arc, and how it travels.
-  const SHOT = { bolt: ['#ffe45c', 0, 'bolt'], kite: ['#ff7a1c', 0, 'fire'], pilot: ['#ff8a2c', 0.8], icicle: ['#a7efff', 0.5], queen: ['#ff4a6e', 0.3], joker: ['#e07aff', 0.4], hush: ['#ffe45c', 0, 'bolt'], wick: ['#ff8a2c', 0.8], squid: ['#ff9ab8', 0.7], rex: ['#7dffb0', 0, 'beam'], moon: ['#ffe9a0', 1.6], gloop: ['#8bd450', 0.9], peeper: ['#ff3b2a', 0, 'beam'], jack: ['#2a2430', 3.2], waxy: ['#ffa02e', 0.8], chill: ['#a7efff', 0.5], pins: ['#ff9ad0', 0.35], web: ['#ffffff', 0.9], ringer: ['#5ff0d0', 0, 'beam'], plug: ['#ffe45c', 0, 'bolt'], cuckoo: ['#ffd23f', 0.15], toast: ['#ff7a1c', 1.3], kettle: ['#ffffff', 0, 'jet'], tv: ['#7fe8dc', 0, 'beam'], hat: ['#e07aff', 1], tome: ['#8fe0a0', 0.9] };
+  const SHOT = { bolt: ['#ffe45c', 0, 'plumes'], kite: ['#ff7a1c', 0, 'fire'], pilot: ['#ff8a2c', 0.8], icicle: ['#a7efff', 0.5], queen: ['#ff4a6e', 0.3], joker: ['#e07aff', 0.4], hush: ['#ffe45c', 0, 'bolt'], wick: ['#ff8a2c', 0.8], squid: ['#ff9ab8', 0.7], rex: ['#7dffb0', 0, 'beam'], moon: ['#ffe9a0', 1.6], gloop: ['#8bd450', 0.9], peeper: ['#ff3b2a', 0, 'beam'], jack: ['#2a2430', 3.2], waxy: ['#ffa02e', 0.8], chill: ['#a7efff', 0.5], pins: ['#ff9ad0', 0.35], web: ['#ffffff', 0.9], ringer: ['#5ff0d0', 0, 'beam'], plug: ['#ffe45c', 0, 'bolt'], cuckoo: ['#ffd23f', 0.15], toast: ['#ff7a1c', 1.3], kettle: ['#ffffff', 0, 'jet'], tv: ['#7fe8dc', 0, 'beam'], hat: ['#e07aff', 1], tome: ['#8fe0a0', 0.9] };
   const face = (v, to) => { const r = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), q = to.clone().sub(v.g.position), d = q.dot(r); if (Math.abs(d) > 0.2) v.dir = Math.sign(d); };
   // Turning left or right is a quick spin on the heel: narrow, then wide the other way.
   function turning(v, dt) { v.look += Math.sign(v.dir - v.look) * Math.min(Math.abs(v.dir - v.look), dt / 70); return Math.abs(v.look) < 0.1 ? 0.1 * v.dir : v.look; }
@@ -564,7 +564,7 @@
     },
     async attack(e) {
       const v = units.get(e.id), to = pos(e.to), from = v.g.position.clone(), dir = to.clone().sub(from), d = dir.length(), un = v.body.userData.un; dir.normalize(); face(v, to); blow = dir.clone();
-      const skill = E.CREATURES[e.k].cd && !v.u.cool && !e.plain, far = (d > 2 || skill && e.k === 'kite') && SHOT[e.k], b = to.clone().setY(1.1), a = mid(v), foe = [...units.values(), ...hearts].find(o => (o.u ? o.u.at : o.at) === e.to), [go, fx, prop, c, shot, many] = OWN[e.k], s1 = Math.sign(dir.dot(right())) || 1;
+      const foe = [...units.values(), ...hearts].find(o => (o.u ? o.u.at : o.at) === e.to), skill = E.CREATURES[e.k].cd && !v.u.cool && !e.plain && (e.k !== 'bolt' || !!foe && !!foe.u && E.powered(foe.u.k)), far = (d > 2 || skill && e.k === 'kite' || e.k === 'bolt') && SHOT[e.k], b = to.clone().setY(1.1), a = mid(v), [go, fx, prop, c, shot, many] = OWN[e.k], s1 = Math.sign(dir.dot(right())) || 1;
       if (skill) await cast(v, prop, c); if (legend(e.k)) await gather(v, prop, c);
       // Wind up: lean away, gather sparks, glow, while the room turns red.
       focus(from.clone().lerp(to, 0.55), 1.25); Sfx.play('charge'); glow(a, 1.8, c, 320); let n = 0; v.act = 'wind';
@@ -575,6 +575,18 @@
         tween(260, t => { v.off.copy(dir).multiplyScalar(-0.35 - 0.3 * Math.sin(t * Math.PI) + 0.35 * t); v.lean = -0.24 * (1 - t); v.sx = v.sy = 1 + 0.14 * Math.sin(Math.min(1, t * 1.15) * Math.PI); un.uC.value.set('#fff6c8'); un.uF.value = 0.6 * (1 - t); }).then(() => { v.off.set(0, 0, 0); v.sx = v.sy = 1; un.uF.value = 0; });
         if (kind === 'beam') { beam(s0, b, c, 480); await wait(70); }
         else if (kind === 'bolt') await bolt(s0, b, c);
+        else if (kind === 'plumes') {
+          // The feathers let the lightning go: they lift off the wings, crackle to each other, then dart in point first and discharge.
+          const n = calm ? 1 : skill ? 7 : 4, up = v.size * 0.2, seat = k => { const q = n > 1 ? k / (n - 1) - 0.5 : 0; return a.clone().add(new T.Vector3(q * 2.7, up + 0.4 * (1 - 4 * q * q), 0.3)); }, seats = Array.from({ length: n }, (_, k) => seat(k));
+          const aimOf = p => { const f = p.clone().project(cam), g = b.clone().project(cam); return Math.atan2((g.y - f.y) * H, (g.x - f.x) * W) - 1.571; };
+          if (!calm) for (let k = 0; k < n - 1; k++) wait(130 + k * 26).then(() => bolt(seats[k], seats[k + 1], c, 0.35));
+          await Promise.all(seats.map((p, k) => { const turn = aimOf(p), rest = (k - (n - 1) / 2) * -0.24; let m0 = 0, gone = 0; return sprite('p:plume', a.clone(), 520 + k * 38, (m, t) => {
+            const ms = t * (520 + k * 38), f = Math.min(1, ms / 170), g = Math.max(0, (ms - 330 - k * 38) / 190);
+            if (!g) { m.position.lerpVectors(a, p, ease.out(f)); m.position.x += f === 1 ? 0.03 * Math.sin(ms * 0.09 + k) : 0; m.material.rotation = rest + (turn - rest) * Math.max(0, Math.min(1, (ms - 200) / 130)); m.scale.setScalar(0.25 + 0.4 * f); }
+            else { if (!gone) { gone = 1; if (k % 2 === 0) Sfx.play('throw'); } m.position.lerpVectors(p, b, Math.min(1, g * g)); if (!calm && m0++ % 2) bit('dot', m.position.clone(), { c, add: 1, s: 0.34, e: 0.05, life: 200 }); }
+          }, '#ffffff', false); }));
+          Sfx.play('zap'); if (skill) { bolt(a.clone().setY(a.y + up), b, c); await bolt(b.clone().add(new T.Vector3(0.2, 2.6, 0)), b, c); } else await bolt(a, b, c);
+        }
         else if (kind === 'fire') {
           // Dragon fire: a stream of flames from the mouth that widens on its way, white hot first, and licks up around the target.
           const mouth = a.clone().addScaledVector(dir, 0.75).add(new T.Vector3(0, 0.35, 0)), n = calm ? 1 : 16; Sfx.play('poison');
