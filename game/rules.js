@@ -14,7 +14,9 @@
   // stat: what counts. fights, wins and duels (online wins) start over every day; total and won (rivals beaten) never do.
   const MISSIONS = [
     { text: 'Fight 3 battles', stat: 'fights', need: 3, pack: 0, daily: true }, { text: 'Win 2 battles', stat: 'wins', need: 2, pack: 0, daily: true }, { text: 'Win an online battle', stat: 'duels', need: 1, pack: 1, daily: true },
-    { text: 'Beat Nibs', stat: 'won', need: 1, pack: 0, daily: false }, { text: 'Win 10 battles', stat: 'total', need: 10, pack: 1, daily: false }, { text: 'Beat Count Drizzle', stat: 'won', need: 6, pack: 1, daily: false }, { text: 'Beat the Bedtime King', stat: 'won', need: 9, pack: 2, daily: false }
+    { text: 'Beat Nibs', stat: 'won', need: 1, pack: 0, daily: false }, { text: 'Win 10 battles', stat: 'total', need: 10, pack: 1, daily: false }, { text: 'Beat Count Drizzle', stat: 'won', need: 6, pack: 1, daily: false }, { text: 'Beat the Bedtime King', stat: 'won', need: 9, pack: 2, daily: false },
+    // Tutorials run on the device, so the server takes the player's word that one is done. Each pays once, in coins if it has them, else a pack. Their order is LESSONS in lesson.js, then the one on the team screen.
+    { text: 'Tutorial 1: Summon and fight', stat: 'lesson', need: 1, pack: 0, daily: false, coins: 50 }, { text: 'Tutorial 2: Range and skills', stat: 'lesson', need: 1, pack: 0, daily: false, coins: 75 }, { text: 'Tutorial 3: Gaps and lava', stat: 'lesson', need: 1, pack: 0, daily: false, coins: 100 }, { text: 'Tutorial 4: Build your team', stat: 'lesson', need: 1, pack: 0, daily: false }
   ];
   // The next level takes coins and copies, and both grow with every level. A double brings copies, more for common cards.
   const price = lv => NUM.lvBase + NUM.lvStep * lv, need = lv => NUM.needStep * lv;
@@ -59,10 +61,10 @@
   function today(me, now = Date.now()) { const day = Math.floor(now / 864e5), q = me.q; if (q.day !== day) Object.assign(q, { day, fights: 0, wins: 0, duels: 0, got: q.got.filter(i => !MISSIONS[i].daily) }); return q; }
   // Ranking points only ever go up. The first ptCap battles a day count.
   function tally(me, win, points) { const q = today(me); if (q.fights++ < NUM.ptCap) me.points += points; if (win) { q.wins++; q.total++; } }
-  const progress = (me, i) => { const m = MISSIONS[i]; return Math.min(m.need, m.stat === 'won' ? me.won : me.q[m.stat]); };
+  const progress = (me, i) => { const m = MISSIONS[i]; return m.stat === 'lesson' ? +me.q.got.includes(i) : Math.min(m.need, m.stat === 'won' ? me.won : me.q[m.stat]); };
   function claim(me, i, rnd = Math.random) {
-    const m = MISSIONS[i]; if (!m) no('bad_mission'); const q = today(me); if (q.got.includes(i)) no('claimed'); if (progress(me, i) < m.need) no('not_done');
-    q.got.push(i); return deal(me, PACKS[m.pack], rnd);
+    const m = MISSIONS[i]; if (!m) no('bad_mission'); const q = today(me); if (q.got.includes(i)) no('claimed'); if (m.stat !== 'lesson' && progress(me, i) < m.need) no('not_done');
+    q.got.push(i); if (m.coins) { me.candy += m.coins; return []; } return deal(me, PACKS[m.pack], rnd);
   }
   function finish(me, n, win) {
     tally(me, win, win ? NUM.ptWin + n * NUM.ptStep : NUM.ptLose);

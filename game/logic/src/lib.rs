@@ -145,6 +145,8 @@ struct Mission {
     need: i64,
     pack: i64,
     daily: bool,
+    #[serde(default)]
+    coins: i64, // paid in place of the pack
 }
 #[derive(Deserialize)]
 struct Rival {
@@ -499,7 +501,7 @@ impl Player {
         Ok(Bought { got, me: self.state() })
     }
 
-    /// Hands over a finished mission's pack, once (once a day for the daily ones).
+    /// Hands over a finished mission's pack or coins, once (once a day for the daily ones).
     #[command(callers = [client])]
     fn claim(&mut self, ctx: &mut Ctx, req: Claim) -> Result<Bought, Reject> {
         let num = self.open(ctx)?;
@@ -516,13 +518,19 @@ impl Player {
             "wins" => self.quest.wins,
             "duels" => self.quest.duels,
             "total" => self.quest.total,
+            "lesson" => m.need, // played on the device: the player's word is all there is, and it pays once
             _ => self.save.won,
         };
         if done < m.need {
             return Err(Reject::new("not_done"));
         }
-        let pack: Pack = row(ctx, "packs", &m.pack.to_string())?;
-        let got = self.draw(ctx, &num, &pack, req.id, 0)?;
+        let got = if m.coins > 0 {
+            self.save.candy += m.coins;
+            Vec::new()
+        } else {
+            let pack: Pack = row(ctx, "packs", &m.pack.to_string())?;
+            self.draw(ctx, &num, &pack, req.id, 0)?
+        };
         self.quest.got = if self.quest.got.is_empty() { nr } else { format!("{},{nr}", self.quest.got) };
         Ok(Bought { got, me: self.state() })
     }

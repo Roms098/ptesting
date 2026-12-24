@@ -47,5 +47,36 @@
     "need": 9,
     "pack": 2,
     "daily": false
+  },
+  "7": {
+    "text": "Tutorial 1: Summon and fight",
+    "stat": "lesson",
+    "need": 1,
+    "pack": 0,
+    "daily": false,
+    "coins": 50
+  },
+  "8": {
+    "text": "Tutorial 2: Range and skills",
+    "stat": "lesson",
+    "need": 1,
+    "pack": 0,
+    "daily": false,
+    "coins": 75
+  },
+  "9": {
+    "text": "Tutorial 3: Gaps and lava",
+    "stat": "lesson",
+    "need": 1,
+    "pack": 0,
+    "daily": false,
+    "coins": 100
+  },
+  "10": {
+    "text": "Tutorial 4: Build your team",
+    "stat": "lesson",
+    "need": 1,
+    "pack": 0,
+    "daily": false
   }
 }

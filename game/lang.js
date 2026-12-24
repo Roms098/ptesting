@@ -62,6 +62,63 @@ No answer for 2 days|2天没有回信|Нет ответа 2 дня|2日間返事
 Your moves are kept. You can leave now and finish your turn later.|你的操作已保存。可以先离开，稍后再走完这一回合。|Ваши ходы сохранены. Можно выйти и закончить позже.|ここまでの動きは保存されます。あとで続きから遊べます。
 Give up this battle?|放弃这场对战？|Сдаться в этом бою?|このバトルをあきらめますか？
 Your rival wins it.|对手将获胜。|Победит соперник.|相手の勝ちになります。
+Leave|离开|Выйти|やめる
+Next|下一步|Далее|次へ
+Tutorial|教程|Обучение|チュートリアル
+Tutorials|教程|Обучение|チュートリアル
+Reward collected|奖励已领取|Награда получена|ごほうび受け取り済み
+{n} coins|{0}金币|Монет: {0}|{0}コイン
+Your reward: {n} coins|你的奖励：{0}金币|Награда: {0} монет|ごほうび：{0}コイン
+You can play it again any time from Missions.|随时可以在“任务”里再玩。|Его можно пройти снова в «Заданиях».|「ミッション」からいつでも遊べます。
+Tutorial {n} done!|教程{0}完成！|Обучение {0} пройдено!|チュートリアル{0}クリア！
+Your reward: {s}|你的奖励：{0}|Награда: {0}|ごほうび：{0}
+Open pack|打开卡包|Открыть набор|パックを開ける
+Next tutorial|下一个教程|Следующий урок|次のチュートリアル
+Tutorial 1: Summon and fight|教程1：召唤与战斗|Урок 1: призыв и бой|チュートリアル1：召喚とたたかい
+Tutorial 2: Range and skills|教程2：射程与技能|Урок 2: дальность и навыки|チュートリアル2：射程とスキル
+Tutorial 3: Gaps and lava|教程3：空位与熔岩|Урок 3: ячейки и лава|チュートリアル3：パズルと溶岩
+This is the enemy's dream shard. Break it and you win.|这是敌人的水晶。打碎它你就赢了。|Это кристалл снов врага. Разбейте его, и вы победите.|これは敵のドリームクリスタル。こわせば勝ちです。
+Tap Odd Sock to summon it. The number is its price in puzzle pieces.|点单只袜召唤它。数字是所需的拼图块。|Нажмите на карту Носка. Число: цена в кусочках пазла.|このカードをタップして召喚。数字は必要なピースの数です。
+Tap the glowing mouse hole. Odd Sock climbs out of it.|点发光的老鼠洞，它会从里面爬出来。|Нажмите на светящуюся норку. Монстр вылезет из неё.|光るネズミ穴をタップ。そこから出てきます。
+Now tap Odd Sock to pick it.|现在点它，选中它。|Теперь нажмите на монстра, чтобы выбрать его.|今度はそのモンスターをタップして選びます。
+Tap the blue hex to walk there. Every creature has 2 actions a turn.|点蓝色格子走过去。每个怪物每回合有2次行动。|Нажмите на синюю клетку. У каждого монстра 2 действия за ход.|青いマスをタップして移動。1ターンに2回行動できます。
+Use the second action to stop on the puzzle gap. It hurts the enemy shard and brings you extra pieces.|用第二次行动停在拼图空位上：伤害敌方水晶，还能多得拼图块。|Вторым действием встаньте на ячейку пазла: это ранит кристалл врага и даёт вам кусочки.|2回目の行動でパズルの穴へ。敵のクリスタルを傷つけ、ピースも増えます。
+Both actions are used. Tap End turn.|两次行动都用完了。点“结束回合”。|Оба действия потрачены. Нажмите «Конец хода».|2回とも使いました。「ターン終了」をタップ。
+An enemy came close! Tap Odd Sock.|敌人靠近了！点你的怪物。|Враг подошёл! Нажмите на своего монстра.|敵が来た！自分のモンスターをタップ。
+Tap the red enemy to attack it.|点红色敌人攻击它。|Нажмите на красного врага, чтобы ударить.|赤い敵をタップして攻撃。
+Hit it once more with the second action.|用第二次行动再打一下。|Ударьте ещё раз вторым действием.|2回目の行動でもう一度攻撃。
+Beaten! Tap End turn.|打败了！点“结束回合”。|Побеждён! Нажмите «Конец хода».|倒した！「ターン終了」をタップ。
+The way is free. Tap Odd Sock.|路通了。点你的怪物。|Путь свободен. Нажмите на своего монстра.|道が開いた。自分のモンスターをタップ。
+Tap the red shard. Odd Sock walks up to it and strikes.|点红色水晶。它会走过去攻击。|Нажмите на красный кристалл. Монстр подойдёт и ударит.|赤いクリスタルをタップ。近づいて攻撃します。
+Peeper has Range 3: it hits enemies 3 hexes away. Tap Peeper.|偷窥眼射程为3，能打到3格外的敌人。点它。|У Глазуна дальность 3: он бьёт через 3 клетки. Нажмите на него.|のぞき目は射程3。3マス先に届きます。タップしよう。
+Tap the enemy. It can't hit back from there.|点敌人。它从那里打不到你。|Нажмите на врага. Оттуда он не достанет.|敵をタップ。あそこからは反撃できません。
+Hoovermaw pushes what it hits. Tap Hoovermaw.|吸尘大口会推开它击中的敌人。点它。|Пылесос толкает того, кого бьёт. Нажмите на него.|すいこみ口は当てた敵を押します。タップしよう。
+There is an abyss behind this enemy. Push it in!|这个敌人身后是深渊。把它推下去！|За этим врагом бездна. Столкните его!|この敵の後ろは奈落。落としてしまおう！
+Gone for good, whatever its health. Now tap Kite Wyrm to summon it.|不管生命多少，它都回不来了。现在点风筝龙召唤它。|Пропал навсегда при любом здоровье. Теперь призовите змея: нажмите на карту.|体力に関係なく消えました。次はこのカードをタップして召喚。
+Tap the glowing mouse hole.|点发光的老鼠洞。|Нажмите на светящуюся норку.|光るネズミ穴をタップ。
+Kite Wyrm has a strong skill. Tap it.|风筝龙有强力技能。点它。|У змея сильный навык. Нажмите на него.|このモンスターには強いスキルがあります。タップしよう。
+Here you choose between Attack and Skill. Tap Skill.|在这里选择攻击或技能。点“技能”。|Здесь выбирают атаку или навык. Нажмите «Навык».|ここで攻撃かスキルを選びます。「スキル」をタップ。
+Tap the enemy to breathe fire. The hex under it burns too.|点敌人喷火。它脚下的格子也会燃烧。|Нажмите на врага, чтобы дохнуть огнём. Клетка под ним тоже загорится.|敵をタップして火を吹こう。足元のマスも燃えます。
+The skill rests now. The number over Kite Wyrm counts the turns. Tap End turn.|技能在冷却，头上的数字是剩余回合。点“结束回合”。|Навык отдыхает: число над змеем показывает ходы. Нажмите «Конец хода».|スキルは休み中。頭の上の数字が残りターンです。「ターン終了」をタップ。
+While the skill rests, a normal attack still works. Tap Kite Wyrm.|冷却时仍可普通攻击。点风筝龙。|Пока навык отдыхает, обычная атака работает. Нажмите на змея.|休み中でも普通の攻撃はできます。モンスターをタップ。
+Finish the last enemy. A rival with no creatures left loses!|消灭最后一个敌人。没有怪物的一方会输！|Добейте последнего врага. Кто остался без монстров, проиграл!|最後の敵を倒そう。モンスターがいなくなった相手は負けです！
+Lava burns whoever stops on it or starts a turn there: 100 damage. Walk around it.|停在熔岩上或在上面开始回合会受到100伤害。绕开它。|Лава жжёт того, кто на ней встал или начал ход: 100 урона. Обходите её.|溶岩に止まるか、そこでターンを始めると100ダメージ。よけて進もう。
+The enemy holds one puzzle gap. Take one too. Tap Odd Sock.|敌人占了一个空位。你也占一个。点单只袜。|Враг держит одну ячейку. Займите и вы. Нажмите на Носка.|敵は穴を1つ取っています。こちらも取ろう。かたっぽ靴下をタップ。
+Stop on the gap.|停在空位上。|Встаньте на ячейку пазла.|パズルの穴に止まろう。
+Now it is 1 against 1, so no shard is hurt. Take the lead! Tap Brolly.|现在1比1，双方水晶都不受伤。去领先吧！点雨伞怪。|Сейчас 1:1, кристаллы целы. Выходите вперёд! Нажмите на Зонтик.|今は1対1なのでダメージなし。リードしよう！ブロリーをタップ。
+Brolly flies over lava and furniture. Land on the second gap.|雨伞怪能飞过熔岩和家具。落在第二个空位上。|Зонтик летает над лавой и мебелью. Сядьте на вторую ячейку.|ブロリーは溶岩や家具の上を飛べます。2つ目の穴に降りよう。
+You lead 2 to 1, and the enemy shard is hurt. It is hurt again every turn while you lead. Tap End turn.|你2比1领先，敌方水晶受伤。领先时每回合都会再受伤。点“结束回合”。|Счёт 2:1, кристалл врага ранен. Пока вы впереди, это повторится каждый ход. Нажмите «Конец хода».|2対1でリード。敵のクリスタルにダメージ。リード中は毎ターン続きます。「ターン終了」をタップ。
+Every gap also brings an extra puzzle piece each turn. Summon Mothilda.|每个空位每回合还多给一块拼图。召唤蛾尔达。|Каждая ячейка даёт ещё один кусочек за ход. Призовите Мотильду.|穴1つにつき毎ターン、ピースが1つ増えます。モスティルダを召喚しよう。
+Tap Mothilda.|点蛾尔达。|Нажмите на Мотильду.|モスティルダをタップ。
+Fly to the third gap for an even bigger lead.|飞到第三个空位，领先更多。|Летите на третью ячейку, чтобы оторваться.|3つ目の穴へ飛んで、もっとリードしよう。
+Tap End turn and watch the shard. Your lead breaks it.|点“结束回合”，看着水晶。你的领先会打碎它。|Нажмите «Конец хода» и смотрите на кристалл: ваше преимущество его разобьёт.|「ターン終了」をタップしてクリスタルを見よう。リードがこわします。
+Tutorial 4: Build your team|教程4：组建队伍|Урок 4: соберите команду|チュートリアル4：チームを作ろう
+These eight creatures are your team. Only they come to your hand in a battle.|这八只怪物是你的队伍。战斗中只有它们会到你手里。|Эти восемь монстров — ваша команда. В бою в руку приходят только они.|この8体があなたのチーム。バトルで手札に来るのはこの8体だけです。
+Mix cheap and strong cards. Cheap ones come out early, strong ones win later.|便宜的和强力的卡要搭配。便宜的先上场，强力的后面取胜。|Сочетайте дешёвые и сильные карты: дешёвые выходят рано, сильные побеждают потом.|安いカードと強いカードを混ぜよう。安いカードは序盤、強いカードは後半に活躍します。
+Tap a creature that is not in your team yet.|点一只还不在队伍里的怪物。|Нажмите на монстра, которого ещё нет в команде.|まだチームにいないモンスターをタップ。
+Tap Put in team.|点“加入队伍”。|Нажмите «В команду».|「チームへ」をタップ。
+Now tap the teammate it should replace.|现在点要换下的队员。|Теперь нажмите на того, кого заменить.|入れ替える仲間をタップ。
+Your team is ready! Swap creatures any time, or tap Auto team for a good mix.|队伍准备好了！随时可以更换，也可以点“自动组队”。|Команда готова! Меняйте монстров когда угодно или нажмите «Автоподбор».|チーム完成！いつでも入れ替えられます。「おまかせ編成」も使えます。
 Ranking|排行榜|Рейтинг|ランキング
 How to play|玩法说明|Как играть|遊び方
 Sound on|声音开|Звук вкл.|音あり
@@ -71,7 +128,7 @@ Saving|正在保存|Сохранение|保存中
 Loading your save|正在读取存档|Загрузка|読み込み中
 Language|语言|Язык|言語
 Beat a rival to climb to the next one.|打败对手，挑战下一位。|Победите соперника, чтобы открыть следующего.|ライバルを倒して次へ進もう。
-Finish one, then open its pack for free.|完成任务，免费打开卡包。|Выполните задание и откройте набор бесплатно.|達成するとパックを無料で開けられる。
+Finish one to get its reward.|完成任务，领取奖励。|Выполните задание и получите награду.|クリアしてごほうびをもらおう。
 Win coins in matches. Doubles give copies, which you need to level up.|对战赢取金币。重复的卡变成副本，用来升级。|Монеты дают за бои. Повторы дают копии для повышения уровня.|バトルでコインを獲得。同じカードはコピーになり、強化に使える。
 Every battle earns points, up to 20 battles a day.|每场对战都有积分，每天最多20场。|Очки дают за каждый бой, до 20 боёв в день.|バトルごとにポイント獲得（1日20回まで）。
 This game needs WebGL, and this browser has it switched off. Try the latest Chrome, Safari or Firefox.|本游戏需要 WebGL，但当前浏览器已将其关闭。请使用最新版 Chrome、Safari 或 Firefox。|Игре нужен WebGL, а в этом браузере он отключён. Попробуйте свежий Chrome, Safari или Firefox.|このゲームにはWebGLが必要です。最新のChrome、Safari、Firefoxをお試しください。
@@ -123,7 +180,6 @@ Can't be poisoned.|不会中毒。|Нельзя отравить.|毒が効か�
 No special rules.|没有特殊规则。|Без особых правил.|特別なルールなし。
 Get this card to see what it does.|获得这张卡后才能查看能力。|Получите карту, чтобы узнать, что она умеет.|入手すると能力がわかる。
 Tap the card to turn it over|点击卡片翻面|Нажмите, чтобы перевернуть|タップでカードをめくる
-{s}: chance of this card|{0}：获得此卡的概率|{0}: шанс этой карты|{0}：このカードの確率
 Beat {s} on the ladder to win this one, or find it in a pack.|在天梯打败{0}即可获得，也可从卡包中抽到。|Дают за победу на лестнице ({0}) или в наборе.|ラダーで{0}に勝つか、パックで入手。
 Find this one in a pack.|可从卡包中抽到。|Ищите её в наборах.|パックで入手できる。
 Level {n} for|升到{0}级：|Уровень {0} за|Lv{0}へ
