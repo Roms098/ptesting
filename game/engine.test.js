@@ -180,6 +180,12 @@ test('lava burns whoever stops there and again at the start of their turn, and c
   u.hp = 90; const n = s.units.length, w = put(s, 'crumb', 0, T(1, 2), { hp: 50 }); u.at = T(5, 6); const ev = E.move(s, w.id, T(2, 2));
   assert.ok(ev.some(e => e.t === 'die')); assert.equal(s.units.length, n);
 });
+test('cards that look like machines are machines, and the eyeball is a creature', () => {
+  for (const k of ['jack', 'kettle', 'piano', 'ticktock', 'toast', 'tv', 'washer', 'tin', 'scrap', 'cuckoo', 'ringer', 'plug', 'hoover', 'chill', 'rat']) assert.equal(E.CREATURES[k].fam, 'machine', k);
+  assert.ok(!E.CREATURES.peeper.fam);
+  const hit = k => { const s = game(), a = put(s, 'crumb', 0, T(3, 1)), b = put(s, k, 1, T(4, 1)); E.attack(s, a.id, b.at); return b.poison; };
+  assert.deepEqual(['jack', 'kettle', 'piano', 'peeper'].map(hit), [0, 0, 0, 3]);
+});
 test('poison ground poisons, but not machines', () => {
   const s = game('ground'), u = put(s, 'sock', 0, T(1, 4)); E.move(s, u.id, T(2, 4)); assert.equal(u.poison, 3);
   const m = put(s, 'ticktock', 0, T(7, 4)); E.move(s, m.id, T(8, 4)); assert.equal(m.poison, 0);
