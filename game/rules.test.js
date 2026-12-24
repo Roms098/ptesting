@@ -46,3 +46,8 @@ test('every creature in the set has its picture, its line and only it', () => {
   const Ink = require('./ink.js'); globalThis.window = globalThis.window || {}; require('./lore.js');
   assert.deepEqual(Object.keys(Ink.I).sort(), [...E.CARDS, 'nod'].sort()); assert.deepEqual(Object.keys(window.Lore).sort(), E.CARDS.slice().sort());
 });
+test('the picked team is eight different creatures the player owns, a mix of prices, best levels first', () => {
+  const cost = k => E.CREATURES[k].cost, me = R.fresh(); R.setTeam(me, R.bestTeam(me, cost));
+  me.own = E.CARDS.slice(); me.lv = { rat: 5 }; const t = R.bestTeam(me, cost); R.setTeam(me, t);
+  assert.ok(t.includes('rat')); assert.deepEqual([t.filter(k => cost(k) < 3).length, t.filter(k => cost(k) > 4).length], [2, 3]); assert.deepEqual(R.bestTeam(me, cost), t);
+});

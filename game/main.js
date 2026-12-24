@@ -140,7 +140,7 @@
     const costs = [...new Set(list.map(k => C[k].cost))], y = $('#shelf').scrollTop, note = $('#album-note');
     note.className = swapping ? 'warn' : ''; note.textContent = swapping ? `Tap the teammate ${C[sel].name} should replace.` : mine ? 'Eight creatures make a team.' : 'Dark cards are ones you have not found yet.';
     $('#rail').innerHTML = costs.map(c => `<button data-cost="${c}" aria-label="Creatures that cost ${c}">${c}</button>`).join('');
-    $('#shelf').className = swapping ? 'swap' : ''; $('#shelf').innerHTML = (mine ? `<h3>Your team</h3><div class="grid team">${me.team.map(pic).join('')}</div>` : '') + costs.map(c => `<h3 class="rule" id="cost-${c}"><span>${ic('key')}${c}</span></h3><div class="grid">${list.filter(k => C[k].cost === c).map(pic).join('')}</div>`).join(''); $('#shelf').scrollTop = y;
+    $('#shelf').className = swapping ? 'swap' : ''; $('#shelf').innerHTML = (mine ? `<h3 class="mine"><span>Your team</span><button class="sign" id="auto"><b>Auto team</b></button></h3><div class="grid team">${me.team.map(pic).join('')}</div>` : '') + costs.map(c => `<h3 class="rule" id="cost-${c}"><span>${ic('key')}${c}</span></h3><div class="grid">${list.filter(k => C[k].cost === c).map(pic).join('')}</div>`).join(''); $('#shelf').scrollTop = y;
     $('#tab-mine').setAttribute('aria-pressed', mine); $('#tab-all').setAttribute('aria-pressed', !mine); $('#tab-mine small').textContent = me.own.length; $('#tab-all small').textContent = all.length;
     const own = me.own.includes(sel), lv = mine && own ? lvOf(sel) : 1, st = E.stat(sel, lv), from = FOES.find(f => f.gift === sel), up = E.stat(sel, lv + 1), c = C[sel];
     const front = `<h3>${c.name}</h3><img src="${Art.creature(sel)}" alt="">${stats(sel, st.hp, st.atk, 1)}<p>${c.text}</p><footer><span>${pips(rarity(sel))}</span><span>Lv ${lv}</span></footer>`;
@@ -157,6 +157,7 @@
     else if (t) { Sfx.play('tap'); tab = t.dataset.tab; swapping = false; if (tab === 'mine' && !me.own.includes(sel)) sel = me.team[0]; $('#shelf').scrollTop = 0; album(); }
     else if (e.target.closest('#flip')) { Sfx.play('card'); flipped = !flipped; $('#flip').classList.toggle('over', flipped); }
     else if (e.target.closest('#lvup') && grows(sel)) { const r = await bank('levelUp', sel, lvOf(sel) + 1); if (!r) return; Sfx.play(r.refused ? 'no' : 'win'); album(); }
+    else if (e.target.closest('#auto')) { Sfx.play('tap'); autoTeam(); }
     else if (e.target.closest('#me')) { prefs.face = sel; savePrefs(); Sfx.play('win'); album(); }
     else if (e.target.closest('#swap')) { swapping = !swapping; Sfx.play('tap'); album(); if (swapping) $('#shelf').scrollTop = 0; }
   });
@@ -182,10 +183,22 @@
     const r = await bank('buyPack', i, packId()); if (!r) return; packs(); if (r.refused) return Sfx.play('no'); reveal(p, r.got, () => buy(i));
   }
   const packId = () => 'p-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
-  function reveal(p, cards, again) {
-    Sfx.play('summon'); const got = cards.map(({ k, from, n }) => !from ? [k, 'New!', 'new'] : [k, n ? `+${n} copies` : `Fully grown: ${R.NUM.full} coins`, '']);
-    ask(`<h2>${p.name}</h2><div id="cards">${got.map(([k, t, c], j) => `<div class="got" style="--i:${j}"><div class="turn">${card(k, { attr: `tabindex="-1"` })}<span class="down">${ic('key')}</span></div><p class="${c}">${t}</p></div>`).join('')}</div><div class="row">${again && me.candy >= p.price ? `<button class="sign green" data-a="more"><b>Another for ${p.price}</b></button>` : ''}<button class="sign hot" data-a="ok"><b>Keep them</b></button></div>`, { more: again }, 'haul');
-    got.forEach(([, , c], j) => setTimeout(() => dlg.open && Sfx.play(c ? 'win' : 'card'), j * 450 + 500));
+  // `still` shows the same cards again without turning them over, after one of them joined the team.
+  function reveal(p, cards, again, still) {
+    if (!still) Sfx.play('summon'); const got = cards.map(({ k, from, n }) => !from ? [k, 'New!', 'new'] : [k, n ? `+${n} copies` : `Fully grown: ${R.NUM.full} coins`, '']);
+    const join = (k, c) => c ? me.team.includes(k) ? '<small class="in">In your team</small>' : `<button class="sign put" data-a="put-${k}"><b>Put in team</b></button>` : '', on = { more: again };
+    for (const [k, , c] of got) if (c) on['put-' + k] = () => replace(k, () => reveal(p, cards, again, true));
+    ask(`<h2>${p.name}</h2><div id="cards" class="${still ? 'still' : ''}">${got.map(([k, t, c], j) => `<div class="got" style="--i:${j}"><div class="turn">${card(k, { attr: `tabindex="-1"` })}<span class="down">${ic('key')}</span></div><p class="${c}">${t}</p>${join(k, c)}</div>`).join('')}</div><div class="row">${again && me.candy >= p.price ? `<button class="sign green" data-a="more"><b>Another for ${p.price}</b></button>` : ''}<button class="sign hot" data-a="ok"><b>Keep them</b></button></div>`, on, 'haul');
+    if (!still) got.forEach(([, , c], j) => setTimeout(() => dlg.open && Sfx.play(c ? 'win' : 'card'), j * 450 + 500));
+  }
+  const eight = (team, tap) => `<div class="grid eight">${team.map(k => card(k, { lv: lvOf(k), attr: tap ? `data-a="out-${k}"` : 'tabindex="-1"' })).join('')}</div>`;
+  function replace(k, then) {
+    ask(`<h2>Put in team</h2><p>Tap the teammate ${C[k].name} should replace.</p>${eight(me.team, 1)}<div class="row"><button class="sign" data-a="no"><b>Back</b></button></div>`, { no: then, ...Object.fromEntries(me.team.map(o => ['out-' + o, async () => { const r = await bank('setTeam', me.team.map(t => t === o ? k : t)); if (r) Sfx.play(r.refused ? 'no' : 'win'); then(); }])) }, 'haul');
+  }
+  function autoTeam() {
+    const team = R.bestTeam(me, k => C[k].cost), same = team.every(k => me.team.includes(k));
+    if (same) return ask('<h2>Auto team</h2><p>You already have this team. Get new cards or level some up, then try again.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
+    ask(`<h2>Auto team</h2><p>A mix of cheap and strong cards, highest levels first.</p>${eight(team)}<div class="row"><button class="sign hot" data-a="use"><b>Use this team</b></button><button class="sign" data-a="no"><b>Keep mine</b></button></div>`, { use: async () => { const r = await bank('setTeam', team); if (r) Sfx.play(r.refused ? 'no' : 'win'); swapping = false; album(); } }, 'haul');
   }
   $('#stall').onclick = e => { const t = e.target.closest('[data-turn]'), b = e.target.closest('[data-buy]'); if (b) buy(+b.dataset.buy); else if (t) { Sfx.play('card'); turned = turned === +t.dataset.turn ? -1 : +t.dataset.turn; $$('.wrap').forEach((w, i) => w.classList.toggle('over', i === turned)); } };
 
