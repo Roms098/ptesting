@@ -23,6 +23,8 @@
   let me = R.fresh(), match = null, ready = false, working = false;
   const KEY = 'dreadlings', store = Bank.put, prefs = { mute: false, taught: false, timer: true, ...(Bank.get(KEY + '-prefs') || (({ mute, taught }) => ({ mute, taught }))(Bank.get(KEY) || {})) };
   const savePrefs = () => store(KEY + '-prefs', prefs);
+  // The phone's own language until the player picks one.
+  const speak = () => { Lang.use(prefs.lang || Lang.guess()); $('#go-lang b').textContent = Lang.TONGUES.find(t => t[0] === Lang.now())[1]; }; speak();
   // A finished ladder match is kept until its reward has been paid.
   { const m = Bank.get(KEY + '-match'); if (m && m.s && m.s.v === 1 && ![...m.s.units.map(u => u.k), ...m.s.P.flatMap(p => [...p.hand, ...p.deck])].some(k => k && k !== 'nod' && !E.CARDS.includes(k)) && (!m.s.over || m.mode !== 'duel')) { if (E.MAPS[m.s.map]) match = m; else if (m.s.over) { m.s.map = 'quilt'; m.s.units = []; match = m; } } } // boards from before the redesign are gone
   // Every call can safely be repeated, so "Try again" sends the same one. Answers null if the player puts it off.
@@ -176,6 +178,7 @@
     const save = () => { const v = ($('#myname').value || '').replace(/[<>&"'`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14); prefs.name = v; prefs.named = true; savePrefs(); home(); if (then) then(); };
     ask(`<h2>What is your name?</h2><label class="code">Shown over your side in battles <input id="myname" autocomplete="off" spellcheck="false" maxlength="14" placeholder="You" value="${prefs.name || ''}"></label><div class="row"><button class="sign hot" data-a="ok"><b>${then ? 'Start' : 'Save'}</b></button></div>`, { ok: save });
   }
+  $('#go-lang').onclick = () => ask(`<h2>Language</h2><div class="row">${Lang.TONGUES.map(([c, n]) => `<button class="sign ${c === Lang.now() ? 'hot' : ''}" data-a="${c}"><b data-raw lang="${c}">${n}</b></button>`).join('')}</div>`, Object.fromEntries(Lang.TONGUES.map(([c]) => [c, () => { prefs.lang = c; savePrefs(); speak(); home(); }])));
   // The present for opening the game each day, offered in the bedroom.
   function present() {
     const q = me.q; if (!ready || q.login_day === q.day || dlg.open || $('#home').hidden || match && match.s.over) return;
