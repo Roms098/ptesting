@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 rm -rf dist dreadlings-web.zip
 mkdir dist
-cp index.html style.css fonts.css three.min.js engine.js rules.js bank.js online.js art.js sound.js scene.js main.js dist/
+cp index.html style.css fonts.css three.min.js engine.js rules.js bank.js online.js art.js lore.js sound.js scene.js main.js dist/
 cp -r fonts dist/
 mkdir -p dist/vendor/builda-online/client-sdk/h5/dist
 cp -r vendor/cysj-logic dist/vendor/
