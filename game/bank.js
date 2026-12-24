@@ -9,11 +9,12 @@
 
   function device() {
     let me = R.fresh(); const s = get(KEY);
-    if (s && s.v === 1 && Array.isArray(s.team) && s.team.length === R.NUM.team && s.team.every(k => s.own.includes(k))) for (const k in me) me[k] = s[k] ?? me[k];
+    if (s && s.v === 1 && Array.isArray(s.team) && s.team.length === R.NUM.team && s.team.every(k => s.own.includes(k))) for (const k in me) me[k] = k === 'q' ? { ...me.q, ...s.q } : s[k] ?? me[k];
     const act = f => { const next = copy(me), out = f(next); me = next; put(KEY, me); return { ...out, me: copy(me) }; };
     return {
       // Test drafts and plain pages only: this save never reaches the server or the ranking.
-      where: 'device', gift: async () => act(m => { m.candy += 5000; }), load: async () => act(m => { R.today(m); }),
+      where: 'device', gift: async () => act(m => { m.candy += 5000; }), load: async () => act(m => { R.today(m); R.welcome(m); }),
+      daily: async () => act(m => ({ got: R.daily(m) })),
       claim: async i => act(m => ({ got: R.claim(m, i) })), board: async () => null,
       levelUp: async (k, to) => act(m => R.levelUp(m, k, to)), setTeam: async team => act(m => R.setTeam(m, team)),
       buyPack: async i => act(m => ({ got: R.buyPack(m, i) })), startMatch: async () => 'device', finishMatch: async (id, n, win) => act(m => R.finish(m, n, win))
@@ -27,10 +28,11 @@
     const logic = await BuildaLogic.connect(token, { endpoint: Builda.logicEndpoint ?? LOGIC_ENDPOINT, connectTimeoutMs: 12000 });
     logic.on('reset', onReset); const news = {}; logic.on('event', e => { if (news[e.name]) news[e.name](e.data); });
     const next = name => new Promise((ok, bad) => { const t = setTimeout(() => bad(Object.assign(new Error(name), { code: 'timeout' })), 8000); news[name] = d => { clearTimeout(t); ok(d); }; });
-    const read = s => ({ v: 1, candy: s.candy, won: s.won, team: s.team, own: Object.keys(s.lv), lv: s.lv, points: s.points, q: s.q }), call = async (n, p) => { const r = await logic.call(n, p); return r.me ? { ...r, me: read(r.me) } : { me: read(r) }; };
+    const read = s => ({ v: 1, candy: s.candy, won: s.won, team: s.team, own: Object.keys(s.lv), lv: s.lv, firsts: s.firsts || [], copies: s.copies || {}, points: s.points, q: s.q }), call = async (n, p) => { const r = await logic.call(n, p); return r.me ? { ...r, me: read(r.me) } : { me: read(r) }; };
     return {
       where: 'server', close: () => logic.close(), load: async () => { const s = await logic.call('load', null); return { me: read(s), run: s.run }; },
       levelUp: (k, to) => call('level_up', { k, to }), setTeam: team => call('set_team', team),
+      daily: id => call('daily', id),
       claim: (mission, id) => call('claim', { mission, id }),
       // The best players and this player's place arrive a moment after the call.
       board: async () => { const both = Promise.all([next('board'), next('rank')]); both.catch(() => {}); await logic.call('board', null); const [b, r] = await both; return { list: b.list, rank: r.rank }; },

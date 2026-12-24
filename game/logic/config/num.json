@@ -1,10 +1,27 @@
 {
   "all": {
     "candy": 60,
+    "welcome": 2000,
+    "daily": [
+      50,
+      60,
+      80,
+      100,
+      120,
+      150
+    ],
+    "dailyPack": 1,
     "team": 8,
     "maxLv": 10,
     "lvBase": 30,
     "lvStep": 30,
+    "needStep": 1,
+    "copies": [
+      5,
+      4,
+      3,
+      2
+    ],
     "full": 60,
     "dupGift": 100,
     "first": 70,

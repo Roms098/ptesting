@@ -13,6 +13,7 @@ fn rich(w: &mut World, candy: i64) -> cysj_logic_sdk::ActorRef {
     w.call::<State>(&p, "load", json!(null)).unwrap();
     let mut s: Save = w.key(&p, "save").unwrap();
     s.candy = candy;
+    s.copies = Some([("sock".to_string(), 1)].into());
     w.set_key(&p, "save", s);
     p
 }
@@ -34,7 +35,8 @@ fn a_new_player_gets_the_starting_set() {
     let mut w = World::new();
     let p = w.player("p1");
     let s = load(&mut w, &p);
-    assert_eq!((s.candy, s.won, s.team.len(), s.lv.len()), (60, 0, 8, 9));
+    assert_eq!((s.candy, s.won, s.team.len(), s.lv.len()), (2060, 0, 8, 9));
+    assert_eq!(load(&mut w, &p).candy, 2060); // the present comes once
     assert!(s.lv.values().all(|&l| l == 1) && s.run.is_empty());
 }
 
@@ -90,12 +92,12 @@ fn packs_follow_the_printed_odds_and_a_full_save_still_loads() {
         let is = |c: &Card, l: &[&str]| l.contains(&c.k.as_str());
         assert!(is(&b.got[3], &["hoover", "needle", "chill", "plug", "snip", "nell", "manor", "cuckoo", "toast", "bin", "tub", "ted", "bed", "piano", "tv", "hat", "snow", "washer", "grub", "rider", "tome", "sheep", "closet"]), "last card {:?}", b.got[3]);
         rare += b.got[..3].iter().filter(|c| is(c, &["tub", "ted", "bed", "piano", "washer", "sheep", "closet"])).count();
-        common += b.got[..3].iter().filter(|c| is(c, &["ticktock", "sock", "crumb", "brolly", "molar", "moth", "knit", "web", "rat", "sprout", "dust", "fish"])).count();
+        common += b.got[..3].iter().filter(|c| is(c, &["ticktock", "sock", "crumb", "brolly", "molar", "moth", "knit", "web", "rat", "sprout", "dust", "fish", "fetch", "tin", "gloop"])).count();
     }
     let pct = |c: usize| c as f64 * 100.0 / (n * 3) as f64;
     assert!((pct(rare) - 7.0).abs() < 1.5 && (pct(common) - 40.0).abs() < 3.0, "{} {}", pct(rare), pct(common));
     let s = load(&mut w, &p);
-    assert!(s.lv.len() == 49 && s.lv.values().all(|&l| l == 10));
+    assert!(s.lv.len() == 55 && s.lv.values().all(|&l| l == 1) && s.copies["sock"] > 100);
     assert!(w.warnings().is_empty(), "{:?}", w.warnings());
 }
 
@@ -193,4 +195,66 @@ fn battles_count_for_missions_and_the_ranking() {
     w.advance_ms(DAY_MS);
     let s = load(&mut w, &p);
     assert_eq!((s.points, s.q.wins, s.q.total, s.q.got.len()), (30, 0, 1, 0));
+}
+
+#[test]
+fn a_save_from_before_the_present_gets_it_once() {
+    let mut w = World::new();
+    let p = rich(&mut w, 300);
+    let mut s: Save = w.key(&p, "save").unwrap();
+    s.welcomed = None;
+    w.set_key(&p, "save", s);
+    for _ in 0..2 {
+        assert_eq!(load(&mut w, &p).candy, 2300);
+    }
+}
+
+#[test]
+fn the_daily_present_pays_once_a_day_and_a_pack_on_day_seven() {
+    let mut w = World::new();
+    let p = rich(&mut w, 0);
+    let mut candy = 0;
+    for (i, pay) in [50, 60, 80, 100, 120, 150].into_iter().enumerate() {
+        candy += pay;
+        for t in 0..2 {
+            let r: Bought = w.call(&p, "daily", json!(format!("daily-{i}-{t}"))).unwrap();
+            assert_eq!((r.got.len(), r.me.candy, r.me.q.logins), (0, candy, i as i64 + 1));
+        }
+        w.advance_ms(DAY_MS);
+    }
+    let a: Bought = w.call(&p, "daily", json!("daily-pack")).unwrap();
+    let b: Bought = w.call(&p, "daily", json!("daily-pack")).unwrap();
+    assert_eq!((a.got.len(), &a.got), (3, &b.got));
+    w.advance_ms(DAY_MS * 3); // a missed day loses nothing
+    let r: Bought = w.call(&p, "daily", json!("daily-again")).unwrap();
+    assert_eq!((r.me.q.logins, r.me.candy - a.me.candy), (8, 50));
+}
+
+#[test]
+fn the_first_pack_of_each_kind_guarantees_a_good_card() {
+    let cards: serde_json::Value = serde_json::from_str(include_str!("../config/cards.json")).unwrap();
+    let rarity = |k: &str| (0..4).find(|i| cards[i.to_string()].as_array().unwrap().iter().any(|c| c == k)).unwrap();
+    for (pack, least) in [(0, 1), (1, 2), (2, 3)] {
+        for seed in 0..25 {
+            let mut w = World::new();
+            let p = w.player(&format!("p{seed}"));
+            w.call::<State>(&p, "load", json!(null)).unwrap();
+            let r: Bought = w.call(&p, "buy_pack", json!({"pack": pack, "id": format!("first-{seed}-aa")})).unwrap();
+            assert!(rarity(&r.got.last().unwrap().k) >= least, "{pack}: {:?}", r.got);
+            assert_eq!(r.me.firsts, [pack]);
+        }
+    }
+}
+
+#[test]
+fn every_level_takes_more_coins_and_more_copies() {
+    let mut w = World::new();
+    let p = rich(&mut w, 1000);
+    w.call::<State>(&p, "level_up", json!({"k": "sock", "to": 2})).unwrap();
+    refused(w.call::<State>(&p, "level_up", json!({"k": "sock", "to": 3})), "no_copies");
+    let mut s: Save = w.key(&p, "save").unwrap();
+    s.copies = Some([("sock".to_string(), 3)].into());
+    w.set_key(&p, "save", s);
+    let s: State = w.call(&p, "level_up", json!({"k": "sock", "to": 3})).unwrap();
+    assert_eq!((s.candy, s.copies["sock"], s.lv["sock"]), (850, 1, 3));
 }

@@ -50,6 +50,12 @@ const module: any = { exports: {} };
     hat: { name: 'Abra Cadaver', cost: 5, hp: 700, atk: 230, mv: 3, rng: 3, ab: 'swap', cd: 1, fear: 'Magicians', text: 'Swaps places with whoever it hits.' },
     snow: { name: 'Flurry', cost: 6, hp: 1080, atk: 220, mv: 2, rng: 1, ab: 'storm', cd: 1, fear: 'Being snowed in', text: 'At the start of each turn, enemies within 2 hexes take 60 damage.' },
     washer: { name: 'Spin Cyclone', cost: 7, hp: 1400, atk: 320, mv: 2, rng: 1, ab: 'fling', cd: 1, fam: 'machine', fear: 'The spin cycle', text: 'Flings every enemy next to it one hex away. The others take half damage.' },
+    tin: { name: 'Rusty', cost: 1, hp: 270, atk: 90, mv: 3, rng: 1, ab: 'tough', fam: 'machine', fear: 'Toys that start by themselves', text: 'Plated: every attack on it does 40 less.' },
+    gloop: { name: 'Gloopy', cost: 1, hp: 220, atk: 100, mv: 3, rng: 2, ab: '', fear: 'What is in the drain', text: 'Spits 2 hexes in a clear line.' },
+    fang: { name: 'Old Gnashers', cost: 1, hp: 200, atk: 100, mv: 4, rng: 1, ab: 'vamp', fam: 'undead', fear: 'Grandpa\u2019s teeth in a glass', text: 'Heals itself by all the damage it deals.' },
+    cat: { name: 'Catastrophe', cost: 1, hp: 180, atk: 100, mv: 4, rng: 1, ab: 'dodge', trick: 'Nine lives', fear: 'Eyes at the end of the bed', text: 'The first attack on it misses.' },
+    scrap: { name: 'Little Scraps', cost: 2, hp: 390, atk: 110, mv: 3, rng: 1, ab: 'grave', fam: 'machine', trick: 'Finders keepers', fear: 'Being left behind', text: 'Collects the bits. Gains 40 attack each time anything is smashed, six times.' },
+    slime: { name: 'Wobbles', cost: 2, hp: 440, atk: 120, mv: 3, rng: 1, ab: 'vamp', trick: 'Slurp', fear: 'Something wet in the bed', text: 'Heals itself by all the damage it deals.' },
     fetch: { name: 'Good Boy Bones', cost: 1, hp: 180, atk: 90, mv: 4, rng: 1, ab: 'undead', fam: 'undead', fear: 'What the dog dug up', text: 'The first time it is smashed, it gets up again with 40% health.' },
     hop: { name: 'Hopscotch', cost: 3, hp: 500, atk: 190, mv: 3, rng: 1, ab: 'fly', fam: 'undead', trick: 'Stiff knees', fear: 'Thumps in the hall', text: 'Hops clean over furniture and pits.' },
     tut: { name: 'Toiletankhamun', cost: 3, hp: 600, atk: 170, mv: 2, rng: 1, ab: 'curse', fam: 'undead', fear: 'Running out of paper', text: 'Cursed: whoever smashes him takes 220 damage.' },
@@ -76,14 +82,15 @@ const module: any = { exports: {} };
   // In code a battery is a `key`, a socket a `lock`, a dream shard a `heart` and a mouse hole a `hole`.
   // Odd rows are one hex shorter, which makes each map an exact mirror.
   // `cap` is how many creatures each side may have out at once: 5 on small boards, 8 on large ones.
+  // a and b are the mouse holes. The play mat, the rug and the mattress have one a side, the others two.
   const MAPS = {
     pillow: { name: 'The Little Pillow', cap: 5, rows: ['           ', ' a......b ', '  ..#.#..  ', ' A..xx..B ', '  ..#.#..  ', ' a......b ', '           '] },
     quilt: { name: 'The Patchwork Quilt', cap: 8, rows: ['a..x...x..b', '.#..##..#.', '...........', 'A.#.xx.#.B', '...........', '.#..##..#.', 'a..x...x..b'] },
-    rug: { name: 'The Starry Play Mat', cap: 8, rows: ['.a..#.#..b.', '..x....x..', '#....#....#', 'A..#..#..B', '#....x....#', '..x....x..', '.a..#.#..b.'] },
+    rug: { name: 'The Starry Play Mat', cap: 8, rows: ['.a..#.#..b.', '..x....x..', '#....#....#', 'A..#..#..B', '#....x....#', '..x....x..', '....#.#....'] },
     picnic: { name: 'The Midnight Picnic', cap: 8, rows: ['a..#...#..b', '...x..x...', '..oo...oo..', 'A..o..o..B', '..oo.x.oo..', '...x..x...', 'a..#...#..b'] },
     bog: { name: 'The Spilled Swamp', cap: 8, rows: ['a...x.x...b', '.~..##..~.', '.~~.%.%.~~.', 'A..~xx~..B', '.~~.%.%.~~.', '.~..##..~.', 'a...x.x...b'] },
-    hearth: { name: 'The Burning Rug', cap: 8, rows: ['a..#...#..b', '..x.^^.x..', '.#..^.^..#.', 'A.^.xx.^.B', '.#..^.^..#.', '..x.^^.x..', 'a..#...#..b'] },
-    edge: { name: 'The Torn Mattress', cap: 8, rows: ['a.x..#..x.b', '..@....@..', '..#.@.@.#..', 'A...xx...B', '..#.@.@.#..', '..@....@..', 'a.x..#..x.b'] }
+    hearth: { name: 'The Burning Rug', cap: 8, rows: ['a..#...#..b', '..x.^^.x..', '.#..^.^..#.', 'A.^.xx.^.B', '.#..^.^..#.', '..x.^^.x..', '...#...#...'] },
+    edge: { name: 'The Torn Mattress', cap: 8, rows: ['a.x..#..x.b', '..@....@..', '..#.@.@.#..', 'A...xx...B', '..#.@.@.#..', '..@....@..', '..x..#..x..'] }
   };
   // Ground that bites. Flyers don't care. Lava burns whoever stops or starts a turn there, swamp costs two steps,
   // poison ground poisons, and an abyss is a hole: nobody walks in, but anyone thrown in is gone.
@@ -123,7 +130,9 @@ const module: any = { exports: {} };
   const holes = (m, p) => { const l = []; for (let i = 0; i < W * H; i++) if (at(m, i) === 'ab'[p]) l.push(i); return l; };
   const solid = (s, i, fly) => { const t = at(s.map, i); return t === ' ' || t === 'A' || t === 'B' || (!fly && (t === '#' || t === 'o' || t === '@')); };
   const ground = (s, i, u) => (i < 0 || u && flies(u) ? '' : GROUND[at(s.map, i)] || '');
-  const canLand = (s, i) => i >= 0 && !solid(s, i, false) && !unitAt(s, i);
+  // Nobody may stop on a mouse hole, so neither side can shut the other in. Walking over one is fine.
+  const hole = (s, i) => 'ab'.includes(at(s.map, i));
+  const canLand = (s, i) => i >= 0 && !solid(s, i, false) && !hole(s, i) && !unitAt(s, i);
   const stat = (k, lv) => { const c = CREATURES[k], f = 1 + 0.06 * (lv - 1); return { hp: Math.round(c.hp * f / 5) * 5, atk: Math.round(c.atk * f / 5) * 5 }; };
 
   function shuffle(a, rnd) { for (let i = a.length - 1; i > 0; i--) { const j = (rnd() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -134,7 +143,7 @@ const module: any = { exports: {} };
     players.forEach(p => {
       const deck = shuffle(p.team.slice(), rnd);
       // Never open with a hand you can't afford anything from.
-      const cheap = deck.findIndex(k => CREATURES[k].cost <= 3);
+      const at = n => deck.findIndex(k => CREATURES[k].cost <= n), cheap = at(2) < 0 ? at(3) : at(2);
       if (cheap >= HAND) [deck[0], deck[cheap]] = [deck[cheap], deck[0]];
       s.P.push({ name: p.name, face: p.face || p.team[0], keys: 0, reserve: RESERVE, heart: HEART, hand: deck.splice(0, HAND), deck, lv: p.lv || {} });
     });
@@ -278,7 +287,7 @@ const module: any = { exports: {} };
       if (ab === 'poison' && !CREATURES[main.k].fam) { main.poison = 3; main.burn = false; ev.push({ t: 'status', id: main.id, s: 'poison' }); }
       if (ab === 'burn') { main.poison = 3; main.burn = true; ev.push({ t: 'status', id: main.id, s: 'burn' }); }
       if (ab === 'weaken' && main.atk > 40) { const n = Math.min(60, main.atk - 40); main.atk -= n; ev.push({ t: 'grow', id: main.id, n: -n }); }
-      if (ab === 'swap' && !solid(s, u.at, false) && !solid(s, to, false)) { main.at = u.at; u.at = to; ev.push({ t: 'swap', id, to, id2: main.id, to2: main.at }); capture(s, u, ev); capture(s, main, ev); }
+      if (ab === 'swap' && !solid(s, u.at, false) && !solid(s, to, false) && !hole(s, u.at) && !hole(s, to)) { main.at = u.at; u.at = to; ev.push({ t: 'swap', id, to, id2: main.id, to2: main.at }); capture(s, u, ev); capture(s, main, ev); }
       if (ab === 'freeze') { main.frozen = 1; ev.push({ t: 'status', id: main.id, s: 'frozen' }); }
       if (ab === 'snare') { main.snared = 1; ev.push({ t: 'status', id: main.id, s: 'snared' }); }
       if (ab === 'pull') { const d = dist(u.at, to), j = NB[to].find(j => canLand(s, j) && dist(u.at, j) < d); if (d > 1 && j !== undefined) { main.at = j; ev.push({ t: 'shove', id: main.id, to: j, pull: true }); capture(s, main, ev); } }

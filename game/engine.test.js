@@ -210,3 +210,6 @@ test('two actions a turn: any mix of moves and attacks, then no more until next 
   E.endTurn(s); E.endTurn(s); assert.equal(E.left(a), 2);
   const step = () => E.move(s, a.id, E.stops(E.reach(s, a)).find(i => i !== a.at)); assert.ok(step()); assert.ok(step()); assert.equal(E.left(a), 0); assert.equal(E.mayAttack(a), false);
 });
+test('the first hand always holds a card the player can afford', () => {
+  for (let i = 0; i < 200; i++) { const t = ['molar', 'jack', 'prickle', 'waxy', 'brolly', 'ted', 'bed', 'sock'], s = E.create({ map: 'pillow', players: [{ name: 'a', team: t }, { name: 'b', team: t }] }); assert.ok(s.P[0].hand.some(k => E.CREATURES[k].cost <= s.P[0].keys)); }
+});
