@@ -511,7 +511,7 @@
   const face = (v, to) => { const r = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), d = to.clone().sub(v.g.position).dot(r); if (Math.abs(d) > 0.2) v.dir = Math.sign(d); };
   const mid = v => v.g.position.clone().setY(v.size * 0.55 + v.lift);
   let blow = null; // direction of the last attack, for knockback
-  const setMood = h => { h.power = 0.3 + 0.7 * h.hp / E.HEART; h.mood = h.hp > 660 ? 0 : h.hp > 330 ? 1 : 2; h.shape(h.mood); };
+  const setMood = h => { h.power = 0.3 + 0.7 * h.hp / E.HEART; h.mood = h.hp > E.HEART * 0.66 ? 0 : h.hp > E.HEART * 0.33 ? 1 : 2; h.shape(h.mood); };
   // Somebody was scared off: the other side's shard flares up.
   const gloat = p => { const h = hearts[p]; if (!h.act) { h.act = 14; h.till = clock + 1.1; } };
   const PLAY = {

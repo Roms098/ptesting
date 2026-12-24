@@ -21,14 +21,14 @@ test('every map is a mirror and both hearts can be walked to', () => {
     for (const l in s.locks) assert.ok(d[l] < 20, m + ' lock ' + l);
   }
 });
-test('summoning costs keys, needs a free keyhole, and the newcomer cannot attack', () => {
+test('summoning costs keys, needs a free keyhole, and the newcomer can act at once', () => {
   const s = game(); s.P[0].hand[0] = 'sock'; s.P[0].keys = 3;
   assert.ok(E.summon(s, 0, T(0, 0)));
   assert.equal(s.P[0].keys, 1);
   s.P[0].hand[1] = 'ticktock';
   assert.equal(E.summon(s, 1, T(0, 0)), null);
   put(s, 'sock', 1, T(1, 0));
-  assert.deepEqual(E.targets(s, s.units[0]), []);
+  assert.deepEqual(E.targets(s, s.units[0]), [T(1, 0)]);
   assert.ok(E.stops(E.reach(s, s.units[0])).length > 1);
 });
 test('walkers go round furniture, flyers go over it but never land on it', () => {
@@ -158,7 +158,7 @@ test('horse and rider side by side become The Dullahan', () => {
   const to = E.stops(E.reach(s, b)).find(i => E.dist(i, a.at) === 1), ev = E.move(s, b.id, to), n = E.unitAt(s, to);
   assert.ok(ev.some(e => e.t === 'join' && e.id2 === a.id)); assert.ok(!s.units.includes(a)); assert.equal(E.crew(s, 0), 1);
   assert.deepEqual([n.k, n.hp, n.max, n.atk], ['nod', 300 + 480 + 200, 640 + 480 + 200, 220 + 130 + 60]);
-  foe.at = E.NB[to].find(i => i >= 0 && !E.unitAt(s, i)); foe.hp = foe.max = 3000; E.attack(s, n.id, foe.at); assert.equal(3000 - foe.hp, 410 + 40 * n.ran);
+  foe.at = E.NB[to].find(i => i >= 0 && !E.unitAt(s, i)); foe.hp = foe.max = 3000; const ran = n.ran; E.attack(s, n.id, foe.at); assert.equal(3000 - foe.hp, 410 + 40 * ran);
   // An enemy's horse is no good to him.
   s = game(); a = put(s, 'rider', 0, T(2, 1)); put(s, 'nag', 1, T(5, 1)); E.move(s, a.id, T(3, 1)); assert.equal(a.k, 'rider');
 });
@@ -202,4 +202,11 @@ test('a skill that rests can be saved with a plain attack', () => {
   E.attack(s, u.id, v.at, true); assert.equal(v.frozen || 0, 0); assert.equal(u.cool || 0, 0); assert.ok(v.hp < v.max);
   u.acted = false; E.attack(s, u.id, v.at); assert.equal(v.frozen, 1); assert.ok(u.cool > 0);
   const p = game(), a = put(p, 'crumb', 0, T(4, 3)), b = put(p, 'ted', 1, T(5, 3)); a.fresh = false; E.attack(p, a.id, b.at, true); assert.equal(b.poison, 3);
+});
+test('two actions a turn: any mix of moves and attacks, then no more until next turn', () => {
+  let s = game(), a = put(s, 'sock', 0, T(3, 3)), b = put(s, 'ted', 1, T(4, 3), { hp: 5000, max: 5000 });
+  assert.ok(E.attack(s, a.id, b.at)); assert.equal(E.left(a), 1); assert.ok(E.attack(s, a.id, b.at)); assert.equal(E.left(a), 0);
+  assert.equal(E.attack(s, a.id, b.at), null); assert.equal(E.stops(E.reach(s, a)).length, 1);
+  E.endTurn(s); E.endTurn(s); assert.equal(E.left(a), 2);
+  const step = () => E.move(s, a.id, E.stops(E.reach(s, a)).find(i => i !== a.at)); assert.ok(step()); assert.ok(step()); assert.equal(E.left(a), 0); assert.equal(E.mayAttack(a), false);
 });
