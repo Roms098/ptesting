@@ -1,4 +1,4 @@
-// Run: node --test game/
+// Run: node --test game/engine.test.js
 const test = require('node:test'), assert = require('node:assert');
 const E = require('./engine.js');
 const all = Object.keys(E.CREATURES);

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Collects just the game files into dist/ and zips them for upload.
+set -euo pipefail
+cd "$(dirname "$0")"
+rm -rf dist dreadlings-web.zip
+mkdir dist
+cp index.html style.css fonts.css three.min.js engine.js art.js sound.js scene.js main.js dist/
+cp -r fonts dist/fonts
+(cd dist && python3 -m zipfile -c ../dreadlings-web.zip ./*)
+if [ -x .builda-agent/builda ]; then ./.builda-agent/builda bundle-check dreadlings-web.zip; fi

@@ -1,0 +1,32 @@
+{
+  "title": "Dreadlings",
+  "tagline": "What scares you fights for you.",
+  "desc": "Turn-based tactics on a hex board. Pick eight creepy household creatures, spend keys to summon them, claim locks and smash the rival’s heart jar. Climb a ladder of nine rivals or pass the phone to a friend.",
+  "category": "strategy",
+  "engine": "h5",
+  "tags": [
+    "h5",
+    "tactics",
+    "cards"
+  ],
+  "orientation": "landscape",
+  "minChromeMajor": 111,
+  "minIOSMajor": 17,
+  "languages": [
+    "en"
+  ],
+  "coverKind": "palette",
+  "coverPalette": "ember",
+  "buildPrefix": "",
+  "buildEntry": "index.html",
+  "buildSize": 0,
+  "bundleUrl": "",
+  "bundleMd5": "",
+  "bundleVersion": "",
+  "bundleEntry": "index.html",
+  "bundleSize": 0,
+  "assetsVersion": "",
+  "assetsBaseUrl": "",
+  "assetsManifestUrl": "",
+  "sdkVersion": ""
+}

@@ -33,12 +33,12 @@
   const face = k => `<div class="face" style="--t:${TINT[k]}"><img src="${Art.creature(k)}" alt=""></div>`;
   const dlg = $('#dlg');
   function ask(html, on = {}, cls = '') { dlg.className = cls; dlg.innerHTML = html; dlg.oncancel = e => { if (cls === 'end') e.preventDefault(); }; dlg.onclick = e => { const b = e.target.closest('[data-a]'); if (b) { Sfx.play('tap'); dlg.close(); (on[b.dataset.a] || (() => {}))(); } }; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
-  function show(id) { $$('.screen').forEach(s => (s.hidden = s.id !== id)); if (id !== 'match') Scene.stop(); ({ home, album, ladder }[id] || (() => {}))(); }
+  function show(id) { $$('.screen').forEach(s => (s.hidden = s.id !== id)); if (id !== 'match') Scene.stop(); ({ home, album, packs, ladder }[id] || (() => {}))(); }
   const mute = () => { me.mute = !me.mute; Sfx.on = !me.mute; save(); labels(); Sfx.play('tap'); };
   const labels = () => { $$('[data-candy]').forEach(b => (b.textContent = me.candy)); $$('[data-mute] b').forEach(b => (b.textContent = me.mute ? 'Sound off' : 'Sound on')); };
 
   // ---------- home: a bedroom, with something under the bed ----------
-  const SPOTS = { play: [800, 610], album: [258, 580], ladder: [1330, 612], duel: [1330, 706], help: [258, 690], resume: [800, 740] };
+  const SPOTS = { play: [800, 610], album: [258, 580], ladder: [1330, 612], duel: [1330, 706], help: [258, 690], resume: [800, 740], packs: [1096, 740] };
   function room() {
     const { p, f, l, o, b, dot } = Art, im = (k, x, y, w, extra = '') => `<image href="${Art.creature(k)}" x="${x}" y="${y}" width="${w}" height="${w}" ${extra}/>`;
     const eyes = (x, y, r, c) => `<g class="eyes">${dot(x, y, r, c)}${dot(x + r * 2.7, y - r * 0.3, r, c)}${dot(x + r * 0.3, y, r * 0.4)}${dot(x + r * 3, y - r * 0.3, r * 0.4)}</g>`;
@@ -93,7 +93,7 @@
     const own = me.own.includes(sel), lv = mine && own ? lvOf(sel) : 1, st = E.stat(sel, lv), from = FOES.find(f => f.gift === sel), up = E.stat(sel, lv + 1), c = C[sel];
     const front = `<h3>${c.name}</h3><img src="${Art.creature(sel)}" alt="">${stats(sel, st.hp, st.atk, 1)}<p>${c.text}</p><footer><span>${rarity(sel)}</span><span>Lv ${lv}</span></footer>`;
     const back = `<h3>${ABIL[c.ab] || 'No ability'}</h3><p>${c.ab ? c.text : 'Relies on teeth.'}</p><h4>${c.fam ? 'Machine' : 'Creature'}</h4><p>${c.fam ? 'Can\u2019t be poisoned.' : 'No special rules.'}</p><h4>What scares you</h4><p>${c.fear}</p>`;
-    $('#detail').innerHTML = `<button class="flip ${flipped ? 'over' : ''}" id="flip" aria-label="Turn the card over" data-r="${rarity(sel)}" style="--t:${TINT[sel]}"><span class="big">${front}</span><span class="big back">${back}</span></button><small class="tip">Tap the card to turn it over</small>` + (!own ? `<p>Beat ${from.name} on the ladder to win this one.</p>` : !mine ? '' :
+    $('#detail').innerHTML = `<button class="flip ${flipped ? 'over' : ''}" id="flip" aria-label="Turn the card over" data-r="${rarity(sel)}" style="--t:${TINT[sel]}"><span class="big">${front}</span><span class="big back">${back}</span></button><small class="tip">Tap the card to turn it over</small>` + (!own ? `<p>Beat ${from.name} on the ladder to win this one, or find it in a pack.</p>` : !mine ? '' :
       (lv < MAXLV ? `<button class="sign green" id="lvup" ${me.candy < price(lv) ? 'disabled' : ''}><b>Level up for ${price(lv)}</b></button><small class="tip">Health ${st.hp} to ${up.hp}, attack ${st.atk} to ${up.atk}</small>` : '<p>Fully grown.</p>') + (me.team.includes(sel) ? '' : `<button class="sign" id="swap"><b>${swapping ? 'Cancel swap' : 'Put in team'}</b></button>`));
   }
   $('#album').addEventListener('click', e => {
@@ -105,6 +105,35 @@
     else if (e.target.closest('#lvup') && me.candy >= price(lvOf(sel))) { me.candy -= price(lvOf(sel)); me.lv[sel] = lvOf(sel) + 1; save(); Sfx.play('win'); album(); }
     else if (e.target.closest('#swap')) { swapping = !swapping; Sfx.play('tap'); album(); if (swapping) $('#shelf').scrollTop = 0; }
   });
+
+  // ---------- packs: bought with candy won in matches, never money ----------
+  const ODDS = ['common', 'uncommon', 'rare', 'ultra rare'];
+  const PACKS = [
+    { name: 'Crumpled pack', price: 90, n: 1, face: 'crumb', t: '#c9403a', odds: [70, 25, 5, 0], note: 'One card, a bit squashed.' },
+    { name: 'Sticky pack', price: 240, n: 3, face: 'jack', t: '#2f7fd6', odds: [60, 28, 10, 2], note: 'Do not ask what the stain is.' },
+    { name: 'Cursed pack', price: 480, n: 4, face: 'ted', t: '#8a3fc4', odds: [40, 35, 18, 7], sure: true, note: 'The last card is always rare or better.' }
+  ];
+  function pull(p, last) {
+    const o = last && p.sure ? [0, 0, p.odds[2], p.odds[3]] : p.odds; let r = Math.random() * o.reduce((a, b) => a + b), i = 0; while (r >= o[i]) r -= o[i++];
+    const l = RARE[ODDS[i]]; return l[(Math.random() * l.length) | 0];
+  }
+  let turned = -1;
+  function packs() {
+    labels(); $('#stall').innerHTML = PACKS.map((p, i) => `<div class="pack" style="--t:${p.t}"><button class="wrap ${turned === i ? 'over' : ''}" data-turn="${i}" aria-label="${p.name}: see the odds"><span class="fr"><img src="${Art.creature(p.face)}" alt=""><b>${p.name}</b></span><span class="bk"><strong>${p.n === 1 ? '1 card' : p.n + ' cards'}</strong>${ODDS.map((r, j) => `<em><span>${r[0].toUpperCase() + r.slice(1)}</span><span>${p.odds[j]}%</span></em>`).join('')}<small>${p.note}</small></span></button><button class="sign ${me.candy < p.price ? '' : 'green'}" data-buy="${i}" ${me.candy < p.price ? 'disabled' : ''}>${ic('candy')}<b>${p.price}</b></button></div>`).join('');
+  }
+  function buy(i) {
+    const p = PACKS[i]; if (me.candy < p.price) return; me.candy -= p.price; Sfx.play('summon');
+    const got = [...Array(p.n)].map((_, j) => {
+      const k = pull(p, j === p.n - 1), lv = lvOf(k);
+      if (!me.own.includes(k)) { me.own.push(k); return [k, 'New!', 'new']; }
+      if (lv < MAXLV) { me.lv[k] = lv + 1; return [k, `Level ${lv} to ${lv + 1}`, '']; }
+      me.candy += 60; return [k, 'Fully grown: 60 candy', ''];
+    });
+    save(); packs();
+    ask(`<h2>${p.name}</h2><div id="cards">${got.map(([k, t, c], j) => `<div class="got" style="--i:${j}"><div class="turn">${card(k, { attr: `tabindex="-1" data-r="${rarity(k)}"` })}<span class="down">${ic('key')}</span></div><p class="${c}">${t}</p></div>`).join('')}</div><div class="row">${me.candy >= p.price ? `<button class="sign green" data-a="more"><b>Another for ${p.price}</b></button>` : ''}<button class="sign hot" data-a="ok"><b>Keep them</b></button></div>`, { more: () => buy(i) }, 'haul');
+    got.forEach(([, , c], j) => setTimeout(() => dlg.open && Sfx.play(c ? 'win' : 'card'), j * 450 + 500));
+  }
+  $('#stall').onclick = e => { const t = e.target.closest('[data-turn]'), b = e.target.closest('[data-buy]'); if (b) buy(+b.dataset.buy); else if (t) { Sfx.play('card'); turned = turned === +t.dataset.turn ? -1 : +t.dataset.turn; $$('.wrap').forEach((w, i) => w.classList.toggle('over', i === turned)); } };
 
   // ---------- ladder ----------
   function ladder() {
@@ -131,7 +160,8 @@
     if (r !== run) return; await sign(); if (r !== run) return; busy = false; turn();
   }
   const keep = () => store(KEY + '-match', match);
-  function inset() { const h = $('#hand').offsetHeight || 110, tall = innerWidth < innerHeight; Scene.inset(tall ? { top: 168, bottom: h + 122, side: 6 } : { top: innerHeight < 520 ? 44 : 84, bottom: h * (innerHeight < 520 ? 0.52 : 1) + 14, side: 14 }); }
+  const safe = () => { try { return Builda.runtime.safeInsets().safeArea; } catch { return { top: 0, right: 0, bottom: 0, left: 0 }; } };
+  function inset() { const h = $('#hand').offsetHeight || 110, tall = innerWidth < innerHeight, short = innerHeight < 520, a = safe(); Scene.inset(tall ? { top: 168 + a.top, bottom: h + 122 + a.bottom, side: 6 } : { top: (short ? (window.Builda ? 66 : 44) : 84) + a.top, bottom: h * (short ? 0.52 : 1) + 14 + a.bottom, side: 14 + Math.max(a.left, a.right) }); }
   async function sign(text, p = S.cur) { const s = $('#sign'); s.style.setProperty('--p', p ? '#c9502a' : '#2563b8'); s.firstElementChild.textContent = text || (match.mode !== 'duel' && !p ? 'Your turn' : S.P[p].name + '\u2019s turn'); s.classList.remove('show'); void s.offsetWidth; s.classList.add('show'); Sfx.play('turn'); await new Promise(r => setTimeout(r, 1050)); }
   function hud() {
     S.P.forEach((p, i) => { const w = $('.w' + i); w.classList.toggle('on', S.cur === i); w.innerHTML = `${face(p.face)}<div><strong>${p.name}</strong><span class="keys">${ic('key')}${p.keys}<small>${p.reserve} left</small></span></div>`; });
@@ -190,7 +220,7 @@
     const why = S.over.why === 'heart' ? '' : w < 0 ? '<p>Lights out, and both hearts are level.</p>' : '<p>Lights out. The healthier heart wins.</p>';
     match = null; $('#hand').classList.add('away'); $('#hint').textContent = ''; Sfx.play(duel || won ? 'win' : 'lose');
     if (duel) return ask(`<img src="${Art.creature(w < 0 ? 'waxy' : S.P[w].face)}" alt=""><h2>${w < 0 ? 'A draw' : S.P[w].name + ' wins'}</h2>${why}<div class="row"><button class="sign hot" data-a="again"><b>Play again</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { again: () => begin('duel'), home: () => show('home') }, 'end');
-    gain = won ? (first ? 70 + n * 20 : 35 + n * 5) : 15; me.candy += gain; if (first) { me.won++; const g = FOES[n].gift; if (g && !me.own.includes(g)) { me.own.push(g); sel = g; loot = card(g, { lv: 1 }); } } save();
+    gain = won ? (first ? 70 + n * 20 : 35 + n * 5) : 15; me.candy += gain; if (first) { me.won++; const g = FOES[n].gift; if (g && me.own.includes(g)) { gain += 100; me.candy += 100; } else if (g) { me.own.push(g); sel = g; loot = card(g, { lv: 1 }); } } save();
     const champ = first && n === FOES.length - 1, more = won && !champ && me.won > n;
     ask(`<img src="${Art.creature(won ? me.team[0] : FOES[n].face)}" alt=""><h2>${w < 0 ? 'A draw' : won ? (champ ? 'You rule the dark' : FOES[n].name + ' is beaten') : FOES[n].name + ' wins'}</h2>${why}${loot ? `<p>${C[FOES[n].gift].name} joins your album.</p>` : won ? '' : '<p>Level up your team in the album, or try a different eight.</p>'}<div class="loot">${loot}<span class="purse">${ic('candy')}<b>+${gain}</b></span></div><div class="row"><button class="sign hot" data-a="go"><b>${more ? 'Next rival' : won ? 'Rematch' : 'Try again'}</b></button><button class="sign" data-a="album"><b>Album</b></button><button class="sign" data-a="home"><b>Bedroom</b></button></div>`, { go: () => begin(more ? n + 1 : n), album: () => { tab = 'mine'; show('album'); }, home: () => show('home') }, 'end');
   }
@@ -201,7 +231,7 @@
 
   // ---------- wiring ----------
   $('#go-play').onclick = () => { Sfx.play('tap'); begin(nextFoe()); }; $('#go-resume').onclick = () => enter(false); $('#go-duel').onclick = () => { Sfx.play('tap'); begin('duel'); }; $('#go-help').onclick = () => help();
-  $('#go-album').onclick = () => { Sfx.play('tap'); show('album'); }; $('#go-ladder').onclick = () => { Sfx.play('tap'); show('ladder'); };
+  $('#go-album').onclick = () => { Sfx.play('tap'); show('album'); }; $('#go-packs').onclick = () => { Sfx.play('tap'); show('packs'); }; $('#go-ladder').onclick = () => { Sfx.play('tap'); show('ladder'); };
   $('#rungs').onclick = e => { const b = e.target.closest('[data-foe]'); if (b) { Sfx.play('tap'); begin(+b.dataset.foe); } };
   $$('[data-home]').forEach(b => (b.onclick = () => { swapping = false; Sfx.play('tap'); show('home'); })); $$('[data-mute]').forEach(b => (b.onclick = mute));
   $('#hand').onclick = e => { const b = e.target.closest('[data-h]'); if (!b || busy) return; const i = +b.dataset.h; Sfx.play('card'); pickU = peek = 0; pickC = pickC === i ? -1 : i; draw(); };
@@ -209,6 +239,7 @@
   $('#menu').onclick = () => ask(`<h2>Paused</h2><p>Your match is saved. You can leave and continue it later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${me.mute ? 'Turn sound on' : 'Turn sound off'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button></div>`, { help: () => help(), mute, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave });
   addEventListener('keydown', e => { if ($('#match').hidden || dlg.open || e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return; if (e.key === 'e' || e.key === 'Enter') endTurn(); else if (/^[1-4]$/.test(e.key)) { const b = $(`#hand [data-h="${e.key - 1}"]`); if (b) b.click(); } else if (e.key === 'Escape') { pickU = peek = 0; pickC = -1; if (S) draw(); } });
   addEventListener('resize', () => { if (!$('#home').hidden) lay(); if (!$('#match').hidden) inset(); });
+  if (window.Builda) Builda.events.on('safeArea', () => { lay(); if (!$('#match').hidden) inset(); });
   Scene.onTap = tap;
   const title = document.fonts ? Promise.race([document.fonts.load('900 38px "Londrina Solid"'), new Promise(r => setTimeout(r, 1500))]).catch(() => {}) : 0;
   room(); show('home');
