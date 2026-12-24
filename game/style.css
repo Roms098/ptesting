@@ -198,3 +198,4 @@ dialog.haul { width: min(720px, 95vw); text-align: center; } .haul .row { justif
 #match:has(#undo:not([hidden])) .more { visibility: hidden; }
 #info strong { color: #a9e4ff; font-weight: 800; } #info .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; pointer-events: auto; }
 #info .pick button { min-height: 40px; padding: 4px 6px 7px; font: 900 19px/1 var(--title); color: #fff; background: #4a3b52; border: 3px solid var(--ink); border-radius: 8px; } #info .pick button[aria-pressed=true] { background: #d8322a; outline: 3px solid #ffe45c; }
+#gift { padding: 5px 10px 9px; } #gift b { font-size: 20px; }

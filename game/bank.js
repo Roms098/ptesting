@@ -12,7 +12,8 @@
     if (s && s.v === 1 && Array.isArray(s.team) && s.team.length === R.NUM.team && s.team.every(k => s.own.includes(k))) for (const k in me) me[k] = s[k] ?? me[k];
     const act = f => { const next = copy(me), out = f(next); me = next; put(KEY, me); return { ...out, me: copy(me) }; };
     return {
-      where: 'device', load: async () => act(m => { R.today(m); }),
+      // Test drafts and plain pages only: this save never reaches the server or the ranking.
+      where: 'device', gift: async () => act(m => { m.candy += 5000; }), load: async () => act(m => { R.today(m); }),
       claim: async i => act(m => ({ got: R.claim(m, i) })), board: async () => null,
       levelUp: async (k, to) => act(m => R.levelUp(m, k, to)), setTeam: async team => act(m => R.setTeam(m, team)),
       buyPack: async i => act(m => ({ got: R.buyPack(m, i) })), startMatch: async () => 'device', finishMatch: async (id, n, win) => act(m => R.finish(m, n, win))
@@ -44,7 +45,7 @@
   }
   let live = null, opening = null;
   const Bank = root.Bank = {
-    remote, onReset: () => {}, put, get,
+    remote, where: () => live && live.where, onReset: () => {}, put, get,
     // Connects if needed. Drafts have no server, and old versions of the app only say so when asked for a token.
     open: () => live ? Promise.resolve(live) : (opening = opening || (async () => {
       try {
