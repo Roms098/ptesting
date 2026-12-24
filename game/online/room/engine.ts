@@ -276,7 +276,11 @@ const module: any = { exports: {} };
     ev.push({ t: 'heart', p, n, hp: P.heart, ...(from === undefined ? {} : { from }) });
     if (!P.heart) { s.over = { win: 1 - p, why: 'heart' }; }
   }
-  const finish = (s, ev) => { if (s.over && !ev.some(e => e.t === 'over')) ev.push({ t: 'over', ...s.over }); return ev; };
+  // Nobody left to defend the shard: no creature on the board, and no card the player could ever still pay for.
+  const spent = (s, p) => { const P = s.P[p]; return !P.hand.some(k => CREATURES[k].cost <= P.keys + P.reserve); };
+  const bare = (s, p) => spent(s, p) && !s.units.some(u => u.p === p && u.hp > 0);
+  function wiped(s) { const a = bare(s, 0), b = bare(s, 1); if (s.over || !a && !b) return; const d = s.P[0].heart - s.P[1].heart; s.over = { win: a && b ? (d > 0 ? 0 : d < 0 ? 1 : -1) : a ? 1 : 0, why: 'out' }; }
+  const finish = (s, ev) => { wiped(s); if (s.over && !ev.some(e => e.t === 'over')) ev.push({ t: 'over', ...s.over }); return ev; };
 
   // Horse and rider side by side become one, where the newcomer stands: both added up, plus 200 health and 60 attack.
   function pair(s, u, ev) {
@@ -433,6 +437,7 @@ const module: any = { exports: {} };
     }
     if (o && CREATURES[o.k].ab === 'thorns' && dist(from, to) === 1) v -= 90 / u.hp * 12;
     if (o && CREATURES[o.k].ab === 'reflect') v -= Math.min(u.atk, o.hp) / 3 / u.hp * 12;
+    if (o && u.atk >= o.hp && spent(s, o.p) && s.units.filter(x => x.p === o.p).length === 1) v += 500;
     if (o && CREATURES[o.k].ab === 'boom' && u.atk >= o.hp && dist(from, to) === 1) v -= 160 / u.hp * 10;
     return v;
   }

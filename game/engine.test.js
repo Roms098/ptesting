@@ -218,3 +218,11 @@ test('two actions a turn: any mix of moves and attacks, then no more until next 
 test('the first hand always holds a card the player can afford', () => {
   for (let i = 0; i < 200; i++) { const t = ['molar', 'jack', 'prickle', 'waxy', 'brolly', 'ted', 'bed', 'sock'], s = E.create({ map: 'pillow', players: [{ name: 'a', team: t }, { name: 'b', team: t }] }); assert.ok(s.P[0].hand.some(k => E.CREATURES[k].cost <= s.P[0].keys)); }
 });
+test('a player with no creature on the board and none left to summon loses', () => {
+  const duel = o => { const s = game(), a = put(s, 'ted', 0, T(3, 1)), b = put(s, 'dust', 1, T(4, 1), { hp: 10 }); Object.assign(s.P[1], o); const ev = E.attack(s, a.id, b.at); return [s.over, ev.at(-1).t]; };
+  assert.deepEqual(duel({ hand: [], deck: [] }), [{ win: 0, why: 'out' }, 'over']);
+  assert.equal(duel({})[0], null, 'cards in hand: play on');
+  assert.deepEqual(duel({ hand: ['ted'], deck: [], keys: 1, reserve: 0 })[0], { win: 0, why: 'out' }, 'a card nobody can ever pay for does not count');
+  assert.equal(duel({ hand: ['ted'], deck: [], keys: 0, reserve: 9 })[0], null, 'more puzzle pieces are coming');
+  const s = game(), a = put(s, 'crumb', 0, T(3, 1)); put(s, 'sock', 1, T(6, 1)); a.hp = 50; a.poison = 1; s.P[0].hand = []; s.P[0].deck = []; E.endTurn(s); E.endTurn(s); assert.deepEqual(s.over, { win: 1, why: 'out' }, 'poison can finish it');
+});
