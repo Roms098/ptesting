@@ -20,7 +20,17 @@
     needle: { name: 'Nurse Nip', cost: 5, hp: 560, atk: 260, mv: 4, rng: 1, ab: 'drain', fly: 1, fear: 'Injections', text: 'Flies. Heals itself by half the damage it deals.' },
     chill: { name: 'Chillbert', cost: 5, hp: 860, atk: 180, mv: 2, rng: 2, ab: 'freeze', fam: 'machine', fear: 'Midnight snacks', text: 'Freezes: the target loses its next turn.' },
     tub: { name: 'The Plughole', cost: 6, hp: 1050, atk: 270, mv: 2, rng: 1, ab: 'sweep', fear: 'Bath time', text: 'Hits every enemy next to it at once.' },
-    ted: { name: 'Big Ted', cost: 7, hp: 1500, atk: 430, mv: 2, rng: 1, ab: '', fear: 'Old toys', text: 'Remembers when you stopped playing.' }
+    ted: { name: 'Big Ted', cost: 7, hp: 1500, atk: 430, mv: 2, rng: 1, ab: '', fear: 'Old toys', text: 'Remembers when you stopped playing.' },
+    moth: { name: 'Mothilda', cost: 1, hp: 230, atk: 110, mv: 4, rng: 1, ab: 'fly', fear: 'Things that flutter', text: 'Flies over furniture and pits.' },
+    knit: { name: 'Knit Wit', cost: 2, hp: 440, atk: 130, mv: 3, rng: 1, ab: 'tough', fear: 'Loose threads', text: 'Padded: every attack on it does 40 less.' },
+    pins: { name: 'Pip Cushion', cost: 2, hp: 330, atk: 130, mv: 3, rng: 2, ab: '', fear: 'Needles in the carpet', text: 'Throws its own pins 2 hexes.' },
+    web: { name: 'Webster', cost: 3, hp: 480, atk: 150, mv: 3, rng: 2, ab: 'snare', fear: 'Spiders', text: 'Snares: the target can\u2019t move on its next turn.' },
+    ringer: { name: 'Dial M', cost: 4, hp: 640, atk: 200, mv: 2, rng: 3, ab: 'pull', fam: 'machine', fear: 'Calls after midnight', text: 'Pulls its target one hex closer.' },
+    plug: { name: 'Zapkins', cost: 4, hp: 560, atk: 210, mv: 3, rng: 2, ab: 'chain', fam: 'machine', fear: 'Bare wires', text: 'The shock jumps to one more enemy beside the target for half damage.' },
+    snip: { name: 'Snippy', cost: 4, hp: 580, atk: 230, mv: 4, rng: 1, ab: 'finish', fear: 'Sharp corners', text: 'Does 150 extra to anyone below half health.' },
+    nell: { name: 'Cracked Nell', cost: 5, hp: 900, atk: 230, mv: 3, rng: 1, ab: 'reflect', fear: 'Your own reflection', text: 'Throws back a third of the damage from every attack, at any distance.' },
+    manor: { name: 'Moth Manor', cost: 6, hp: 1000, atk: 280, mv: 2, rng: 1, ab: 'hatch', fear: 'Open wardrobe doors', text: 'When smashed, a Mothilda flutters out.' },
+    bed: { name: 'The Underbed', cost: 8, hp: 1700, atk: 440, mv: 2, rng: 1, ab: 'gobble', fear: 'Dangling a foot', text: 'Swallows what it smashes and heals 400.' }
   };
 
   // . floor   # furniture   o pit   x lock   A/B hearts   a/b keyholes
@@ -84,7 +94,7 @@
   // Tiles a unit can reach: Map of tile -> previous tile.
   function reach(s, u) {
     const prev = new Map([[u.at, -1]]);
-    if (u.moved || u.acted || u.frozen) return prev;
+    if (u.moved || u.acted || u.frozen || u.snared) return prev;
     const fly = flies(u); let edge = [u.at];
     for (let n = CREATURES[u.k].mv; n > 0; n--) {
       const next = [];
@@ -122,9 +132,10 @@
     if (u.at in s.locks && s.locks[u.at] !== u.p) { s.locks[u.at] = u.p; ev.push({ t: 'lock', at: u.at, p: u.p }); }
   }
   function hurt(s, u, n, ev, why) {
-    if (u.hp <= 0) return;
+    if (u.hp <= 0) return 0;
+    if (!why && CREATURES[u.k].ab === 'tough') n = Math.max(10, n - 40);
     u.hp = Math.max(0, u.hp - n);
-    ev.push({ t: 'hurt', id: u.id, n, hp: u.hp, why });
+    ev.push({ t: 'hurt', id: u.id, n, hp: u.hp, why }); return n;
   }
   function bury(s, ev) {
     for (let dead; (dead = s.units.find(u => u.hp <= 0));) {
@@ -137,6 +148,7 @@
         if (o) hurt(s, o, 160, ev, 'boom');
         if (h >= 0) hurtHeart(s, h, 160, ev);
       }
+      if (CREATURES[dead.k].ab === 'hatch') { const st = stat('moth', dead.lv), u = { id: s.nid++, k: 'moth', p: dead.p, at: dead.at, hp: st.hp, max: st.hp, atk: st.atk, lv: dead.lv, moved: false, acted: false, fresh: true, frozen: 0, poison: 0 }; s.units.push(u); ev.push({ t: 'summon', u: { ...u }, hatch: true }); }
     }
   }
   function hurtHeart(s, p, n, ev) {
@@ -161,13 +173,17 @@
     const c = CREATURES[u.k], ev = [{ t: 'attack', id, to, k: u.k }];
     u.acted = u.moved = true;
     const hitTile = (i, n) => { const o = unitAt(s, i), h = heartAt(s, i); if (o && o.p !== u.p) { hurt(s, o, n, ev); return o; } if (h === 1 - u.p) hurtHeart(s, h, n, ev); };
-    const main = hitTile(to, u.atk);
+    const prey = unitAt(s, to), before = prey ? prey.hp : 0, extra = c.ab === 'finish' && prey && prey.hp * 2 < prey.max ? 150 : 0;
+    const main = hitTile(to, u.atk + extra);
+    if (c.ab === 'chain') { const j = NB[to].find(j => j >= 0 && j !== u.at && (unitAt(s, j) || {}).p === 1 - u.p); if (j !== undefined) { ev.push({ t: 'arc', from: to, to: j }); hitTile(j, Math.round(u.atk / 2)); } }
     if (c.ab === 'sweep') for (const j of NB[u.at]) if (j >= 0 && j !== to) hitTile(j, u.atk);
     if (c.ab === 'lob') for (const j of NB[to]) if (j >= 0) hitTile(j, Math.round(u.atk / 2));
     if (c.ab === 'drain') { const n = Math.min(u.max - u.hp, Math.round(u.atk / 2)); if (n > 0) { u.hp += n; ev.push({ t: 'heal', id, n, hp: u.hp }); } }
     if (main && main.hp > 0) {
       if (c.ab === 'poison' && !CREATURES[main.k].fam) { main.poison = 3; ev.push({ t: 'status', id: main.id, s: 'poison' }); }
       if (c.ab === 'freeze') { main.frozen = 1; ev.push({ t: 'status', id: main.id, s: 'frozen' }); }
+      if (c.ab === 'snare') { main.snared = 1; ev.push({ t: 'status', id: main.id, s: 'snared' }); }
+      if (c.ab === 'pull') { const d = dist(u.at, to), j = NB[to].find(j => canLand(s, j) && dist(u.at, j) < d); if (d > 1 && j !== undefined) { main.at = j; ev.push({ t: 'shove', id: main.id, to: j, pull: true }); capture(s, main, ev); } }
       if (c.ab === 'shove') {
         const j = NB[to][NB[u.at].indexOf(to)];
         if (canLand(s, j)) { main.at = j; ev.push({ t: 'shove', id: main.id, to: j }); capture(s, main, ev); }
@@ -175,7 +191,9 @@
       }
     }
     if (main && CREATURES[main.k].ab === 'thorns' && dist(u.at, to) === 1) hurt(s, u, 90, ev, 'thorns');
+    if (main && CREATURES[main.k].ab === 'reflect') hurt(s, u, Math.round((before - main.hp) / 3), ev, 'mirror');
     bury(s, ev);
+    if (c.ab === 'gobble' && main && main.hp <= 0 && u.hp > 0 && u.hp < u.max) { const n = Math.min(400, u.max - u.hp); u.hp += n; ev.push({ t: 'heal', id, n, hp: u.hp }); }
     return finish(s, ev);
   }
 
@@ -200,6 +218,7 @@
     for (const u of s.units) if (u.p === s.cur) {
       u.moved = u.acted = u.fresh = false;
       if (u.frozen === 1) u.frozen = 2; // sits this turn out; thaws in endTurn
+      if (u.snared === 1) u.snared = 2;
       if (CREATURES[u.k].ab === 'heal' && !u.frozen) for (const j of NB[u.at]) {
         const o = j >= 0 && unitAt(s, j);
         if (o && o.p === u.p && o.hp < o.max) { const h = Math.min(110, o.max - o.hp); o.hp += h; ev.push({ t: 'heal', id: o.id, n: h, hp: o.hp }); }
@@ -214,7 +233,7 @@
   function endTurn(s) {
     if (s.over) return null;
     const ev = [];
-    for (const u of s.units) if (u.p === s.cur && u.frozen === 2) { u.frozen = 0; ev.push({ t: 'thaw', id: u.id }); }
+    for (const u of s.units) if (u.p === s.cur && (u.frozen === 2 || u.snared === 2)) { u.frozen = u.snared = 0; ev.push({ t: 'thaw', id: u.id }); }
     if (s.left !== null && --s.left <= 0) {
       const own = p => Object.values(s.locks).filter(o => o === p).length;
       const d = s.P[0].heart - s.P[1].heart || own(0) - own(1);
@@ -241,15 +260,19 @@
       if (h === 1 - u.p) v += n >= s.P[h].heart ? 9999 : 20 + 80 * n / s.P[h].heart;
       else if (o && o.p !== u.p) { const w = CREATURES[o.k].cost + 1; v += w * 5 * Math.min(1, n / o.hp) + (n >= o.hp ? w * 5 : 0); }
     };
-    one(to, u.atk);
+    const aim = unitAt(s, to);
+    one(to, u.atk + (c.ab === 'finish' && aim && aim.hp * 2 < aim.max ? 150 : 0));
+    if (c.ab === 'chain') { const j = NB[to].find(j => j >= 0 && j !== from && (unitAt(s, j) || {}).p === 1 - u.p); if (j !== undefined) one(j, u.atk / 2); }
     if (c.ab === 'sweep') for (const j of NB[from]) if (j >= 0 && j !== to) one(j, u.atk);
     if (c.ab === 'lob') for (const j of NB[to]) if (j >= 0) one(j, u.atk / 2);
     const o = unitAt(s, to);
     if (o && u.atk < o.hp) {
       if (c.ab === 'freeze') v += CREATURES[o.k].cost * 2;
+      if (c.ab === 'snare' && !o.snared) v += CREATURES[o.k].cost;
       if (c.ab === 'poison' && !o.poison && !CREATURES[o.k].fam) v += 6;
     }
     if (o && CREATURES[o.k].ab === 'thorns' && dist(from, to) === 1) v -= 90 / u.hp * 12;
+    if (o && CREATURES[o.k].ab === 'reflect') v -= Math.min(u.atk, o.hp) / 3 / u.hp * 12;
     if (o && CREATURES[o.k].ab === 'boom' && u.atk >= o.hp && dist(from, to) === 1) v -= 160 / u.hp * 10;
     return v;
   }

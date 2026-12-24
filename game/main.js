@@ -2,18 +2,18 @@
 {
   'use strict';
   const E = Engine, R = Rules, C = E.CREATURES, $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
-  const TINT = { ticktock: '#d8702c', sock: '#d9584a', crumb: '#7a5bb0', brolly: '#d79a2b', peeper: '#c2453f', prickle: '#c95f8e', waxy: '#4b5fae', molar: '#3f8fa3', jack: '#5b9a3c', hoover: '#4a7fc0', needle: '#a83a5c', chill: '#3a5fa8', tub: '#8a4fae', ted: '#5a8a4a' };
+  const TINT = { ticktock: '#d8702c', sock: '#d9584a', crumb: '#7a5bb0', brolly: '#d79a2b', peeper: '#c2453f', prickle: '#c95f8e', waxy: '#4b5fae', molar: '#3f8fa3', jack: '#5b9a3c', hoover: '#4a7fc0', needle: '#a83a5c', chill: '#3a5fa8', tub: '#8a4fae', ted: '#5a8a4a', moth: '#8a5a86', knit: '#3f8f86', pins: '#3f7fa8', web: '#c9803a', ringer: '#b8524a', plug: '#5a55b0', snip: '#3f8a6a', nell: '#7a4a9a', manor: '#4f7a4a', bed: '#c9553a' };
   // slip: how often the rival errs. What a win pays is in rules.js.
   const FOES = [
     { name: 'Nibs', face: 'sock', map: 'attic', slip: 0.95, lv: 1, team: ['ticktock', 'ticktock', 'sock', 'sock', 'crumb', 'brolly', 'peeper', 'molar'], line: 'Chews ankles. Not very bright.' },
     { name: 'Gran Gristle', face: 'prickle', map: 'attic', slip: 0.75, lv: 1, team: ['prickle', 'prickle', 'crumb', 'sock', 'waxy', 'peeper', 'molar', 'ticktock'], line: 'Wants a hug.' },
-    { name: 'Boris Bulb', face: 'peeper', map: 'boiler', slip: 0.6, lv: 1, team: ['peeper', 'peeper', 'jack', 'sock', 'waxy', 'molar', 'ticktock', 'crumb'], line: 'Never blinks. Keep out of his line of sight.' },
-    { name: 'Mrs. Suds', face: 'tub', map: 'bath', slip: 0.5, lv: 2, team: ['tub', 'brolly', 'crumb', 'sock', 'hoover', 'waxy', 'prickle', 'ticktock'], line: 'You missed a spot.' },
-    { name: 'The Pop Twins', face: 'jack', map: 'attic', slip: 0.4, lv: 2, team: ['jack', 'jack', 'ticktock', 'ticktock', 'sock', 'molar', 'hoover', 'crumb'], line: 'Everything they own explodes.' },
-    { name: 'Count Drizzle', face: 'brolly', map: 'bath', slip: 0.3, lv: 3, team: ['brolly', 'brolly', 'needle', 'sock', 'peeper', 'crumb', 'molar', 'waxy'], line: 'Comes in over the water.' },
-    { name: 'Sister Sting', face: 'needle', map: 'boiler', slip: 0.2, lv: 4, team: ['needle', 'needle', 'crumb', 'waxy', 'prickle', 'hoover', 'sock', 'jack'], line: 'This will only hurt a lot.' },
-    { name: 'Old Frosty', face: 'chill', map: 'boiler', slip: 0.1, lv: 5, team: ['chill', 'chill', 'peeper', 'sock', 'molar', 'jack', 'ticktock', 'waxy'], line: 'Has been humming in the kitchen for years.' },
-    { name: 'The Bedtime King', face: 'ted', map: 'attic', slip: 0, lv: 6, team: ['ted', 'tub', 'hoover', 'needle', 'sock', 'crumb', 'jack', 'chill'], line: 'He was yours once.' }
+    { name: 'Boris Bulb', face: 'peeper', map: 'boiler', slip: 0.6, lv: 1, team: ['peeper', 'peeper', 'jack', 'pins', 'waxy', 'molar', 'ticktock', 'web'], line: 'Never blinks. Keep out of his line of sight.' },
+    { name: 'Mrs. Suds', face: 'tub', map: 'bath', slip: 0.5, lv: 2, team: ['tub', 'brolly', 'crumb', 'knit', 'hoover', 'waxy', 'prickle', 'ticktock'], line: 'You missed a spot.' },
+    { name: 'The Pop Twins', face: 'jack', map: 'attic', slip: 0.4, lv: 2, team: ['jack', 'jack', 'ticktock', 'ticktock', 'sock', 'plug', 'hoover', 'crumb'], line: 'Everything they own explodes.' },
+    { name: 'Count Drizzle', face: 'brolly', map: 'bath', slip: 0.3, lv: 3, team: ['brolly', 'moth', 'needle', 'sock', 'ringer', 'crumb', 'manor', 'waxy'], line: 'Comes in over the water.' },
+    { name: 'Sister Sting', face: 'needle', map: 'boiler', slip: 0.2, lv: 4, team: ['needle', 'needle', 'pins', 'waxy', 'prickle', 'snip', 'web', 'jack'], line: 'This will only hurt a lot.' },
+    { name: 'Old Frosty', face: 'chill', map: 'boiler', slip: 0.1, lv: 5, team: ['chill', 'chill', 'peeper', 'sock', 'nell', 'jack', 'plug', 'waxy'], line: 'Has been humming in the kitchen for years.' },
+    { name: 'The Bedtime King', face: 'ted', map: 'attic', slip: 0, lv: 6, team: ['bed', 'ted', 'snip', 'needle', 'sock', 'web', 'jack', 'nell'], line: 'He was yours once.' }
   ];
   FOES.forEach((f, i) => (f.gift = R.GIFTS[i]));
   const MAXLV = R.NUM.maxLv, price = R.price;
@@ -102,7 +102,7 @@
   // ---------- album ----------
   const RARE = R.RARE;
   const rarity = k => Object.keys(RARE).find(r => RARE[r].includes(k));
-  const ABIL = { boom: 'Last alarm', poison: 'Mouldy bite', fly: 'Wings', thorns: 'Thorns', heal: 'Warm glow', lob: 'Bomb toss', shove: 'Shove', drain: 'Blood draw', freeze: 'Deep freeze', sweep: 'Tentacle sweep' };
+  const ABIL = { boom: 'Last alarm', poison: 'Mouldy bite', fly: 'Wings', thorns: 'Thorns', heal: 'Warm glow', lob: 'Bomb toss', shove: 'Shove', drain: 'Blood draw', freeze: 'Deep freeze', sweep: 'Tentacle sweep', tough: 'Padding', snare: 'Sticky web', pull: 'Long cord', chain: 'Short circuit', finish: 'Last cut', reflect: 'Seven years\u2019 bad luck', hatch: 'Something in the coats', gobble: 'Midnight feast' };
   let sel = 'sock', swapping = false, tab = 'mine', flipped = false;
   function album() {
     labels(); const all = Object.keys(C).sort((a, b) => C[a].cost - C[b].cost), mine = tab === 'mine', list = mine ? all.filter(k => me.own.includes(k)) : all;
@@ -115,7 +115,7 @@
     const own = me.own.includes(sel), lv = mine && own ? lvOf(sel) : 1, st = E.stat(sel, lv), from = FOES.find(f => f.gift === sel), up = E.stat(sel, lv + 1), c = C[sel];
     const front = `<h3>${c.name}</h3><img src="${Art.creature(sel)}" alt="">${stats(sel, st.hp, st.atk, 1)}<p>${c.text}</p><footer><span>${rarity(sel)}</span><span>Lv ${lv}</span></footer>`;
     const back = `<h3>${ABIL[c.ab] || 'No ability'}</h3><p>${c.ab ? c.text : 'Relies on teeth.'}</p><h4>${c.fam ? 'Machine' : 'Creature'}</h4><p>${c.fam ? 'Can\u2019t be poisoned.' : 'No special rules.'}</p><h4>What scares you</h4><p>${c.fear}</p>`;
-    $('#detail').innerHTML = `<button class="flip ${flipped ? 'over' : ''}" id="flip" aria-label="Turn the card over" data-r="${rarity(sel)}" style="--t:${TINT[sel]}"><span class="big">${front}</span><span class="big back">${back}</span></button><small class="tip">Tap the card to turn it over</small>` + (!own ? `<p>Beat ${from.name} on the ladder to win this one, or find it in a pack.</p>` : !mine ? '' :
+    $('#detail').innerHTML = `<button class="flip ${flipped ? 'over' : ''}" id="flip" aria-label="Turn the card over" data-r="${rarity(sel)}" style="--t:${TINT[sel]}"><span class="big">${front}</span><span class="big back">${back}</span></button><small class="tip">Tap the card to turn it over</small>` + (!own ? `<p>${from ? `Beat ${from.name} on the ladder to win this one, or find it in a pack.` : 'Find this one in a pack.'}</p>` : !mine ? '' :
       (lv < MAXLV ? `<button class="sign green" id="lvup" ${me.candy < price(lv) ? 'disabled' : ''}><b>Level up for ${price(lv)}</b></button><small class="tip">Health ${st.hp} to ${up.hp}, attack ${st.atk} to ${up.atk}</small>` : '<p>Fully grown.</p>') + (me.team.includes(sel) ? '' : `<button class="sign" id="swap"><b>${swapping ? 'Cancel swap' : 'Put in team'}</b></button>`));
   }
   $('#album').addEventListener('click', async e => {
@@ -171,7 +171,13 @@
   async function enter(fresh) {
     S = match.s; run++; busy = true; pickU = 0; pickC = -1; peek = 0; const r = run; keep(); show('match'); inset(); Scene.load(S); $('#hand').classList.add('away'); draw(); if (S.over) return finish();
     if (fresh && !prefs.taught) { prefs.taught = true; savePrefs(); await new Promise(ok => help(ok)); }
-    if (r !== run) return; await sign(); if (r !== run) return; busy = false; turn();
+    if (r !== run) return; if (fresh) await versus(); if (r !== run) return; await sign(); if (r !== run) return; busy = false; turn();
+  }
+  // Opening: both sides slam in, lightning splits the screen, the halves pull apart.
+  async function versus() {
+    const el = $('#vs'), side = i => `<div class="half h${i}"><div class="who2">${face(S.P[i].face)}<strong>${S.P[i].name}</strong><span class="keys">${ic('key')}${S.P[i].reserve + S.P[i].keys}</span></div></div>`;
+    el.innerHTML = side(0) + side(1) + '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M57 -4L46 22L55 26L41 52L53 55L40 82L48 84L42 104L58 78L50 75L64 46L53 42L67 17L58 14L66 -4Z"/></svg>'; el.hidden = false;
+    const t = [setTimeout(() => Sfx.play('slam'), 250), setTimeout(() => Sfx.play('crack'), 620)]; await new Promise(ok => { el.onclick = ok; t.push(setTimeout(ok, 1900)); }); t.forEach(clearTimeout); el.hidden = true; el.innerHTML = '';
   }
   const keep = () => store(KEY + '-match', match);
   const safe = () => { try { return Builda.runtime.safeInsets().safeArea; } catch { return { top: 0, right: 0, bottom: 0, left: 0 }; } };
@@ -201,9 +207,9 @@
     if (human()) h.innerHTML = P.hand.map((k, i) => card(k, { attr: `data-h="${i}" aria-pressed="${i === pickC}"`, cls: C[k].cost > P.keys ? 'dear' : '' })).join('');
     const idle = mine && !S.units.some(canAct) && !canBuy(); $('#end').disabled = !mine; $('#end').classList.toggle('hot', idle);
     const show = pickC >= 0 ? { k: P.hand[pickC] } : S.units.find(x => x.id === (pickU || peek)), box = $('#info'); box.hidden = !show;
-    if (show) { const st = show.hp ? show : { ...E.stat(show.k, P.lv[show.k] || 1) }; box.style.setProperty('--p', Scene.TEAM[show.hp ? show.p : S.cur]); box.innerHTML = `<h3>${C[show.k].name}</h3>${stats(show.k, st.hp, st.atk)}${C[show.k].text}${show.frozen ? '<em>Frozen this turn</em>' : ''}${show.poison ? `<em>Poisoned, ${show.poison} more turns</em>` : ''}${show.fresh ? '<em>Just woke up: can move, attacks next turn</em>' : ''}`; }
+    if (show) { const st = show.hp ? show : { ...E.stat(show.k, P.lv[show.k] || 1) }; box.style.setProperty('--p', Scene.TEAM[show.hp ? show.p : S.cur]); box.innerHTML = `<h3>${C[show.k].name}</h3>${stats(show.k, st.hp, st.atk)}${C[show.k].text}${show.frozen ? '<em>Frozen this turn</em>' : ''}${show.snared ? '<em>Snared: can\u2019t move, can attack</em>' : ''}${show.poison ? `<em>Poisoned, ${show.poison} more turns</em>` : ''}${show.fresh ? '<em>Just woke up: can move, attacks next turn</em>' : ''}`; }
     const has = v => Object.values(pl.o).includes(v);
-    $('#hint').textContent = !mine ? (human() ? '' : `${P.name} is plotting`) : pickC >= 0 ? (C[P.hand[pickC]].cost > P.keys ? `Needs ${C[P.hand[pickC]].cost} keys. You have ${P.keys}.` : E.openHoles(S).length ? 'Tap a glowing keyhole to summon' : 'Both keyholes are blocked. Move someone off first.') : u && u.p === S.cur ? (has('hit') || has('far') ? 'Tap a red target to attack, or a pale hex to move' : has('go') ? 'Tap a pale hex to move' : u.frozen ? 'Frozen solid until next turn' : 'Done for this turn') : idle ? 'Nothing left to do. End your turn.' : canBuy() ? 'Pick a card to summon, or tap a creature to move' : 'Tap a creature with a pulsing ring';
+    $('#hint').textContent = !mine ? (human() ? '' : `${P.name} is plotting`) : pickC >= 0 ? (C[P.hand[pickC]].cost > P.keys ? `Needs ${C[P.hand[pickC]].cost} keys. You have ${P.keys}.` : E.openHoles(S).length ? 'Tap a glowing keyhole to summon' : 'Both keyholes are blocked. Move someone off first.') : u && u.p === S.cur ? (has('hit') || has('far') ? 'Tap a red target to attack, or a pale hex to move' : has('go') ? 'Tap a pale hex to move' : u.frozen ? 'Frozen solid until next turn' : u.snared ? 'Snared. It can move again next turn' : 'Done for this turn') : idle ? 'Nothing left to do. End your turn.' : canBuy() ? 'Pick a card to summon, or tap a creature to move' : 'Tap a creature with a pulsing ring';
   }
   async function perform(evs) {
     if (!evs) { Sfx.play('no'); return; } const r = run; busy = true; draw(); keep();
