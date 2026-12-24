@@ -30,8 +30,8 @@
     const next = name => new Promise((ok, bad) => { const t = setTimeout(() => bad(Object.assign(new Error(name), { code: 'timeout' })), 8000); news[name] = d => { clearTimeout(t); ok(d); }; });
     const read = s => R.inSet({ v: 1, candy: s.candy, won: s.won, team: s.team, own: Object.keys(s.lv), lv: s.lv, firsts: s.firsts || [], copies: s.copies || {}, points: s.points, q: s.q }), call = async (n, p) => { const r = await logic.call(n, p); return r.me ? { ...r, me: read(r.me) } : { me: read(r) }; };
     return {
-      where: 'server', close: () => logic.close(), load: async () => { const s = await logic.call('load', null); return { me: read(s), run: s.run }; },
-      levelUp: (k, to) => call('level_up', { k, to }), setTeam: team => call('set_team', team),
+      where: 'server', close: () => logic.close(), load: async () => { const s = await logic.call('load', null); return { me: read(s), run: s.run, prefs: s.prefs }; },
+      levelUp: (k, to) => call('level_up', { k, to }), setTeam: team => call('set_team', team), setPrefs: text => logic.call('set_prefs', text),
       daily: id => call('daily', id),
       claim: (mission, id) => call('claim', { mission, id }),
       // The best players and this player's place arrive a moment after the call.

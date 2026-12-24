@@ -4,6 +4,8 @@ use cysj_logic_sdk::prelude::*;
 use serde::{Deserialize, Serialize};
 
 const RECEIPTS: usize = 20;
+/// Longest settings text, in bytes.
+const PREFS: usize = 1000;
 const DAY: i64 = 86_400_000;
 /// Every player's points. One index holds 10 000 players; past that it needs sharding (guide: "Big leaderboard").
 const BOARD: &str = "points";
@@ -27,6 +29,8 @@ pub struct Save {
     pub firsts: Option<String>,
     /// Doubles kept for levelling up.
     pub copies: Option<Map<String, i64>>,
+    /// Name, language, sound and tips seen, as the game's own JSON. The server only keeps it: a new version of the game starts with empty device storage.
+    pub prefs: Option<String>,
 }
 
 /// The latest ladder match. Only one can pay out, and only once.
@@ -143,6 +147,8 @@ pub struct State {
     pub copies: Map<String, i64>,
     /// Id of the latest ladder match, empty before the first.
     pub run: String,
+    /// The player's settings, empty until they first change one.
+    pub prefs: String,
     pub points: i64,
     pub q: Counts,
 }
@@ -246,6 +252,7 @@ impl Player {
                 welcomed: None,
                 firsts: None,
                 copies: None,
+                prefs: None,
             };
         }
         // Every player, new or old, gets the present once.
@@ -334,6 +341,7 @@ impl Player {
             copies: self.save.copies.clone().unwrap_or_default(),
             firsts: self.save.firsts.iter().flat_map(|f| f.split(',')).filter_map(|i| i.parse().ok()).collect(),
             run: self.run.id.clone(),
+            prefs: self.save.prefs.clone().unwrap_or_default(),
             points: self.quest.points,
             q: Counts {
                 day: self.quest.day,
@@ -383,6 +391,16 @@ impl Player {
             self.save.candy -= price;
             self.save.lv.insert(req.k, req.to);
         }
+        Ok(self.state())
+    }
+
+    #[command(callers = [client])]
+    fn set_prefs(&mut self, ctx: &mut Ctx, prefs: String) -> Result<State, Reject> {
+        self.open(ctx)?;
+        if prefs.len() > PREFS {
+            return Err(Reject::new("bad_prefs"));
+        }
+        self.save.prefs = Some(prefs);
         Ok(self.state())
     }
 

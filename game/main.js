@@ -21,10 +21,25 @@
   const MAXLV = R.NUM.maxLv, price = R.price;
 
   // ---------- saving ----------
-  // me: the save as the bank last reported it. Only the bank changes it. Sound and the match on the board stay on this device.
+  // me: the save as the bank last reported it. Only the bank changes it. The match on the board stays on this device.
   let me = R.fresh(), match = null, ready = false, working = false;
-  const KEY = 'dreadlings', store = Bank.put, prefs = { mute: false, taught: false, timer: true, ...(Bank.get(KEY + '-prefs') || (({ mute, taught }) => ({ mute, taught }))(Bank.get(KEY) || {})) };
-  const savePrefs = () => store(KEY + '-prefs', prefs);
+  const KEY = 'dreadlings', store = Bank.put, blank = { mute: false, taught: false, timer: true }, prefs = { ...blank, ...(Bank.get(KEY + '-prefs') || (({ mute, taught }) => ({ mute, taught }))(Bank.get(KEY) || {})) };
+  // Name, language, sound and tips. The server keeps them too: every new version of the game starts with empty storage on the phone.
+  // `unsent` marks changes the server has not seen; until then this device is right, afterwards the server is.
+  const savePrefs = () => { prefs.unsent = Date.now(); store(KEY + '-prefs', prefs); sendPrefs(); };
+  async function sendPrefs() {
+    if (!ready || Bank.where() !== 'server' || !prefs.unsent) return; const at = prefs.unsent, { unsent, ...rest } = prefs;
+    try { await Bank.call('setPrefs', JSON.stringify(rest)); if (prefs.unsent === at) { delete prefs.unsent; store(KEY + '-prefs', prefs); } } catch (e) { console.warn('prefs', e.code, e.authorCode || ''); }
+  }
+  function takePrefs(text) {
+    let kept = null; try { kept = JSON.parse(text); } catch { /* none yet */ }
+    if (kept && typeof kept === 'object') { // what was changed here before the save arrived wins over it, one setting at a time
+      const mine = prefs.unsent ? Object.fromEntries(Object.entries(prefs).filter(([k, v]) => blank[k] !== v)) : {};
+      Object.assign(prefs, kept, mine); prefs.name = clean(prefs.name); store(KEY + '-prefs', prefs); speak(); Sfx.set(!prefs.mute, !prefs.quiet);
+    } else if (prefs.named || prefs.lang || prefs.taught) prefs.unsent = prefs.unsent || Date.now();
+    sendPrefs();
+  }
+  const clean = v => String(v || '').replace(/[<>&"'`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14);
   // The phone's own language until the player picks one.
   const speak = () => { Lang.use(prefs.lang || Lang.guess()); $('#go-lang b').textContent = Lang.TONGUES.find(t => t[0] === Lang.now())[1]; }; speak();
   const reheard = () => { if (!prefs.lang && Lang.guess() !== Lang.now()) speak(); }; // the player changed it in the Builda app
@@ -44,7 +59,7 @@
     } finally { working = false; document.body.classList.remove('working'); }
   }
   async function open() {
-    const r = await bank('load'); if (!r || r.refused) return false; ready = true; setTimeout(checkIn);
+    const r = await bank('load'); if (!r || r.refused) return false; ready = true; setTimeout(checkIn); if (Bank.where() === 'server') takePrefs(r.prefs);
     // The server knows the latest match. An older one, or another account's, can't be finished any more.
     if (match && match.mode !== 'duel' && r.run !== undefined && r.run !== match.id) { match = null; store(KEY + '-match', null); }
     if (!$('#home').hidden) { home(); present(); } return true;
@@ -178,7 +193,7 @@
   // The name over the player's own side. It stays on this device: online, the other player sees the Builda account name.
   const myName = () => prefs.name || 'You';
   function rename(then) {
-    const save = () => { const v = ($('#myname').value || '').replace(/[<>&"'`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14); prefs.name = v; prefs.named = true; savePrefs(); home(); if (then) then(); };
+    const save = () => { prefs.name = clean($('#myname').value); prefs.named = true; savePrefs(); home(); if (then) then(); };
     ask(`<h2>What is your name?</h2><label class="code">Shown over your side in battles <input id="myname" autocomplete="off" spellcheck="false" maxlength="14" placeholder="You" value="${prefs.name || ''}"></label><div class="row"><button class="sign hot" data-a="ok"><b>${then ? 'Start' : 'Save'}</b></button></div>`, { ok: save });
   }
   $('#go-lang').onclick = () => ask(`<h2>Language</h2><div class="row">${Lang.TONGUES.map(([c, n]) => `<button class="sign ${c === Lang.now() ? 'hot' : ''}" data-a="${c}"><b data-raw lang="${c}">${n}</b></button>`).join('')}</div>`, Object.fromEntries(Lang.TONGUES.map(([c]) => [c, () => { prefs.lang = c; savePrefs(); speak(); home(); }])));

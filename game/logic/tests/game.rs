@@ -284,3 +284,16 @@ fn players_seen_lately_are_online_and_old_ones_are_cleared() {
     here(&mut w, &q, true);
     assert_eq!(w.sorted_index("here").iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["p2"]);
 }
+
+#[test]
+fn settings_are_kept_and_an_older_save_has_none() {
+    let mut w = World::new();
+    let p = rich(&mut w, 0);
+    assert_eq!(load(&mut w, &p).prefs, "");
+    let mine = "{\"name\":\"小明\",\"lang\":\"zh\"}";
+    w.call::<State>(&p, "set_prefs", json!(mine)).unwrap();
+    let s = load(&mut w, &p);
+    assert_eq!((s.prefs.as_str(), s.candy), (mine, 0));
+    refused(w.call::<State>(&p, "set_prefs", json!("x".repeat(1001))), "bad_prefs");
+    assert_eq!(load(&mut w, &p).prefs, mine);
+}
