@@ -17,6 +17,7 @@ import math
 import os
 import random
 import sqlite3
+import threading
 import logging
 import time
 from collections import deque
@@ -1464,17 +1465,20 @@ CREATE INDEX IF NOT EXISTS ix_trades_trader ON trades(trader, exit_ts);
 class Store:
     def __init__(self, conn: sqlite3.Connection):
         self.db = conn
+        self.lock = threading.RLock()    # the Lab page reads in other threads than the Lab step: one connection, one at a time
         conn.row_factory = sqlite3.Row
         conn.executescript(SCHEMA)
         conn.commit()
 
     def q(self, sql, *a):
-        return [dict(r) for r in self.db.execute(sql, a).fetchall()]
+        with self.lock:
+            return [dict(r) for r in self.db.execute(sql, a).fetchall()]
 
     def x(self, sql, *a):
-        cur = self.db.execute(sql, a)
-        self.db.commit()
-        return cur.lastrowid
+        with self.lock:
+            cur = self.db.execute(sql, a)
+            self.db.commit()
+            return cur.lastrowid
 
     def event(self, now, trader, pid, msg):
         self.x("INSERT INTO events(ts,trader,pid,msg) VALUES(?,?,?,?)", now, trader, pid, msg)
