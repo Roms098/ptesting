@@ -22,8 +22,11 @@
     // coins, else a card of its own, else a pack.
     { stat: 'gifts', need: 30, pack: 0, daily: false }, { stat: 'gifts', need: 120, pack: 0, daily: false, coins: 100 }, { stat: 'gifts', need: 180, pack: 0, daily: false, coins: 100 }, { stat: 'gifts', need: 240, pack: 0, daily: false, coins: 150 }, { stat: 'gifts', need: 300, pack: 1, daily: false }, { stat: 'gifts', need: 360, pack: 0, daily: false, coins: 150 }, { stat: 'gifts', need: 420, pack: 1, daily: false }, { stat: 'gifts', need: 480, pack: 0, daily: false, coins: 200 }, { stat: 'gifts', need: 540, pack: 1, daily: false }, { stat: 'gifts', need: 600, pack: 0, daily: false, coins: 200 }, { stat: 'gifts', need: 660, pack: 1, daily: false }, { stat: 'gifts', need: 720, pack: 0, daily: false, coins: 250 }, { stat: 'gifts', need: 780, pack: 3, daily: false }, { stat: 'gifts', need: 840, pack: 0, daily: false, coins: 250 }, { stat: 'gifts', need: 900, pack: 1, daily: false }, { stat: 'gifts', need: 960, pack: 0, daily: false, coins: 250 }, { stat: 'gifts', need: 1020, pack: 1, daily: false }, { stat: 'gifts', need: 1080, pack: 0, daily: false, coins: 300 }, { stat: 'gifts', need: 1140, pack: 1, daily: false }, { stat: 'gifts', need: 1200, pack: 0, daily: false, coins: 300 }, { stat: 'gifts', need: 1260, pack: 3, daily: false }, { stat: 'gifts', need: 1320, pack: 0, daily: false, coins: 350 }, { stat: 'gifts', need: 1380, pack: 3, daily: false }, { stat: 'gifts', need: 1440, pack: 0, daily: false, coins: 500 }, { stat: 'gifts', need: 1500, pack: 0, daily: false, card: 'gift' },
     // Ten more, in between. They stand at the end of the list because a claimed reward is remembered by its place in it.
-    { stat: 'gifts', need: 75, pack: 0, daily: false }, { stat: 'gifts', need: 210, pack: 0, daily: false }, { stat: 'gifts', need: 330, pack: 3, daily: false }, { stat: 'gifts', need: 450, pack: 0, daily: false }, { stat: 'gifts', need: 570, pack: 0, daily: false }, { stat: 'gifts', need: 690, pack: 3, daily: false }, { stat: 'gifts', need: 870, pack: 0, daily: false }, { stat: 'gifts', need: 990, pack: 3, daily: false }, { stat: 'gifts', need: 1170, pack: 0, daily: false }, { stat: 'gifts', need: 1350, pack: 1, daily: false }
+    { stat: 'gifts', need: 75, pack: 0, daily: false }, { stat: 'gifts', need: 210, pack: 0, daily: false }, { stat: 'gifts', need: 330, pack: 3, daily: false }, { stat: 'gifts', need: 450, pack: 0, daily: false }, { stat: 'gifts', need: 570, pack: 0, daily: false }, { stat: 'gifts', need: 690, pack: 3, daily: false }, { stat: 'gifts', need: 870, pack: 0, daily: false }, { stat: 'gifts', need: 990, pack: 3, daily: false }, { stat: 'gifts', need: 1170, pack: 0, daily: false }, { stat: 'gifts', need: 1350, pack: 1, daily: false },
+    // Joining the event: paid once, kept like any claimed reward. Points count before that, but no present opens.
+    { stat: 'join', need: 0, pack: 0, daily: false, coins: -300 }
   ];
+  const JOIN = NUM.evJoin = MISSIONS.length - 1, joined = me => me.q.got.includes(JOIN);
   // The next level takes coins and copies, and both grow with every level. A double brings copies, more for common cards.
   const price = lv => NUM.lvBase + NUM.lvStep * lv, need = (lv, k) => RARE.event.includes(k) ? 0 : NUM.needStep * lv; // an event card has no doubles, so it only takes coins
 
@@ -72,6 +75,7 @@
   const progress = (me, i) => { const m = MISSIONS[i]; return m.stat === 'lesson' ? +me.q.got.includes(i) : Math.min(m.need, m.stat === 'won' ? me.won : me.q[m.stat] || 0); };
   function claim(me, i, rnd = Math.random) {
     const m = MISSIONS[i]; if (!m) no('bad_mission'); const q = today(me); if (q.got.includes(i)) no('claimed'); if (m.stat !== 'lesson' && progress(me, i) < m.need) no('not_done');
+    if (m.stat === 'gifts' && !joined(me)) no('not_joined'); if (me.candy + (m.coins || 0) < 0) no('too_poor');
     q.got.push(i); if (m.coins) { me.candy += m.coins; return []; }
     if (m.card) { if (me.own.includes(m.card)) { me.candy += NUM.dupGift; return []; } me.own.push(m.card); return [{ k: m.card, from: 0, to: 1, n: 0 }]; }
     return deal(me, PACKS[m.pack], rnd);
@@ -93,7 +97,7 @@
   const rows = l => Object.fromEntries(l.map((v, i) => [i, v]));
   const tables = () => ({ num: { all: { ...NUM, start: START } }, packs: rows(PACKS.map(p => ({ sure: false, ...p }))), missions: rows(MISSIONS), rivals: rows(GIFTS.map(gift => ({ gift }))), cards: rows(CARDS) });
 
-  const api = { inSet, welcome, daily, MISSIONS, event, today, progress, claim, START, RARE, ODDS, PACKS, GIFTS, NUM, price, need, fresh, levelUp, setTeam, bestTeam, buyPack, finish, tables };
+  const api = { JOIN, joined, inSet, welcome, daily, MISSIONS, event, today, progress, claim, START, RARE, ODDS, PACKS, GIFTS, NUM, price, need, fresh, levelUp, setTeam, bestTeam, buyPack, finish, tables };
   if (typeof module !== 'undefined') {
     module.exports = api;
     if (require.main === module) { const fs = require('fs'), dir = __dirname + '/logic/config/', t = tables(); fs.mkdirSync(dir, { recursive: true }); for (const k in t) fs.writeFileSync(dir + k + '.json', JSON.stringify(t[k], null, 2) + '\n'); }

@@ -302,5 +302,12 @@
     "need": 1350,
     "pack": 1,
     "daily": false
+  },
+  "46": {
+    "stat": "join",
+    "need": 0,
+    "pack": 0,
+    "daily": false,
+    "coins": -300
   }
 }

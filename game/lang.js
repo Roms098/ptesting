@@ -358,6 +358,8 @@ Back|返回|Назад|もどる
 Cancel|取消|Отмена|キャンセル
 Looking for an opponent|正在寻找对手|Ищем соперника|対戦相手をさがしています
 Waiting for your friend|等待好友加入|Ждём друга|フレンドを待っています
+Pay once to open every present. Your points already count.|付一次即可打开所有礼物。积分已经在累计。|Плати один раз и открывай все подарки. Очки уже идут.|一度払えば全部のプレゼントを開けられます。ポイントはもうたまっています。
+You need {n} coins to join.|加入需要{0}金币。|Для входа нужно {0} монет.|参加には{0}コイン必要です。
 Joining|正在加入|Входим|参加中
 Under the bed…|在床底下找…|Под кроватью…|ベッドの下で…
 Nobody is here yet|暂时没有人|Пока никого нет|まだだれもいません
