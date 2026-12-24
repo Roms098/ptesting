@@ -180,11 +180,11 @@ test('lava burns whoever stops there and again at the start of their turn, and c
   u.hp = 90; const n = s.units.length, w = put(s, 'crumb', 0, T(1, 2), { hp: 50 }); u.at = T(5, 6); const ev = E.move(s, w.id, T(2, 2));
   assert.ok(ev.some(e => e.t === 'die')); assert.equal(s.units.length, n);
 });
-test('cards that look like machines are machines, and the eyeball is a creature', () => {
-  for (const k of ['jack', 'kettle', 'piano', 'ticktock', 'toast', 'tv', 'washer', 'tin', 'scrap', 'cuckoo', 'ringer', 'plug', 'hoover', 'chill', 'rat']) assert.equal(E.CREATURES[k].fam, 'machine', k);
-  assert.ok(!E.CREATURES.peeper.fam);
-  const hit = k => { const s = game(), a = put(s, 'crumb', 0, T(3, 1)), b = put(s, k, 1, T(4, 1)); E.attack(s, a.id, b.at); return b.poison; };
-  assert.deepEqual(['jack', 'kettle', 'piano', 'peeper'].map(hit), [0, 0, 0, 3]);
+test('possessed appliances are ghosts, robots are machines, and neither can be poisoned', () => {
+  const G = ['ticktock', 'hoover', 'chill', 'ringer', 'plug', 'cuckoo', 'toast', 'tv', 'washer', 'jack', 'kettle', 'piano', 'sheet'], M = ['tin', 'scrap', 'rat', 'rex'];
+  assert.deepEqual(Object.keys(E.CREATURES).filter(k => E.CREATURES[k].fam === 'ghost').sort(), G.sort()); assert.deepEqual(Object.keys(E.CREATURES).filter(k => E.CREATURES[k].fam === 'machine').sort(), M.sort());
+  const hit = k => { const s = game(), a = put(s, 'crumb', 0, T(3, 1)), b = put(s, k, 1, T(4, 1)); E.attack(s, a.id, b.at); const n = b.poison; b.at = T(8, 5); return n; };
+  for (const k of [...G, ...M]) assert.equal(hit(k), 0, k); assert.equal(hit('peeper'), 3);
 });
 test('poison ground poisons, but not machines', () => {
   const s = game('ground'), u = put(s, 'sock', 0, T(1, 4)); E.move(s, u.id, T(2, 4)); assert.equal(u.poison, 3);

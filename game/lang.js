@@ -69,6 +69,7 @@ Spits 2 hexes in a clear line.|沿直线吐出2格远，中间不能有阻挡。
 Relies on teeth.|全靠牙齿。|Полагается на зубы.|歯だけがたより。
 Undead|亡灵|Нежить|アンデッド
 Machine|机械|Машина|マシン
+Ghost|幽灵|Призрак|ゴースト
 Creature|生物|Существо|いきもの
 Can't be poisoned.|不会中毒。|Нельзя отравить.|毒が効かない。
 No special rules.|没有特殊规则。|Без особых правил.|特別なルールなし。
@@ -519,7 +520,7 @@ Gains 20 attack at the start of each turn, five times.|每回合开始时攻击+
 The first attack on it goes straight through and does nothing.|受到的第一次攻击直接穿过，没有效果。|Первая атака проходит насквозь без урона.|最初の攻撃はすりぬけて効かない。
 The more she is hurt, the harder she hits: up to 140 extra.|受伤越重打得越狠：最多+140。|Чем сильнее ранена, тем больнее бьёт: до +140.|傷つくほど強くなる：最大+140。
 Strikes twice. The second peck does half.|攻击两次，第二次造成一半伤害。|Бьёт дважды. Второй удар вполсилы.|2回攻撃。2回目は半分のダメージ。
-Sets targets on fire: 70 damage a turn for 3 turns. Machines burn too. Rests 2 turns.|点燃目标：3回合内每回合70伤害，机械也会着火。休息2回合。|Поджигает: 70 урона за ход, 3 хода. Машины тоже горят. Отдых 2 хода.|炎上：3ターン毎ターン70ダメージ。マシンも燃える。使用後2ターン休む。
+Sets targets on fire: 70 damage a turn for 3 turns. Ghosts and machines burn too. Rests 2 turns.|点燃目标：3回合内每回合70伤害，幽灵和机械也会着火。休息2回合。|Поджигает: 70 урона за ход, 3 хода. Призраки и машины тоже горят. Отдых 2 хода.|炎上：3ターン毎ターン70ダメージ。ゴーストとマシンも燃える。使用後2ターン休む。
 Sets targets on fire: 70 damage a turn for 3 turns. Rests 2 turns.|点燃目标：3回合内每回合70伤害。休息2回合。|Поджигает: 70 урона за ход, 3 хода. Отдых 2 хода.|炎上：3ターン毎ターン70ダメージ。使用後2ターン休む。
 Friends next to it take 60 less from attacks.|相邻队友受到的攻击减少60。|Друзья рядом получают на 60 меньше урона.|となりの味方が受ける攻撃を60減らす。
 Slams down: half damage to every enemy around the target. Rests 1 turn.|重砸：目标周围所有敌人受一半伤害。休息1回合。|Удар оземь: половина урона всем врагам вокруг цели. Отдых 1 ход.|たたきつけ：相手のまわりの敵全員に半分のダメージ。使用後1ターン休む。
