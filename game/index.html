@@ -37,7 +37,7 @@
     <button class="sign album" id="go-album"><b>Dreadlings</b></button>
     <button class="sign packs" id="go-packs"><b>Packs</b></button>
     <button class="sign ladder" id="go-ladder"><b>Ladder</b></button>
-    <button class="sign duel" id="go-duel"><b>Two players</b></button>
+    <button class="sign duel" id="go-duel"><b>Two players</b><span class="dot go" id="waiting" hidden></span></button>
     <button class="sign missions" id="go-missions"><b>Missions</b><span class="dot" id="todo" hidden></span></button>
     <button class="sign ranks" id="go-ranks"><b>Ranking</b></button>
     <button class="sign help" id="go-help"><b>How to play</b></button>
@@ -93,6 +93,7 @@
 
 <p id="busy" aria-hidden="true">Saving</p>
 <button id="seek" hidden aria-label="Stop looking for an opponent"><span></span><svg><use href="#i-x"/></svg></button>
+<div id="ping" role="status" hidden><p></p><button class="sign hot"><b>Battle</b></button><button class="no" aria-label="Not now"><svg><use href="#i-x"/></svg></button></div>
 <dialog id="dlg"></dialog>
 <p id="fail" hidden>This game needs WebGL, and this browser has it switched off. Try the latest Chrome, Safari or Firefox.</p>
 

@@ -313,3 +313,10 @@ html.nogap .stats span > svg, html.nogap .rule span > svg, html.nogap .who .keys
 html.nogap .eight { margin-bottom: 8px; }
 @supports not (font-size: 1cqw) { .eight .card .nm { font-size: 10px; } .eight .card .tier b { font-size: 7px; } .eight .card .tier svg { width: 7px; height: 7px; } }
 @media (min-aspect-ratio: 1/1) and (max-height: 520px) { html:not([lang=en]) .haul .got .nm { font-size: 10.500px; } }
+/* Someone is looking for an opponent */
+.sign .dot.go { background: #3f9a3f; } .sign .dot[hidden], dialog .online[hidden] { display: none; }
+dialog .waiting { color: #ffc93c; } dialog .waiting::before { background: #ffc93c; box-shadow: 0 0 8px #ffc93c; } dialog .online + .online { margin-left: 14px; }
+#ping { position: fixed; z-index: 31; left: 50%; top: calc(max(8px + var(--st), var(--cap)) + 4px); transform: translateX(-50%); display: flex; align-items: center; width: max-content; max-width: 94vw; padding: 7px 8px 7px 16px; background: #2a1a33; border: 4px solid var(--ink); border-radius: 14px 11px 15px 10px; box-shadow: 0 0 0 2px #ffc93c; animation: ping .35s cubic-bezier(.2,1.3,.4,1); }
+#ping[hidden] { display: none; } #ping p { margin: 0; font: 800 17px/1.15 'Alegreya Sans', sans-serif; } #ping .sign { flex: none; min-height: 0; margin-left: 12px; padding: 7px 14px 11px; } #ping .sign b { font-size: 18px; }
+#ping .no { flex: none; width: 44px; height: 44px; margin-left: 2px; display: grid; place-items: center; background: none; border: 0; color: inherit; } #ping .no svg { width: 15px; height: 15px; }
+@keyframes ping { from { transform: translate(-50%, -130%); } } @media (prefers-reduced-motion: reduce) { #ping { animation: none; } }
