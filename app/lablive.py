@@ -500,6 +500,7 @@ class LabLive:
                 "champion_pid": champ and champ["pid"], "challenger_pid": chal and chal["pid"],
                 "champion_params": json.loads(champ["params"]) if champ else None,
                 "challenger_params": json.loads(chal["params"]) if chal else None,
+                "learned": json.loads(chal["changes"] or "{}") if chal and chal["note"] == labsim.OWN_NOTE else None,
                 "champion_balance": champ and round(champ["balance"], 4),
                 "stats": st, "stats_all_variants": st_all, "exit_reasons": reasons,
                 "open": sorted(opens, key=lambda o: o["entry_ts"]), "recent": closed,

@@ -62,6 +62,11 @@
     deeppool: "Buys only coins with a big pool for their size: at least 15% of the market cap and $10K. The coin is at least 1 h old, the top 10 holders have 30% or less, 55% or more are buyers, the price did not fall in the last 5 min, and the rug check is not RED. It sells like Scalper #11 started: +30% profit, 14% stop loss, 15 min at most. Its settings never change by themselves. Not proven: this bot is here to find out.",
     ofall: "Uses only order flow and anti-rug checks. It buys when real trades show BUY NOW on the 1m chart while buyers also lead over the last 15 min and the last hour, even without the biggest wallet. Anti-rug: coin at least 1 h old, pool of $15K or more, rug check OK. Sells on SELL NOW once the 15 min turn too, or at +30% profit, 15% stop loss, 60 min. Its settings never change by themselves. Not tested on old prices, so nobody knows yet if it wins."
   };
+  var OWN_NAMES = { mc_min: "market cap at least", mc_max: "market cap at most", liq_min: "pool at least", holders_min: "holders at least", top10_max: "top 10 at most", buy_ratio_min: "buyers at least", vol_m5_min: "5 min volume at least", chg_m5_min: "5 min move at least", chg_m5_max: "5 min move at most", age_min_m: "coin age at least", age_max_m: "coin age at most" };
+  function ownNum(k, v) {
+    if (/^(mc|liq|vol)/.test(k)) return "$" + Math.round(v).toLocaleString("en-US");
+    return k === "buy_ratio_min" ? Math.round(v * 100) + "%" : /^(top10|chg)/.test(k) ? v + "%" : /^age/.test(k) ? v + " min" : String(v);
+  }
   var COPY_ONLY = { fomocrowd: "the Agent can't see FOMO traders", nextup: "the Agent can't see how close the other Lab bots are", quickdip: "the Agent can't see a coin's 10-minute high", ofall: "the Agent looks at one order flow timeframe at a time", deeppool: "its pool filter would stay on in your other presets" };
   var REASON = { "of-sell": "SELL NOW (orderflow)", tp: "take profit", half: "sold half", sl: "stop loss", time: "max hold", trail: "trailing stop", "copy-sell": "copy sell", stale: "no price (stale)", rug: "rug", drop: "dropped", retired: "variant retired" };
   function reason(r) { return REASON[r] || String(r || "—").replace(/_/g, " "); }
@@ -127,6 +132,9 @@
       '<div class="lab-acts">' + (COPY_ONLY[t.trader] ? "" : '<button type="button" class="lab-apply" data-labapply="' + esc(t.trader) + '">Copy to Agent</button>' +
       '<button type="button" class="lab-sync' + (isSync ? " on" : "") + '" data-labsync="' + esc(t.trader) + '" aria-pressed="' + (isSync ? "true" : "false") + '" title="Auto-apply newly promoted champions to Paper Agent">' + (isSync ? "Auto-sync: ON" : "Auto-sync") + "</button>") +
       labMirrorBtn(t.trader) + "</div></div></header>";
+    Object.keys(t.learned || {}).forEach(function (k) {
+      h += '<p class="lab-about">🎯 Testing a filter it learned from its own trades: <b>' + esc(OWN_NAMES[k] || k) + " " + esc(ownNum(k, t.learned[k][1])) + "</b> (now " + esc(ownNum(k, t.learned[k][0])) + "). It is used only if it wins over 20 trades.</p>";
+    });
     if (ABOUT[t.trader]) h += '<p class="lab-about">' + ABOUT[t.trader] + (COPY_ONLY[t.trader] ? " Copy buys follows it exactly. It has no Copy to Agent, because " + COPY_ONLY[t.trader] + ".</p>" : " Copy buys follows it exactly. Copy to Agent is only close, because the Agent does not have all of its rules.</p>");
     h += statStrip(st, t.champion_balance);
     if (t.low_wr && !t.removed) h += '<p class="lab-about"><b class="down">Low win rate</b>: ' + Math.round(st.win_rate) + "% after " + st.trades + " trades. You can remove this bot below.</p>";
