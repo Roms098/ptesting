@@ -49,6 +49,7 @@
 
 <main id="album" class="screen barred" hidden>
   <header class="bar"><h2>Dreadlings</h2><p id="album-note"></p><div class="purse"><svg><use href="#i-candy"/></svg><b data-candy></b></div><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
+  <div id="guide" hidden><p aria-live="polite"></p><button id="guide-next">Next</button></div>
   <div class="cols"><nav id="rail" aria-label="Jump to key cost"></nav><section id="shelf"></section><aside id="detail"></aside></div>
   <div class="tabs"><button data-tab="all" id="tab-all"><b>All</b> <small></small></button><button data-tab="mine" id="tab-mine"><b>My dreadlings</b> <small></small></button></div>
 </main>
@@ -64,7 +65,7 @@
 </main>
 
 <main id="missions" class="screen barred" hidden>
-  <header class="bar"><h2>Missions</h2><p>Finish one, then open its pack for free.</p><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
+  <header class="bar"><h2>Missions</h2><p>Finish one to get its reward.</p><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
   <ul id="tasks"></ul>
 </main>
 
@@ -91,7 +92,8 @@
   <div id="sign" aria-live="polite"><div></div></div>
   <div id="info" hidden></div>
   <p id="hint" role="status"></p>
-  <div id="coach" hidden><p role="status"></p><button>Skip tips</button></div>
+  <div id="coach" hidden><p role="status"></p><button id="coach-skip">Skip tips</button><button id="coach-next" hidden>Next</button></div>
+  <div id="point" aria-hidden="true" hidden><svg viewBox="0 0 40 44"><path d="M13 3h14v18h10L20 41 3 21h10z"/></svg></div>
   <div id="hand"></div>
   <button class="sign" id="undo" hidden><b>Undo</b></button>
   <button id="end" class="sign"><b>End turn</b></button>
@@ -113,6 +115,7 @@
 <script src="bank.js"></script>
 <script src="online.js"></script>
 <script src="mail.js"></script>
+<script src="lesson.js"></script>
 <script src="art.js"></script>
 <script src="ink.js"></script>
 <script src="lore.js"></script>

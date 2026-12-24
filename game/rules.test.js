@@ -51,3 +51,9 @@ test('the picked team is eight different creatures the player owns, a mix of pri
   me.own = E.CARDS.slice(); me.lv = { rat: 5 }; const t = R.bestTeam(me, cost); R.setTeam(me, t);
   assert.ok(t.includes('rat')); assert.deepEqual([t.filter(k => cost(k) < 3).length, t.filter(k => cost(k) > 4).length], [2, 3]); assert.deepEqual(R.bestTeam(me, cost), t);
 });
+
+test('tutorials pay coins and only the team one gives a pack, each once', () => {
+  const R = require('./rules.js'), me = R.fresh(), l = R.MISSIONS.map((m, i) => (m.stat === 'lesson' ? i : -1)).filter(i => i >= 0), had = me.candy;
+  assert.equal(l.length, require('./lesson.js').LESSONS.length + 1);
+  assert.deepEqual(l.map(i => R.claim(me, i).length), [0, 0, 0, 1]); assert.ok(me.candy >= had + 225); for (const i of l) assert.throws(() => R.claim(me, i));
+});

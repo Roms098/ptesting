@@ -62,7 +62,7 @@
     const r = await bank('load'); if (!r || r.refused) return false; ready = true; setTimeout(checkIn); if (Bank.where() === 'server') takePrefs(r.prefs);
     // The server knows the latest match. An older one, or another account's, can't be finished any more.
     if (Bank.where() === 'server') Bank.call('mails').then(count).catch(e => console.warn('mails', e.code));
-    if (match && match.mode !== 'duel' && !letter() && r.run !== undefined && r.run !== match.id) { match = null; store(KEY + '-match', null); }
+    if (match && match.mode !== 'duel' && !guest() && r.run !== undefined && r.run !== match.id) { match = null; store(KEY + '-match', null); }
     if (!$('#home').hidden) { home(); present(); } return true;
   }
   const need = f => async () => { if (ready || await open()) f(); };
@@ -82,7 +82,7 @@
   const face = k => `<div class="face" style="--t:${TINT[k]}"><img src="${Art.creature(k)}" alt=""></div>`;
   const dlg = $('#dlg');
   function ask(html, on = {}, cls = '') { dlg.className = cls; dlg.innerHTML = html; dlg.classList.toggle('pic', !!dlg.querySelector(':scope > img')); dlg.classList.toggle('won', !!dlg.querySelector('.loot .card')); dlg.oncancel = e => { if (cls === 'end') e.preventDefault(); }; dlg.onclick = e => { const b = e.target.closest('[data-a]'); if (b) { Sfx.play('tap'); dlg.close(); (on[b.dataset.a] || (() => {}))(); } }; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
-  function show(id) { $$('.screen').forEach(s => (s.hidden = s.id !== id)); Sfx.song(id === 'match' ? 'fight' : 'room'); if (id !== 'match') Scene.stop(); if (id === 'home') setTimeout(present); ({ home, album, packs, ladder, missions, ranks, mail }[id] || (() => {}))(); }
+  function show(id) { if (id !== 'album') forming = null; $$('.screen').forEach(s => (s.hidden = s.id !== id)); Sfx.song(id === 'match' ? 'fight' : 'room'); if (id !== 'match') Scene.stop(); if (id === 'home') setTimeout(present); ({ home, album, packs, ladder, missions, ranks, mail }[id] || (() => {}))(); }
   // One button, three steps: everything, effects only, silence.
   const heard = () => prefs.mute ? 'Sound off' : prefs.quiet ? 'Music off' : 'Sound on';
   const mute = () => { if (prefs.mute) prefs.mute = prefs.quiet = false; else if (prefs.quiet) prefs.mute = true; else prefs.quiet = true; Sfx.set(!prefs.mute, !prefs.quiet); savePrefs(); labels(); Sfx.play('tap'); };
@@ -136,6 +136,7 @@
   const ABIL = { scorch: 'Dragon fire', lay: 'Bone call', boom: 'Last alarm', poison: 'Mouldy bite', fly: 'Wings', thorns: 'Thorns', heal: 'Warm glow', lob: 'Bomb toss', shove: 'Shove', drain: 'Blood draw', freeze: 'Deep freeze', sweep: 'Tentacle sweep', tough: 'Padding', snare: 'Sticky web', pull: 'Long cord', chain: 'Short circuit', finish: 'Last cut', reflect: 'Seven years\u2019 bad luck', hatch: 'Something in the coats', gobble: 'Midnight feast', grow: 'Fast roots', dodge: 'Nobody under there', rage: 'Losing patience', twice: 'Two o\u2019clock', burn: 'Dark setting', guard: 'Lid up', quake: 'Final chord', sneak: 'Out of reach', undead: 'Not quite gone', pierce: 'Full steam', ambush: 'By the door', weaken: 'Bad reception', swap: 'Switcheroo', storm: 'Whiteout', fling: 'Spin cycle', curse: 'Curse of the last sheet', turn: 'Join the sleepwalk', charge: 'Full tilt', pair: 'Mount up', vamp: 'Counts you', raise: 'Returned item', grave: 'More bones' }; Scene.names = ABIL;
   const grows = k => me.own.includes(k) && lvOf(k) < MAXLV && me.candy >= price(lvOf(k)) && (me.copies[k] || 0) >= R.need(lvOf(k));
   let sel = 'sock', swapping = false, tab = 'mine', flipped = false;
+  let forming = null; // the team tutorial, while it runs
   function album() {
     labels(); const all = E.CARDS.slice().sort((a, b) => C[a].cost - C[b].cost), mine = tab === 'mine', list = mine ? all.filter(k => me.own.includes(k)) : all;
     const pic = k => { const own = me.own.includes(k); return card(k, { lv: mine ? lvOf(k) : 0, next: mine && lvOf(k) < MAXLV ? [me.copies[k] || 0, R.need(lvOf(k)), price(lvOf(k))] : 0, attr: `data-k="${k}" aria-pressed="${k === sel}"`, cls: (own ? '' : 'locked ') + (mine && me.team.includes(k) ? 'mate ' : '') + (mine && grows(k) ? 'up' : '') }); };
@@ -149,8 +150,9 @@
     const back = `<h3>${c.trick || ABIL[c.ab] || 'No ability'}</h3><p>${c.ab ? c.text : 'Relies on teeth.'}</p><h4>${{ undead: 'Undead', ghost: 'Ghost', machine: 'Machine' }[c.fam] || 'Creature'}</h4><p>${c.fam === 'ghost' ? 'Its curse deals 60 to whoever smashes it. Poison hurts it 1.75 times as much.' : c.fam ? 'Can\u2019t be poisoned.' : 'No special rules.'}</p><p class="lore">${Lore[sel]}</p>`;
     // Not met yet: a shadow, with nothing to read but the name, the cost and how rare it is.
     const q = (n, i) => `<span class="${n}">${ic(i)}?</span>`, shade = `<div class="flip shade" data-r="${rarity(sel)}" style="--t:#6a6470"><span class="big"><h3>${c.name}</h3><img src="${Art.creature(sel)}" alt=""><div class="stats"><span class="k" title="Puzzle pieces to summon">${ic('key')}${c.cost}</span>${q('h', 'hp')}${q('a', 'atk')}${q('m', 'mv')}${q('r', 'rng')}</div><p>Get this card to see what it does.</p><footer><span>${pips(rarity(sel))}</span></footer></span></div>`;
-    $('#detail').innerHTML = (own ? `<button class="flip ${flipped ? 'over' : ''}" id="flip" aria-label="Turn the card over" data-r="${rarity(sel)}" style="--t:${TINT[sel]}"><span class="big">${front}</span><span class="big back">${back}</span></button><small class="tip">Tap the card to turn it over</small>` : shade) + `<table class="odds"><caption>${TIERS[rarity(sel)]}: chance of this card</caption>${PACKS.map(p => `<tr><td>${p.name}</td><td>${chance(sel, p).toFixed(1)}%</td></tr>`).join('')}</table>` + (!own ? `<p>${from ? `Beat ${from.name} on the ladder to win this one, or find it in a pack.` : 'Find this one in a pack.'}</p>` : !mine ? '' :
+    $('#detail').innerHTML = (own ? `<button class="flip ${flipped ? 'over' : ''}" id="flip" aria-label="Turn the card over" data-r="${rarity(sel)}" style="--t:${TINT[sel]}"><span class="big">${front}</span><span class="big back">${back}</span></button><small class="tip">Tap the card to turn it over</small>` : shade) + (!own ? `<p>${from ? `Beat ${from.name} on the ladder to win this one, or find it in a pack.` : 'Find this one in a pack.'}</p>` : !mine ? '' :
       (lv < MAXLV ? `<button class="sign green" id="lvup" ${grows(sel) ? '' : 'disabled'}><b>Level ${lv + 1} for ${ic('candy')}${price(lv)}</b></button><small class="tip">Copies: ${me.copies[sel] || 0} of ${R.need(lv)}. Doubles from packs add ${R.NUM.copies[ODDS.indexOf(rarity(sel))]}. Every level needs more copies and coins.</small><small class="tip">Health ${st.hp} to ${up.hp}, attack ${st.atk} to ${up.atk}</small>` : '<p>Fully grown.</p>') + (me.team.includes(sel) ? '' : `<button class="sign" id="swap"><b>${swapping ? 'Cancel swap' : 'Put in team'}</b></button>`) + (avatar() === sel ? '<small class="tip">This is your avatar</small>' : '<button class="sign" id="me"><b>Use as avatar</b></button>'));
+    guide();
   }
   $('#album').addEventListener('click', async e => {
     const c = e.target.closest('[data-k]'), r = e.target.closest('[data-cost]'), t = e.target.closest('[data-tab]');
@@ -172,8 +174,6 @@
     { name: 'Cursed pack', face: 'ted', t: '#8a3fc4', note: 'The last card is always Rare or better.' }
   ].map((p, i) => ({ ...p, ...R.PACKS[i] }));
   let turned = -1;
-  // The chance that a pack holds this very card.
-  const chance = (k, p) => { const i = ODDS.indexOf(rarity(k)), n = RARE[rarity(k)].length, q = o => o[i] / o.reduce((a, b) => a + b) / n, l = p.sure ? [0, 0, p.odds[2], p.odds[3]] : p.odds; return 100 * (1 - (1 - q(p.odds)) ** (p.n - 1) * (1 - q(l))); };
   // Test coins: only in a Builda draft or on a plain test page. Never in the published game, even if it had to save on the phone.
   const testing = () => Bank.where() === 'device' && (!window.Builda || ['draft', 'local_mock'].includes(Builda.runtime.environment()));
   function packs() {
@@ -218,15 +218,17 @@
     const now = q.logins % (R.NUM.daily.length + 1), p = PACKS[R.NUM.dailyPack], days = [...R.NUM.daily, 0], hi = !prefs.welcomed; prefs.welcomed = true; savePrefs();
     ask(`<h2>Daily present</h2>${hi ? `<p>Welcome! ${R.NUM.welcome} coins are already yours. Spend them on packs.</p>` : ''}<ol class="days">${days.map((c, i) => `<li class="${i < now ? 'got' : i === now ? 'now' : ''}"><small>Day ${i + 1}</small>${c ? `${ic('candy')}<b>${c}</b>` : `<img src="${Art.creature(p.face)}" alt=""><b>Pack</b>`}</li>`).join('')}</ol><div class="row"><button class="sign hot" data-a="take"><b>Collect</b></button></div>`, { take: async () => { const r = await bank('daily', packId()); if (!r || r.refused) return; labels(); if (r.got.length) reveal(p, r.got); else Sfx.play('win'); } }, 'end');
   }
-  const ripe = i => !me.q.got.includes(i) && R.progress(me, i) >= R.MISSIONS[i].need;
+  const ripe = i => R.MISSIONS[i].stat !== 'lesson' && !me.q.got.includes(i) && R.progress(me, i) >= R.MISSIONS[i].need;
   function missions() {
     if (R.today && Math.floor(Date.now() / 864e5) !== me.q.day && !working) { bank('load').then(r => r && !$('#missions').hidden && missions()); return; } // a new day began
     const row = (m, i) => { const p = PACKS[m.pack], n = R.progress(me, i), got = me.q.got.includes(i); return `<li class="${got ? 'got' : ''}"><span class="prize" style="--t:${p.t}"><img src="${Art.creature(p.face)}" alt=""></span><div><strong>${m.text}</strong><small>${p.name}, ${p.n === 1 ? '1 card' : p.n + ' cards'}</small><span class="bar2"><i style="width:${100 * n / m.need}%"></i></span></div>${got ? '<b>Done</b>' : ripe(i) ? `<button class="sign green" data-claim="${i}"><b>Open</b></button>` : `<b>${n}/${m.need}</b>`}</li>`; };
-    const part = daily => R.MISSIONS.map((m, i) => (m.daily === daily ? row(m, i) : '')).join('');
+    const part = daily => R.MISSIONS.map((m, i) => (m.stat !== 'lesson' && m.daily === daily ? row(m, i) : '')).join(''), next = LESSON.find(i => !me.q.got.includes(i));
+    const school = LESSON.map((i, n) => { const m = R.MISSIONS[i], p = PACKS[m.pack], got = me.q.got.includes(i); return `<li class="${got ? 'learnt' : ''}">${m.coins ? `<span class="prize coin">${ic('candy')}</span>` : `<span class="prize" style="--t:${p.t}"><img src="${Art.creature(p.face)}" alt=""></span>`}<div><strong>${m.text}</strong><small>${got ? 'Reward collected' : m.coins ? `${m.coins} coins` : `${p.name}, ${p.n === 1 ? '1 card' : p.n + ' cards'}`}</small></div><button class="sign ${i === next ? 'hot' : ''}" data-lesson="${n}"><b>${got ? 'Play again' : 'Start'}</b></button></li>`; }).join('');
     const left = Math.ceil((864e5 - Date.now() % 864e5) / 36e5);
-    $('#tasks').innerHTML = `<h3>Today<small>New ones in ${left} hour${left === 1 ? '' : 's'}</small></h3>${part(true)}<h3>Once only</h3>${part(false)}`;
+    $('#tasks').innerHTML = (next === undefined ? '' : `<h3>Tutorials</h3>${school}`) + `<h3>Today<small>New ones in ${left} hour${left === 1 ? '' : 's'}</small></h3>${part(true)}<h3>Once only</h3>${part(false)}` + (next === undefined ? `<h3>Tutorials</h3>${school}` : '');
   }
   $('#tasks').onclick = async e => {
+    const t = e.target.closest('[data-lesson]'); if (t) { Sfx.play('tap'); return startLesson(+t.dataset.lesson); }
     const b = e.target.closest('[data-claim]'); if (!b || working) return; const i = +b.dataset.claim;
     const r = await bank('claim', i, packId()); if (!r) return; missions(); if (r.refused) return Sfx.play('no'); reveal(PACKS[R.MISSIONS[i].pack], r.got);
   };
@@ -255,7 +257,7 @@
     const w = $('#dlg .waiting'); if (w) { w.hidden = !waiting; w.textContent = waitText(); }
     if (!waiting) return unping(); $('#ping p').textContent = waitText();
     // Only news is worth interrupting for, never in a battle between two people over the first tips or an open window, and not again for a while after a "not now".
-    if (was || seeking || document.hidden || dlg.open || Date.now() < hush || !$('#match').hidden && match && (net() || match.mode === 'duel' || !$('#coach').hidden)) return;
+    if (was || seeking || document.hidden || dlg.open || Date.now() < hush || !$('#match').hidden && match && (net() || lesson() || match.mode === 'duel' || !$('#coach').hidden)) return;
     $('#ping').hidden = false; Sfx.play('card'); clearTimeout(away); away = setTimeout(unping, 10000);
   };
   $('#ping .no').onclick = () => { hush = Date.now() + 300000; Sfx.play('tap'); unping(); };
@@ -294,7 +296,7 @@
 
   // ---------- match ----------
   let S = null, busy = false, pickU = 0, pickC = -1, peek = 0, run = 0;
-  const net = () => match && match.mode === 'online', letter = () => !!match && match.mode === 'mail', mine = () => (net() || letter() ? match.me : 0), human = () => match.mode === 'duel' || S.cur === mine();
+  const net = () => match && match.mode === 'online', letter = () => !!match && match.mode === 'mail', lesson = () => !!match && match.mode === 'lesson', guest = () => net() || letter() || lesson(), mine = () => (net() || letter() ? match.me : 0), human = () => match.mode === 'duel' || S.cur === mine();
   function begin(n, size) {
     if (n === 'duel' && !size && !Online.asked) return versusWho();
     Online.asked = false; if (n === 'duel' && !size) return ask('<h2>Pick a board</h2><div class="row"><button class="sign hot" data-a="small"><b>Small</b><br>5 creatures each</button><button class="sign hot" data-a="large"><b>Large</b><br>8 creatures each</button></div>', { small: () => begin(n, 5), large: () => begin(n, 8) });
@@ -334,7 +336,7 @@
     el.innerHTML = side(0) + side(1) + '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M57 -4L46 22L55 26L41 52L53 55L40 82L48 84L42 104L58 78L50 75L64 46L53 42L67 17L58 14L66 -4Z"/></svg>'; el.hidden = false;
     const t = [setTimeout(() => Sfx.play('slam'), 250), setTimeout(() => Sfx.play('crack'), 620)]; await new Promise(ok => { el.onclick = ok; t.push(setTimeout(ok, 1900)); }); t.forEach(clearTimeout); el.hidden = true; el.innerHTML = '';
   }
-  const keep = () => net() || (letter() ? letters(l => { const { n, s, reel, film, done } = match; l[match.id] = { n, s, reel, film, done }; }) : store(KEY + '-match', match)), over = () => S.over || match.ended;
+  const keep = () => net() || lesson() || (letter() ? letters(l => { const { n, s, reel, film, done } = match; l[match.id] = { n, s, reel, film, done }; }) : store(KEY + '-match', match)), over = () => S.over || match.ended;
   const safe = () => { try { return Builda.runtime.safeInsets().safeArea; } catch { return { top: 0, right: 0, bottom: 0, left: 0 }; } };
   function inset() { const h = $('#hand').offsetHeight || 110, tall = innerWidth < innerHeight, short = innerHeight < 520, a = safe(); Scene.inset(tall ? { top: 168 + a.top, bottom: h + 150 + a.bottom, side: 6 } : { top: (short ? (window.Builda ? 66 : 44) : 84) + a.top, bottom: h * (short ? 0.52 : 1) + 14 + a.bottom, side: 14 + Math.max(a.left, a.right) }); }
   async function sign(text, p = S.cur) { const s = $('#sign'); s.style.setProperty('--p', p === mine() ? '#2563b8' : '#b3261c'); s.firstElementChild.textContent = text || (match.mode !== 'duel' && p === mine() ? 'Your turn' : S.P[p].name + '\u2019s turn'); s.classList.remove('show'); void s.offsetWidth; s.classList.add('show'); Sfx.play('turn'); await new Promise(r => setTimeout(r, 1050)); }
@@ -363,9 +365,9 @@
   }
   // Turn timer. It only runs while the player can act: not during animations, menus or with the page in the background.
   const TURN = 60; let clock = TURN;
-  const showTime = () => { const t = $('#time'), on = (prefs.timer && !teaching() && !letter() || net()) && human() && !S.over, n = Math.max(0, Math.ceil(clock)); if (!t) return; t.hidden = !on; t.className = n <= 10 ? 'low' : ''; const v = `${(n / 60) | 0}:${String(n % 60).padStart(2, '0')}`; if (t.textContent !== v) { t.textContent = v; if (on && !busy && n <= 10 && n) Sfx.play('tick'); } };
+  const showTime = () => { const t = $('#time'), on = (prefs.timer && !teaching() && !letter() && !lesson() || net()) && human() && !S.over, n = Math.max(0, Math.ceil(clock)); if (!t) return; t.hidden = !on; t.className = n <= 10 ? 'low' : ''; const v = `${(n / 60) | 0}:${String(n % 60).padStart(2, '0')}`; if (t.textContent !== v) { t.textContent = v; if (on && !busy && n <= 10 && n) Sfx.play('tick'); } };
   setInterval(async () => {
-    if (!S || !match || S.over || busy || $('#match').hidden || !human() || !net() && (!prefs.timer || letter() || teaching() || dlg.open || document.hidden)) return;
+    if (!S || !match || S.over || busy || $('#match').hidden || !human() || !net() && (!prefs.timer || letter() || lesson() || teaching() || dlg.open || document.hidden)) return;
     clock -= 0.25; showTime(); if (clock > 0) return;
     const r = run; busy = true; draw(); await sign('Time\u2019s up'); if (r !== run) return; busy = false; endTurn();
   }, 250);
@@ -382,12 +384,13 @@
   function draw() {
     if (!S) return; hud(); const mine = human() && !busy, P = S.P[S.cur], u = S.units.find(x => x.id === pickU), pl = plan(mine ? u : null);
     if (mine && pickC >= 0) { pl.o = {}; if (!E.full(S)) for (const i of E.openHoles(S)) pl.o[i] = 'spawn'; }
+    if (lesson() && mine) pl.o = aim(pl.o);
     // 'far' targets are lit like 'hit' for tapping, only dimmer.
     // While events play, the board is still showing the past, so leave it alone.
     Scene.light(pl.o); if (busy) Scene.rest(); else Scene.sync(S, x => mine && canAct(x));
     const h = $('#hand'); h.classList.toggle('away', !mine);
     if (human()) h.innerHTML = P.hand.map((k, i) => card(k, { attr: `data-h="${i}" aria-pressed="${i === pickC}"`, cls: C[k].cost > P.keys ? 'dear' : '' })).join('') + (P.deck.length ? `<small class="more">${P.deck.length} more</small>` : '');
-    const idle = mine && !S.units.some(canAct) && !canBuy(); $('#end').disabled = !mine; $('#end').classList.toggle('hot', idle); $('#film').hidden = busy || net() || !match.film || teaching(); $('#undo').hidden = !mine || !past.length; $('#match').classList.toggle('undoable', !$('#undo').hidden);
+    const idle = mine && !S.units.some(canAct) && !canBuy(); $('#end').disabled = !mine; $('#end').classList.toggle('hot', idle); $('#film').hidden = busy || net() || lesson() || !match.film || teaching(); $('#undo').hidden = !mine || lesson() || !past.length; $('#match').classList.toggle('undoable', !$('#undo').hidden);
     const show = pickC >= 0 ? { k: P.hand[pickC] } : S.units.find(x => x.id === (pickU || peek)), box = $('#info'); box.hidden = !show;
     // The box sits on the side of the screen the player is not looking at.
     box.classList.toggle('right', !!show && (innerWidth > innerHeight ? (show.hp ? Scene.where(show.at)[0] < innerWidth / 2 : S.cur === 0) : !!show.hp && Scene.where(show.at)[0] < innerWidth / 2 && Scene.where(show.at)[1] < innerHeight * 0.5));
@@ -398,7 +401,7 @@
     const has = v => Object.values(pl.o).includes(v);
     const out = human() && !P.hand.length;
     $('#hint').textContent = !mine ? (human() ? '' : letter() ? `Waiting for ${P.name} to answer` : `${P.name} is plotting`) : pickC >= 0 ? (C[P.hand[pickC]].cost > P.keys ? `Needs ${C[P.hand[pickC]].cost} puzzle pieces. You have ${P.keys}.` : E.full(S) ? `You have ${E.crew(S, S.cur)} creatures out, the most this board allows` : E.openHoles(S).length ? 'Tap a glowing mouse hole to summon' : 'Both mouse holes are blocked. Move someone off first.') : u && u.p === S.cur ? (has('hit') || has('far') ? (pick2 && plain !== u.id ? `Tap a red enemy to use ${ABIL[C[u.k].ab]}` : 'Tap a red enemy to attack, or a blue hex to move') : has('go') ? 'Tap a blue hex to move' : u.frozen ? 'Frozen solid until next turn' : u.snared ? 'Snared. It can move again next turn' : 'Done for this turn') : idle ? (out ? 'Every card is used. End your turn.' : 'Nothing left to do. End your turn.') : canBuy() ? 'Pick a card to summon, or tap a creature to move' : 'Tap a creature with a pulsing ring';
-    const [say, at] = mine && teaching() ? tip() : ['', '']; $('#coach').hidden = !say; $('#coach p').textContent = say; $('#match').dataset.tip = at; if (say) $('#hint').textContent = '';
+    const st = mine && step(), [say, at] = st ? [st.say, 'card' in st || 'hole' in st ? 'lesson' : 'end' in st ? 'end' : 'lesson'] : mine && teaching() ? tip() : ['', '']; $('#coach').hidden = !say; $('#coach').classList.toggle('school', !!st); $('#coach-next').hidden = !st || !('next' in st); $('#coach-skip').textContent = lesson() ? 'Leave' : 'Skip tips'; $('#coach p').textContent = say; $('#match').dataset.tip = at; if (say) $('#hint').textContent = '';
   }
   // A scare pays off: a ribbon of light runs from the loser to the winner's portrait, which jumps.
   function ribbon(from, p) {
@@ -429,7 +432,7 @@
   };
   async function turn() {
     draw(); const r = run;
-    while (r === run && !S.over && !human() && !net() && !letter()) { const f = FOES[match.mode], a = E.think(S, f.slip); if (a && 'to' in a) Scene.look(a.to); await Scene.wait(a ? 240 : 380); if (r !== run) return; await perform(E.act(S, a)); }
+    while (r === run && !S.over && !human() && !net() && !letter()) { if (lesson()) { await Scene.wait(400); if (r !== run) return; await perform(Lesson.reply(match.i, S)); continue; } const f = FOES[match.mode], a = E.think(S, f.slip); if (a && 'to' in a) Scene.look(a.to); await Scene.wait(a ? 240 : 380); if (r !== run) return; await perform(E.act(S, a)); }
     if (r === run && !S.over) { clock = TURN; showTime(); }
   }
   // Steps taken this turn can be taken back until something is summoned or attacked. Online, the server has already played them.
@@ -440,13 +443,13 @@
   }
   // Ending early is easy to do by mistake, so it asks first when there is still something to do.
   function askEnd() {
-    if (busy || !human() || S.over || dlg.open) return; const n = S.units.filter(canAct).length, buy = canBuy(); if (!n && !buy) return endTurn(); const r = run;
+    if (busy || !human() || S.over || dlg.open) return; if (lesson()) return follow('end', 1) && endTurn(); const n = S.units.filter(canAct).length, buy = canBuy(); if (!n && !buy) return endTurn(); const r = run;
     ask(`<h2>End your turn?</h2><p>${n ? `${n} of your creatures can still move or attack. ` : ''}${buy ? `You can still summon with ${S.P[S.cur].keys} ${S.P[S.cur].keys === 1 ? 'puzzle piece' : 'puzzle pieces'}.` : ''}</p><p>${S.P[1 - S.cur].name} plays next.</p><div class="row"><button class="sign hot" data-a="end"><b>End turn</b></button><button class="sign" data-a="stay"><b>Keep playing</b></button></div>`, { end: () => { if (r === run) endTurn(); }, stay: () => {} });
   }
   async function endTurn() { if (busy || !human() || S.over) return; const r = run; past = []; plain = pickU = peek = 0; pickC = -1; if (net()) return order([{ t: 'end' }]); await perform(E.endTurn(S)); if (r === run && !S.over) turn(); }
   const GROUND = { fire: 'On fire: 100 damage to anyone who stops or starts a turn here', lava: 'Lava: 100 damage to walkers who stop or start a turn here', swamp: 'Swamp: costs walkers two steps', poison: 'Poison ground: stop here and take 70 damage a turn for 3 turns', abyss: 'Abyss: a creature thrown in is gone for good. Flyers cross it.' };
   async function tap(i) {
-    if (busy || !S || S.over || !human()) return; const on = E.unitAt(S, i), u = S.units.find(x => x.id === pickU);
+    if (busy || !S || S.over || !human() || lesson() && !follow('hex', i)) return; const on = E.unitAt(S, i), u = S.units.find(x => x.id === pickU);
     if (pickC >= 0) { const c = pickC, ok = E.openHoles(S).includes(i); pickC = -1; if (ok) return net() ? order([{ t: 'summon', h: c, to: i }]) : (past = [], perform(E.summon(S, c, i))); }
     else if (u && u.p === S.cur) {
       const { o, from } = plan(u);
@@ -467,7 +470,7 @@
     return '';
   }
   async function finish() {
-    if (net()) return finishNet(); if (letter()) return finishLetter();
+    if (net()) return finishNet(); if (letter()) return finishLetter(); if (lesson()) return finishLesson();
     const S0 = S, w = S0.over.win, n = match.mode, duel = n === 'duel', won = w === 0; let loot = '';
     const why = S0.over.why === 'heart' ? '' : S0.over.why === 'out' ? `<p>${w < 0 ? 'Nobody has a creature left, and both shards are just as bright.' : `${S0.P[1 - w].name} ran out of creatures to defend the shard.`}</p>` : w < 0 ? '<p>Lights out, and both shards are glowing just as bright.</p>' : '<p>Lights out. The brighter shard wins.</p>';
     busy = true; $('#hand').classList.add('away'); $('#hint').textContent = ''; $('#end').disabled = true; Sfx.song(''); Sfx.play(duel || won ? 'win' : 'lose');
@@ -514,7 +517,7 @@
         start: m => next(async () => { rival = (await Online.nameOf(m.ids[1 - m.me])).replace(/[<>&"']/g, '').trim().slice(0, 14); if (h !== hunt) return; looking(false);
           if (aside) { seek('Opponent found!', true); Sfx.play('slam'); await new Promise(ok => setTimeout(ok, 900)); }
           while (working) await new Promise(ok => setTimeout(ok, 100)); // a reward or a new match is being saved: let it finish
-          aside = false; seek(''); dlg.close(); held = net() || letter() ? held : match; pay = null; match = { mode: 'online', me: m.me, n: m.n, s: await clean(m) }; const go = enter(true); r = run; await go; }),
+          aside = false; seek(''); dlg.close(); held = guest() ? held : match; pay = null; match = { mode: 'online', me: m.me, n: m.n, s: await clean(m) }; const go = enter(true); r = run; await go; }),
         play: m => got(m, async () => { if (m.evs.some(e => e.t === 'turn')) clock = TURN; await perform(m.evs); if (S && u0() && !canAct(u0())) { pickU = 0; draw(); } }),
         full: m => got(m, async () => { busy = false; Scene.load(S); if (S.over) return finish(); draw(); }),
         peer: m => { if (net() && !S.over) $('#hint').textContent = m.on ? 'Your rival is back' : 'Your rival lost connection. Waiting up to 30 seconds'; },
@@ -527,6 +530,57 @@
       hunt++; looking(false); if (aside) { aside = false; seek('Search stopped', true); return setTimeout(() => { if (!aside) seek(''); }, 3000); }
       lost(WRONG[e.code] || 'Couldn\u2019t reach the battle server. Check your connection and try again.'); } };
     go();
+  }
+  // ---------- tutorials: a set board, one thing to do at a time, and an arrow on it ----------
+  const LESSON = R.MISSIONS.map((m, i) => (m.stat === 'lesson' ? i : -1)).filter(i => i >= 0);
+  function startLesson(i, first) {
+    if (i >= Lesson.LESSONS.length) { tab = 'mine'; swapping = flipped = false; sel = me.team[0]; $('#shelf').scrollTop = 0; show('album'); forming = { i, n: 0, team: me.team.join() }; guide(); return arrow(); }
+    if (first) { prefs.tutored = true; savePrefs(); } held = guest() ? held : match; const s = Lesson.board(i); s.P[0].name = myName(); s.P[0].face = avatar(); s.P[1].name = FOES[0].name; s.P[1].face = FOES[0].face;
+    match = { mode: 'lesson', i, step: 0, first, s }; enter(false); point();
+  }
+  // The step the player is at. A creature that is picked already need not be tapped again.
+  function step() {
+    if (!lesson()) return null; const l = Lesson.LESSONS[match.i].steps; let st = l[match.step]; const u = S.units.find(x => x.id === pickU); if (st && 'unit' in st && u && u.at === Lesson.spot(S, st.unit)) st = l[++match.step]; return st || null;
+  }
+  const target = st => ['next', 'hole', 'unit', 'go', 'hit'].filter(k => k in st).map(k => Lesson.spot(S, st[k]))[0];
+  const aim = o => { const st = step(), t = st ? target(st) : undefined, out = {}; for (const i in o) if (+i === t || o[i] === 'sel') out[i] = o[i]; return out; };
+  // Only the thing asked for works. Anything else makes the arrow jump.
+  function follow(kind, v) {
+    const st = step(); if (st && (kind === 'hex' ? !('next' in st) && target(st) === v : st[kind] === v)) { match.step++; return true; }
+    return nudge();
+  }
+  const nudge = () => { Sfx.play('no'); const p = $('#point'); p.classList.remove('hey'); void p.offsetWidth; p.classList.add('hey'); return false; };
+  function point() {
+    const p = $('#point'), on = lesson() && !$('#match').hidden; if (!on) { p.hidden = true; return; } requestAnimationFrame(point);
+    const st = busy || S.over || !human() || dlg.open ? null : Lesson.LESSONS[match.i].steps[match.step]; let at = null;
+    if (st) { const o = $('#match').getBoundingClientRect(), el = 'card' in st ? $(`#hand [data-h="${st.card}"]`) : 'end' in st ? $('#end') : 'skill' in st ? $('#info [data-m="1"]') : null; if (el) { const r = el.getBoundingClientRect(); at = [r.left - o.left + r.width / 2, r.top - o.top]; } else if (target(st) >= 0) at = Scene.where(target(st), 'unit' in st || 'hit' in st || 'next' in st && E.heartAt(S, target(st)) >= 0 ? 1.7 : 0.3); }
+    const t = st ? target(st) : undefined; if (st) $('#match').classList.toggle('up', t >= 0 && innerHeight > innerWidth && Scene.where(t, 0)[1] > innerHeight * 0.54); // upright, the words move away from a hex near the bottom
+    p.hidden = !at; if (at) p.style.transform = `translate(${at[0]}px, ${Math.max(46, at[1])}px)`;
+  }
+  // The team tutorial runs on the real team screen, with the player's own cards. What to do next follows from what is picked.
+  const FORM = [['These eight creatures are your team. Only they come to your hand in a battle.', '#shelf .team'], ['Mix cheap and strong cards. Cheap ones come out early, strong ones win later.', '#shelf .team'],
+    ['Tap a creature that is not in your team yet.', '#shelf .grid:not(.team) [data-k]:not(.mate)'], ['Tap Put in team.', '#swap'], ['Now tap the teammate it should replace.', '#shelf .team [data-k]'], ['Your team is ready! Swap creatures any time, or tap Auto team for a good mix.', '#auto']];
+  const formed = () => forming.n < 2 ? forming.n : me.team.join() !== forming.team ? 5 : swapping ? 4 : me.team.includes(sel) ? 2 : 3;
+  function guide() {
+    $('#guide').hidden = !forming; $('#album').classList.toggle('roomy', !!forming && formed() !== 3); if (!forming) return; const f = formed(), el = $(FORM[f][1]); $('#guide p').textContent = FORM[f][0]; $('#guide-next').hidden = f > 1 && f < 5;
+    if (f !== forming.at) { forming.at = f; if (el) el.scrollIntoView({ block: 'nearest' }); }
+  }
+  function arrow() {
+    const p = $('#point'); if (!forming) { p.hidden = true; $('#match').appendChild(p); return; } requestAnimationFrame(arrow); const box = $('#album'), f = formed(), el = dlg.open || f < 2 || f === 5 ? null : $(FORM[f][1]); if (p.parentNode !== box) box.appendChild(p);
+    p.hidden = !el; if (el) { const r = el.getBoundingClientRect(), o = box.getBoundingClientRect(); p.style.transform = `translate(${r.left - o.left + r.width / 2}px, ${Math.max(46, r.top - o.top + (f === 3 ? 8 : 46))}px)`; }
+  }
+  $('#album').addEventListener('click', e => {
+    if (!forming || e.target.closest('[data-home], #guide')) return; const f = formed(); if (f > 1 && f < 5 && e.target.closest(FORM[f][1])) return;
+    e.stopPropagation(); e.preventDefault(); nudge();
+  }, true);
+  $('#guide-next').onclick = () => { if (!forming) return; Sfx.play('tap'); if (formed() === 5) return finishLesson(); forming.n++; guide(); };
+  const outLesson = to => { $('#match').classList.remove('up'); run++; S = null; busy = false; match = held; held = null; $('#point').hidden = true; show(to); };
+  const leaveLesson = () => { const first = lesson() && match.first; outLesson(first ? 'home' : 'missions'); if (first) begin(nextFoe()); };
+  function finishLesson() {
+    const team = forming, { i } = team || match, nr = LESSON[i], m = R.MISSIONS[nr], p = PACKS[m.pack], got = me.q.got.includes(nr), more = i + 1 < LESSON.length, r = run, away = () => team ? show('missions') : outLesson('missions'); if (!team) { busy = true; $('#hand').classList.add('away'); $('#hint').textContent = ''; $('#end').disabled = true; Sfx.song(''); } Sfx.play('win'); if (!i && !prefs.taught) doneTips();
+    const next = () => { away(); startLesson(i + 1); };
+    ask(`<img src="${Art.creature(got || m.coins ? avatar() : p.face)}" alt=""><h2>Tutorial ${i + 1} done!</h2>${got ? '' : `<p>Your reward: ${m.coins ? `${m.coins} coins` : p.name}</p>`}<div class="row">${got ? (more ? '<button class="sign hot" data-a="next"><b>Next tutorial</b></button>' : '') : `<button class="sign green" data-a="open"><b>${m.coins ? 'Collect' : 'Open pack'}</b></button>`}<button class="sign" data-a="out"><b>${got ? 'Missions' : 'Later'}</b></button></div>`, { next, out: away,
+      open: async () => { const x = await bank('claim', nr, packId()); if (r !== run || team && !forming) return; if (!x) return finishLesson(); away(); if (x.refused) return Sfx.play('no'); if (m.coins) return Sfx.play('win'); reveal(p, x.got); } }, 'end');
   }
   // ---------- Night Mail: battles by letter, a turn now and the answer whenever the rival is back ----------
   // The server keeps the board after every turn. A turn that is not finished yet stays on this device, so closing the game takes nothing back.
@@ -564,7 +618,7 @@
     const dress = s => { s.P[o.me].name = myName(); s.P[foe].name = name; return s; }, film = o.n ? { p: (o.n - 1) % 2, from: JSON.stringify(dress(from)), evs } : null;
     if (!o.n && o.me && !o.over) { mail(); return ask(`<h2>${name} plays first</h2><p>You get your turn as soon as they send theirs.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>`); }
     const mid = kept && !o.over, seat = i => ({ name: '', face: o.faces[i], team: team(i), lv: {} }), s = dress(mid ? kept.s : now || E.create({ map: Mail.map(id), players: [seat(0), seat(1)] }));
-    held = net() || letter() ? held : match; match = { mode: 'mail', id, me: o.me, n: o.n, s, film, reel: mid ? kept.reel : null, ended: o.over ? { win: o.win, why: o.why } : null }; if (!match.reel) { S = s; spool(); }
+    held = guest() ? held : match; match = { mode: 'mail', id, me: o.me, n: o.n, s, film, reel: mid ? kept.reel : null, ended: o.over ? { win: o.win, why: o.why } : null }; if (!match.reel) { S = s; spool(); }
     enter(!o.n && !mid && !o.over, !!film && !mid && film.p !== o.me);
   }
   // Hands the finished turn in while its animation still plays.
@@ -601,23 +655,23 @@
     ask(`<img src="${Art.creature(won ? avatar() : foe.face)}" alt=""><h2>${w < 0 ? 'A draw' : won ? 'You beat ' + foe.name : foe.name + ' wins'}</h2>${why ? `<p>${why}</p>` : ''}${w >= 0 && !won && !['gone', 'away'].includes(s.over.why) && advice(s, match0) ? `<p class="tip">${advice(s, match0)}</p>` : ''}${gain ? `<div class="loot"><span class="purse">${ic('candy')}<b>+${gain}</b></span></div>` : ''}${up > 0 ? `<p>+${up} ranking points</p>` : ''}<div class="row"><button class="sign hot" data-a="again"><b>Find another</b></button>${match ? '<button class="sign" data-a="old"><b>Continue my match</b></button>' : ''}<button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { again: () => net1({ kind: 'find' }), old: () => { if (match) enter(false); }, home: () => show('home') }, 'end');
   }
   function help() {
-    ask(`<h2>How to play</h2><dl><dt>Win</dt><dd>Shatter the other player\u2019s dream shard before they shatter yours. It cracks as you damage it. You also win if the other player has no creature on the board and none left to summon.</dd><dt>Undo</dt><dd>Moved to the wrong hex? Tap Undo to take the step back. It works until you attack, summon or end your turn, but not in online battles.</dd><dt>Summon</dt><dd>Spend puzzle pieces on a card, then tap one of your glowing mouse holes. Every card works once a battle. A small board holds 5 creatures a side, a large one 8.</dd><dt>Fight</dt><dd>Each creature has two actions a turn: move twice, attack twice, or one of each, in any order. New creatures can act right away. Tap your creature, then the red enemy you want to hit. Melee hits the hex next to it; Range 3 reaches three hexes. If the enemy is too far, your creature walks closer first. You have 60 seconds a turn; the pause menu can switch the timer off.</dd><dt>Skills</dt><dd>Most skills work by themselves. Strong ones rest 1 or 2 turns after use, so you choose: tap Skill or Attack in the creature\u2019s box, then the enemy. The number over a creature counts down its rest.</dd><dt>Puzzle gaps</dt><dd>End a move on a puzzle gap to claim it. Taking the lead in gaps hits the other player\u2019s shard for ${E.ZAP}. Then, at the start of each of your turns, it loses ${E.ZAP} for every gap you hold more than they do, up to ${E.ZAP * E.DRAIN}, until they take gaps back. If you hold the same number, or fewer, it does no damage. Each gap you hold also gives an extra puzzle piece every turn.</dd><dt>Ground</dt><dd>Swamp takes two steps to enter. Lava burns for 100 when a creature stops on it or starts a turn there. Poison ground poisons. An abyss swallows anyone shoved into it, whatever their health. Flyers ignore all four. Tap a hex to read it.</dd><dt>Lights out</dt><dd>When both players run out of puzzle pieces, three turns remain. Then the brighter shard wins.</dd><dt>Tiers</dt><dd>The ghosts on a card show how rare it is: ${Object.keys(TIERS).map(k => `${pips(k)}`).join(' ')}. Dreadlings lists the exact chance of each card.</dd><dt>Look around</dt><dd>Drag to pan, pinch or scroll to zoom, tap any creature to read it.</dd></dl><div class="row"><button class="sign hot" data-a="ok"><b>Got it</b></button><button class="sign" data-a="teach"><b>Teach me in a battle</b></button></div>`, { teach: need(() => { prefs.taught = false; prefs.learned = {}; savePrefs(); if (!S) begin(0); else draw(); }) });
+    ask(`<h2>How to play</h2><dl><dt>Win</dt><dd>Shatter the other player\u2019s dream shard before they shatter yours. It cracks as you damage it. You also win if the other player has no creature on the board and none left to summon.</dd><dt>Undo</dt><dd>Moved to the wrong hex? Tap Undo to take the step back. It works until you attack, summon or end your turn, but not in online battles.</dd><dt>Summon</dt><dd>Spend puzzle pieces on a card, then tap one of your glowing mouse holes. Every card works once a battle. A small board holds 5 creatures a side, a large one 8.</dd><dt>Fight</dt><dd>Each creature has two actions a turn: move twice, attack twice, or one of each, in any order. New creatures can act right away. Tap your creature, then the red enemy you want to hit. Melee hits the hex next to it; Range 3 reaches three hexes. If the enemy is too far, your creature walks closer first. You have 60 seconds a turn; the pause menu can switch the timer off.</dd><dt>Skills</dt><dd>Most skills work by themselves. Strong ones rest 1 or 2 turns after use, so you choose: tap Skill or Attack in the creature\u2019s box, then the enemy. The number over a creature counts down its rest.</dd><dt>Puzzle gaps</dt><dd>End a move on a puzzle gap to claim it. Taking the lead in gaps hits the other player\u2019s shard for ${E.ZAP}. Then, at the start of each of your turns, it loses ${E.ZAP} for every gap you hold more than they do, up to ${E.ZAP * E.DRAIN}, until they take gaps back. If you hold the same number, or fewer, it does no damage. Each gap you hold also gives an extra puzzle piece every turn.</dd><dt>Ground</dt><dd>Swamp takes two steps to enter. Lava burns for 100 when a creature stops on it or starts a turn there. Poison ground poisons. An abyss swallows anyone shoved into it, whatever their health. Flyers ignore all four. Tap a hex to read it.</dd><dt>Lights out</dt><dd>When both players run out of puzzle pieces, three turns remain. Then the brighter shard wins.</dd><dt>Tiers</dt><dd>The ghosts on a card show how rare it is: ${Object.keys(TIERS).map(k => `${pips(k)}`).join(' ')}. Dreadlings lists the exact chance of each card.</dd><dt>Look around</dt><dd>Drag to pan, pinch or scroll to zoom, tap any creature to read it.</dd></dl><div class="row"><button class="sign hot" data-a="ok"><b>Got it</b></button><button class="sign" data-a="teach"><b>Tutorials</b></button></div>`.replace($('#match').hidden ? '' : /<button class="sign" data-a="teach">.*?<\/button>/, ''), { teach: need(() => show('missions')) });
   }
   const leave = () => { run++; S = null; busy = false; show('home'); };
 
   // ---------- wiring ----------
-  $('#go-play').onclick = need(() => { Sfx.play('tap'); const go = () => begin(nextFoe()); prefs.named ? go() : rename(go); }); $('#go-name').onclick = () => { Sfx.play('tap'); rename(); }; $('#go-resume').onclick = () => (match.mode === 'duel' ? enter(false) : need(() => match ? enter(false) : home())()); $('#go-duel').onclick = () => { Sfx.play('tap'); begin('duel'); }; $('#go-help').onclick = () => help();
+  $('#go-play').onclick = need(() => { Sfx.play('tap'); const go = () => (!prefs.tutored && !prefs.taught && !me.won && !match ? startLesson(0, true) : begin(nextFoe())); prefs.named ? go() : rename(go); }); $('#go-name').onclick = () => { Sfx.play('tap'); rename(); }; $('#go-resume').onclick = () => (match.mode === 'duel' ? enter(false) : need(() => match ? enter(false) : home())()); $('#go-duel').onclick = () => { Sfx.play('tap'); begin('duel'); }; $('#go-help').onclick = () => help();
   $('#go-album').onclick = need(() => { Sfx.play('tap'); show('album'); }); $('#go-packs').onclick = need(() => { Sfx.play('tap'); show('packs'); }); $('#go-ladder').onclick = need(() => { Sfx.play('tap'); show('ladder'); });
   $('#go-missions').onclick = need(() => { Sfx.play('tap'); show('missions'); }); $('#go-ranks').onclick = need(() => { Sfx.play('tap'); show('ranks'); });
   $('#ranks .tabs').onclick = e => { const b = e.target.closest('[data-page]'); if (b) { Sfx.play('tap'); page = b.dataset.page; ranks(); } };
   $('#rungs').onclick = e => { const b = e.target.closest('[data-foe]'); if (b) { Sfx.play('tap'); begin(+b.dataset.foe); } };
   $$('[data-home]').forEach(b => (b.onclick = () => { swapping = false; Sfx.play('tap'); show('home'); })); $$('[data-mute]').forEach(b => (b.onclick = mute));
-  $('#hand').onclick = e => { const b = e.target.closest('[data-h]'); if (!b || busy) return; const i = +b.dataset.h; Sfx.play('card'); pickU = peek = 0; pickC = pickC === i ? -1 : i; draw(); };
+  $('#hand').onclick = e => { const b = e.target.closest('[data-h]'); if (!b || busy) return; const i = +b.dataset.h; if (lesson() && !follow('card', i)) return; Sfx.play('card'); pickU = peek = 0; pickC = pickC === i ? -1 : i; draw(); };
   $('#new-letter').onclick = need(() => { Sfx.play('tap'); newLetter(); }); $('#letters').onclick = async e => { const b = e.target.closest('button'); if (!b) return; Sfx.play('tap'); if (b.dataset.open) return openLetter(b.dataset.open); const r = await bank('mailCancel', b.dataset.stop); if (r) setTimeout(mail, r.gone ? 400 : 0); };
   $('#film').onclick = () => { if (!busy) { Sfx.play('tap'); roll(); } }; $('#skip').onclick = () => { if (skip) { Sfx.play('tap'); skip(); } };
-  $('#seek').onclick = () => { Sfx.play('tap'); quit(); }; $('#end').onclick = askEnd; $('#undo').onclick = undo; $('#coach button').onclick = () => { doneTips(); draw(); };
-  $('#info').onclick = e => { const b = e.target.closest('[data-m]'); if (b && !busy) { plain = +b.dataset.m ? 0 : pickU; Sfx.play('tap'); draw(); } };
-  $('#menu').onclick = () => letter() ? mailMenu() : net() ? ask(`<h2>Online battle</h2><p>The clock keeps running. Leaving now counts as a loss.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="leave"><b>Give up</b></button></div>`, { mute, leave: () => { if (!net() || S.over) return; note({ ...S, over: { win: 1 - match.me, why: 'gone' } }, 'online', match.me); Online.giveUp(); hang(); } }) : ask(`<h2>Paused</h2><p>Your match is saved. You can leave and continue it later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="timer"><b>${prefs.timer ? 'Turn timer off' : 'Turn timer on'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button></div>`, { help: () => help(), mute, timer: () => { prefs.timer = !prefs.timer; clock = TURN; savePrefs(); showTime(); }, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave });
+  $('#seek').onclick = () => { Sfx.play('tap'); quit(); }; $('#end').onclick = askEnd; $('#undo').onclick = undo; $('#coach-skip').onclick = () => { if (lesson()) return leaveLesson(); doneTips(); draw(); }; $('#coach-next').onclick = () => { if (busy || !lesson()) return; match.step++; Sfx.play('tap'); draw(); };
+  $('#info').onclick = e => { const b = e.target.closest('[data-m]'); if (b && !busy && (!lesson() || follow('skill', +b.dataset.m))) { plain = +b.dataset.m ? 0 : pickU; Sfx.play('tap'); draw(); } };
+  $('#menu').onclick = () => lesson() ? ask('<h2>Tutorial</h2><p>You can play it again any time from Missions.</p><div class="row"><button class="sign hot" data-a="back"><b>Keep playing</b></button><button class="sign" data-a="leave"><b>Leave</b></button></div>', { leave: leaveLesson }) : letter() ? mailMenu() : net() ? ask(`<h2>Online battle</h2><p>The clock keeps running. Leaving now counts as a loss.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="leave"><b>Give up</b></button></div>`, { mute, leave: () => { if (!net() || S.over) return; note({ ...S, over: { win: 1 - match.me, why: 'gone' } }, 'online', match.me); Online.giveUp(); hang(); } }) : ask(`<h2>Paused</h2><p>Your match is saved. You can leave and continue it later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="timer"><b>${prefs.timer ? 'Turn timer off' : 'Turn timer on'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button></div>`, { help: () => help(), mute, timer: () => { prefs.timer = !prefs.timer; clock = TURN; savePrefs(); showTime(); }, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave });
   addEventListener('keydown', e => { if ($('#match').hidden || dlg.open || e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return; if (e.key === 'e' || e.key === 'Enter') askEnd(); else if (e.key === 'z') undo(); else if (/^[1-4]$/.test(e.key)) { const b = $(`#hand [data-h="${e.key - 1}"]`); if (b) b.click(); } else if (e.key === 'Escape') { pickU = peek = 0; pickC = -1; if (S) draw(); } });
   addEventListener('resize', () => { if (!$('#home').hidden) lay(); if (!$('#match').hidden) inset(); });
   if (window.Builda) Builda.events.on('safeArea', () => { lay(); if (!$('#match').hidden) inset(); });

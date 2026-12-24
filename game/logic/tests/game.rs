@@ -187,6 +187,13 @@ fn battles_count_for_missions_and_the_ranking() {
     let b: Bought = w.call(&p, "claim", json!({"mission": 2, "id": "claim-0002"})).unwrap();
     assert_eq!((a.got.len(), &a.got), (3, &b.got));
     refused(w.call::<Bought>(&p, "claim", json!({"mission": 2, "id": "claim-0003"})), "claimed");
+    for (i, coins, cards) in [(7, 50, 0), (8, 75, 0), (9, 100, 0), (10, 0, 1)] {
+        let had = load(&mut w, &p).candy;
+        let t: Bought = w.call(&p, "claim", json!({"mission": i, "id": format!("lesson-{i}-a")})).unwrap(); // tutorials pay coins, the last one a pack
+        assert_eq!((t.me.candy - had >= coins, t.got.len()), (true, cards));
+        if cards == 0 { assert_eq!(t.me.candy, had + coins); }
+        refused(w.call::<Bought>(&p, "claim", json!({"mission": i, "id": format!("lesson-{i}-b")})), "claimed");
+    }
     w.call::<()>(&q, "board", json!(null)).unwrap();
     w.run_until_idle();
     let e = format!("{:?}", w.events("p2"));
@@ -194,7 +201,7 @@ fn battles_count_for_missions_and_the_ranking() {
     // Next day the daily missions start over; points stay.
     w.advance_ms(DAY_MS);
     let s = load(&mut w, &p);
-    assert_eq!((s.points, s.q.wins, s.q.total, s.q.got.len()), (30, 0, 1, 0));
+    assert_eq!((s.points, s.q.wins, s.q.total, s.q.got.len()), (30, 0, 1, 4)); // the four tutorials stay done
 }
 
 #[test]
