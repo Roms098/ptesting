@@ -243,3 +243,9 @@ body.seat1 { --blue: #f0392b; --red: #2f8dff; } body.seat1 #vs .h0 { background:
 /* Short screens: the label, the pack and its price all fit under the bar. */
 @media (min-aspect-ratio: 1/1) and (max-height: 520px) { #stall { padding: 6px max(3vw, 14px) 8px; gap: 20px; } .pack { gap: 8px; } .pack .sure { font-size: 14px; padding: 2px 7px 3px; } .wrap { height: clamp(120px, calc(100vh - var(--cap) - var(--sb) - 176px), 200px); } .wrap .fr b { font-size: 16px; -webkit-text-stroke-width: 4px; inset: auto 0 13%; white-space: nowrap; } .pack .sign { padding-top: 6px; padding-bottom: 10px; } }
 @media (min-aspect-ratio: 1/1) and (max-height: 520px) { .wrap { grid-template-rows: minmax(0, 1fr); } .wrap .bk { padding: 17% 8% 0; font-size: 12px; line-height: 1.15; } .wrap .bk strong { font-size: 14px; margin: 0 0 2px; } .wrap .bk .tier b { font-size: 12px; margin: 0; } .wrap .bk .tier svg { display: none; } .wrap .bk small { font-size: 10.500px; line-height: 1.05; margin-top: 2px; } }
+/* Languages: names in Londrina Solid only cover Latin letters, so the others use the phone's own heavy face. */
+#home nav .tongue { left: auto; right: max(3vw, var(--sr)); top: calc(max(4vh, var(--cap)) + 124px); translate: none; }
+@media (max-aspect-ratio: 1/1) { #home nav .tongue { right: auto; } }
+html:not([lang=en]) .sign b, html:not([lang=en]) h2 { letter-spacing: 0; }
+@media (max-aspect-ratio: 1/1) { #home nav .tongue { grid-column: 1 / -1; } html[lang=ru] .bar h2 { font-size: 27px; } }
+@media (min-aspect-ratio: 1/1) and (max-width: 1000px) { html[lang=ru] #home nav .sign:not(.play), html[lang=ja] #home nav .sign:not(.play) { padding-left: 13px; padding-right: 13px; } html[lang=ru] #home nav .sign:not(.play) b { font-size: 18px; } }
