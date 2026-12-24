@@ -1,6 +1,8 @@
 // Screens, saving, and the flow of a match.
 {
   'use strict';
+  // Chrome before 84 ignores `gap` in rows: measure it, and let style.css use margins there.
+  { const t = document.createElement('div'); t.style.cssText = 'position:absolute;display:flex;flex-direction:column;row-gap:1px'; t.append(document.createElement('i'), document.createElement('i')); document.body.append(t); document.documentElement.classList.toggle('nogap', !t.scrollHeight); t.remove(); }
   const E = Engine, R = Rules, C = E.CREATURES, $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
   const TINT = Object.fromEntries([...E.CARDS, 'nod'].map(k => [k, Ink.tint(k)]));
   // slip: how often the rival errs. What a win pays is in rules.js.
