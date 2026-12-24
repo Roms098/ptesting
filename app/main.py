@@ -1086,11 +1086,15 @@ async def auth_telegram(request: Request):
     return _set_session(RedirectResponse("/", 303), request, u["id"], u.get("username"), "widget")
 
 
+_pw_gate = asyncio.Lock()      # one guess at a time, so many at once still means one a second
+
+
 @app.post("/auth/password")
 async def auth_password(request: Request, password: str = Form("")):
-    if not auth.check_password(password):
-        await asyncio.sleep(1)
-        return RedirectResponse("/login?err=Wrong+password", 303)
+    async with _pw_gate:
+        if not auth.check_password(password):
+            await asyncio.sleep(1)
+            return RedirectResponse("/login?err=Wrong+password", 303)
     return _set_session(RedirectResponse("/", 303), request, auth.password_user_id(), "owner", "password")
 
 
