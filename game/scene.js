@@ -571,7 +571,7 @@
       await tween(300, t => { v.off.copy(dir).multiplyScalar(-0.35 * t); v.lean = -0.24 * t; v.sx = 1 + 0.16 * t; v.sy = 1 - 0.2 * t; if (!calm) v.off.x += 0.035 * Math.sin(t * 60) * t; v.off.y = 0; un.uF.value = 0.35 * t; un.uC.value.set(c); if (!calm && n++ % 2) { const q = Math.random() * 6.3, r = 1.3; bit('dot', a.clone().add(new T.Vector3(Math.cos(q) * r, Math.sin(q) * r, 0)), { c, add: 1, s: 0.3, e: 0.1, life: 200, v: new T.Vector3(-Math.cos(q) * r * 4.5, -Math.sin(q) * r * 4.5, 0) }); } });
       mood(MOOD.rage); un.uF.value = 0; v.act = 'hit'; wait(420).then(() => v.act === 'hit' && (v.act = ''));
       if (far) {
-        const kind = far[2], s0 = a.clone().addScaledVector(dir, e.k === 'bolt' ? -0.45 : 0.6); if (e.k === 'bolt') s0.y += 0.55; /* the cat fires from its tail */ blast(s0, 0.9, c, 160); Sfx.play(kind ? 'zap' : 'throw');
+        const kind = far[2], s0 = a.clone().addScaledVector(dir, 0.6); blast(s0, 0.9, c, 160); Sfx.play(kind ? 'zap' : 'throw');
         tween(260, t => { v.off.copy(dir).multiplyScalar(-0.35 - 0.3 * Math.sin(t * Math.PI) + 0.35 * t); v.lean = -0.24 * (1 - t); v.sx = v.sy = 1 + 0.14 * Math.sin(Math.min(1, t * 1.15) * Math.PI); un.uC.value.set('#fff6c8'); un.uF.value = 0.6 * (1 - t); }).then(() => { v.off.set(0, 0, 0); v.sx = v.sy = 1; un.uF.value = 0; });
         if (kind === 'beam') { beam(s0, b, c, 480); await wait(70); }
         else if (kind === 'bolt') await bolt(s0, b, c);

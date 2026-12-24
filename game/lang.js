@@ -119,13 +119,13 @@ Tap a creature that is not in your team yet.|点一只还不在队伍里的怪�
 Tap Put in team.|点“加入队伍”。|Нажмите «В команду».|「チームへ」をタップ。
 Now tap the teammate it should replace.|现在点要换下的队员。|Теперь нажмите на того, кого заменить.|入れ替える仲間をタップ。
 Your team is ready! Swap creatures any time, or tap Auto team for a good mix.|队伍准备好了！随时可以更换，也可以点“自动组队”。|Команда готова! Меняйте монстров когда угодно или нажмите «Автоподбор».|チーム完成！いつでも入れ替えられます。「おまかせ編成」も使えます。
-Nine Volt|九伏猫|Кот-девятка|ナインボルト
-Lightning tail|闪电尾巴|Хвост-молния|いなずまのしっぽ
-Eyes behind the TV|电视后面的眼睛|Глаза за телевизором|テレビのうらの目
-Electrifies machines and anything with a plug: 100 extra damage, and they lose their next turn. Rests 2 turns.|让机器和带插头的怪物触电：额外造成100伤害，并使其失去下一回合。冷却2回合。|Бьёт током машины и всё, что с вилкой: ещё 100 урона, и они пропускают следующий ход. Отдых: 2 хода.|機械やプラグつきの相手を感電させる：追加で100ダメージ、次のターンは動けない。2ターン休む。
+Rumblewing|轰鸣翼|Громокрыл|ゴロゴロウィング
+Thunderclap|惊雷|Удар грома|かみなり一発
+Thunder in the night|夜里的雷声|Гром в ночи|夜のかみなり
+Flies. Electrifies machines and anything with a plug: 100 extra damage, and they lose their next turn. Rests 2 turns.|会飞。让机器和带插头的怪物触电：额外造成100伤害，并使其失去下一回合。冷却2回合。|Летает. Бьёт током машины и всё, что с вилкой: ещё 100 урона, и они пропускают следующий ход. Отдых: 2 хода.|飛べる。機械やプラグつきの相手を感電させる：追加で100ダメージ、次のターンは動けない。2ターン休む。
 Can be electrified.|会触电。|Боится тока.|感電する。
 Electrified|触电|Удар током|感電
-Nine lives, and all of them recharge.|九条命，每一条都能充电。|Девять жизней, и все заряжаются.|命は九つ。ぜんぶ充電できる。
+Count the seconds. It is counting too.|数一数秒数。它也在数。|Считай секунды. Он тоже считает.|秒を数えてごらん。むこうも数えている。
 Peekabox|咬人礼盒|Коробка-кусака|かみつきギフト
 Little present|小礼物|Маленький подарок|小さなプレゼント
 What is in the box|盒子里的东西|То, что в коробке|箱の中身
