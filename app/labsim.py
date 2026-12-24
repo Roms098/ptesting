@@ -35,6 +35,7 @@ PROMOTE_MIN_TRADES = 10
 PROMOTE_MIN_PF = 1.2
 PROMOTE_MAX_STALE_RATE = 35.0
 CHALLENGER_MAX_LIFE_S = 6 * 3600
+OWN_MIN_TRADES, OWN_MAX_LIFE_S = 20, 24 * 3600      # a 🎯 learned filter (own_filter) gets a longer test: 10 trades are mostly luck
 STALE_CLOSE_S = 300
 REENTRY_COOLDOWN_S = 300
 HIST_KEEP_S = 1200
@@ -352,6 +353,58 @@ def mutate(trader: str, params: dict, rng: random.Random, tried: set | None = No
         if ch and _valid(trader, p) and pkey(p) not in tried:
             return p, ch
     return dict(params), {}
+
+
+# buy filter -> the number saved with each trade that it looks at
+OWN_FIELDS = {"mc_min": "mc", "mc_max": "mc", "liq_min": "liq", "holders_min": "holders", "top10_max": "top10", "buy_ratio_min": "buy_ratio",
+              "vol_m5_min": "vol_m5", "chg_m5_min": "chg_m5", "chg_m5_max": "chg_m5", "age_min_m": "age_m", "age_max_m": "age_m"}
+OWN_NOTE = "own filter"
+OWN_MIN_COINS, OWN_MIN_SIDE, OWN_MIN_T, OWN_CAP = 30, 10, 2.5, 100.0
+
+
+def own_filter(trader: str, params: dict, trades: list[dict], tried: set | None = None) -> tuple[dict, dict]:
+    """🎯 The one stricter buy filter that best parts this bot's own winners from its losers, or {} when nothing is clear. trades = its closed
+    trades, oldest first. Counted per coin; the older and the newer half must agree. A hint only: the challenger still has to win live."""
+    rows: dict[str, list] = {}
+    for t in trades:
+        try:
+            m = json.loads(t["meta"] or "{}")
+        except ValueError:
+            continue
+        if t["pnl_pct"] is not None and all(m.get(f) is None or k not in params or (m[f] <= params[k] if "_max" in k else m[f] >= params[k])
+               for k, f in OWN_FIELDS.items()):               # trades the bot would still take today
+            rows.setdefault(t["mint"], [m, []])[1].append(min(t["pnl_pct"], OWN_CAP))
+    coins = [(m, sum(x) / len(x)) for m, x in rows.values()]
+    best = (OWN_MIN_T, None, None)
+    for k, f in OWN_FIELDS.items():
+        if k not in params or k not in SPECS[trader]:
+            continue
+        up = "_max" in k
+        pts = [(m[f], y, i >= len(coins) / 2) for i, (m, y) in enumerate(coins) if m.get(f) is not None]
+        if len(pts) < OWN_MIN_COINS:
+            continue
+        vals = sorted((x for x, _, _ in pts), reverse=up)
+        for q in (0.2, 0.3, 0.4, 0.5):                       # never cuts more than half of its coins
+            v = _clip(trader, k, vals[int(len(vals) * q)], params)
+            if v == params[k] or (v > params[k]) == up:
+                continue
+            keep = [(y, new) for x, y, new in pts if (x <= v if up else x >= v)]
+            cut = [(y, new) for x, y, new in pts if not (x <= v if up else x >= v)]
+            if min(len(keep), len(cut)) < OWN_MIN_SIDE or len(keep) < len(pts) * 0.45:
+                continue
+            gap = lambda h: _mean([y for y, new in keep if h in (None, new)]) - _mean([y for y, new in cut if h in (None, new)])  # noqa: E731
+            if gap(False) <= 0 or gap(True) <= 0 or _mean([y > 0 for y, _ in keep]) <= _mean([y > 0 for y, _ in cut]):
+                continue
+            var = lambda r: sum((y - _mean([z for z, _ in r])) ** 2 for y, _ in r) / (len(r) - 1) / len(r)  # noqa: E731
+            t = gap(None) / math.sqrt(max(var(keep) + var(cut), 1e-9))
+            p = {**params, k: v}
+            if t > best[0] and _valid(trader, p) and pkey(p) not in (tried or ()):
+                best = (t, p, {k: [params[k], v]})
+    return (best[1], best[2]) if best[1] else (dict(params), {})
+
+
+def _mean(x: list) -> float:
+    return sum(x) / len(x) if x else 0.0
 
 
 def pkey(p: dict) -> str:
@@ -1439,6 +1492,7 @@ class Variant:
         self.entries = bool(row["entries"])
         self.marker = row["marker"] or 0
         self.created_ts = row["created_ts"]
+        self.own = row["note"] == OWN_NOTE       # 🎯 a challenger with a filter learned from its own trades
         try:                                   # 🏁🛡 the Quality variant seeded from arena bot #11 + rug checks
             self.seeded = '"seed"' in (row["changes"] or "")
         except (KeyError, IndexError):
@@ -1604,10 +1658,10 @@ class Engine:
             seeded.append(t)
         return seeded
 
-    def _new_variant(self, trader, params, role, parent, changes, now, marker=0):
-        pid = self.store.x("INSERT INTO param_sets(trader,params,role,parent_pid,created_ts,status,changes,balance,entries,marker)"
-                           " VALUES(?,?,?,?,?,'active',?,?,1,?)", trader, pkey(params), role, parent, now,
-                           json.dumps(changes), START_SOL, marker)
+    def _new_variant(self, trader, params, role, parent, changes, now, marker=0, note=None):
+        pid = self.store.x("INSERT INTO param_sets(trader,params,role,parent_pid,created_ts,status,changes,balance,entries,marker,note)"
+                           " VALUES(?,?,?,?,?,'active',?,?,1,?,?)", trader, pkey(params), role, parent, now,
+                           json.dumps(changes), START_SOL, marker, note)
         v = Variant(self.store.q("SELECT * FROM param_sets WHERE pid=?", pid)[0])
         self.v[pid] = v
         return v
@@ -1886,7 +1940,12 @@ class Engine:
         best_pid, best = self._best_set(trader)
         use_best = best if (best_pid is not None and best_pid != champ.pid) else None
         tried = self._tried(trader) | {pkey(champ.params)}
-        newp, changes = reset_params(trader, champ.params, self.rng, use_best, tried)
+        newp, changes = self._own(trader, champ)               # its own losers first; the old random step only when they show nothing
+        own = bool(changes)
+        if own:
+            use_best = None
+        else:
+            newp, changes = reset_params(trader, champ.params, self.rng, use_best, tried)
         if not changes:
             return False
         self._set(champ, role="reset", entries=False)
@@ -1896,13 +1955,17 @@ class Engine:
             self.store.x("UPDATE param_sets SET status='retiring', note=? WHERE pid=?", f"dropped by {tag}", ch.pid)
         v = self._new_variant(trader, newp, "champion", champ.pid, changes, now)
         info = ", ".join(f"{k} {a}->{b}" for k, (a, b) in changes.items())
-        via = f" (toward best #{best_pid})" if use_best else ""
+        via = " (🎯 learned from its own trades)" if own else f" (toward best #{best_pid})" if use_best else ""
         self.store.x("UPDATE param_sets SET note=? WHERE pid=?", f"new champion after {tag}{via}", v.pid)
         self.store.event(now, trader, v.pid, f"{tag}: retired champion #{champ.pid}, new champion #{v.pid}: {info}{via}")
         self.log(f"[{trader}] {tag}: retired #{champ.pid}, new champion #{v.pid}: {info}{via}")
         return True
 
     # -- self-tuning
+    def _own(self, trader, champ) -> tuple[dict, dict]:
+        rows = self.store.q("SELECT mint, pnl_pct, meta FROM trades WHERE trader=? ORDER BY exit_ts DESC LIMIT 400", trader)
+        return own_filter(trader, champ.params, rows[::-1], self._tried(trader))
+
     def _tried(self, trader):
         return {r["params"] for r in self.store.q("SELECT params FROM param_sets WHERE trader=?", trader)}
 
@@ -1916,7 +1979,8 @@ class Engine:
             if n and self._worth(ch) <= LOW_SOL + 1e-9:
                 self._reject(ch, now, f"auto-removed: down to {self._worth(ch):.2f} SOL (<= {LOW_SOL:g})")
                 return
-            if n >= PROMOTE_MIN_TRADES:
+            need, life = (OWN_MIN_TRADES, OWN_MAX_LIFE_S) if ch.own else (PROMOTE_MIN_TRADES, CHALLENGER_MAX_LIFE_S)
+            if n >= need:
                 hs = stats(self.store.q("SELECT pnl,hold_s,exit_ts,reason FROM trades WHERE pid=?", ch.pid))
                 if (hs["win_rate"] or 0.0) <= BAD_STREAK_WR:
                     self._reject(ch, now, f"auto-removed: {n} trades {hs['win_rate']}% WR (<= {BAD_STREAK_WR:g}% WR)")
@@ -1936,17 +2000,20 @@ class Engine:
                     self._promote(trader, champ, ch, now, cs, hs)
                 else:
                     self._reject(ch, now, f"challenger WR {hs['win_rate']}% PF {pf} pnl {hs['pnl_sol']} vs champion WR {cwr}% pnl {cs['pnl_sol']} (window)")
-            elif now - ch.created_ts > CHALLENGER_MAX_LIFE_S:
-                self._reject(ch, now, f"inconclusive: only {n} trades in {CHALLENGER_MAX_LIFE_S // 3600}h")
+            elif now - ch.created_ts > life:
+                self._reject(ch, now, f"inconclusive: only {n} trades in {life // 3600}h")
             return
         if champ.n_closed - champ.marker >= self.mutate_every:
-            newp, changes = mutate(trader, champ.params, self.rng, self._tried(trader))
+            newp, changes = self._own(trader, champ)
+            own = bool(changes)
+            if not own:
+                newp, changes = mutate(trader, champ.params, self.rng, self._tried(trader))
             if not changes:
                 self._set(champ, marker=champ.n_closed)
                 return
             self._set(champ, marker=champ.n_closed)
-            v = self._new_variant(trader, newp, "challenger", champ.pid, changes, now)
-            self.store.event(now, trader, v.pid, f"CHALLENGER #{v.pid} vs #{champ.pid}: " + ", ".join(f"{k} {a}->{b}" for k, (a, b) in changes.items()))
+            v = self._new_variant(trader, newp, "challenger", champ.pid, changes, now, note=OWN_NOTE if own else None)
+            self.store.event(now, trader, v.pid, f"CHALLENGER #{v.pid} vs #{champ.pid}: " + ("🎯 learned from its own trades: " if own else "") + ", ".join(f"{k} {a}->{b}" for k, (a, b) in changes.items()))
             self.log(f"[{trader}] new challenger #{v.pid}: {changes}")
 
     def _promote(self, trader, champ, ch, now, cs, hs, note=""):

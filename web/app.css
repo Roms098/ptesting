@@ -426,6 +426,7 @@ h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 650; }
 }
 .btn.solid { background: var(--teal); color: var(--teal-ink); border-color: var(--teal); font-weight: 750; }
 .btn.danger { color: var(--red); border-color: #5a2430; }
+.btn.solid.danger { background: var(--red); color: #1a0508; border-color: var(--red); }
 .btn.block { width: 100%; }
 .btn.big { min-height: 48px; font-size: 16px; }
 .infogrid, .posgrid, .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

@@ -1009,15 +1009,7 @@
     $("sideSell").classList.toggle("sell", !buy);
     $("buyChips").hidden = !buy;
     $("sellChips").hidden = buy;
-    var label = $("amtLabel");
-    if (label) {
-      var text = label.querySelector("span");
-      if (!text) {
-        text = document.createElement("span");
-        label.insertBefore(text, label.firstChild);
-      }
-      text.textContent = buy ? "Amount (SOL)" : "Sell size";
-    }
+    $("amtLabel").hidden = !buy;           // the SOL amount means nothing in a sell
     $("buyAmt").disabled = !buy;
     $("buyBtn").textContent = buy ? "Buy" : ("Sell " + state.sellPct + "%");
     $("buyBtn").classList.toggle("danger", !buy);
