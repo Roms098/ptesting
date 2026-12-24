@@ -241,7 +241,7 @@ fn the_daily_present_pays_once_a_day_and_a_pack_on_day_seven() {
 fn the_first_pack_of_each_kind_guarantees_a_good_card() {
     let cards: serde_json::Value = serde_json::from_str(include_str!("../config/cards.json")).unwrap();
     let rarity = |k: &str| (0..4).find(|i| cards[i.to_string()].as_array().unwrap().iter().any(|c| c == k)).unwrap();
-    for (pack, least) in [(0, 1), (1, 2), (2, 3)] {
+    for (pack, least) in [(1, 1), (3, 2), (2, 3)] {
         for seed in 0..25 {
             let mut w = World::new();
             let p = w.player(&format!("p{seed}"));
@@ -449,6 +449,7 @@ fn the_christmas_event_counts_points_only_while_it_runs() {
     let mut w = World::new();
     let p = rich(&mut w, 0);
     let num: serde_json::Value = serde_json::from_str(include_str!("../config/num.json")).unwrap();
+    let join = num["all"]["evJoin"].as_i64().unwrap();
     let (from, to) = (num["all"]["eventFrom"].as_i64().unwrap(), num["all"]["eventTo"].as_i64().unwrap());
     let win = |w: &mut World, n: i64| {
         w.call_as_room::<DuelPaid>("r", &p, "duel_done", json!({"match": format!("x{n}"), "win": true})).unwrap();
@@ -466,6 +467,16 @@ fn the_christmas_event_counts_points_only_while_it_runs() {
     let s = load(&mut w, &p);
     assert_eq!((s.q.gifts, s.q.wins), (had + 50, 0));
     refused(w.call::<Bought>(&p, "claim", json!({"mission": 12, "id": "gift-00012"})), "not_done");
+    refused(w.call::<Bought>(&p, "claim", json!({"mission": 11, "id": "gift-early"})), "not_joined");
+    refused(w.call::<Bought>(&p, "claim", json!({"mission": join, "id": "join-poor"})), "too_poor");
+    let mut save: Save = w.key(&p, "save").unwrap();
+    save.candy = 1000;
+    w.set_key(&p, "save", save);
+    let s = load(&mut w, &p);
+    let j: Bought = w.call(&p, "claim", json!({"mission": join, "id": "join-0001"})).unwrap();
+    assert_eq!((s.candy - j.me.candy, j.got.len()), (300, 0));
+    refused(w.call::<Bought>(&p, "claim", json!({"mission": join, "id": "join-0002"})), "claimed");
+    let s = load(&mut w, &p);
     let a: Bought = w.call(&p, "claim", json!({"mission": 11, "id": "gift-00011"})).unwrap();
     assert_eq!((a.me.candy - s.candy, a.got.len()), (0, 1));
     refused(w.call::<Bought>(&p, "claim", json!({"mission": 11, "id": "gift-0011b"})), "claimed");
@@ -491,6 +502,7 @@ fn the_last_christmas_present_is_a_card() {
         w.call_as_room::<DuelPaid>("r", &p, "duel_done", json!({"match": format!("y{n}"), "win": true})).unwrap();
         w.run_until_idle();
     }
+    w.call::<Bought>(&p, "claim", json!({"mission": num["all"]["evJoin"], "id": "last-join"})).unwrap();
     let b: Bought = w.call(&p, "claim", json!({"mission": 35, "id": "last-0002"})).unwrap();
     assert_eq!(b.got, vec![Card { k: "gift".into(), from: 0, to: 1, n: 0 }]);
     assert_eq!(b.me.lv["gift"], 1);

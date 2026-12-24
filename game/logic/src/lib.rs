@@ -139,6 +139,8 @@ struct Num {
     ev_lose: i64,
     #[serde(default)]
     event_from: i64,
+    /// The mission that stands for joining the event: its presents open only after it.
+    ev_join: i64,
     #[serde(default)]
     event_to: i64,
     start: Vec<String>,
@@ -159,7 +161,7 @@ struct Mission {
     pack: i64,
     daily: bool,
     #[serde(default)]
-    coins: i64, // paid in place of the pack
+    coins: i64, // paid in place of the pack; below zero it is a price
     card: Option<String>, // given in place of the pack
 }
 #[derive(Deserialize)]
@@ -545,13 +547,21 @@ impl Player {
             "duels" => self.quest.duels,
             "total" => self.quest.total,
             "gifts" => self.quest.gifts.unwrap_or(0),
+            "join" => m.need, // costs coins instead of paying them
             "lesson" => m.need, // played on the device: the player's word is all there is, and it pays once
             _ => self.save.won,
         };
         if done < m.need {
             return Err(Reject::new("not_done"));
         }
-        let got = if m.coins > 0 {
+        let join = num.ev_join.to_string();
+        if m.stat == "gifts" && !self.quest.got.split(',').any(|i| i == join) {
+            return Err(Reject::new("not_joined"));
+        }
+        if self.save.candy + m.coins < 0 {
+            return Err(Reject::new("too_poor"));
+        }
+        let got = if m.coins != 0 {
             self.save.candy += m.coins;
             Vec::new()
         } else if let Some(k) = m.card {
