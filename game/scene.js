@@ -199,14 +199,17 @@
   }
 
   function decal(draw, size, color) { const c = cv(192, 192), g = c.getContext('2d'); g.translate(96, 96); draw(g); const m = new T.Mesh(new T.PlaneGeometry(size, size), new T.MeshBasicMaterial({ map: texture(c), transparent: true, depthWrite: false, color: color || '#ffffff' })); m.rotation.x = -Math.PI / 2; return m; }
-  // A wall socket looks back at you: two slots for eyes and a round mouth.
-  function socket(g, col, ink) { g.fillStyle = col; g.strokeStyle = ink; g.lineWidth = 6; g.beginPath(); g.roundRect(-37, -37, 74, 74, 18); g.fill(); g.stroke(); g.fillStyle = ink; for (const x of [-15, 15]) { g.beginPath(); g.roundRect(x - 5, -23, 10, 24, 4); g.fill(); } g.beginPath(); g.arc(0, 17, 9, 0, 7); g.fill(); }
+  // A gap in a jigsaw. Whoever claims it gets their piece fitted in.
+  const PIECE = new Path2D('M18 32h20c-7-18 25-18 18 0h20v20c18-7 18 25 0 18v18H18V70c16 6 16-24 0-18z');
+  function piece(g, fill, ink, k) { g.save(); g.scale(k, k); g.translate(-51, -55); g.fillStyle = fill; g.fill(PIECE); g.strokeStyle = ink; g.lineWidth = 7; g.stroke(PIECE); g.restore(); }
   function lockDecal(o) {
     return decal(g => {
       const col = o < 0 ? null : TEAM[o]; g.lineJoin = g.lineCap = 'round';
       if (col) { hexPath(g, 0, 0, 90); g.fillStyle = col; g.fill(); g.strokeStyle = '#15100f'; g.lineWidth = 7; g.stroke(); hexPath(g, 0, 0, 72); g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 5; g.stroke(); }
       else { hexPath(g, 0, 0, 80); g.setLineDash([26, 15]); g.strokeStyle = 'rgba(255,250,220,.85)'; g.lineWidth = 6; g.stroke(); g.setLineDash([]); }
-      g.rotate(-0.12); g.fillStyle = 'rgba(0,0,0,.3)'; g.beginPath(); g.roundRect(-34, -31, 76, 76, 18); g.fill(); socket(g, col ? (o ? '#ffe28a' : '#c4efff') : '#fff8e6', col ? '#2a1420' : '#5a4660');
+      g.rotate(-0.12);
+      if (col) { g.save(); g.translate(5, 6); piece(g, 'rgba(0,0,0,.3)', 'rgba(0,0,0,0)', 1.05); g.restore(); piece(g, o ? '#ffe28a' : '#c4efff', '#15100f', 1.05); }
+      else { g.fillStyle = '#fff8e6'; g.strokeStyle = '#5a4660'; g.lineWidth = 6; g.beginPath(); g.roundRect(-44, -44, 88, 88, 14); g.fill(); g.stroke(); piece(g, '#33203f', '#5a4660', 0.78); }
     }, 2.06);
   }
   // Creatures climb out of a mouse hole. Something is already looking.
