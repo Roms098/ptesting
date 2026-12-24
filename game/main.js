@@ -227,7 +227,7 @@
     const now = q.logins % (R.NUM.daily.length + 1), p = PACKS[R.NUM.dailyPack], days = [...R.NUM.daily, 0], hi = !prefs.welcomed; prefs.welcomed = true; savePrefs();
     ask(`<h2>Daily present</h2>${hi ? `<p>Welcome! ${R.NUM.welcome} coins are already yours. Spend them on packs.</p>` : ''}<ol class="days">${days.map((c, i) => `<li class="${i < now ? 'got' : i === now ? 'now' : ''}"><small>Day ${i + 1}</small>${c ? `${ic('candy')}<b>${c}</b>` : `<img src="${Art.creature(p.face)}" alt=""><b>Pack</b>`}</li>`).join('')}</ol><div class="row"><button class="sign hot" data-a="take"><b>Collect</b></button></div>`, { take: async () => { const r = await bank('daily', packId()); if (!r || r.refused) return; labels(); if (r.got.length) reveal(p, r.got); else Sfx.play('win'); } }, 'end');
   }
-  const GIFTS = R.MISSIONS.map((m, i) => (m.stat === 'gifts' ? i : -1)).filter(i => i >= 0);
+  const GIFTS = R.MISSIONS.map((m, i) => (m.stat === 'gifts' ? i : -1)).filter(i => i >= 0).sort((a, b) => R.MISSIONS[a].need - R.MISSIONS[b].need);
   const ripe = i => R.MISSIONS[i].stat !== 'lesson' && !me.q.got.includes(i) && R.progress(me, i) >= R.MISSIONS[i].need;
   function missions() {
     if (R.today && Math.floor(Date.now() / 864e5) !== me.q.day && !working) { bank('load').then(r => r && !$('#missions').hidden && missions()); return; } // a new day began

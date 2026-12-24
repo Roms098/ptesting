@@ -243,5 +243,65 @@
     "pack": 0,
     "daily": false,
     "card": "gift"
+  },
+  "36": {
+    "stat": "gifts",
+    "need": 75,
+    "pack": 0,
+    "daily": false
+  },
+  "37": {
+    "stat": "gifts",
+    "need": 210,
+    "pack": 0,
+    "daily": false
+  },
+  "38": {
+    "stat": "gifts",
+    "need": 330,
+    "pack": 1,
+    "daily": false
+  },
+  "39": {
+    "stat": "gifts",
+    "need": 450,
+    "pack": 0,
+    "daily": false
+  },
+  "40": {
+    "stat": "gifts",
+    "need": 570,
+    "pack": 0,
+    "daily": false
+  },
+  "41": {
+    "stat": "gifts",
+    "need": 690,
+    "pack": 1,
+    "daily": false
+  },
+  "42": {
+    "stat": "gifts",
+    "need": 870,
+    "pack": 0,
+    "daily": false
+  },
+  "43": {
+    "stat": "gifts",
+    "need": 990,
+    "pack": 1,
+    "daily": false
+  },
+  "44": {
+    "stat": "gifts",
+    "need": 1170,
+    "pack": 0,
+    "daily": false
+  },
+  "45": {
+    "stat": "gifts",
+    "need": 1350,
+    "pack": 1,
+    "daily": false
   }
 }
