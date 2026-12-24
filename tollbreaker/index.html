@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Tollbreaker: Ondro sample</title>
+<meta name="claude:search" content="A playable 2D fighting game sample with one hero, Ondro Vale, a foundry apprentice with a bronze gauntlet. Fly, throw flurries, vanish behind a launched practice bell, charge a sound beam and transform. Teal and bronze anime style, with keyboard and touch controls.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="style.css"></head><body>
+<canvas id="game" aria-label="Ondro Vale fighting a practice bell on a floating arena"></canvas>
+<div class="hud">
+  <div class="bars">
+    <div><div class="who">Ondro</div><div class="bar hp"><i id="php"></i></div><div class="bar thin"><i id="res"></i></div><div id="rlabel">Resonance</div></div>
+    <div id="beat" aria-hidden="true"></div>
+    <div class="foe"><div class="who">Practice bell</div><div class="bar"><i id="dhp"></i></div></div>
+  </div>
+  <div class="tools"><button id="spar" aria-pressed="false">Fights back</button><button id="mute" aria-pressed="true">Sound</button><button id="menu">Moves</button></div>
+  <div id="combo"><span id="hits">0</span>hits<br><span id="dmg"></span></div>
+  <div id="toast" role="status"></div><div id="tip"></div>
+</div>
+<div class="pad"><div id="stick"><div id="nub"></div></div>
+  <div class="btns"><button data-k="brace">Gather</button><button data-k="voice" id="vbtn">Voice</button><button data-k="blast">Blast</button><button data-k="dash">Dash</button><button data-k="light">Punch</button><button data-k="heavy">Smash</button><span></span><button data-k="jump">Jump</button></div></div>
+<main id="start"><div class="card"><h1>Tollbreaker</h1><h2>Player sample: Ondro Vale, foundry apprentice</h2>
+  <button id="play">Fight</button><ul id="moves"></ul><p class="keys">Move with the arrows or WASD. Esc pauses.</p></div></main>
+<script src="engine.js"></script><script src="hero.js"></script><script src="view.js"></script><script src="sound.js"></script><script src="main.js"></script>
+</body></html>
