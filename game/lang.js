@@ -10,7 +10,8 @@ Play|开始|Играть|プレイ
 vs {s}|对战 {0}|против: {0}|VS {0}
 Continue match|继续对战|Продолжить бой|バトルを続ける
 Collect your reward|领取奖励|Забрать награду|報酬を受け取る
-Album|图鉴|Альбом|図鑑
+Dreadlings|怪物|Монстры|モンスター
+All|全部|Все|すべて
 Packs|卡包|Наборы|パック
 Ladder|天梯|Лестница|ラダー
 Two players|双人对战|Два игрока|2人で対戦
@@ -188,6 +189,8 @@ Online|在线|Онлайн|オンライン
 Same device|同一设备|Одно устройство|同じ端末
 +{n} points|+{0} 积分|Очки: +{0}|+{0}ポイント
 +{n} ranking points|+{0} 排行积分|Очки рейтинга: +{0}|ランキング+{0}ポイント
+{n} player online|{0}名玩家在线|Игроков онлайн: {0}|オンライン：{0}人
+{n} players online|{0}名玩家在线|Игроков онлайн: {0}|オンライン：{0}人
 Battle a player|与玩家对战|Бой с игроком|プレイヤーと対戦
 Find an opponent|寻找对手|Найти соперника|対戦相手をさがす
 Online, one on one|在线，一对一|Онлайн, один на один|オンライン1対1
@@ -337,12 +340,12 @@ Next rival|下一个对手|Следующий|次のライバル
 Bedroom|卧室|Спальня|寝室
 This match no longer counts|这场对战已失效|Этот бой уже не считается|このバトルは無効です
 A newer one was started, maybe on another device.|可能在另一台设备上开始了新的对战。|Начат более новый бой, возможно, на другом устройстве.|別の端末などで新しいバトルが始まりました。
-{s} joins your album.|{0}加入了你的图鉴。|Новая карта в альбоме: {0}.|{0}が図鑑に加わった。
+{s} joins your dreadlings.|{0}加入了你的怪物。|Новый монстр: {0}.|{0}が仲間に加わった。
 You had {n} puzzle pieces left. Summon more creatures early.|你还剩{0}块拼图。早点多召唤怪物。|У вас осталось кусочков: {0}. Призывайте монстров раньше.|ピースが{0}残っていた。早めにもっと召喚しよう。
 You had no creatures left to defend. Pull hurt ones back, and mix cheap cards with strong ones.|没有怪物可以防守了。让受伤的后退，并把便宜卡和强卡搭配使用。|Защищать кристалл стало некому. Отводите раненых и берите и дешёвые, и сильные карты.|守るモンスターがいなくなった。傷ついたら下げて、安いカードと強いカードを混ぜよう。
 They held more puzzle gaps: {n} to {n}. That hurts your shard every turn, so claim gaps early.|对方占领的拼图空位更多：{0}比{1}。你的水晶每回合都会受伤，要早点占领。|Соперник держал больше ячеек пазла: {0} против {1}. Из-за этого ваш кристалл страдает каждый ход. Занимайте их раньше.|くぼみの数で負けていた（{0}対{1}）。毎ターンクリスタルが傷つくので、早めに占領しよう。
 So close! Their shard had only {n} left.|就差一点！对方水晶只剩{0}。|Почти! У их кристалла оставалось всего {0}.|おしい！相手のクリスタルは残り{0}だった。
-Level up your team in the album, or try a different eight.|去图鉴升级队伍，或换八只试试。|Улучшите команду в альбоме или соберите другую восьмёрку.|図鑑でチームを強化するか、別の8体を試そう。
+Level up your team in Dreadlings, or try a different eight.|去“怪物”升级队伍，或换八只试试。|Улучшите команду в разделе «Монстры» или соберите другую восьмёрку.|「モンスター」でチームを強化するか、別の8体を試そう。
 Win|胜利|Победа|勝利
 Shatter the other player's dream shard before they shatter yours. It cracks as you damage it. You also win if the other player has no creature on the board and none left to summon.|在对方打碎你的梦境水晶之前，先打碎对方的。受伤时水晶会开裂。如果对方场上没有怪物，也没有可召唤的，你也获胜。|Разбейте кристалл снов соперника раньше, чем он разобьёт ваш. Победа и в том случае, если у соперника нет монстров ни на поле, ни в запасе.|相手より先にドリームクリスタルを壊そう。傷つくほどひびが入る。相手の盤上にも手持ちにもモンスターがいなくなれば、それも勝ち。
 Moved to the wrong hex? Tap Undo to take the step back. It works until you attack, summon or end your turn, but not in online battles.|走错格子了？点“撤销”退回。攻击、召唤或结束回合前有效，在线对战不可用。|Не туда пошли? Нажмите «Отмена». Работает до атаки, призыва или конца хода, но не в онлайн-боях.|マスを間違えたら「もどす」。攻撃・召喚・ターン終了の前まで有効。オンラインでは使えない。
@@ -358,7 +361,7 @@ Swamp takes two steps to enter. Lava burns for 100 when a creature stops on it o
 When both players run out of puzzle pieces, three turns remain. Then the brighter shard wins.|双方拼图块都用完后，还剩三回合。之后更亮的水晶获胜。|Когда у обоих кончатся кусочки, останется три хода. Затем победит более яркий кристалл.|両者のピースがなくなると残り3ターン。その後、より輝くクリスタルの勝ち。
 Tiers|稀有度|Редкость|レア度
 The ghosts on a card show how rare it is:|卡上的小幽灵表示稀有度：|Призраки на карте показывают редкость:|カードのおばけはレア度を表す：
-. The album lists the exact chance of each card.|。图鉴里有每张卡的准确概率。|. Точные шансы указаны в альбоме.|。正確な確率は図鑑で確認できる。
+. Dreadlings lists the exact chance of each card.|。“怪物”里有每张卡的准确概率。|. Точные шансы указаны в разделе «Монстры».|。正確な確率は「モンスター」で確認できる。
 Look around|查看四周|Осмотреться|見わたす
 Drag to pan, pinch or scroll to zoom, tap any creature to read it.|拖动平移，双指或滚轮缩放，点怪物查看信息。|Тяните, чтобы двигать, сводите пальцы для масштаба, нажмите на монстра, чтобы прочитать о нём.|ドラッグで移動、ピンチかスクロールで拡大、タップで説明。
 Got it|明白了|Понятно|わかった

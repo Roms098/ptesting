@@ -7,6 +7,9 @@ const RECEIPTS: usize = 20;
 const DAY: i64 = 86_400_000;
 /// Every player's points. One index holds 10 000 players; past that it needs sharding (guide: "Big leaderboard").
 const BOARD: &str = "points";
+/// When each player was last seen, in seconds. Someone seen within `SEEN` seconds is online; the game checks in every 45.
+const HERE: &str = "here";
+const SEEN: i64 = 100;
 
 #[derive(LogicObject, Clone, Default)]
 pub struct Save {
@@ -488,6 +491,36 @@ impl Player {
     #[game_data_result]
     fn on_rank(&mut self, ctx: &mut Ctx, r: GameDataReply) {
         ctx.push(Event::new("rank").field("rank", r.rank()));
+    }
+
+    /// "I am here", sent while the game is open. The number of players online comes back as the event `online`.
+    /// The first one of a visit also clears out players not seen for a day, so the index stays small.
+    #[command(callers = [client])]
+    fn here(&mut self, ctx: &mut Ctx, first: bool) -> Result<(), Reject> {
+        let (me, now) = (ctx.me().id.clone(), ctx.now_ms() / 1000);
+        if ctx.game_data().sorted_set_score(HERE, &me, now).fire().is_err() {
+            ctx.log("presence write refused");
+        }
+        ctx.game_data().sorted_count(HERE).min_score(now - SEEN).on_result("on_here").map_err(|e| Reject::new(e.code()))?;
+        if first {
+            ctx.game_data().sorted_range(HERE).max_score(now - DAY / 1000).limit(20).on_result("on_gone").map_err(|e| Reject::new(e.code()))?;
+        }
+        Ok(())
+    }
+    #[game_data_result]
+    fn on_here(&mut self, ctx: &mut Ctx, r: GameDataReply) {
+        if let Some(n) = r.count() {
+            ctx.push(Event::new("online").field("n", n));
+        }
+    }
+    #[game_data_result]
+    fn on_gone(&mut self, ctx: &mut Ctx, r: GameDataReply) {
+        let me = ctx.me().id.clone();
+        for i in r.sorted_page().map(|p| p.items).unwrap_or_default() {
+            if i.member != me && ctx.game_data().sorted_remove(HERE, &i.member).fire().is_err() {
+                break;
+            }
+        }
     }
 
     /// Opens a ladder match and returns its id. An older unfinished match stops counting.

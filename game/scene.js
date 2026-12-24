@@ -2,6 +2,8 @@
 // animation for every engine event. Knows nothing about whose turn it is.
 (function () {
   'use strict';
+  // Chrome before 99 has no rounded rectangles on a canvas.
+  const pen = CanvasRenderingContext2D.prototype; if (!pen.roundRect) pen.roundRect = function (x, y, w, h, r) { this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r); this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath(); };
   const T = THREE, E = Engine, S3 = Math.sqrt(3);
   T.ColorManagement.enabled = false;
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
