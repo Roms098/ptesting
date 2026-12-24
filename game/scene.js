@@ -604,7 +604,14 @@
       blast(b, 1.7, '#fff', 200); if (!calm) { if (legend(e.k)) FINISH[e.k](b, a.clone().setY(0.9)); else FX[fx](prop, b, s1); shake = Math.max(shake, 0.14); burst(b, 5, 'dot', [c, '#fff'], { sp: 2.6, up: 3, s: 0.2, add: 1 }); } stop(60); await wait(40);
     },
     // The ability starts resting, or comes back.
-    async present(e) { const v = units.get(e.id); say(headOf(v), '+1 puzzle piece', 'heal'); glow(mid(v), 2.6, '#ffd35c'); burst(mid(v), 9, 'star', ['#ffd35c', '#ff5a4a', '#58d86a'], { sp: 3, up: 4, s: 0.3 }); Sfx.play('win'); v.act = 'show'; await tween(380, t => { v.sy = 1 + 0.22 * Math.sin(t * Math.PI); }, ease.lin); v.sy = 1; v.act = ''; },
+    // The box rattles, the lid flies open in a cloud of confetti, and a puzzle piece jumps out. The page flies the piece to the counter.
+    async present(e) {
+      const v = units.get(e.id), p = v.g.position, un = v.body.userData.un, c = '#ffd35c'; un.uC.value.set(c); v.act = 'show'; if (!calm) { focus(p, 1.3); mood(MOOD.dark, [v]); } Sfx.play('charge'); glow(mid(v), 2.4, c, 460);
+      await tween(calm ? 120 : 460, t => { if (!calm) { v.lean = 0.2 * t * Math.sin(t * 46); v.hop = 0.14 * t * Math.abs(Math.sin(t * 23)); v.sy = 1 - 0.14 * t; v.sx = 1 + 0.1 * t; } un.uF.value = 0.3 * t; }, ease.lin); v.lean = 0; v.act = 'wind';
+      const top = headOf(v); Sfx.play('win'); blast(top, 1.3, '#ffffff', 160); glow(top, 2, c, 900); ring(p.clone().setY(0.3), 2.8, c, 460); burst(top, 34, 'dot', ['#ff5a4a', '#ffd23f', '#58d86a', '#4aa8ff', '#ffffff'], { sp: 4.2, up: 9, s: 0.5, g: 9 }); burst(top, 8, 'star', [c, '#ffffff'], { sp: 2.6, up: 6, s: 0.34, g: 6 });
+      const out = api.onPresent(v.u.at, v.size, e.p); await tween(calm ? 120 : 420, t => { const q = Math.sin(t * PI); v.hop = calm ? 0 : 0.45 * q; v.sy = 0.86 + 0.14 * t + 0.3 * q; v.sx = 1.1 - 0.1 * t - 0.12 * q; un.uF.value = 0.25 * (1 - t); }, ease.lin); v.hop = un.uF.value = 0; v.sx = v.sy = 1; if (!v.lift) dust(p, 5, 1.2); say(mid(v), '+1 puzzle piece', 'heal');
+      await out; v.act = ''; mood();
+    },
     async cool(e) { const v = units.get(e.id); v.u.cool = e.n; paint(v); if (!e.n) { glow(mid(v), 2, '#ffe9a0', 420); ring(v.g.position.clone().setY(0.3), 2, '#ffe9a0'); } },
     async again(e) { const v = units.get(e.id), b = pos(e.to).setY(1.1), a = mid(v); v.act = 'wind'; mood(MOOD.rage); await wait(120); v.act = 'hit'; beam(a, b, '#ffd23f', 300); blast(b, 1.5, '#ffd23f', 220); Sfx.play('hit'); stop(50); await wait(60); v.act = ''; },
     async miss(e) { const v = units.get(e.id); say(headOf(v), 'Missed', 'ice'); Sfx.play('throw'); const un = v.body.userData.un; un.uEC.value.set('#9fc4ff'); un.uF.value = 0; await tween(420, t => { un.uE.value = Math.sin(t * Math.PI); v.lean = 0.3 * Math.sin(t * 9) * (1 - t); v.hop = 0.35 * Math.sin(t * Math.PI); }, ease.lin); un.uE.value = v.lean = v.hop = 0; mood(); },
