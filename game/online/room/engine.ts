@@ -18,7 +18,7 @@ const module: any = { exports: {} };
     prickle: { name: 'Aunt Prickle', cost: 3, hp: 1040, atk: 210, mv: 1, rng: 1, ab: 'thorns', fear: 'Hugs', text: 'Thorns: melee attackers take 90.' },
     waxy: { name: 'Waxwick', cost: 3, hp: 530, atk: 135, mv: 2, rng: 2, ab: 'heal', fear: 'The dark', text: 'Each turn, heals friends next to it by 110.' },
     molar: { name: 'Dr. Molar', cost: 4, hp: 1290, atk: 245, mv: 1, rng: 1, ab: '', fear: 'The dentist', text: 'A wall with a drill.' },
-    jack: { name: 'Jackpop', cost: 4, hp: 340, atk: 155, mv: 1, rng: 4, ab: 'lob', fear: 'Surprises', text: 'Lobs bombs over furniture. Half damage around the target.' },
+    jack: { name: 'Jackpop', cost: 4, hp: 340, atk: 155, mv: 1, rng: 3, ab: 'lob', fear: 'Surprises', text: 'Lobs bombs over furniture. Half damage around the target.' },
     hoover: { name: 'Hoovermaw', cost: 4, hp: 590, atk: 165, mv: 2, rng: 1, ab: 'shove', fam: 'machine', fear: 'Loud noises', text: 'Shoves its target back. If it can\u2019t move, 100 extra.' },
     needle: { name: 'Nurse Nip', cost: 5, hp: 470, atk: 215, mv: 3, rng: 1, ab: 'drain', fly: 1, fear: 'Injections', text: 'Flies. Heals itself by half the damage it deals.' },
     chill: { name: 'Chillbert', cost: 5, hp: 840, atk: 175, mv: 1, rng: 2, ab: 'freeze', cd: 2, fam: 'machine', fear: 'Midnight snacks', text: 'Freezes: the target loses its next turn.' },
@@ -56,10 +56,10 @@ const module: any = { exports: {} };
     cat: { name: 'Catastrophe', cost: 1, hp: 160, atk: 90, mv: 3, rng: 1, ab: 'dodge', trick: 'Nine lives', fear: 'Eyes at the end of the bed', text: 'The first attack on it misses.' },
     scrap: { name: 'Little Scraps', cost: 2, hp: 400, atk: 115, mv: 2, rng: 1, ab: 'grave', fam: 'machine', trick: 'Finders keepers', fear: 'Being left behind', text: 'Collects the bits. Gains 40 attack each time anything is smashed, six times.' },
     slime: { name: 'Wobbles', cost: 2, hp: 460, atk: 120, mv: 2, rng: 1, ab: 'vamp', trick: 'Slurp', fear: 'Something wet in the bed', text: 'Heals itself by all the damage it deals.' },
-    kite: { name: 'Kite Wyrm', cost: 5, hp: 540, atk: 190, mv: 3, rng: 1, ab: 'drain', fly: 1, trick: 'Cut the string', fear: 'Letting go of the string', text: 'Flies. Heals itself by half the damage it deals.' },
+    kite: { name: 'Kite Wyrm', cost: 5, hp: 540, atk: 190, mv: 3, rng: 2, ab: 'scorch', cd: 2, fly: 1, trick: 'Dragon fire', fear: 'Letting go of the string', text: 'Flies. Its fire burns on the hex for 1 turn: 100 damage to whoever stands there.' },
     pilot: { name: 'Pilot Light', cost: 2, hp: 370, atk: 115, mv: 2, rng: 2, ab: 'burn', cd: 2, trick: 'Little flame', fear: 'The boiler at night', text: 'Sets targets on fire: 70 damage a turn for 3 turns.' },
     icicle: { name: 'Icicle Drake', cost: 6, hp: 850, atk: 205, mv: 1, rng: 2, ab: 'freeze', cd: 2, trick: 'Cold breath', fear: 'Teeth on the gutter', text: 'Freezes: the target loses its next turn.' },
-    rattle: { name: 'Rattlewing', cost: 7, hp: 700, atk: 205, mv: 2, rng: 1, ab: 'turn', fam: 'undead', trick: 'Bone call', fear: 'Dragons under the hill', text: 'Whatever it smashes gets up on your side with 35% health.' },
+    rattle: { name: 'Rattlewing', cost: 7, hp: 700, atk: 205, mv: 2, rng: 1, ab: 'lay', fam: 'undead', trick: 'Bone call', fear: 'Dragons under the hill', text: 'An enemy it smashes becomes a bone egg. A little skeleton dragon hatches from it 2 turns later.' },
     penny: { name: 'Pennywyrm', cost: 8, hp: 940, atk: 235, mv: 2, rng: 1, ab: 'sweep', cd: 1, fly: 1, trick: 'Golden tail', fear: 'Losing your savings', text: 'Flies. Hits every enemy next to it at once.' },
     spork: { name: 'Sir Spork', cost: 2, hp: 440, atk: 130, mv: 2, rng: 1, ab: 'tough', trick: 'Tin plate', fear: 'Finishing your dinner', text: 'Every attack on it does 40 less.' },
     check: { name: 'Checkmate', cost: 4, hp: 620, atk: 190, mv: 2, rng: 1, ab: 'charge', trick: 'Knight\u2019s jump', fear: 'Losing the game', text: 'Charges: 40 extra damage for every hex moved this turn.' },
@@ -92,6 +92,8 @@ const module: any = { exports: {} };
     grub: { name: 'Sleepwalker Sid', cost: 5, hp: 860, atk: 220, mv: 1, rng: 1, ab: 'turn', fam: 'undead', fear: 'Footsteps at night', text: 'Whatever he smashes gets up on your side with 35% health.' },
     nag: { name: 'Night Mare', cost: 3, hp: 490, atk: 135, mv: 3, rng: 1, ab: 'pair', fam: 'undead', fear: 'Hooves outside the window', trick: 'Ghost gallop', text: 'Gallops: 30 extra damage for every hex moved this turn. Next to Sir Nodsoff he climbs on: they become The Dullahan.' },
     rider: { name: 'Sir Nodsoff', cost: 4, hp: 830, atk: 290, mv: 1, rng: 1, ab: 'pair', fam: 'undead', fear: 'Losing your head', text: 'Next to Night Mare he climbs on: they become The Dullahan, stronger than both added up.' },
+    egg: { name: 'Bone Egg', cost: 1, hp: 150, atk: 0, mv: 0, rng: 0, fam: 'undead', made: true, fear: 'What is inside', text: 'Can\u2019t move or attack. Hatches in 2 turns, unless someone smashes it first.' },
+    whelp: { name: 'Rattlet', cost: 2, hp: 160, atk: 90, mv: 3, rng: 1, fam: 'undead', made: true, fear: 'Something in the egg', text: 'Small, brittle and loud.' },
     nod: { name: 'The Dullahan', cost: 7, hp: 1320, atk: 410, mv: 3, rng: 1, ab: 'charge', fam: 'undead', made: true, fear: 'Losing your head', text: 'Rider and horse as one. Charges: 40 extra damage for every hex moved this turn.' },
     sheep: { name: 'Count Sheep', cost: 6, hp: 650, atk: 205, mv: 2, rng: 1, ab: 'vamp', fly: 1, fam: 'undead', fear: 'Not falling asleep', text: 'Flies. Heals itself by all the damage it deals.' },
     tome: { name: 'Madam Overdue', cost: 6, hp: 400, atk: 110, mv: 1, rng: 3, ab: 'raise', fam: 'undead', fear: 'The library after closing', text: 'At the start of your next two turns, raises a Good Boy Bones beside her.' },
@@ -154,6 +156,9 @@ const module: any = { exports: {} };
 
   const crew = (s, p) => s.units.filter(u => u.p === p).length;
   const full = (s, p = s.cur) => crew(s, p) >= MAPS[s.map].cap;
+  // Hexes on fire: hex -> how many more turns end before it goes out, both players' counted: 2 is to the end of the rival's next turn. It burns everyone, flyers too.
+  const FIRE = 100, burning = (s, i) => !!(s.fires && s.fires[i]);
+  function light(s, i, ev) { if (' AB@^'.includes(at(s.map, i))) return; s.fires = s.fires || {}; s.fires[i] = 2; ev.push({ t: 'fire', at: i, n: 2 }); }
   const flies = u => CREATURES[u.k].ab === 'fly' || !!CREATURES[u.k].fly;
   const unitAt = (s, i) => s.units.find(u => u.at === i);
   const heartAt = (s, i) => { const t = at(s.map, i); return t === 'A' ? 0 : t === 'B' ? 1 : -1; };
@@ -233,6 +238,7 @@ const module: any = { exports: {} };
   function tread(s, u, ev) {
     const g = ground(s, u.at, u); if (u.hp <= 0) return;
     if (g === 'lava') hurt(s, u, LAVA, ev, 'burn');
+    if (burning(s, u.at)) hurt(s, u, FIRE, ev, 'burn');
     if (g === 'poison' && !CREATURES[u.k].fam && u.poison < 3) { u.poison = 3; u.burn = false; ev.push({ t: 'status', id: u.id, s: 'poison' }); }
   }
   // Thrown onto the next hex. False when something is in the way.
@@ -322,6 +328,7 @@ const module: any = { exports: {} };
     if (ab === 'chain') { const j = NB[to].find(j => j >= 0 && j !== u.at && (unitAt(s, j) || {}).p === 1 - u.p); if (j !== undefined) { ev.push({ t: 'arc', from: to, to: j }); hitTile(j, Math.round(u.atk / 2)); } }
     if (ab === 'sweep') for (const j of NB[u.at]) if (j >= 0 && j !== to) hitTile(j, u.atk);
     if (ab === 'lob' || ab === 'quake') for (const j of NB[to]) if (j >= 0) hitTile(j, Math.round(u.atk / 2));
+    if (ab === 'scorch') light(s, to, ev);
     if (ab === 'drain' || ab === 'vamp') { const n = Math.min(u.max - u.hp, ab === 'drain' ? Math.round(u.atk / 2) : prey ? before - prey.hp : u.atk); if (n > 0) { u.hp += n; ev.push({ t: 'heal', id, n, hp: u.hp }); } }
     if (main && main.hp > 0) {
       if (ab === 'poison' && !CREATURES[main.k].fam) { main.poison = 3; main.burn = false; ev.push({ t: 'status', id: main.id, s: 'poison' }); }
@@ -345,6 +352,8 @@ const module: any = { exports: {} };
     if (s.units.some(o => o.p !== u.p && o.hp <= 0 && !o.fell && CREATURES[o.k].ab === 'curse')) hurt(s, u, 220, ev, 'curse');
     bury(s, ev);
     if (ab === 'turn' && main && main.hp <= 0 && u.hp > 0 && !s.over && !full(s, u.p) && canLand(s, to)) capture(s, spawn(s, main.k, u.p, to, main.lv, ev, 0.35), ev), bury(s, ev);
+    // The egg counts its two turns down like a skill that rests.
+    if (ab === 'lay' && main && main.hp <= 0 && u.hp > 0 && !s.over && !full(s, u.p) && canLand(s, to)) { const n = spawn(s, 'egg', u.p, to, u.lv, ev); n.cool = 2; ev.push({ t: 'cool', id: n.id, n: 2 }); capture(s, n, ev); bury(s, ev); }
     if (ab === 'gobble' && main && main.hp <= 0 && u.hp > 0 && u.hp < u.max) { const n = Math.min(400, u.max - u.hp); u.hp += n; ev.push({ t: 'heal', id, n, hp: u.hp }); }
     return finish(s, ev);
   }
@@ -381,6 +390,7 @@ const module: any = { exports: {} };
       }
     }
     for (const u of s.units.filter(u => u.p === s.cur && u.hp > 0 && !u.frozen && CREATURES[u.k].ab === 'raise' && (u.raised || 0) < 2)) { const j = NB[u.at].find(j => canLand(s, j)); if (j !== undefined && !full(s)) { u.raised = (u.raised || 0) + 1; capture(s, spawn(s, 'fetch', u.p, j, u.lv, ev), ev); } }
+    for (const u of s.units) if (u.p === s.cur && u.k === 'egg' && !u.cool) { const st = stat('whelp', u.lv); Object.assign(u, { k: 'whelp', hp: st.hp, max: st.hp, atk: st.atk, poison: 0 }); ev.push({ t: 'hatch', id: u.id, u: { ...u } }); }
     for (const u of s.units) if (u.p === s.cur) tread(s, u, ev);
     for (const u of s.units) if (u.p === s.cur && u.poison) { u.poison--; hurt(s, u, 70, ev, u.burn ? 'burn' : 'poison'); }
     bury(s, ev);
@@ -392,6 +402,7 @@ const module: any = { exports: {} };
     if (s.over) return null;
     const ev = [];
     for (const u of s.units) if (u.p === s.cur && (u.frozen === 2 || u.snared === 2)) { u.frozen = u.snared = 0; ev.push({ t: 'thaw', id: u.id }); }
+    for (const i in s.fires || {}) if (--s.fires[i] <= 0) { delete s.fires[i]; ev.push({ t: 'fire', at: +i, n: 0 }); }
     if (s.left !== null && --s.left <= 0) {
       const own = p => Object.values(s.locks).filter(o => o === p).length;
       const d = s.P[0].heart - s.P[1].heart || own(0) - own(1);
@@ -430,6 +441,7 @@ const module: any = { exports: {} };
     if (ab === 'lob' || ab === 'quake') for (const j of NB[to]) if (j >= 0) one(j, u.atk / 2);
     const o = unitAt(s, to);
     if (o && ab === 'turn' && u.atk >= o.hp && !full(s, u.p)) v += CREATURES[o.k].cost * 3;
+    if (o && ab === 'lay' && u.atk >= o.hp && !full(s, u.p)) v += 6;
     if (ab === 'vamp') v += Math.min(u.max - u.hp, u.atk) / 40;
     if (o && CREATURES[o.k].ab === 'curse' && u.atk >= o.hp) v -= 220 / u.hp * 10;
     if (o && u.atk < o.hp) {
@@ -438,6 +450,7 @@ const module: any = { exports: {} };
       if (ab === 'snare' && !o.snared) v += CREATURES[o.k].cost;
       if (ab === 'poison' && !o.poison && !CREATURES[o.k].fam) v += 6;
       if (ab === 'burn' && !o.poison) v += 6;
+      if (ab === 'scorch') v += 6;
     }
     if (o && CREATURES[o.k].ab === 'thorns' && dist(from, to) === 1) v -= 90 / u.hp * 12;
     if (o && CREATURES[o.k].ab === 'reflect') v -= Math.min(u.atk, o.hp) / 3 / u.hp * 12;
@@ -450,6 +463,7 @@ const module: any = { exports: {} };
     let v = -2.2 * Math.max(0, steps(s, foe, flies(u))[i] - c.rng);
     if (i in s.locks) v += s.locks[i] === u.p ? 1.5 : lead(s, u.p, i) > 0 ? (s.P[1 - u.p].heart <= ZAP ? 500 : 13) : s.locks[i] < 0 ? 8 : 11;
     if (PAIR[u.k] && s.units.some(o => o.p === u.p && o.k === PAIR[u.k] && dist(o.at, i) <= 1)) v += 14;
+    if (burning(s, i)) v -= u.hp <= FIRE ? 60 : 13;
     const g = ground(s, i, u); if (g === 'lava') v -= u.hp <= LAVA ? 60 : 13; if (g === 'poison' && !c.fam) v -= u.hp <= 70 ? 40 : 11;
     let danger = 0;
     for (const o of s.units) if (o.p !== u.p) {
@@ -492,7 +506,7 @@ const module: any = { exports: {} };
     return a.hit === undefined ? ev : ev.concat(attack(s, a.id, a.hit) || []);
   }
 
-  const api = { ZAP, DRAIN, drain, left, aims, ground, CREATURES, CARDS, ready, MAPS, W, H, HEART, RESERVE, NB, crew, full, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
+  const api = { burning, ZAP, DRAIN, drain, left, aims, ground, CREATURES, CARDS, ready, MAPS, W, H, HEART, RESERVE, NB, crew, full, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);
 const E: any = module.exports;

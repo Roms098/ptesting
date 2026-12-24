@@ -4,7 +4,7 @@
   // Chrome before 84 ignores `gap` in rows: measure it, and let style.css use margins there.
   { const t = document.createElement('div'); t.style.cssText = 'position:absolute;display:flex;flex-direction:column;row-gap:1px'; t.append(document.createElement('i'), document.createElement('i')); document.body.append(t); document.documentElement.classList.toggle('nogap', !t.scrollHeight); t.remove(); }
   const E = Engine, R = Rules, C = E.CREATURES, $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
-  const TINT = Object.fromEntries([...E.CARDS, 'nod'].map(k => [k, Ink.tint(k)]));
+  const TINT = Object.fromEntries([...E.CARDS, 'nod', 'egg', 'whelp'].map(k => [k, Ink.tint(k)]));
   // slip: how often the rival errs. What a win pays is in rules.js.
   const FOES = [
     { name: 'Nibs', face: 'sock', map: 'pillow', slip: 0.95, lv: 1, team: ['ticktock', 'dust', 'sock', 'rat', 'crumb', 'brolly', 'peeper', 'molar'], line: 'Chews ankles. Not very bright.' },
@@ -71,11 +71,11 @@
   // ---------- pieces ----------
   // Tiers, from the rarity tables in rules.js. The name and one to four little ghosts on every card.
   const RARE = R.RARE, TIERS = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare', 'ultra rare': 'Legendary' };
-  const rarity = k => Object.keys(RARE).find(r => RARE[r].includes(k)), pips = r => `<span class="tier" data-r="${r}" title="${TIERS[r]}">${ic('crew').repeat(Object.keys(TIERS).indexOf(r) + 1)}<b>${TIERS[r]}</b></span>`;
+  const rarity = k => Object.keys(RARE).find(r => RARE[r].includes(k)), pips = r => !r ? '' : `<span class="tier" data-r="${r}" title="${TIERS[r]}">${ic('crew').repeat(Object.keys(TIERS).indexOf(r) + 1)}<b>${TIERS[r]}</b></span>`;
   const ic = n => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`, lvOf = k => me.lv[k] || 1;
   // next: [copies held, copies needed, coins] for the next level.
   const card = (k, { lv, next, cls = '', attr = '', cost = 1 } = {}) => `<button class="card ${cls}${next ? ' grows' : ''}" data-r="${rarity(k)}" style="--t:${TINT[k]}" ${attr}><img src="${Art.creature(k)}" alt="">${cost ? `<span class="cost">${C[k].cost}</span>` : ''}${lv ? `<span class="lv">Lv ${lv}</span>` : ''}<span class="nm">${C[k].name}</span>${pips(rarity(k))}${next ? `<span class="nx"><span class="${next[0] < next[1] ? '' : 'can'}">${ic('cards')}${next[0]}/${next[1]}</span><span class="${me.candy < next[2] ? '' : 'can'}">${ic('candy')}${next[2]}</span></span>` : ''}</button>`;
-  const stats = (k, hp, atk, cost) => `<div class="stats">${cost ? `<span class="k" title="Puzzle pieces to summon">${ic('key')}${C[k].cost}</span>` : ''}<span class="h" title="Health">${ic('hp')}${hp}</span><span class="a" title="Attack">${ic('atk')}${atk}</span><span class="m" title="Move">${ic('mv')}${C[k].mv}</span><span class="r" title="Range">${ic('rng')}${C[k].rng > 1 ? `Range ${C[k].rng}` : 'Melee'}</span></div>`;
+  const stats = (k, hp, atk, cost) => `<div class="stats">${cost ? `<span class="k" title="Puzzle pieces to summon">${ic('key')}${C[k].cost}</span>` : ''}<span class="h" title="Health">${ic('hp')}${hp}</span><span class="a" title="Attack">${ic('atk')}${atk}</span><span class="m" title="Move">${ic('mv')}${C[k].mv}</span>${C[k].rng ? `<span class="r" title="Range">${ic('rng')}${C[k].rng > 1 ? `Range ${C[k].rng}` : 'Melee'}</span>` : ''}</div>`;
   // The player's avatar: any creature they own. It is their portrait and is sealed inside their shard. Kept on this device.
   const avatar = () => me.own.includes(prefs.face) ? prefs.face : me.team[0];
   const face = k => `<div class="face" style="--t:${TINT[k]}"><img src="${Art.creature(k)}" alt=""></div>`;
@@ -132,7 +132,7 @@
   function home() { reheard(); labels(); $('#go-name b').textContent = prefs.name || 'Your name'; $('#next-foe').textContent = ready ? 'vs ' + FOES[nextFoe()].name : ''; const n = ready ? R.MISSIONS.filter((_, i) => ripe(i)).length : 0; $('#todo').hidden = !n; $('#todo').textContent = n; $('#go-resume').hidden = !match; $('#soon').className = match ? 'tight' : ''; $('#go-resume b').textContent = match && match.s.over ? 'Collect your reward' : 'Continue match'; lay(); }
 
   // ---------- album ----------
-  const ABIL = { boom: 'Last alarm', poison: 'Mouldy bite', fly: 'Wings', thorns: 'Thorns', heal: 'Warm glow', lob: 'Bomb toss', shove: 'Shove', drain: 'Blood draw', freeze: 'Deep freeze', sweep: 'Tentacle sweep', tough: 'Padding', snare: 'Sticky web', pull: 'Long cord', chain: 'Short circuit', finish: 'Last cut', reflect: 'Seven years\u2019 bad luck', hatch: 'Something in the coats', gobble: 'Midnight feast', grow: 'Fast roots', dodge: 'Nobody under there', rage: 'Losing patience', twice: 'Two o\u2019clock', burn: 'Dark setting', guard: 'Lid up', quake: 'Final chord', sneak: 'Out of reach', undead: 'Not quite gone', pierce: 'Full steam', ambush: 'By the door', weaken: 'Bad reception', swap: 'Switcheroo', storm: 'Whiteout', fling: 'Spin cycle', curse: 'Curse of the last sheet', turn: 'Join the sleepwalk', charge: 'Full tilt', pair: 'Mount up', vamp: 'Counts you', raise: 'Returned item', grave: 'More bones' }; Scene.names = ABIL;
+  const ABIL = { scorch: 'Dragon fire', lay: 'Bone call', boom: 'Last alarm', poison: 'Mouldy bite', fly: 'Wings', thorns: 'Thorns', heal: 'Warm glow', lob: 'Bomb toss', shove: 'Shove', drain: 'Blood draw', freeze: 'Deep freeze', sweep: 'Tentacle sweep', tough: 'Padding', snare: 'Sticky web', pull: 'Long cord', chain: 'Short circuit', finish: 'Last cut', reflect: 'Seven years\u2019 bad luck', hatch: 'Something in the coats', gobble: 'Midnight feast', grow: 'Fast roots', dodge: 'Nobody under there', rage: 'Losing patience', twice: 'Two o\u2019clock', burn: 'Dark setting', guard: 'Lid up', quake: 'Final chord', sneak: 'Out of reach', undead: 'Not quite gone', pierce: 'Full steam', ambush: 'By the door', weaken: 'Bad reception', swap: 'Switcheroo', storm: 'Whiteout', fling: 'Spin cycle', curse: 'Curse of the last sheet', turn: 'Join the sleepwalk', charge: 'Full tilt', pair: 'Mount up', vamp: 'Counts you', raise: 'Returned item', grave: 'More bones' }; Scene.names = ABIL;
   const grows = k => me.own.includes(k) && lvOf(k) < MAXLV && me.candy >= price(lvOf(k)) && (me.copies[k] || 0) >= R.need(lvOf(k));
   let sel = 'sock', swapping = false, tab = 'mine', flipped = false;
   function album() {
@@ -359,7 +359,7 @@
   function plan(u) {
     const o = {}, from = {}; if (!u || u.p !== S.cur) return { o, from };
     const now = E.targets(S, u), r = E.reach(S, u), st = E.stops(r); for (const i of st) if (i !== u.at) o[i] = 'go';
-    if (E.mayAttack(u) && E.left(u) > 1) for (const i of st) if (i !== u.at) for (const t of E.targets(S, u, i)) if (!now.includes(t)) { o[t] = 'far'; const n = E.pathTo(r, i).length - E.dist(i, t) * 0.1 + (/lava|poison/.test(E.ground(S, i, u)) ? 20 : 0); if (!from[t] || n < from[t].n) from[t] = { i, n }; }
+    if (E.mayAttack(u) && E.left(u) > 1) for (const i of st) if (i !== u.at) for (const t of E.targets(S, u, i)) if (!now.includes(t)) { o[t] = 'far'; const n = E.pathTo(r, i).length - E.dist(i, t) * 0.1 + (E.burning(S, i) || /lava|poison/.test(E.ground(S, i, u)) ? 20 : 0); if (!from[t] || n < from[t].n) from[t] = { i, n }; }
     for (const t of now) o[t] = 'hit'; o[u.at] = 'sel'; return { o, from };
   }
   function draw() {
@@ -375,7 +375,7 @@
     // The box sits on the side of the screen the player is not looking at.
     box.classList.toggle('right', !!show && (innerWidth > innerHeight ? (show.hp ? Scene.where(show.at)[0] < innerWidth / 2 : S.cur === 0) : !!show.hp && Scene.where(show.at)[0] < innerWidth / 2 && Scene.where(show.at)[1] < innerHeight * 0.5));
     const pick2 = mine && show && show.id === pickU && show.p === S.cur && E.aims(show) && !show.cool && E.mayAttack(show);
-    if (show) { const st = show.hp ? show : { ...E.stat(show.k, P.lv[show.k] || 1) }; box.style.setProperty('--p', Scene.TEAM[show.hp ? show.p : S.cur]); box.innerHTML = `<h3>${C[show.k].name}</h3>${pips(rarity(show.k))}${stats(show.k, st.hp, st.atk)}${C[show.k].ab ? `<strong>${ABIL[C[show.k].ab]}</strong> ` : ''}${C[show.k].text}${pick2 ? `<div class="pick"><button data-m="0" aria-pressed="${plain === show.id}">Attack</button><button data-m="1" aria-pressed="${plain !== show.id}">Skill</button></div>` : ''}${show.id && show.p === S.cur && mine ? `<em class="acts">Actions left: ${E.left(show)} of 2</em>` : ''}${show.cool ? `<em>${ABIL[C[show.k].ab]} is resting: ready in ${show.cool} ${show.cool > 1 ? 'turns' : 'turn'}</em>` : ''}${show.frozen ? '<em>Frozen this turn</em>' : ''}${show.snared ? '<em>Snared: can\u2019t move, can attack</em>' : ''}${show.poison ? `<em>${show.burn ? 'On fire' : 'Poisoned'}, ${show.poison} more turns</em>` : ''}${show.fresh ? '<em>Just woke up: can move, attacks next turn</em>' : ''}`; }
+    if (show) { const st = show.hp ? show : { ...E.stat(show.k, P.lv[show.k] || 1) }; box.style.setProperty('--p', Scene.TEAM[show.hp ? show.p : S.cur]); box.innerHTML = `<h3>${C[show.k].name}</h3>${pips(rarity(show.k))}${stats(show.k, st.hp, st.atk)}${C[show.k].ab ? `<strong>${C[show.k].trick || ABIL[C[show.k].ab]}</strong> ` : ''}${C[show.k].text}${pick2 ? `<div class="pick"><button data-m="0" aria-pressed="${plain === show.id}">Attack</button><button data-m="1" aria-pressed="${plain !== show.id}">Skill</button></div>` : ''}${show.id && show.k !== 'egg' && show.p === S.cur && mine ? `<em class="acts">Actions left: ${E.left(show)} of 2</em>` : ''}${show.k === 'egg' && show.cool ? `<em>Hatches in ${show.cool} ${show.cool > 1 ? 'turns' : 'turn'}</em>` : show.cool ? `<em>${C[show.k].trick || ABIL[C[show.k].ab]} is resting: ready in ${show.cool} ${show.cool > 1 ? 'turns' : 'turn'}</em>` : ''}${show.frozen ? '<em>Frozen this turn</em>' : ''}${show.snared ? '<em>Snared: can\u2019t move, can attack</em>' : ''}${show.poison ? `<em>${show.burn ? 'On fire' : 'Poisoned'}, ${show.poison} more turns</em>` : ''}${show.fresh ? '<em>Just woke up: can move, attacks next turn</em>' : ''}`; }
     const has = v => Object.values(pl.o).includes(v);
     const out = human() && !P.hand.length;
     $('#hint').textContent = !mine ? (human() ? '' : `${P.name} is plotting`) : pickC >= 0 ? (C[P.hand[pickC]].cost > P.keys ? `Needs ${C[P.hand[pickC]].cost} puzzle pieces. You have ${P.keys}.` : E.full(S) ? `You have ${E.crew(S, S.cur)} creatures out, the most this board allows` : E.openHoles(S).length ? 'Tap a glowing mouse hole to summon' : 'Both mouse holes are blocked. Move someone off first.') : u && u.p === S.cur ? (has('hit') || has('far') ? (pick2 && plain !== u.id ? `Tap a red enemy to use ${ABIL[C[u.k].ab]}` : 'Tap a red enemy to attack, or a blue hex to move') : has('go') ? 'Tap a blue hex to move' : u.frozen ? 'Frozen solid until next turn' : u.snared ? 'Snared. It can move again next turn' : 'Done for this turn') : idle ? (out ? 'Every card is used. End your turn.' : 'Nothing left to do. End your turn.') : canBuy() ? 'Pick a card to summon, or tap a creature to move' : 'Tap a creature with a pulsing ring';
@@ -423,7 +423,7 @@
     ask(`<h2>End your turn?</h2><p>${n ? `${n} of your creatures can still move or attack. ` : ''}${buy ? `You can still summon with ${S.P[S.cur].keys} ${S.P[S.cur].keys === 1 ? 'puzzle piece' : 'puzzle pieces'}.` : ''}</p><p>${S.P[1 - S.cur].name} plays next.</p><div class="row"><button class="sign hot" data-a="end"><b>End turn</b></button><button class="sign" data-a="stay"><b>Keep playing</b></button></div>`, { end: () => { if (r === run) endTurn(); }, stay: () => {} });
   }
   async function endTurn() { if (busy || !human() || S.over) return; const r = run; past = []; plain = pickU = peek = 0; pickC = -1; if (net()) return order([{ t: 'end' }]); await perform(E.endTurn(S)); if (r === run && !S.over) turn(); }
-  const GROUND = { lava: 'Lava: 100 damage to walkers who stop or start a turn here', swamp: 'Swamp: costs walkers two steps', poison: 'Poison ground: stop here and take 70 damage a turn for 3 turns', abyss: 'Abyss: a creature thrown in is gone for good. Flyers cross it.' };
+  const GROUND = { fire: 'On fire: 100 damage to anyone who stops or starts a turn here', lava: 'Lava: 100 damage to walkers who stop or start a turn here', swamp: 'Swamp: costs walkers two steps', poison: 'Poison ground: stop here and take 70 damage a turn for 3 turns', abyss: 'Abyss: a creature thrown in is gone for good. Flyers cross it.' };
   async function tap(i) {
     if (busy || !S || S.over || !human()) return; const on = E.unitAt(S, i), u = S.units.find(x => x.id === pickU);
     if (pickC >= 0) { const c = pickC, ok = E.openHoles(S).includes(i); pickC = -1; if (ok) return net() ? order([{ t: 'summon', h: c, to: i }]) : (past = [], perform(E.summon(S, c, i))); }
@@ -434,7 +434,7 @@
       if (o[i] === 'hit' || o[i] === 'far') { const evs = o[i] === 'far' ? E.move(S, u.id, from[i].i) : []; past = []; await perform(evs.concat(E.attack(S, u.id, i, plain === u.id) || [])); if (S && !S.over && (!S.units.includes(u) || !canAct(u))) { pickU = 0; draw(); } return; }
     }
     pickU = peek = 0; if (on) { if (on.p === S.cur && on.id !== (u && u.id)) pickU = on.id; else if (on.p !== S.cur) peek = on.id; Sfx.play('tap'); } draw();
-    const g = !on && E.ground(S, i); if (g) $('#hint').textContent = GROUND[g];
+    const g = !on && (E.burning(S, i) ? 'fire' : E.ground(S, i)); if (g) $('#hint').textContent = GROUND[g];
   }
   // One piece of advice after a loss, read off the final board: the clearest mistake first.
   function advice(s, p) {
