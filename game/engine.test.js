@@ -226,3 +226,7 @@ test('a player with no creature on the board and none left to summon loses', () 
   assert.equal(duel({ hand: ['ted'], deck: [], keys: 0, reserve: 9 })[0], null, 'more puzzle pieces are coming');
   const s = game(), a = put(s, 'crumb', 0, T(3, 1)); put(s, 'sock', 1, T(6, 1)); a.hp = 50; a.poison = 1; s.P[0].hand = []; s.P[0].deck = []; E.endTurn(s); E.endTurn(s); assert.deepEqual(s.over, { win: 1, why: 'out' }, 'poison can finish it');
 });
+test('Night Mare hits harder the farther she gallops', () => {
+  const s = game(), a = put(s, 'nag', 0, T(3, 1)), b = put(s, 'molar', 1, T(6, 1)), to = E.stops(E.reach(s, a)).find(i => E.dist(i, b.at) === 1), ran = E.move(s, a.id, to)[0].path.length - 1; E.attack(s, a.id, b.at); assert.ok(ran > 0); assert.equal(b.max - b.hp, C.nag.atk + 30 * ran);
+  a.acted = false; const hp = b.hp; E.attack(s, a.id, b.at); assert.equal(hp - b.hp, C.nag.atk, 'standing still: the plain bite');
+});

@@ -87,7 +87,7 @@
     hop: { name: 'Hopscotch', cost: 3, hp: 510, atk: 195, mv: 2, rng: 1, ab: 'fly', fam: 'undead', trick: 'Stiff knees', fear: 'Thumps in the hall', text: 'Hops clean over furniture and pits.' },
     tut: { name: 'Toiletankhamun', cost: 3, hp: 770, atk: 220, mv: 1, rng: 1, ab: 'curse', fam: 'undead', fear: 'Running out of paper', text: 'Cursed: whoever smashes him takes 220 damage.' },
     grub: { name: 'Sleepwalker Sid', cost: 5, hp: 860, atk: 220, mv: 1, rng: 1, ab: 'turn', fam: 'undead', fear: 'Footsteps at night', text: 'Whatever he smashes gets up on your side with 35% health.' },
-    nag: { name: 'Night Mare', cost: 3, hp: 490, atk: 135, mv: 3, rng: 1, ab: 'pair', fam: 'undead', fear: 'Hooves outside the window', text: 'Next to Sir Nodsoff he climbs on: they become The Dullahan, stronger than both added up.' },
+    nag: { name: 'Night Mare', cost: 3, hp: 490, atk: 135, mv: 3, rng: 1, ab: 'pair', fam: 'undead', fear: 'Hooves outside the window', trick: 'Ghost gallop', text: 'Gallops: 30 extra damage for every hex moved this turn. Next to Sir Nodsoff he climbs on: they become The Dullahan.' },
     rider: { name: 'Sir Nodsoff', cost: 4, hp: 830, atk: 290, mv: 1, rng: 1, ab: 'pair', fam: 'undead', fear: 'Losing your head', text: 'Next to Night Mare he climbs on: they become The Dullahan, stronger than both added up.' },
     nod: { name: 'The Dullahan', cost: 7, hp: 1320, atk: 410, mv: 3, rng: 1, ab: 'charge', fam: 'undead', made: true, fear: 'Losing your head', text: 'Rider and horse as one. Charges: 40 extra damage for every hex moved this turn.' },
     sheep: { name: 'Count Sheep', cost: 6, hp: 650, atk: 205, mv: 2, rng: 1, ab: 'vamp', fly: 1, fam: 'undead', fear: 'Not falling asleep', text: 'Flies. Heals itself by all the damage it deals.' },
@@ -297,7 +297,7 @@
   // Attack strength right now, against whoever stands on the target hex.
   function power(u, aim, ran = u.ran || 0) {
     const ab = CREATURES[u.k].ab;
-    return u.atk + (ab === 'finish' && aim && aim.hp * 2 < aim.max ? 150 : ab === 'rage' ? Math.round(140 * (1 - u.hp / u.max)) : ab === 'ambush' && !u.struck ? 200 : ab === 'charge' ? 40 * ran : 0);
+    return u.atk + (ab === 'finish' && aim && aim.hp * 2 < aim.max ? 150 : ab === 'rage' ? Math.round(140 * (1 - u.hp / u.max)) : ab === 'ambush' && !u.struck ? 200 : ab === 'charge' ? 40 * ran : u.k === 'nag' ? 30 * ran : 0);
   }
   // The hex straight behind the target, seen from the attacker.
   const behind = (from, to) => { const l = line(from, to), i = NB[l.length ? l[l.length - 1] : from].indexOf(to); return i < 0 ? -1 : NB[to][i]; };
