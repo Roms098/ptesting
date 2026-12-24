@@ -241,7 +241,7 @@ fn the_daily_present_pays_once_a_day_and_a_pack_on_day_seven() {
 fn the_first_pack_of_each_kind_guarantees_a_good_card() {
     let cards: serde_json::Value = serde_json::from_str(include_str!("../config/cards.json")).unwrap();
     let rarity = |k: &str| (0..4).find(|i| cards[i.to_string()].as_array().unwrap().iter().any(|c| c == k)).unwrap();
-    for (pack, least) in [(0, 1), (1, 2), (2, 3)] {
+    for (pack, least) in [(1, 1), (3, 2), (2, 3)] {
         for seed in 0..25 {
             let mut w = World::new();
             let p = w.player(&format!("p{seed}"));

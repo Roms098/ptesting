@@ -90,26 +90,26 @@
     "need": 120,
     "pack": 0,
     "daily": false,
-    "coins": 50
+    "coins": 100
   },
   "13": {
     "stat": "gifts",
     "need": 180,
     "pack": 0,
     "daily": false,
-    "coins": 75
+    "coins": 100
   },
   "14": {
     "stat": "gifts",
     "need": 240,
     "pack": 0,
     "daily": false,
-    "coins": 100
+    "coins": 150
   },
   "15": {
     "stat": "gifts",
     "need": 300,
-    "pack": 0,
+    "pack": 1,
     "daily": false
   },
   "16": {
@@ -117,7 +117,7 @@
     "need": 360,
     "pack": 0,
     "daily": false,
-    "coins": 100
+    "coins": 150
   },
   "17": {
     "stat": "gifts",
@@ -130,12 +130,12 @@
     "need": 480,
     "pack": 0,
     "daily": false,
-    "coins": 125
+    "coins": 200
   },
   "19": {
     "stat": "gifts",
     "need": 540,
-    "pack": 0,
+    "pack": 1,
     "daily": false
   },
   "20": {
@@ -143,7 +143,7 @@
     "need": 600,
     "pack": 0,
     "daily": false,
-    "coins": 125
+    "coins": 200
   },
   "21": {
     "stat": "gifts",
@@ -156,26 +156,25 @@
     "need": 720,
     "pack": 0,
     "daily": false,
-    "coins": 150
+    "coins": 250
   },
   "23": {
     "stat": "gifts",
     "need": 780,
-    "pack": 0,
-    "daily": false,
-    "card": "bolt"
+    "pack": 3,
+    "daily": false
   },
   "24": {
     "stat": "gifts",
     "need": 840,
     "pack": 0,
     "daily": false,
-    "coins": 150
+    "coins": 250
   },
   "25": {
     "stat": "gifts",
     "need": 900,
-    "pack": 0,
+    "pack": 1,
     "daily": false
   },
   "26": {
@@ -183,7 +182,7 @@
     "need": 960,
     "pack": 0,
     "daily": false,
-    "coins": 150
+    "coins": 250
   },
   "27": {
     "stat": "gifts",
@@ -196,12 +195,12 @@
     "need": 1080,
     "pack": 0,
     "daily": false,
-    "coins": 175
+    "coins": 300
   },
   "29": {
     "stat": "gifts",
     "need": 1140,
-    "pack": 0,
+    "pack": 1,
     "daily": false
   },
   "30": {
@@ -209,12 +208,12 @@
     "need": 1200,
     "pack": 0,
     "daily": false,
-    "coins": 175
+    "coins": 300
   },
   "31": {
     "stat": "gifts",
     "need": 1260,
-    "pack": 1,
+    "pack": 3,
     "daily": false
   },
   "32": {
@@ -222,12 +221,12 @@
     "need": 1320,
     "pack": 0,
     "daily": false,
-    "coins": 200
+    "coins": 350
   },
   "33": {
     "stat": "gifts",
     "need": 1380,
-    "pack": 0,
+    "pack": 3,
     "daily": false
   },
   "34": {
@@ -235,7 +234,7 @@
     "need": 1440,
     "pack": 0,
     "daily": false,
-    "coins": 250
+    "coins": 500
   },
   "35": {
     "stat": "gifts",
@@ -259,7 +258,7 @@
   "38": {
     "stat": "gifts",
     "need": 330,
-    "pack": 1,
+    "pack": 3,
     "daily": false
   },
   "39": {
@@ -277,7 +276,7 @@
   "41": {
     "stat": "gifts",
     "need": 690,
-    "pack": 1,
+    "pack": 3,
     "daily": false
   },
   "42": {
@@ -289,7 +288,7 @@
   "43": {
     "stat": "gifts",
     "need": 990,
-    "pack": 1,
+    "pack": 3,
     "daily": false
   },
   "44": {

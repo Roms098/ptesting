@@ -180,13 +180,14 @@
   const PACKS = [
     { name: 'Crumpled pack', face: 'crumb', t: '#c9403a', note: 'One card, a bit squashed.' },
     { name: 'Sticky pack', face: 'jack', t: '#2f7fd6', note: 'Do not ask what the stain is.' },
-    { name: 'Cursed pack', face: 'ted', t: '#8a3fc4', note: 'The last card is always Rare or better.' }
-  ].map((p, i) => ({ ...p, ...R.PACKS[i] }));
+    { name: 'Cursed pack', face: 'ted', t: '#8a3fc4', note: 'The first one always holds a Legendary.' },
+    { name: 'Burning pack', face: 'kite', t: '#1f8f6a', note: 'The last card is always Rare or better.' }
+  ].map((p, i) => ({ ...p, ...R.PACKS[i] })), SHELF = [0, 1, 3, 2]; // the shop, from Common up to Cursed
   let turned = -1;
   // Test coins: only in a Builda draft or on a plain test page. Never in the published game, even if it had to save on the phone.
   const testing = () => Bank.where() === 'device' && (!window.Builda || ['draft', 'local_mock'].includes(Builda.runtime.environment()));
   function packs() {
-    labels(); $('#gift').hidden = !testing(); $('#stall').innerHTML = PACKS.map((p, i) => `<div class="pack" style="--t:${p.t}">${me.firsts.includes(i) ? '' : `<i class="sure">First one: ${Object.values(TIERS)[p.first]}${p.first < 3 ? ' or better' : ''}</i>`}<button class="wrap ${turned === i ? 'over' : ''}" data-turn="${i}" aria-label="${p.name}: see the odds"><span class="fr"><img src="${Art.creature(p.face)}" alt=""><b>${p.name}</b></span><span class="bk"><strong>${p.n === 1 ? '1 card' : p.n + ' cards'}</strong>${ODDS.map((r, j) => `<em><span>${pips(r)}</span><span>${p.odds[j]}%</span></em>`).join('')}<small>${p.note}</small></span></button><button class="sign ${me.candy < p.price ? '' : 'green'}" data-buy="${i}" ${me.candy < p.price ? 'disabled' : ''}>${ic('candy')}<b>${p.price}</b></button></div>`).join('');
+    labels(); $('#gift').hidden = !testing(); $('#stall').innerHTML = SHELF.map(i => [PACKS[i], i]).map(([p, i]) => `<div class="pack" style="--t:${p.t}">${me.firsts.includes(i) ? '' : !p.first ? `<i class="sure">${TIERS.common}</i>` : `<i class="sure">First one: ${Object.values(TIERS)[p.first]}${p.first < 3 ? ' or better' : ''}</i>`}<button class="wrap ${turned === i ? 'over' : ''}" data-turn="${i}" aria-label="${p.name}: see the odds"><span class="fr"><img src="${Art.creature(p.face)}" alt=""><b>${p.name}</b></span><span class="bk"><strong>${p.n === 1 ? '1 card' : p.n + ' cards'}</strong>${ODDS.map((r, j) => `<em><span>${pips(r)}</span><span>${p.odds[j]}%</span></em>`).join('')}<small>${p.note}</small></span></button><button class="sign ${me.candy < p.price ? '' : 'green'}" data-buy="${i}" ${me.candy < p.price ? 'disabled' : ''}>${ic('candy')}<b>${p.price}</b></button></div>`).join('');
   }
   $('#gift').onclick = async () => { if (!working && testing() && await bank('gift')) { Sfx.play('card'); packs(); } };
   async function buy(i) {
@@ -211,7 +212,7 @@
     if (same) return ask('<h2>Auto team</h2><p>You already have this team. Get new cards or level some up, then try again.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
     ask(`<h2>Auto team</h2><p>A mix of cheap and strong cards, highest levels first.</p>${eight(team)}<div class="row"><button class="sign hot" data-a="use"><b>Use this team</b></button><button class="sign" data-a="no"><b>Keep mine</b></button></div>`, { use: async () => { const r = await bank('setTeam', team); if (r) Sfx.play(r.refused ? 'no' : 'win'); swapping = false; album(); } }, 'haul');
   }
-  $('#stall').onclick = e => { const t = e.target.closest('[data-turn]'), b = e.target.closest('[data-buy]'); if (b) buy(+b.dataset.buy); else if (t) { Sfx.play('card'); turned = turned === +t.dataset.turn ? -1 : +t.dataset.turn; $$('.wrap').forEach((w, i) => w.classList.toggle('over', i === turned)); } };
+  $('#stall').onclick = e => { const t = e.target.closest('[data-turn]'), b = e.target.closest('[data-buy]'); if (b) buy(+b.dataset.buy); else if (t) { Sfx.play('card'); turned = turned === +t.dataset.turn ? -1 : +t.dataset.turn; $$('.wrap').forEach(w => w.classList.toggle('over', +w.dataset.turn === turned)); } };
 
   // ---------- missions: each pays a pack ----------
   // The name over the player's own side. It stays on this device: online, the other player sees the Builda account name.
