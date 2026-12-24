@@ -78,5 +78,230 @@
     "need": 1,
     "pack": 0,
     "daily": false
+  },
+  "11": {
+    "stat": "gifts",
+    "need": 30,
+    "pack": 0,
+    "daily": false
+  },
+  "12": {
+    "stat": "gifts",
+    "need": 120,
+    "pack": 0,
+    "daily": false,
+    "coins": 50
+  },
+  "13": {
+    "stat": "gifts",
+    "need": 180,
+    "pack": 0,
+    "daily": false,
+    "coins": 75
+  },
+  "14": {
+    "stat": "gifts",
+    "need": 240,
+    "pack": 0,
+    "daily": false,
+    "coins": 100
+  },
+  "15": {
+    "stat": "gifts",
+    "need": 300,
+    "pack": 0,
+    "daily": false
+  },
+  "16": {
+    "stat": "gifts",
+    "need": 360,
+    "pack": 0,
+    "daily": false,
+    "coins": 100
+  },
+  "17": {
+    "stat": "gifts",
+    "need": 420,
+    "pack": 1,
+    "daily": false
+  },
+  "18": {
+    "stat": "gifts",
+    "need": 480,
+    "pack": 0,
+    "daily": false,
+    "coins": 125
+  },
+  "19": {
+    "stat": "gifts",
+    "need": 540,
+    "pack": 0,
+    "daily": false
+  },
+  "20": {
+    "stat": "gifts",
+    "need": 600,
+    "pack": 0,
+    "daily": false,
+    "coins": 125
+  },
+  "21": {
+    "stat": "gifts",
+    "need": 660,
+    "pack": 1,
+    "daily": false
+  },
+  "22": {
+    "stat": "gifts",
+    "need": 720,
+    "pack": 0,
+    "daily": false,
+    "coins": 150
+  },
+  "23": {
+    "stat": "gifts",
+    "need": 780,
+    "pack": 0,
+    "daily": false,
+    "card": "bolt"
+  },
+  "24": {
+    "stat": "gifts",
+    "need": 840,
+    "pack": 0,
+    "daily": false,
+    "coins": 150
+  },
+  "25": {
+    "stat": "gifts",
+    "need": 900,
+    "pack": 0,
+    "daily": false
+  },
+  "26": {
+    "stat": "gifts",
+    "need": 960,
+    "pack": 0,
+    "daily": false,
+    "coins": 150
+  },
+  "27": {
+    "stat": "gifts",
+    "need": 1020,
+    "pack": 1,
+    "daily": false
+  },
+  "28": {
+    "stat": "gifts",
+    "need": 1080,
+    "pack": 0,
+    "daily": false,
+    "coins": 175
+  },
+  "29": {
+    "stat": "gifts",
+    "need": 1140,
+    "pack": 0,
+    "daily": false
+  },
+  "30": {
+    "stat": "gifts",
+    "need": 1200,
+    "pack": 0,
+    "daily": false,
+    "coins": 175
+  },
+  "31": {
+    "stat": "gifts",
+    "need": 1260,
+    "pack": 1,
+    "daily": false
+  },
+  "32": {
+    "stat": "gifts",
+    "need": 1320,
+    "pack": 0,
+    "daily": false,
+    "coins": 200
+  },
+  "33": {
+    "stat": "gifts",
+    "need": 1380,
+    "pack": 0,
+    "daily": false
+  },
+  "34": {
+    "stat": "gifts",
+    "need": 1440,
+    "pack": 0,
+    "daily": false,
+    "coins": 250
+  },
+  "35": {
+    "stat": "gifts",
+    "need": 1500,
+    "pack": 0,
+    "daily": false,
+    "card": "gift"
+  },
+  "36": {
+    "stat": "gifts",
+    "need": 75,
+    "pack": 0,
+    "daily": false
+  },
+  "37": {
+    "stat": "gifts",
+    "need": 210,
+    "pack": 0,
+    "daily": false
+  },
+  "38": {
+    "stat": "gifts",
+    "need": 330,
+    "pack": 1,
+    "daily": false
+  },
+  "39": {
+    "stat": "gifts",
+    "need": 450,
+    "pack": 0,
+    "daily": false
+  },
+  "40": {
+    "stat": "gifts",
+    "need": 570,
+    "pack": 0,
+    "daily": false
+  },
+  "41": {
+    "stat": "gifts",
+    "need": 690,
+    "pack": 1,
+    "daily": false
+  },
+  "42": {
+    "stat": "gifts",
+    "need": 870,
+    "pack": 0,
+    "daily": false
+  },
+  "43": {
+    "stat": "gifts",
+    "need": 990,
+    "pack": 1,
+    "daily": false
+  },
+  "44": {
+    "stat": "gifts",
+    "need": 1170,
+    "pack": 0,
+    "daily": false
+  },
+  "45": {
+    "stat": "gifts",
+    "need": 1350,
+    "pack": 1,
+    "daily": false
   }
 }

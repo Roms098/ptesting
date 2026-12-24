@@ -51,5 +51,7 @@ window.Lore = {
   icicle: "It hangs over the door and waits for you to leave.",
   rattle: "Dig it up and it will follow you home.",
   nag: "You hear hooves stop under your window.",
-  rider: "He is looking for his head. He is holding it."
+  rider: "He is looking for his head. He is holding it.",
+  gift: "Nobody remembers putting it under the tree.",
+  bolt: "He was thrown away once. He came back charged."
 };

@@ -90,14 +90,14 @@ fn packs_follow_the_printed_odds_and_a_full_save_still_loads() {
     for i in 0..n {
         let b: Bought = w.call(&p, "buy_pack", json!({"pack": 2, "id": format!("request-{i}")})).unwrap();
         let is = |c: &Card, l: &[&str]| l.contains(&c.k.as_str());
-        assert!(is(&b.got[3], &["hoover", "needle", "chill", "plug", "snip", "nell", "manor", "cuckoo", "toast", "bin", "tv", "hat", "snow", "kite", "icicle", "rider", "tub", "ted", "bed", "piano", "washer", "rattle"]), "last card {:?}", b.got[3]);
+        assert!(is(&b.got[3], &["hoover", "needle", "chill", "plug", "snip", "nell", "manor", "cuckoo", "toast", "bin", "tv", "hat", "snow", "kite", "icicle", "rider", "bolt", "tub", "ted", "bed", "piano", "washer", "rattle"]), "last card {:?}", b.got[3]);
         rare += b.got[..3].iter().filter(|c| is(c, &["tub", "ted", "bed", "piano", "washer", "rattle"])).count();
         common += b.got[..3].iter().filter(|c| is(c, &["ticktock", "sock", "crumb", "brolly", "molar", "moth", "knit", "web", "rat", "sprout", "dust", "fish", "tin", "gloop"])).count();
     }
     let pct = |c: usize| c as f64 * 100.0 / (n * 3) as f64;
     assert!((pct(rare) - 7.0).abs() < 1.5 && (pct(common) - 40.0).abs() < 3.0, "{} {}", pct(rare), pct(common));
     let s = load(&mut w, &p);
-    assert!(s.lv.len() == 52 && s.lv.values().all(|&l| l == 1) && s.copies["sock"] > 100);
+    assert!(s.lv.len() == 53 && s.lv.values().all(|&l| l == 1) && s.copies["sock"] > 100);
     assert!(w.warnings().is_empty(), "{:?}", w.warnings());
 }
 
@@ -442,4 +442,59 @@ fn a_letter_can_be_called_back_or_given_up() {
     w.call_entity::<()>(&a, &night, "give_up", json!(null)).unwrap();
     w.run_until_idle();
     assert_eq!((letters(&mut w, &a)[0].win, letters(&mut w, &b)[0].win), (-1, 1));
+}
+
+#[test]
+fn the_christmas_event_counts_points_only_while_it_runs() {
+    let mut w = World::new();
+    let p = rich(&mut w, 0);
+    let num: serde_json::Value = serde_json::from_str(include_str!("../config/num.json")).unwrap();
+    let (from, to) = (num["all"]["eventFrom"].as_i64().unwrap(), num["all"]["eventTo"].as_i64().unwrap());
+    let win = |w: &mut World, n: i64| {
+        w.call_as_room::<DuelPaid>("r", &p, "duel_done", json!({"match": format!("x{n}"), "win": true})).unwrap();
+        w.run_until_idle();
+    };
+    let now = w.now_ms() as i64;
+    if now < from {
+        win(&mut w, 0);
+        assert_eq!(load(&mut w, &p).q.gifts, 0);
+        w.advance_ms((from - now) as u64);
+    }
+    let had = load(&mut w, &p).q.gifts;
+    win(&mut w, 1);
+    w.advance_ms(DAY_MS); // a new day keeps the count
+    let s = load(&mut w, &p);
+    assert_eq!((s.q.gifts, s.q.wins), (had + 50, 0));
+    refused(w.call::<Bought>(&p, "claim", json!({"mission": 12, "id": "gift-00012"})), "not_done");
+    let a: Bought = w.call(&p, "claim", json!({"mission": 11, "id": "gift-00011"})).unwrap();
+    assert_eq!((a.me.candy - s.candy, a.got.len()), (0, 1));
+    refused(w.call::<Bought>(&p, "claim", json!({"mission": 11, "id": "gift-0011b"})), "claimed");
+    let left = to - w.now_ms() as i64;
+    w.advance_ms(left as u64);
+    win(&mut w, 2);
+    assert_eq!(load(&mut w, &p).q.gifts, had + 50);
+}
+
+/// The last present: 1500 points, a card of its own that packs never hold and that levels up with coins alone.
+#[test]
+fn the_last_christmas_present_is_a_card() {
+    let mut w = World::new();
+    let p = rich(&mut w, 0);
+    let num: serde_json::Value = serde_json::from_str(include_str!("../config/num.json")).unwrap();
+    let from = num["all"]["eventFrom"].as_i64().unwrap();
+    let now = w.now_ms() as i64;
+    if now < from {
+        w.advance_ms((from - now) as u64);
+    }
+    refused(w.call::<Bought>(&p, "claim", json!({"mission": 35, "id": "last-0001"})), "not_done");
+    for n in 0..30 {
+        w.call_as_room::<DuelPaid>("r", &p, "duel_done", json!({"match": format!("y{n}"), "win": true})).unwrap();
+        w.run_until_idle();
+    }
+    let b: Bought = w.call(&p, "claim", json!({"mission": 35, "id": "last-0002"})).unwrap();
+    assert_eq!(b.got, vec![Card { k: "gift".into(), from: 0, to: 1, n: 0 }]);
+    assert_eq!(b.me.lv["gift"], 1);
+    refused(w.call::<Bought>(&p, "claim", json!({"mission": 35, "id": "last-0003"})), "claimed");
+    let s: State = w.call(&p, "level_up", json!({"k": "gift", "to": 2})).unwrap();
+    assert_eq!((s.lv["gift"], b.me.candy - s.candy), (2, 60));
 }

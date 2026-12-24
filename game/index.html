@@ -29,7 +29,8 @@
 
 <main id="home" class="screen">
   <svg id="room" aria-hidden="true"></svg>
-  <header><h1 data-raw>Dreadlings</h1><p>What scares you fights for you.</p><span id="online" hidden></span><div id="soon"><img alt=""><span><b>Event</b><small>Coming soon</small></span></div></header>
+  <div class="snow" aria-hidden="true"><i></i><i></i></div>
+  <header><h1 data-raw>Dreadlings</h1><p>What scares you fights for you.</p><span id="online" hidden></span><button id="soon"><img alt=""><span><b>Christmas event</b><small>Until January 7</small></span><span class="dot" id="gifts" hidden></span></button></header>
   <div class="purse"><svg><use href="#i-candy"/></svg><b data-candy></b></div>
   <button id="go-name" aria-label="Change your name"><b></b><svg><use href="#i-pen"/></svg></button>
   <nav>
@@ -69,6 +70,11 @@
   <ul id="tasks"></ul>
 </main>
 
+<main id="event" class="screen barred" hidden>
+  <header class="bar"><h2>Christmas event</h2><p id="event-left"></p><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
+  <div class="sky"><div class="snow" aria-hidden="true"><i></i><i></i></div><div id="lights"></div><div id="event-foot"></div></div>
+</main>
+
 <main id="ranks" class="screen barred" hidden>
   <header class="bar"><h2>Ranking</h2><p id="rank-note"></p><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
   <ol id="board"></ol>
@@ -84,6 +90,7 @@
 <main id="match" class="screen" hidden>
   <canvas id="stage" aria-label="Battle board"></canvas>
   <div id="mist" aria-hidden="true"><i></i><i></i></div>
+  <div class="snow" aria-hidden="true"><i></i><i></i></div>
   <div id="over"></div>
   <div id="vs" hidden></div>
   <div class="who w0"></div>

@@ -8,54 +8,54 @@
   // ab: ability id. text: what the card says.
   const CREATURES = {
     ticktock: { name: 'Tick-Tock', cost: 1, hp: 270, atk: 125, mv: 2, rng: 1, ab: 'boom', fam: 'ghost', fear: 'Being late', text: 'Blows up when smashed: 160 to everything next to it.' },
-    sock: { name: 'Odd Sock', cost: 2, hp: 410, atk: 150, mv: 3, rng: 1, ab: '', fear: 'Laundry day', text: 'No tricks. Just quick.' },
+    sock: { name: 'Odd Sock', cost: 2, hp: 430, atk: 155, mv: 3, rng: 1, ab: '', fear: 'Laundry day', text: 'No tricks. Just quick.' },
     crumb: { name: 'Crumb', cost: 2, hp: 460, atk: 130, mv: 2, rng: 1, ab: 'poison', fear: 'The back of the fridge', text: 'Poisons: 70 damage a turn for 3 turns.' },
-    brolly: { name: 'Brolly', cost: 3, hp: 420, atk: 200, mv: 3, rng: 1, ab: 'fly', fear: 'Bats', text: 'Flies over furniture and pits.' },
+    brolly: { name: 'Brolly', cost: 3, hp: 440, atk: 210, mv: 3, rng: 1, ab: 'fly', fear: 'Bats', text: 'Flies over furniture and pits.' },
     peeper: { name: 'Peeper', cost: 3, hp: 370, atk: 190, mv: 1, rng: 3, ab: '', fear: 'Being watched', text: 'Shoots 3 hexes in a clear line.' },
-    prickle: { name: 'Aunt Prickle', cost: 3, hp: 1040, atk: 210, mv: 1, rng: 1, ab: 'thorns', fear: 'Hugs', text: 'Thorns: melee attackers take 90.' },
+    prickle: { name: 'Aunt Prickle', cost: 3, hp: 990, atk: 200, mv: 1, rng: 1, ab: 'thorns', fear: 'Hugs', text: 'Thorns: melee attackers take 90.' },
     waxy: { name: 'Waxwick', cost: 3, hp: 530, atk: 135, mv: 2, rng: 2, ab: 'heal', fear: 'The dark', text: 'Each turn, heals friends next to it by 110.' },
-    molar: { name: 'Dr. Molar', cost: 4, hp: 1290, atk: 245, mv: 1, rng: 1, ab: '', fear: 'The dentist', text: 'A wall with a drill.' },
-    jack: { name: 'Jackpop', cost: 4, hp: 340, atk: 155, mv: 1, rng: 3, ab: 'lob', fam: 'ghost', fear: 'Surprises', text: 'Lobs bombs over furniture. Half damage around the target.' },
+    molar: { name: 'Dr. Molar', cost: 4, hp: 1230, atk: 235, mv: 1, rng: 1, ab: '', fear: 'The dentist', text: 'A wall with a drill.' },
+    jack: { name: 'Jackpop', cost: 4, hp: 360, atk: 165, mv: 1, rng: 3, ab: 'lob', fam: 'ghost', fear: 'Surprises', text: 'Lobs bombs over furniture. Half damage around the target.' },
     hoover: { name: 'Hoovermaw', cost: 4, hp: 590, atk: 165, mv: 2, rng: 1, ab: 'shove', fam: 'ghost', fear: 'Loud noises', text: 'Shoves its target back. If it can\u2019t move, 100 extra.' },
     needle: { name: 'Nurse Nip', cost: 5, hp: 470, atk: 215, mv: 3, rng: 1, ab: 'drain', fly: 1, fear: 'Injections', text: 'Flies. Heals itself by half the damage it deals.' },
-    chill: { name: 'Chillbert', cost: 5, hp: 840, atk: 175, mv: 1, rng: 2, ab: 'freeze', cd: 2, fam: 'ghost', fear: 'Midnight snacks', text: 'Freezes: the target loses its next turn.' },
-    tub: { name: 'The Plughole', cost: 6, hp: 1240, atk: 325, mv: 1, rng: 1, ab: 'sweep', cd: 1, fear: 'Bath time', text: 'Hits every enemy next to it at once.' },
-    ted: { name: 'Big Ted', cost: 7, hp: 1480, atk: 425, mv: 1, rng: 1, ab: '', fear: 'Old toys', text: 'Remembers when you stopped playing.' },
-    moth: { name: 'Mothilda', cost: 1, hp: 250, atk: 105, mv: 3, rng: 1, ab: 'fly', fear: 'Things that flutter', text: 'Flies over furniture and pits.' },
+    chill: { name: 'Chillbert', cost: 5, hp: 770, atk: 165, mv: 1, rng: 2, ab: 'freeze', cd: 2, fam: 'ghost', fear: 'Midnight snacks', text: 'Freezes: the target loses its next turn.' },
+    tub: { name: 'The Plughole', cost: 6, hp: 1170, atk: 305, mv: 1, rng: 1, ab: 'sweep', cd: 1, fear: 'Bath time', text: 'Hits every enemy next to it at once.' },
+    ted: { name: 'Big Ted', cost: 7, hp: 1320, atk: 380, mv: 1, rng: 1, ab: '', fear: 'Old toys', text: 'Remembers when you stopped playing.' },
+    moth: { name: 'Mothilda', cost: 1, hp: 270, atk: 115, mv: 3, rng: 1, ab: 'fly', fear: 'Things that flutter', text: 'Flies over furniture and pits.' },
     knit: { name: 'Knit Wit', cost: 2, hp: 450, atk: 135, mv: 2, rng: 1, ab: 'tough', fear: 'Loose threads', text: 'Padded: every attack on it does 40 less.' },
-    pins: { name: 'Pip Cushion', cost: 2, hp: 390, atk: 155, mv: 2, rng: 2, ab: '', fear: 'Needles in the carpet', text: 'Throws its own pins 2 hexes.' },
+    pins: { name: 'Pip Cushion', cost: 2, hp: 410, atk: 160, mv: 2, rng: 2, ab: '', fear: 'Needles in the carpet', text: 'Throws its own pins 2 hexes.' },
     web: { name: 'Webster', cost: 3, hp: 530, atk: 165, mv: 2, rng: 2, ab: 'snare', cd: 1, fear: 'Spiders', text: 'Snares: the target can\u2019t move on its next turn.' },
-    ringer: { name: 'Dial M', cost: 4, hp: 580, atk: 185, mv: 1, rng: 3, ab: 'pull', cd: 1, fam: 'ghost', fear: 'Calls after midnight', text: 'Pulls its target one hex closer.' },
+    ringer: { name: 'Dial M', cost: 4, hp: 540, atk: 175, mv: 1, rng: 3, ab: 'pull', cd: 1, fam: 'ghost', fear: 'Calls after midnight', text: 'Pulls its target one hex closer.' },
     plug: { name: 'Zapkins', cost: 4, hp: 510, atk: 190, mv: 2, rng: 2, ab: 'chain', cd: 1, fam: 'ghost', fear: 'Bare wires', text: 'The shock jumps to one more enemy beside the target for half damage.' },
-    snip: { name: 'Snippy', cost: 4, hp: 520, atk: 205, mv: 3, rng: 1, ab: 'finish', fear: 'Sharp corners', text: 'Does 150 extra to anyone below half health.' },
-    nell: { name: 'Cracked Nell', cost: 5, hp: 740, atk: 185, mv: 2, rng: 1, ab: 'reflect', fear: 'Your own reflection', text: 'Throws back a third of the damage from every attack, at any distance.' },
-    manor: { name: 'Moth Manor', cost: 6, hp: 1210, atk: 340, mv: 1, rng: 1, ab: 'hatch', fear: 'Open wardrobe doors', text: 'When smashed, a Mothilda flutters out.' },
-    bed: { name: 'The Underbed', cost: 8, hp: 1780, atk: 460, mv: 1, rng: 1, ab: 'gobble', fear: 'Dangling a foot', text: 'Swallows what it smashes and heals 400.' },
-    rat: { name: 'Squeakers', cost: 1, hp: 260, atk: 120, mv: 3, rng: 1, ab: '', fam: 'machine', fear: 'Mice in the walls', text: 'Wound up tight. Nothing runs faster.' },
-    sprout: { name: 'Brussel', cost: 2, hp: 460, atk: 120, mv: 2, rng: 1, ab: 'grow', fear: 'Eating your greens', text: 'Gains 20 attack at the start of each turn, five times.' },
+    snip: { name: 'Snippy', cost: 4, hp: 530, atk: 210, mv: 3, rng: 1, ab: 'finish', fear: 'Sharp corners', text: 'Does 150 extra to anyone below half health.' },
+    nell: { name: 'Cracked Nell', cost: 5, hp: 710, atk: 180, mv: 2, rng: 1, ab: 'reflect', fear: 'Your own reflection', text: 'Throws back a third of the damage from every attack, at any distance.' },
+    manor: { name: 'Moth Manor', cost: 6, hp: 1060, atk: 300, mv: 1, rng: 1, ab: 'hatch', fear: 'Open wardrobe doors', text: 'When smashed, a Mothilda flutters out.' },
+    bed: { name: 'The Underbed', cost: 8, hp: 1570, atk: 405, mv: 1, rng: 1, ab: 'gobble', fear: 'Dangling a foot', text: 'Swallows what it smashes and heals 400.' },
+    rat: { name: 'Squeakers', cost: 1, hp: 290, atk: 130, mv: 3, rng: 1, ab: '', fam: 'machine', fear: 'Mice in the walls', text: 'Wound up tight. Nothing runs faster.' },
+    sprout: { name: 'Brussel', cost: 2, hp: 480, atk: 125, mv: 2, rng: 1, ab: 'grow', fear: 'Eating your greens', text: 'Gains 20 attack at the start of each turn, five times.' },
     sheet: { name: 'Dusty', cost: 3, hp: 390, atk: 175, mv: 2, rng: 1, ab: 'dodge', fam: 'ghost', fear: 'Ghosts', text: 'The first attack on it goes straight through and does nothing.' },
     doll: { name: 'Patience', cost: 3, hp: 610, atk: 135, mv: 2, rng: 1, ab: 'rage', fear: 'Dolls that blink', text: 'The more she is hurt, the harder she hits: up to 140 extra.' },
-    cuckoo: { name: 'Cuckoo Klaus', cost: 4, hp: 490, atk: 140, mv: 1, rng: 3, ab: 'twice', fam: 'ghost', fear: 'Waking at three', text: 'Strikes twice. The second peck does half.' },
+    cuckoo: { name: 'Cuckoo Klaus', cost: 4, hp: 470, atk: 135, mv: 1, rng: 3, ab: 'twice', fam: 'ghost', fear: 'Waking at three', text: 'Strikes twice. The second peck does half.' },
     toast: { name: 'Toastmonger', cost: 4, hp: 710, atk: 190, mv: 1, rng: 2, ab: 'burn', cd: 2, fam: 'ghost', fear: 'Leaving something on', text: 'Sets targets on fire: 70 damage a turn for 3 turns. Ghosts and machines burn too.' },
-    bin: { name: 'Binjamin', cost: 5, hp: 1310, atk: 255, mv: 1, rng: 1, ab: 'guard', fear: 'What moves in the bins', text: 'Friends next to it take 60 less from attacks.' },
-    piano: { name: 'Grand Slammer', cost: 7, hp: 1460, atk: 385, mv: 1, rng: 1, ab: 'quake', cd: 1, fam: 'ghost', fear: 'Piano lessons', text: 'Slams down: half damage to every enemy around the target.' },
-    dust: { name: 'Dustin', cost: 1, hp: 230, atk: 130, mv: 3, rng: 1, ab: 'sneak', fear: 'Under the sofa', text: 'Too small to aim at. Only creatures next to it can attack it.' },
-    fish: { name: 'Goldie Gone', cost: 2, hp: 360, atk: 130, mv: 2, rng: 1, ab: 'undead', fam: 'undead', fear: 'Pets that come back', text: 'The first time it is smashed, it gets up again with 40% health.' },
+    bin: { name: 'Binjamin', cost: 5, hp: 1160, atk: 225, mv: 1, rng: 1, ab: 'guard', fear: 'What moves in the bins', text: 'Friends next to it take 60 less from attacks.' },
+    piano: { name: 'Grand Slammer', cost: 7, hp: 1280, atk: 340, mv: 1, rng: 1, ab: 'quake', cd: 1, fam: 'ghost', fear: 'Piano lessons', text: 'Slams down: half damage to every enemy around the target.' },
+    dust: { name: 'Dustin', cost: 1, hp: 250, atk: 140, mv: 3, rng: 1, ab: 'sneak', fear: 'Under the sofa', text: 'Too small to aim at. Only creatures next to it can attack it.' },
+    fish: { name: 'Goldie Gone', cost: 2, hp: 380, atk: 135, mv: 2, rng: 1, ab: 'undead', fam: 'undead', fear: 'Pets that come back', text: 'The first time it is smashed, it gets up again with 40% health.' },
     kettle: { name: 'Miss Piper', cost: 3, hp: 500, atk: 185, mv: 1, rng: 2, ab: 'pierce', fam: 'ghost', fear: 'Screaming kettles', text: 'Her steam goes right through and hits the enemy behind as well.' },
     coat: { name: 'Mister Hook', cost: 4, hp: 550, atk: 175, mv: 2, rng: 1, ab: 'ambush', fear: 'The shape by the door', text: 'Lies in wait: his first attack does 200 extra damage.' },
-    tv: { name: 'Static Stan', cost: 5, hp: 630, atk: 165, mv: 1, rng: 3, ab: 'weaken', cd: 1, fam: 'ghost', fear: 'Dead channels', text: 'Each hit takes 60 off the target\u2019s attack for good, down to 40.' },
+    tv: { name: 'Static Stan', cost: 5, hp: 600, atk: 155, mv: 1, rng: 3, ab: 'weaken', cd: 1, fam: 'ghost', fear: 'Dead channels', text: 'Each hit takes 60 off the target\u2019s attack for good, down to 40.' },
     hat: { name: 'Abra Cadaver', cost: 5, hp: 550, atk: 175, mv: 2, rng: 3, ab: 'swap', cd: 1, fear: 'Magicians', text: 'Swaps places with whoever it hits.' },
-    snow: { name: 'Flurry', cost: 6, hp: 1410, atk: 285, mv: 1, rng: 1, ab: 'storm', cd: 1, fear: 'Being snowed in', text: 'At the start of each turn, enemies within 2 hexes take 60 damage.' },
-    washer: { name: 'Spin Cyclone', cost: 7, hp: 1660, atk: 385, mv: 1, rng: 1, ab: 'fling', cd: 1, fam: 'ghost', fear: 'The spin cycle', text: 'Flings every enemy next to it one hex away. The others take half damage.' },
-    tin: { name: 'Rusty', cost: 1, hp: 320, atk: 105, mv: 2, rng: 1, ab: 'tough', fam: 'machine', fear: 'Toys that start by themselves', text: 'Plated: every attack on it does 40 less.' },
-    gloop: { name: 'Gulp', cost: 1, hp: 270, atk: 115, mv: 2, rng: 2, ab: '', fear: 'What is in the drain', text: 'Spits 2 hexes in a clear line.' },
-    fang: { name: 'Old Gnashers', cost: 1, hp: 230, atk: 115, mv: 3, rng: 1, ab: 'vamp', fam: 'undead', fear: 'Grandpa\u2019s teeth in a glass', text: 'Heals itself by all the damage it deals.' },
-    cat: { name: 'Catastrophe', cost: 1, hp: 160, atk: 90, mv: 3, rng: 1, ab: 'dodge', trick: 'Nine lives', fear: 'Eyes at the end of the bed', text: 'The first attack on it misses.' },
-    scrap: { name: 'Little Scraps', cost: 2, hp: 400, atk: 115, mv: 2, rng: 1, ab: 'grave', fam: 'machine', trick: 'Finders keepers', fear: 'Being left behind', text: 'Collects the bits. Gains 40 attack each time anything is smashed, six times.' },
-    slime: { name: 'Wobbles', cost: 2, hp: 460, atk: 120, mv: 2, rng: 1, ab: 'vamp', trick: 'Slurp', fear: 'Something wet in the bed', text: 'Heals itself by all the damage it deals.' },
+    snow: { name: 'Flurry', cost: 6, hp: 1280, atk: 255, mv: 1, rng: 1, ab: 'storm', cd: 1, fear: 'Being snowed in', text: 'At the start of each turn, enemies within 2 hexes take 60 damage.' },
+    washer: { name: 'Spin Cyclone', cost: 7, hp: 1460, atk: 340, mv: 1, rng: 1, ab: 'fling', cd: 1, fam: 'ghost', fear: 'The spin cycle', text: 'Flings every enemy next to it one hex away. The others take half damage.' },
+    tin: { name: 'Rusty', cost: 1, hp: 360, atk: 115, mv: 2, rng: 1, ab: 'tough', fam: 'machine', fear: 'Toys that start by themselves', text: 'Plated: every attack on it does 40 less.' },
+    gloop: { name: 'Gulp', cost: 1, hp: 300, atk: 130, mv: 2, rng: 2, ab: '', fear: 'What is in the drain', text: 'Spits 2 hexes in a clear line.' },
+    fang: { name: 'Old Gnashers', cost: 1, hp: 250, atk: 125, mv: 3, rng: 1, ab: 'vamp', fam: 'undead', fear: 'Grandpa\u2019s teeth in a glass', text: 'Heals itself by all the damage it deals.' },
+    cat: { name: 'Catastrophe', cost: 1, hp: 180, atk: 100, mv: 3, rng: 1, ab: 'dodge', trick: 'Nine lives', fear: 'Eyes at the end of the bed', text: 'The first attack on it misses.' },
+    scrap: { name: 'Little Scraps', cost: 2, hp: 420, atk: 120, mv: 2, rng: 1, ab: 'grave', fam: 'machine', trick: 'Finders keepers', fear: 'Being left behind', text: 'Collects the bits. Gains 40 attack each time anything is smashed, six times.' },
+    slime: { name: 'Wobbles', cost: 2, hp: 480, atk: 125, mv: 2, rng: 1, ab: 'vamp', trick: 'Slurp', fear: 'Something wet in the bed', text: 'Heals itself by all the damage it deals.' },
     kite: { name: 'Kite Wyrm', cost: 5, hp: 540, atk: 190, mv: 3, rng: 2, ab: 'scorch', cd: 2, fly: 1, trick: 'Dragon fire', fear: 'Letting go of the string', text: 'Flies. Its fire burns on the hex for 1 turn: 100 damage to whoever stands there.' },
-    pilot: { name: 'Pilot Light', cost: 2, hp: 370, atk: 115, mv: 2, rng: 2, ab: 'burn', cd: 2, trick: 'Little flame', fear: 'The boiler at night', text: 'Sets targets on fire: 70 damage a turn for 3 turns.' },
-    icicle: { name: 'Icicle Drake', cost: 6, hp: 850, atk: 205, mv: 1, rng: 2, ab: 'freeze', cd: 2, trick: 'Cold breath', fear: 'Teeth on the gutter', text: 'Freezes: the target loses its next turn.' },
+    pilot: { name: 'Pilot Light', cost: 2, hp: 410, atk: 125, mv: 2, rng: 2, ab: 'burn', cd: 2, trick: 'Little flame', fear: 'The boiler at night', text: 'Sets targets on fire: 70 damage a turn for 3 turns.' },
+    icicle: { name: 'Icicle Drake', cost: 6, hp: 760, atk: 185, mv: 1, rng: 2, ab: 'freeze', cd: 2, trick: 'Cold breath', fear: 'Teeth on the gutter', text: 'Freezes: the target loses its next turn.' },
     rattle: { name: 'Rattlewing', cost: 7, hp: 700, atk: 205, mv: 2, rng: 1, ab: 'lay', fam: 'undead', trick: 'Bone call', fear: 'Dragons under the hill', text: 'An enemy it smashes becomes a bone egg. A little skeleton dragon hatches from it 2 turns later.' },
     penny: { name: 'Pennywyrm', cost: 8, hp: 940, atk: 235, mv: 2, rng: 1, ab: 'sweep', cd: 1, fly: 1, trick: 'Golden tail', fear: 'Losing your savings', text: 'Flies. Hits every enemy next to it at once.' },
     spork: { name: 'Sir Spork', cost: 2, hp: 440, atk: 130, mv: 2, rng: 1, ab: 'tough', trick: 'Tin plate', fear: 'Finishing your dinner', text: 'Every attack on it does 40 less.' },
@@ -88,7 +88,7 @@
     tut: { name: 'Toiletankhamun', cost: 3, hp: 770, atk: 220, mv: 1, rng: 1, ab: 'curse', fam: 'undead', fear: 'Running out of paper', text: 'Cursed: whoever smashes him takes 220 damage.' },
     grub: { name: 'Sleepwalker Sid', cost: 5, hp: 860, atk: 220, mv: 1, rng: 1, ab: 'turn', fam: 'undead', fear: 'Footsteps at night', text: 'Whatever he smashes gets up on your side with 35% health.' },
     nag: { name: 'Night Mare', cost: 3, hp: 490, atk: 135, mv: 3, rng: 1, ab: 'pair', fam: 'undead', fear: 'Hooves outside the window', trick: 'Ghost gallop', text: 'Gallops: 30 extra damage for every hex moved this turn. Next to Sir Nodsoff he climbs on: they become The Dullahan.' },
-    rider: { name: 'Sir Nodsoff', cost: 4, hp: 830, atk: 290, mv: 1, rng: 1, ab: 'pair', fam: 'undead', fear: 'Losing your head', text: 'Next to Night Mare he climbs on: they become The Dullahan, stronger than both added up.' },
+    rider: { name: 'Sir Nodsoff', cost: 4, hp: 790, atk: 275, mv: 1, rng: 1, ab: 'pair', fam: 'undead', fear: 'Losing your head', text: 'Next to Night Mare he climbs on: they become The Dullahan, stronger than both added up.' },
     egg: { name: 'Bone Egg', cost: 1, hp: 150, atk: 0, mv: 0, rng: 0, fam: 'undead', made: true, fear: 'What is inside', text: 'Can\u2019t move or attack. Hatches in 2 turns, unless someone smashes it first.' },
     whelp: { name: 'Rattlet', cost: 2, hp: 160, atk: 90, mv: 3, rng: 1, fam: 'undead', made: true, fear: 'Something in the egg', text: 'Small, brittle and loud.' },
     nod: { name: 'The Dullahan', cost: 7, hp: 1320, atk: 410, mv: 3, rng: 1, ab: 'charge', fam: 'undead', made: true, fear: 'Losing your head', text: 'Rider and horse as one. Charges: 40 extra damage for every hex moved this turn.' },
@@ -97,6 +97,11 @@
     closet: { name: 'Closet Case', cost: 8, hp: 1590, atk: 400, mv: 1, rng: 1, ab: 'grave', fam: 'undead', fear: 'Skeletons in the closet', text: 'Gains 40 attack each time anything is smashed, six times.' }
   };
 
+  // The Christmas event's own card: its last reward, never in a pack.
+  CREATURES.gift = { name: 'Peekabox', cost: 3, hp: 580, atk: 180, mv: 2, rng: 1, ab: 'present', trick: 'Little present', fear: 'What is in the box', text: 'Gives you 1 extra puzzle piece every 2 turns.' };
+  CREATURES.bolt = { name: 'Rusty v2', cost: 4, hp: 540, atk: 180, mv: 2, rng: 2, ab: 'zap', cd: 2, fam: 'machine', trick: 'Short circuit', fear: 'Sockets that spark', text: 'Electrifies machines and anything with a plug: 100 extra damage, and they lose their next turn.' };
+  // Everything Rusty v2 can electrify: the machines, and the ghosts that live in something with a plug.
+  const PLUGGED = ['hoover', 'chill', 'ringer', 'toast', 'tv', 'washer'], powered = k => CREATURES[k].fam === 'machine' || PLUGGED.includes(k), SURGE = 100;
   // cd: how many turns an ability rests once used. The plain attack always works.
   for (const c of Object.values(CREATURES)) if (c.cd) c.text += c.cd > 1 ? ` Rests ${c.cd} turns.` : ' Rests 1 turn.';
   const ready = u => u.cool ? '' : CREATURES[u.k].ab;
@@ -104,7 +109,7 @@
   const aims = u => !!CREATURES[u.k].cd && CREATURES[u.k].ab !== 'storm';
   const rest = (u, ev) => { if (CREATURES[u.k].cd) { u.cool = CREATURES[u.k].cd + 1; ev.push({ t: 'cool', id: u.id, n: u.cool - 1 }); } };
   // The first set: the fifty creatures that have a card. The others wait for a later set and cannot be owned or played.
-  const CARDS = Object.keys(CREATURES).slice(0, 50).concat('nag', 'rider'); // the first fifty, and the two halves of the Dullahan
+  const CARDS = Object.keys(CREATURES).slice(0, 50).concat('nag', 'rider', 'gift', 'bolt'); // the first fifty, the two halves of the Dullahan, the Christmas card and Rusty v2
   const PAIR = { nag: 'rider', rider: 'nag' };
 
   // . floor   # toys   o spill   x socket   A/B dream shards   a/b mouse holes
@@ -320,8 +325,9 @@
     spend(u);
     const hitTile = (i, n) => { const o = unitAt(s, i), h = heartAt(s, i); if (o && o.p !== u.p) return hurt(s, o, n, ev) === null ? undefined : o; if (h === 1 - u.p) hurtHeart(s, h, n, ev); };
     const prey = unitAt(s, to), before = prey ? prey.hp : 0;
-    if (prey && !u.cool && !save) rest(u, ev);
-    let main = hitTile(to, power(u, prey)); u.ran = 0; if (ab === 'ambush') u.struck = true;
+    const surge = ab === 'zap' && prey && powered(prey.k); // the skill is only spent on something it can electrify
+    if (prey && !u.cool && !save && (ab !== 'zap' || surge)) rest(u, ev);
+    let main = hitTile(to, power(u, prey) + (surge ? SURGE : 0)); u.ran = 0; if (ab === 'ambush') u.struck = true;
     if (ab === 'pierce') { const j = behind(u.at, to); if (j >= 0) hitTile(j, u.atk); }
     if (ab === 'twice' && !s.over && (!prey || prey.hp > 0)) { ev.push({ t: 'again', id, to }); main = hitTile(to, Math.round(u.atk / 2)); }
     if (ab === 'chain') { const j = NB[to].find(j => j >= 0 && j !== u.at && (unitAt(s, j) || {}).p === 1 - u.p); if (j !== undefined) { ev.push({ t: 'arc', from: to, to: j }); hitTile(j, Math.round(u.atk / 2)); } }
@@ -334,7 +340,8 @@
       if (ab === 'burn') { main.poison = 3; main.burn = true; ev.push({ t: 'status', id: main.id, s: 'burn' }); }
       if (ab === 'weaken' && main.atk > 40) { const n = Math.min(60, main.atk - 40); main.atk -= n; ev.push({ t: 'grow', id: main.id, n: -n }); }
       if (ab === 'swap' && !solid(s, u.at, false) && !solid(s, to, false) && !hole(s, u.at) && !hole(s, to)) { main.at = u.at; u.at = to; ev.push({ t: 'swap', id, to, id2: main.id, to2: main.at }); capture(s, u, ev); capture(s, main, ev); }
-      if (ab === 'freeze') { main.frozen = 1; ev.push({ t: 'status', id: main.id, s: 'frozen' }); }
+      if (surge) { main.frozen = 1; main.zap = 1; ev.push({ t: 'status', id: main.id, s: 'shocked' }); }
+      if (ab === 'freeze') { main.frozen = 1; main.zap = 0; ev.push({ t: 'status', id: main.id, s: 'frozen' }); }
       if (ab === 'snare') { main.snared = 1; ev.push({ t: 'status', id: main.id, s: 'snared' }); }
       if (ab === 'pull') { const d = dist(u.at, to), j = NB[to].find(j => canLand(s, j) && dist(u.at, j) < d); if (d > 1 && j !== undefined) { main.at = j; ev.push({ t: 'shove', id: main.id, to: j, pull: true }); capture(s, main, ev); } }
       if (ab === 'shove') {
@@ -367,6 +374,7 @@
     if (P.deck.length) P.hand[h] = P.deck.shift(); else P.hand.splice(h, 1);
     const lv = P.lv[k] || 1, st = stat(k, lv);
     const u = { id: s.nid++, k, p: s.cur, at: to, hp: st.hp, max: st.hp, atk: st.atk, lv, moved: false, acted: false, fresh: false, frozen: 0, poison: 0 };
+    if (CREATURES[k].ab === 'present') u.cool = 2; // turns until its next puzzle piece
     s.units.push(u);
     const ev = [{ t: 'summon', u: { ...u } }]; pair(s, u, ev); return ev;
   }
@@ -380,6 +388,7 @@
     const hit = drain(s, s.cur); if (hit) { hurtHeart(s, 1 - s.cur, hit, ev, +Object.keys(s.locks).find(i => s.locks[i] === s.cur)); if (s.over) return finish(s, ev); }
     for (const u of s.units) if (u.p === s.cur) {
       u.moved = u.acted = u.fresh = false; u.used = u.ran = 0; if (u.cool) { u.cool--; ev.push({ t: 'cool', id: u.id, n: Math.max(0, u.cool) }); }
+      if (CREATURES[u.k].ab === 'present' && !u.cool && !u.frozen) { P.keys++; ev.push({ t: 'present', id: u.id, p: u.p, n: 1 }); u.cool = 2; ev.push({ t: 'cool', id: u.id, n: 2 }); }
       if (u.frozen === 1) u.frozen = 2; // sits this turn out; thaws in endTurn
       if (u.snared === 1) u.snared = 2;
       if (CREATURES[u.k].ab === 'grow' && (u.grown || 0) < 5) { u.grown = (u.grown || 0) + 1; u.atk += 20; ev.push({ t: 'grow', id: u.id, n: 20 }); }
@@ -401,7 +410,7 @@
   function endTurn(s) {
     if (s.over) return null;
     const ev = [];
-    for (const u of s.units) if (u.p === s.cur && (u.frozen === 2 || u.snared === 2)) { u.frozen = u.snared = 0; ev.push({ t: 'thaw', id: u.id }); }
+    for (const u of s.units) if (u.p === s.cur && (u.frozen === 2 || u.snared === 2)) { u.frozen = u.snared = u.zap = 0; ev.push({ t: 'thaw', id: u.id }); }
     for (const i in s.fires || {}) if (--s.fires[i] <= 0) { delete s.fires[i]; ev.push({ t: 'fire', at: +i, n: 0 }); }
     if (s.left !== null && --s.left <= 0) {
       const own = p => Object.values(s.locks).filter(o => o === p).length;
@@ -431,7 +440,7 @@
       else if (o && o.p !== u.p) { const w = CREATURES[o.k].cost + 1; v += w * 5 * Math.min(1, n / o.hp) + (n >= o.hp ? w * 5 : 0); }
     };
     const aim = unitAt(s, to);
-    one(to, power(u, aim, from === u.at ? u.ran : dist(u.at, from)) * (ab === 'twice' ? 1.5 : 1));
+    one(to, power(u, aim, from === u.at ? u.ran : dist(u.at, from)) * (ab === 'twice' ? 1.5 : 1) + (ab === 'zap' && aim && powered(aim.k) ? SURGE : 0));
     // Worth a lot: throwing someone down an abyss.
     const thrown = i => { const o = i >= 0 && unitAt(s, i), j = o && o.p !== u.p ? NB[i][NB[from].indexOf(i)] : -1, g = j >= 0 && !unitAt(s, j) && ground(s, j, o); if (g) v += g === 'abyss' ? CREATURES[o.k].cost * 10 + 10 : g === 'lava' ? 5 : 2; };
     if (ab === 'shove') thrown(to); if (ab === 'fling') NB[from].forEach(thrown);
@@ -447,7 +456,7 @@
     if (o && CREATURES[o.k].fam === 'ghost' && u.atk >= o.hp) v -= HAUNT / u.hp * 10;
     if (o && u.atk < o.hp) {
       if (ab === 'weaken') v += Math.min(60, o.atk - 40) / 10;
-      if (ab === 'freeze') v += CREATURES[o.k].cost * 2;
+      if (ab === 'freeze' || ab === 'zap' && powered(o.k)) v += CREATURES[o.k].cost * 2;
       if (ab === 'snare' && !o.snared) v += CREATURES[o.k].cost;
       if (ab === 'poison' && !o.poison && !immune(o)) v += CREATURES[o.k].fam === 'ghost' ? 9 : 6;
       if (ab === 'burn' && !o.poison) v += 6;
@@ -507,6 +516,6 @@
     return a.hit === undefined ? ev : ev.concat(attack(s, a.id, a.hit) || []);
   }
 
-  const api = { burning, ZAP, DRAIN, drain, left, aims, ground, CREATURES, CARDS, ready, MAPS, W, H, HEART, RESERVE, NB, crew, full, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
+  const api = { powered, burning, ZAP, DRAIN, drain, left, aims, ground, CREATURES, CARDS, ready, MAPS, W, H, HEART, RESERVE, NB, crew, full, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

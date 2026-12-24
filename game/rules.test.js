@@ -57,3 +57,19 @@ test('tutorials pay coins and only the team one gives a pack, each once', () => 
   assert.equal(l.length, require('./lesson.js').LESSONS.length + 1);
   assert.deepEqual(l.map(i => R.claim(me, i).length), [0, 0, 0, 1]); assert.ok(me.candy >= had + 225); for (const i of l) assert.throws(() => R.claim(me, i));
 });
+
+test('the Christmas event counts points only while it runs, over many days, and pays each present once', () => {
+  const R = require('./rules.js'), real = Date.now, l = R.MISSIONS.map((m, i) => (m.stat === 'gifts' ? i : -1)).filter(i => i >= 0).sort((a, b) => R.MISSIONS[a].need - R.MISSIONS[b].need); let now = R.NUM.eventFrom - 1; Date.now = () => now;
+  assert.equal(l.length, 35); assert.equal(new Set(l.map(i => R.MISSIONS[i].need)).size, 35); assert.equal(l[34], 35, 'claimed presents are remembered by place, so the old ones never move'); assert.ok(l.every(i => R.MISSIONS[i].pack < 2), 'no Cursed pack');
+  try {
+    const me = R.fresh(); R.finish(me, 0, true); assert.equal(me.q.gifts, 0); assert.throws(() => R.claim(me, l[0]));
+    now = R.NUM.eventFrom; R.finish(me, 0, false); assert.equal(me.q.gifts, 10); for (let i = 0; i < 50; i++) { now += 6e7; R.finish(me, 0, true); } assert.equal(me.q.gifts, 1510);
+    now = R.NUM.eventTo; R.finish(me, 0, true); assert.equal(me.q.gifts, 1510);
+    const got = l.map(i => R.claim(me, i)); assert.deepEqual(got[34], [{ k: 'gift', from: 0, to: 1, n: 0 }]); assert.ok(me.own.includes('gift') && me.own.includes('bolt')); for (const i of l) assert.throws(() => R.claim(me, i));
+    me.candy = R.price(1); R.levelUp(me, 'gift', 2); assert.equal(me.lv.gift, 2); assert.equal(me.candy, 0);
+  } finally { Date.now = real; }
+});
+
+test('no pack holds the event card', () => {
+  const R = require('./rules.js'), me = R.fresh(); for (let i = 0; i < 1500; i++) { me.candy = 999; R.buyPack(me, i % 3); } assert.ok(!me.own.includes('gift')); assert.equal(me.own.length, 53);
+});
