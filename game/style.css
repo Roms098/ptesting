@@ -223,3 +223,7 @@ body.seat1 { --blue: #f0392b; --red: #2f8dff; } body.seat1 #vs .h0 { background:
 #room .eyes { animation: lurk 7s infinite; } #room .eyes:nth-of-type(2n) { animation-delay: -3.3s; animation-duration: 9s; } @keyframes lurk { 0%, 44%, 50%, 90%, 100% { opacity: 1; } 47%, 95% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #mist i, #room .eyes { animation: none; } }
 /* Where a creature's tale comes from. */
+
+/* Album: a card the player has not met is a shadow here too. Small cards shrink their words to fit. */
+.flip.shade .big img { filter: brightness(0) opacity(.8); } .flip.shade .big::before { display: none; }
+.grid .card { container-type: inline-size; } .grid .card .nm { font-size: min(16px, 13cqw); } .grid .card .tier { padding: 2px 3px 1px; } .grid .card .tier b { font-size: min(12px, 10cqw); margin-left: 2px; } .grid .card .tier svg { width: min(11px, 8.5cqw); height: min(11px, 8.5cqw); }
