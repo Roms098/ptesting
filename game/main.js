@@ -1,0 +1,216 @@
+// Screens, saving, and the flow of a match.
+{
+  'use strict';
+  const E = Engine, C = E.CREATURES, $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
+  const TINT = { ticktock: '#d8702c', sock: '#d9584a', crumb: '#7a5bb0', brolly: '#d79a2b', peeper: '#c2453f', prickle: '#c95f8e', waxy: '#4b5fae', molar: '#3f8fa3', jack: '#5b9a3c', hoover: '#4a7fc0', needle: '#a83a5c', chill: '#3a5fa8', tub: '#8a4fae', ted: '#5a8a4a' };
+  const START = ['ticktock', 'sock', 'crumb', 'brolly', 'peeper', 'prickle', 'waxy', 'molar', 'jack'];
+  // slip: how often the rival errs. gift: creature it hands over the first time you win.
+  const FOES = [
+    { name: 'Nibs', face: 'sock', map: 'attic', slip: 0.95, lv: 1, team: ['ticktock', 'ticktock', 'sock', 'sock', 'crumb', 'brolly', 'peeper', 'molar'], line: 'Chews ankles. Not very bright.' },
+    { name: 'Gran Gristle', face: 'prickle', map: 'attic', slip: 0.75, lv: 1, team: ['prickle', 'prickle', 'crumb', 'sock', 'waxy', 'peeper', 'molar', 'ticktock'], gift: 'hoover', line: 'Wants a hug.' },
+    { name: 'Boris Bulb', face: 'peeper', map: 'boiler', slip: 0.6, lv: 1, team: ['peeper', 'peeper', 'jack', 'sock', 'waxy', 'molar', 'ticktock', 'crumb'], line: 'Never blinks. Keep out of his line of sight.' },
+    { name: 'Mrs. Suds', face: 'tub', map: 'bath', slip: 0.5, lv: 2, team: ['tub', 'brolly', 'crumb', 'sock', 'hoover', 'waxy', 'prickle', 'ticktock'], gift: 'needle', line: 'You missed a spot.' },
+    { name: 'The Pop Twins', face: 'jack', map: 'attic', slip: 0.4, lv: 2, team: ['jack', 'jack', 'ticktock', 'ticktock', 'sock', 'molar', 'hoover', 'crumb'], gift: 'chill', line: 'Everything they own explodes.' },
+    { name: 'Count Drizzle', face: 'brolly', map: 'bath', slip: 0.3, lv: 3, team: ['brolly', 'brolly', 'needle', 'sock', 'peeper', 'crumb', 'molar', 'waxy'], gift: 'tub', line: 'Comes in over the water.' },
+    { name: 'Sister Sting', face: 'needle', map: 'boiler', slip: 0.2, lv: 4, team: ['needle', 'needle', 'crumb', 'waxy', 'prickle', 'hoover', 'sock', 'jack'], line: 'This will only hurt a lot.' },
+    { name: 'Old Frosty', face: 'chill', map: 'boiler', slip: 0.1, lv: 5, team: ['chill', 'chill', 'peeper', 'sock', 'molar', 'jack', 'ticktock', 'waxy'], gift: 'ted', line: 'Has been humming in the kitchen for years.' },
+    { name: 'The Bedtime King', face: 'ted', map: 'attic', slip: 0, lv: 6, team: ['ted', 'tub', 'hoover', 'needle', 'sock', 'crumb', 'jack', 'chill'], line: 'He was yours once.' }
+  ];
+  const MAXLV = 10, price = lv => 30 + 30 * lv;
+
+  // ---------- saving ----------
+  let me = { v: 1, candy: 60, won: 0, team: START.slice(0, 8), own: START.slice(), lv: {}, mute: false, taught: false };
+  let match = null;
+  const KEY = 'dreadlings', store = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window: play on without saving */ } }, load = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+  const save = () => store(KEY, me);
+  { const s = load(KEY); if (s && s.v === 1 && Array.isArray(s.team) && s.team.length === 8 && s.team.every(k => C[k])) me = { ...me, ...s }; const m = load(KEY + '-match'); if (m && m.s && m.s.v === 1 && !m.s.over) match = m; }
+  Sfx.on = !me.mute;
+
+  // ---------- pieces ----------
+  const ic = n => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`, lvOf = k => me.lv[k] || 1;
+  const card = (k, { lv, cls = '', attr = '', cost = 1 } = {}) => `<button class="card ${cls}" style="--t:${TINT[k]}" ${attr}><img src="${Art.creature(k)}" alt="">${cost ? `<span class="cost">${C[k].cost}</span>` : ''}${lv ? `<span class="lv">Lv ${lv}</span>` : ''}<span class="nm">${C[k].name}</span></button>`;
+  const stats = (k, hp, atk, cost) => `<div class="stats">${cost ? `<span class="k" title="Keys to summon">${ic('key')}${C[k].cost}</span>` : ''}<span class="h" title="Health">${ic('hp')}${hp}</span><span class="a" title="Attack">${ic('atk')}${atk}</span><span class="m" title="Move">${ic('mv')}${C[k].mv}</span><span class="r" title="Range">${ic('rng')}${C[k].rng}</span></div>`;
+  const face = k => `<div class="face" style="--t:${TINT[k]}"><img src="${Art.creature(k)}" alt=""></div>`;
+  const dlg = $('#dlg');
+  function ask(html, on = {}, cls = '') { dlg.className = cls; dlg.innerHTML = html; dlg.oncancel = e => { if (cls === 'end') e.preventDefault(); }; dlg.onclick = e => { const b = e.target.closest('[data-a]'); if (b) { Sfx.play('tap'); dlg.close(); (on[b.dataset.a] || (() => {}))(); } }; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
+  function show(id) { $$('.screen').forEach(s => (s.hidden = s.id !== id)); if (id !== 'match') Scene.stop(); ({ home, album, ladder }[id] || (() => {}))(); }
+  const mute = () => { me.mute = !me.mute; Sfx.on = !me.mute; save(); labels(); Sfx.play('tap'); };
+  const labels = () => { $$('[data-candy]').forEach(b => (b.textContent = me.candy)); $$('[data-mute] b').forEach(b => (b.textContent = me.mute ? 'Sound off' : 'Sound on')); };
+
+  // ---------- home: a bedroom, with something under the bed ----------
+  const SPOTS = { play: [800, 610], album: [258, 580], ladder: [1330, 612], duel: [1330, 706], help: [258, 690], resume: [800, 740] };
+  function room() {
+    const { p, f, l, o, b, dot } = Art, im = (k, x, y, w, extra = '') => `<image href="${Art.creature(k)}" x="${x}" y="${y}" width="${w}" height="${w}" ${extra}/>`;
+    const eyes = (x, y, r, c) => `<g class="eyes">${dot(x, y, r, c)}${dot(x + r * 2.7, y - r * 0.3, r, c)}${dot(x + r * 0.3, y, r * 0.4)}${dot(x + r * 3, y - r * 0.3, r * 0.4)}</g>`;
+    const blocks = [[1210, 470, 96, '#c9403a', 'D'], [1308, 474, 92, '#3f8fa3', 'R'], [1402, 468, 98, '#d79a2b', 'E'], [1256, 376, 94, '#7ea23c', 'A'], [1352, 380, 90, '#8a4fc4', 'D'], [1304, 288, 90, '#d9704a', '!']];
+    $('#room').innerHTML = `<defs>
+      <radialGradient id="g1" cx=".5" cy=".82" r=".62"><stop offset="0" stop-color="#6a3a6e"/><stop offset=".5" stop-color="#3a2358"/><stop offset="1" stop-color="#170e2a"/></radialGradient>
+      <linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd257"/><stop offset=".45" stop-color="#ff7a1c"/><stop offset="1" stop-color="#8f1f1c"/></linearGradient>
+      <radialGradient id="g3"><stop offset="0" stop-color="#ff9a2e" stop-opacity=".75"/><stop offset="1" stop-color="#ff7a1c" stop-opacity="0"/></radialGradient>
+      <linearGradient id="g4" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#d98bff"/><stop offset="1" stop-color="#5a1fa0"/></linearGradient>
+      <linearGradient id="g5" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bfe0ff" stop-opacity=".42"/><stop offset="1" stop-color="#bfe0ff" stop-opacity="0"/></linearGradient></defs>
+      <g stroke-linejoin="round" stroke-linecap="round"><rect x="-600" y="-500" width="2800" height="1900" fill="url(#g1)"/>
+      ${[...Array(24)].map((_, i) => f(`M${-440 + i * 108} -500l54 0l-6 1090l-42 0Z`, i % 2 ? '#ffffff08' : '#00000018')).join('')}
+      ${f('M-600 588L2200 588V1500H-600Z', '#2a1838')}${[...Array(17)].map((_, i) => l(`M${800 + (i - 8) * 110} 588L${800 + (i - 8) * 330} 1100`, '#170c22', 5)).join('')}${l('M-600 588H2200', '#150b20', 9)}
+      ${p('M930 60L1120 40L1132 262L936 270Z', '#1e3a78', 12)}${dot(1062, 122, 40, '#fff6cf')}${dot(1078, 112, 34, '#1e3a78')}${dot(970, 108, 3, '#fff')}${dot(992, 190, 4, '#fff')}${dot(1096, 214, 3, '#fff')}${l('M1028 50L1034 266M932 166L1128 152', '#4a2c22', 11)}${l('M930 60L1120 40L1132 262L936 270Z', '#4a2c22', 9)}
+      ${f('M936 270L1132 262L880 800L380 800Z', 'url(#g5)')}
+      ${b('M90 128L400 104L408 610L84 622Z', '#7c4a5e', '#3d2140', 9, -14, -10)}${p('M122 162L370 142L376 588L116 596Z', 'url(#g4)', 8)}${eyes(188, 300, 15, '#fff27a')}${eyes(272, 396, 11, '#fff')}${eyes(176, 446, 8, '#ff9ad0')}
+      ${b('M120 160L204 118L210 650L112 598Z', '#94596a', '#54304e', 8, -10, -8)}${o(190, 392, 9, '#ffc83a')}${b('M372 140L456 108L462 636L378 590Z', '#8a5264', '#4a2946', 8, -10, -8)}
+      ${b('M470 300Q470 236 520 242L1070 236Q1126 232 1126 300L1130 470L468 470Z', '#a8623c', '#5d2f27', 10, -10, -10)}${l('M560 262V440M680 258V440M800 256V440M920 256V440M1040 256V440', '#5d2f27', 7)}
+      ${b('M560 372Q556 326 616 332L760 330Q806 328 802 380Q800 424 756 420L604 422Q562 424 560 372Z', '#f6ecd0', '#b9a9b4', 8)}${b('M830 374Q826 328 882 332L1010 330Q1060 330 1054 378Q1052 422 1010 420L872 420Q832 424 830 374Z', '#f6ecd0', '#b9a9b4', 8)}
+      <ellipse cx="800" cy="690" rx="640" ry="190" fill="url(#g3)"/>${p('M478 520L1122 520L1136 700L462 700Z', 'url(#g2)', 0)}
+      <g fill="#1c0a14">${f('M520 700Q512 600 566 596Q620 600 612 700ZM548 604l-14-34 28 22ZM590 602l18-30-34 20Z', '#1c0a14')}${f('M990 700Q980 566 1046 562Q1110 570 1100 700ZM1010 588q-30-30-12-44q24 6 26 32ZM1080 584q34-22 22-42q-26 2-32 30Z', '#1c0a14')}${f('M880 700q-8-60 30-62q40 2 34 62Z', '#1c0a14')}</g>
+      ${eyes(552, 634, 9, '#ffe45c')}${eyes(1026, 606, 12, '#fff')}${eyes(898, 664, 6, '#ff5a3a')}
+      ${b('M436 430Q800 384 1164 430L1178 560Q1150 520 1122 556Q1090 516 1052 560Q1010 520 972 560Q930 522 890 562Q850 522 808 560Q766 520 722 562Q684 520 640 560Q604 520 562 560Q520 518 486 560Q452 528 424 562Z', '#4a6fc4', '#25366f', 10, -10, -12)}
+      ${[[520, 470], [650, 448], [790, 440], [930, 448], [1070, 468]].map(([x, y]) => f(`M${x} ${y}l9 18 20 3-15 14 4 20-18-10-18 10 4-20-15-14 20-3Z`, '#ffd35c')).join('')}
+      ${b('M452 440L484 436L488 716L450 716ZM1116 436L1148 440L1152 716L1112 716Z', '#a8623c', '#5d2f27', 9)}
+      ${blocks.map(([x, y, s, c, t]) => `<g>${b(`M${x} ${y}h${s}v${s}h${-s}Z`, c, '#2a1430', 8, -10, -10)}<text x="${x + s / 2}" y="${y + s * 0.74}" font-family="Londrina Solid, Arial Black" font-weight="900" font-size="66" text-anchor="middle" fill="#f6ecd0" stroke="#15100f" stroke-width="7" paint-order="stroke">${t}</text></g>`).join('')}
+      ${im('ticktock', 1290, 176, 122)}${im('sock', 604, 268, 160)}${im('ted', 1440, 500, 230, 'transform="translate(3110 0) scale(-1 1)"')}${im('peeper', 20, 560, 210)}</g>`;
+    lay();
+  }
+  function lay() {
+    const w = innerWidth, h = innerHeight, tall = w < h, r = $('#room'), vb = tall ? [400, -260, 800, 1500] : [0, 0, 1600, 800];
+    r.setAttribute('viewBox', vb.join(' ')); r.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+    const s = Math.max(w / vb[2], h / vb[3]);
+    for (const k in SPOTS) { const b = $('.sign.' + k), x = w / 2 + (SPOTS[k][0] - vb[0] - vb[2] / 2) * s, y = h / 2 + (SPOTS[k][1] - vb[1] - vb[3] / 2) * s, m = b.offsetWidth / 2 + 12; b.style.left = Math.max(m, Math.min(w - m, x)) + 'px'; b.style.top = Math.max(40, Math.min(h - 34, y)) + 'px'; }
+  }
+  const nextFoe = () => Math.min(me.won, FOES.length - 1);
+  function home() { labels(); $('#next-foe').textContent = 'vs ' + FOES[nextFoe()].name; $('#go-resume').hidden = !match; lay(); }
+
+  // ---------- album ----------
+  const RARE = { common: ['ticktock', 'sock', 'crumb', 'brolly', 'molar'], uncommon: ['peeper', 'prickle', 'waxy', 'jack'], rare: ['hoover', 'needle', 'chill'], 'ultra rare': ['tub', 'ted'] };
+  const rarity = k => Object.keys(RARE).find(r => RARE[r].includes(k));
+  const ABIL = { boom: 'Last alarm', poison: 'Mouldy bite', fly: 'Wings', thorns: 'Thorns', heal: 'Warm glow', lob: 'Bomb toss', shove: 'Shove', drain: 'Blood draw', freeze: 'Deep freeze', sweep: 'Tentacle sweep' };
+  let sel = 'sock', swapping = false, tab = 'mine', flipped = false;
+  function album() {
+    labels(); const all = Object.keys(C).sort((a, b) => C[a].cost - C[b].cost), mine = tab === 'mine', list = mine ? all.filter(k => me.own.includes(k)) : all;
+    const pic = k => { const own = me.own.includes(k); return card(k, { lv: mine ? lvOf(k) : 0, attr: `data-k="${k}" data-r="${rarity(k)}" aria-pressed="${k === sel}"`, cls: (own ? '' : 'locked ') + (mine && me.team.includes(k) ? 'mate ' : '') + (mine && me.candy >= price(lvOf(k)) && lvOf(k) < MAXLV ? 'up' : '') }); };
+    const costs = [...new Set(list.map(k => C[k].cost))], y = $('#shelf').scrollTop, note = $('#album-note');
+    note.className = swapping ? 'warn' : ''; note.textContent = swapping ? `Tap the teammate ${C[sel].name} should replace.` : mine ? 'Eight creatures make a team.' : 'The album shows everyone at level 1.';
+    $('#rail').innerHTML = costs.map(c => `<button data-cost="${c}" aria-label="Creatures that cost ${c}">${c}</button>`).join('');
+    $('#shelf').className = swapping ? 'swap' : ''; $('#shelf').innerHTML = (mine ? `<h3>Your team</h3><div class="grid team">${me.team.map(pic).join('')}</div>` : '') + costs.map(c => `<h3 class="rule" id="cost-${c}"><span>${ic('key')}${c}</span></h3><div class="grid">${list.filter(k => C[k].cost === c).map(pic).join('')}</div>`).join(''); $('#shelf').scrollTop = y;
+    $('#tab-mine').setAttribute('aria-pressed', mine); $('#tab-all').setAttribute('aria-pressed', !mine); $('#tab-mine small').textContent = me.own.length; $('#tab-all small').textContent = all.length;
+    const own = me.own.includes(sel), lv = mine && own ? lvOf(sel) : 1, st = E.stat(sel, lv), from = FOES.find(f => f.gift === sel), up = E.stat(sel, lv + 1), c = C[sel];
+    const front = `<h3>${c.name}</h3><img src="${Art.creature(sel)}" alt="">${stats(sel, st.hp, st.atk, 1)}<p>${c.text}</p><footer><span>${rarity(sel)}</span><span>Lv ${lv}</span></footer>`;
+    const back = `<h3>${ABIL[c.ab] || 'No ability'}</h3><p>${c.ab ? c.text : 'Relies on teeth.'}</p><h4>${c.fam ? 'Machine' : 'Creature'}</h4><p>${c.fam ? 'Can\u2019t be poisoned.' : 'No special rules.'}</p><h4>What scares you</h4><p>${c.fear}</p>`;
+    $('#detail').innerHTML = `<button class="flip ${flipped ? 'over' : ''}" id="flip" aria-label="Turn the card over" data-r="${rarity(sel)}" style="--t:${TINT[sel]}"><span class="big">${front}</span><span class="big back">${back}</span></button><small class="tip">Tap the card to turn it over</small>` + (!own ? `<p>Beat ${from.name} on the ladder to win this one.</p>` : !mine ? '' :
+      (lv < MAXLV ? `<button class="sign green" id="lvup" ${me.candy < price(lv) ? 'disabled' : ''}><b>Level up for ${price(lv)}</b></button><small class="tip">Health ${st.hp} to ${up.hp}, attack ${st.atk} to ${up.atk}</small>` : '<p>Fully grown.</p>') + (me.team.includes(sel) ? '' : `<button class="sign" id="swap"><b>${swapping ? 'Cancel swap' : 'Put in team'}</b></button>`));
+  }
+  $('#album').addEventListener('click', e => {
+    const c = e.target.closest('[data-k]'), r = e.target.closest('[data-cost]'), t = e.target.closest('[data-tab]');
+    if (c) { Sfx.play('card'); const k = c.dataset.k; if (swapping && me.team.includes(k)) { me.team[me.team.indexOf(k)] = sel; swapping = false; save(); } else { sel = k; swapping = flipped = false; } album(); }
+    else if (r) { Sfx.play('tap'); $('#shelf').scrollTo({ top: $('#cost-' + r.dataset.cost).offsetTop - 8, behavior: 'smooth' }); }
+    else if (t) { Sfx.play('tap'); tab = t.dataset.tab; swapping = false; if (tab === 'mine' && !me.own.includes(sel)) sel = me.team[0]; $('#shelf').scrollTop = 0; album(); }
+    else if (e.target.closest('#flip')) { Sfx.play('card'); flipped = !flipped; $('#flip').classList.toggle('over', flipped); }
+    else if (e.target.closest('#lvup') && me.candy >= price(lvOf(sel))) { me.candy -= price(lvOf(sel)); me.lv[sel] = lvOf(sel) + 1; save(); Sfx.play('win'); album(); }
+    else if (e.target.closest('#swap')) { swapping = !swapping; Sfx.play('tap'); album(); if (swapping) $('#shelf').scrollTop = 0; }
+  });
+
+  // ---------- ladder ----------
+  function ladder() {
+    $('#rungs').innerHTML = FOES.map((f, i) => ({ f, i })).reverse().map(({ f, i }) => { const shut = i > me.won, beat = i < me.won; return `<li class="${shut ? 'shut' : ''}" style="width:min(100%, ${880 - i * 34}px)"><span class="num">${i + 1}</span>${face(f.face)}<div><h3>${f.name}</h3><small>${shut ? 'Beat ' + FOES[i - 1].name + ' first' : `${f.line} <span>${E.MAPS[f.map].name}.</span>`}</small></div>${shut ? '' : `<button class="sign ${beat ? '' : 'hot'}" data-foe="${i}"><b>${beat ? 'Rematch' : 'Fight'}</b></button>`}</li>`; }).join('');
+    const h = $('#rungs .hot'); if (h) h.scrollIntoView({ block: 'center' });
+  }
+
+  // ---------- match ----------
+  let S = null, busy = false, pickU = 0, pickC = -1, peek = 0, run = 0;
+  const human = () => match.mode === 'duel' || S.cur === 0;
+  function begin(n) {
+    const go = () => {
+      const seat = f => ({ name: f.name, face: f.face, team: f.team, lv: Object.fromEntries(f.team.map(k => [k, f.lv])) });
+      const you = { name: 'You', face: me.team[0], team: me.team, lv: me.lv };
+      if (n === 'duel') { const maps = Object.keys(E.MAPS); match = { mode: 'duel', s: E.create({ map: maps[(Math.random() * maps.length) | 0], players: [{ name: 'Blue', face: 'sock', team: Object.keys(C).sort(() => Math.random() - 0.5).slice(0, 8) }, { name: 'Orange', face: 'jack', team: Object.keys(C).sort(() => Math.random() - 0.5).slice(0, 8) }] }) }; }
+      else match = { mode: n, s: E.create({ map: FOES[n].map, players: [you, seat(FOES[n])] }) };
+      enter(true);
+    };
+    if (match && !match.s.over) ask(`<h2>Drop your match?</h2><p>You have a match in progress against ${match.s.P[1].name}. Starting a new one ends it.</p><div class="row"><button class="sign hot" data-a="new"><b>Start new match</b></button><button class="sign" data-a="old"><b>Continue match</b></button></div>`, { new: go, old: () => enter(false) }); else go();
+  }
+  async function enter(fresh) {
+    S = match.s; run++; busy = true; pickU = 0; pickC = -1; peek = 0; const r = run; keep(); show('match'); inset(); Scene.load(S); $('#hand').classList.add('away'); draw();
+    if (fresh && !me.taught) { me.taught = true; save(); await new Promise(ok => help(ok)); }
+    if (r !== run) return; await sign(); if (r !== run) return; busy = false; turn();
+  }
+  const keep = () => store(KEY + '-match', match);
+  function inset() { const h = $('#hand').offsetHeight || 110, tall = innerWidth < innerHeight; Scene.inset(tall ? { top: 168, bottom: h + 122, side: 6 } : { top: innerHeight < 520 ? 44 : 84, bottom: h * (innerHeight < 520 ? 0.52 : 1) + 14, side: 14 }); }
+  async function sign(text, p = S.cur) { const s = $('#sign'); s.style.setProperty('--p', p ? '#c9502a' : '#2563b8'); s.firstElementChild.textContent = text || (match.mode !== 'duel' && !p ? 'Your turn' : S.P[p].name + '\u2019s turn'); s.classList.remove('show'); void s.offsetWidth; s.classList.add('show'); Sfx.play('turn'); await new Promise(r => setTimeout(r, 1050)); }
+  function hud() {
+    S.P.forEach((p, i) => { const w = $('.w' + i); w.classList.toggle('on', S.cur === i); w.innerHTML = `${face(p.face)}<div><strong>${p.name}</strong><span class="keys">${ic('key')}${p.keys}<small>${p.reserve} left</small></span></div>`; });
+    const c = $('#clock'); c.className = S.left !== null ? 'late' : ''; c.textContent = S.left !== null ? `Lights out in ${Math.ceil(S.left / 2)}` : `Turn ${S.turn}`;
+  }
+  const canAct = u => u.p === S.cur && !u.frozen && (E.targets(S, u).length > 0 || E.stops(E.reach(S, u)).length > 1);
+  const canBuy = () => E.openHoles(S).length > 0 && S.units.filter(u => u.p === S.cur).length < E.MAXU && S.P[S.cur].hand.some(k => C[k].cost <= S.P[S.cur].keys);
+
+  // What tapping each hex would do for the selected creature.
+  function plan(u) {
+    const o = {}, from = {}; if (!u || u.p !== S.cur) return { o, from };
+    const now = E.targets(S, u), r = E.reach(S, u), st = E.stops(r); for (const i of st) if (i !== u.at) o[i] = 'go';
+    if (E.mayAttack(u)) for (const i of st) if (i !== u.at) for (const t of E.targets(S, u, i)) if (!now.includes(t)) { o[t] = 'far'; const n = E.pathTo(r, i).length - E.dist(i, t) * 0.1; if (!from[t] || n < from[t].n) from[t] = { i, n }; }
+    for (const t of now) o[t] = 'hit'; o[u.at] = 'sel'; return { o, from };
+  }
+  function draw() {
+    if (!S) return; hud(); const mine = human() && !busy, P = S.P[S.cur], u = S.units.find(x => x.id === pickU), pl = plan(mine ? u : null);
+    if (mine && pickC >= 0) { pl.o = {}; for (const i of E.openHoles(S)) pl.o[i] = 'spawn'; }
+    // 'far' targets are lit like 'hit' for tapping, only dimmer.
+    // While events play, the board is still showing the past, so leave it alone.
+    Scene.light(pl.o); if (busy) Scene.rest(); else Scene.sync(S, x => mine && canAct(x));
+    const h = $('#hand'); h.classList.toggle('away', !mine);
+    if (human()) h.innerHTML = P.hand.map((k, i) => card(k, { attr: `data-h="${i}" aria-pressed="${i === pickC}"`, cls: C[k].cost > P.keys ? 'dear' : '' })).join('');
+    const idle = mine && !S.units.some(canAct) && !canBuy(); $('#end').disabled = !mine; $('#end').classList.toggle('hot', idle);
+    const show = pickC >= 0 ? { k: P.hand[pickC] } : S.units.find(x => x.id === (pickU || peek)), box = $('#info'); box.hidden = !show;
+    if (show) { const st = show.hp ? show : { ...E.stat(show.k, P.lv[show.k] || 1) }; box.style.setProperty('--p', Scene.TEAM[show.hp ? show.p : S.cur]); box.innerHTML = `<h3>${C[show.k].name}</h3>${stats(show.k, st.hp, st.atk)}${C[show.k].text}${show.frozen ? '<em>Frozen this turn</em>' : ''}${show.poison ? `<em>Poisoned, ${show.poison} more turns</em>` : ''}${show.fresh ? '<em>Just woke up: can move, attacks next turn</em>' : ''}`; }
+    const has = v => Object.values(pl.o).includes(v);
+    $('#hint').textContent = !mine ? (human() ? '' : `${P.name} is plotting`) : pickC >= 0 ? (C[P.hand[pickC]].cost > P.keys ? `Needs ${C[P.hand[pickC]].cost} keys. You have ${P.keys}.` : E.openHoles(S).length ? 'Tap a glowing keyhole to summon' : 'Both keyholes are blocked. Move someone off first.') : u && u.p === S.cur ? (has('hit') || has('far') ? 'Tap a red target to attack, or a pale hex to move' : has('go') ? 'Tap a pale hex to move' : u.frozen ? 'Frozen solid until next turn' : 'Done for this turn') : idle ? 'Nothing left to do. End your turn.' : canBuy() ? 'Pick a card to summon, or tap a creature to move' : 'Tap a creature with a pulsing ring';
+  }
+  async function perform(evs) {
+    if (!evs) { Sfx.play('no'); return; } const r = run; busy = true; draw(); keep();
+    await Scene.play(evs, async e => {
+      if (e.t === 'turn') { draw(); const w = $('.w' + e.p); w.classList.add('gain'); setTimeout(() => w.classList.remove('gain'), 500); await sign(); }
+      if (e.t === 'lights') await sign(`Lights out in ${e.left} turns`);
+      if (r !== run) throw 0; // left the match
+    }).catch(x => { if (x) console.error(x); }); // a failed animation must not freeze the match; draw() re-syncs
+    if (r !== run) return; busy = false; if (S.over) return finish(); draw();
+  }
+  async function turn() {
+    draw(); const r = run;
+    while (r === run && !S.over && !human()) { const f = FOES[match.mode], a = E.think(S, f.slip); if (a && 'to' in a) Scene.look(a.to); await Scene.wait(a ? 240 : 380); if (r !== run) return; await perform(E.act(S, a)); }
+  }
+  async function endTurn() { if (busy || !human() || S.over) return; pickU = peek = 0; pickC = -1; await perform(E.endTurn(S)); if (S && !S.over) turn(); }
+  async function tap(i) {
+    if (busy || !S || S.over || !human()) return; const on = E.unitAt(S, i), u = S.units.find(x => x.id === pickU);
+    if (pickC >= 0) { const c = pickC, ok = E.openHoles(S).includes(i); pickC = -1; if (ok) return perform(E.summon(S, c, i)); }
+    else if (u && u.p === S.cur) {
+      const { o, from } = plan(u);
+      if (o[i] === 'go') { await perform(E.move(S, u.id, i)); if (S && !S.over && !canAct(u)) { pickU = 0; draw(); } return; }
+      if (o[i] === 'hit' || o[i] === 'far') { const evs = o[i] === 'far' ? E.move(S, u.id, from[i].i) : []; pickU = 0; return perform(evs.concat(E.attack(S, u.id, i) || [])); }
+    }
+    pickU = peek = 0; if (on) { if (on.p === S.cur && on.id !== (u && u.id)) pickU = on.id; else if (on.p !== S.cur) peek = on.id; Sfx.play('tap'); } draw();
+  }
+  function finish() {
+    store(KEY + '-match', null); const w = S.over.win, duel = match.mode === 'duel', n = match.mode, won = w === 0, first = !duel && won && n === me.won; let loot = '', gain = 0;
+    const why = S.over.why === 'heart' ? '' : w < 0 ? '<p>Lights out, and both hearts are level.</p>' : '<p>Lights out. The healthier heart wins.</p>';
+    match = null; $('#hand').classList.add('away'); $('#hint').textContent = ''; Sfx.play(duel || won ? 'win' : 'lose');
+    if (duel) return ask(`<img src="${Art.creature(w < 0 ? 'waxy' : S.P[w].face)}" alt=""><h2>${w < 0 ? 'A draw' : S.P[w].name + ' wins'}</h2>${why}<div class="row"><button class="sign hot" data-a="again"><b>Play again</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { again: () => begin('duel'), home: () => show('home') }, 'end');
+    gain = won ? (first ? 70 + n * 20 : 35 + n * 5) : 15; me.candy += gain; if (first) { me.won++; const g = FOES[n].gift; if (g && !me.own.includes(g)) { me.own.push(g); sel = g; loot = card(g, { lv: 1 }); } } save();
+    const champ = first && n === FOES.length - 1, more = won && !champ && me.won > n;
+    ask(`<img src="${Art.creature(won ? me.team[0] : FOES[n].face)}" alt=""><h2>${w < 0 ? 'A draw' : won ? (champ ? 'You rule the dark' : FOES[n].name + ' is beaten') : FOES[n].name + ' wins'}</h2>${why}${loot ? `<p>${C[FOES[n].gift].name} joins your album.</p>` : won ? '' : '<p>Level up your team in the album, or try a different eight.</p>'}<div class="loot">${loot}<span class="purse">${ic('candy')}<b>+${gain}</b></span></div><div class="row"><button class="sign hot" data-a="go"><b>${more ? 'Next rival' : won ? 'Rematch' : 'Try again'}</b></button><button class="sign" data-a="album"><b>Album</b></button><button class="sign" data-a="home"><b>Bedroom</b></button></div>`, { go: () => begin(more ? n + 1 : n), album: () => { tab = 'mine'; show('album'); }, home: () => show('home') }, 'end');
+  }
+  function help(then) {
+    ask(`<h2>How to play</h2><dl><dt>Win</dt><dd>Smash the heart in the other player\u2019s jar.</dd><dt>Summon</dt><dd>Spend keys on a card, then tap one of your glowing keyholes. New creatures can move at once but attack from next turn.</dd><dt>Fight</dt><dd>Each creature moves once, then attacks once. Tap a red target and it walks over by itself.</dd><dt>Locks</dt><dd>End a move on a key hex to claim it. Each one you hold pays an extra key every turn.</dd><dt>Lights out</dt><dd>When both key supplies run dry, three turns remain. Then the healthier heart wins.</dd><dt>Look around</dt><dd>Drag to pan, pinch or scroll to zoom, tap any creature to read it.</dd></dl><div class="row"><button class="sign hot" data-a="ok"><b>${then ? 'Start the match' : 'Got it'}</b></button></div>`); dlg.addEventListener('close', () => then && then(), { once: true });
+  }
+  const leave = () => { run++; S = null; busy = false; show('home'); };
+
+  // ---------- wiring ----------
+  $('#go-play').onclick = () => { Sfx.play('tap'); begin(nextFoe()); }; $('#go-resume').onclick = () => enter(false); $('#go-duel').onclick = () => { Sfx.play('tap'); begin('duel'); }; $('#go-help').onclick = () => help();
+  $('#go-album').onclick = () => { Sfx.play('tap'); show('album'); }; $('#go-ladder').onclick = () => { Sfx.play('tap'); show('ladder'); };
+  $('#rungs').onclick = e => { const b = e.target.closest('[data-foe]'); if (b) { Sfx.play('tap'); begin(+b.dataset.foe); } };
+  $$('[data-home]').forEach(b => (b.onclick = () => { swapping = false; Sfx.play('tap'); show('home'); })); $$('[data-mute]').forEach(b => (b.onclick = mute));
+  $('#hand').onclick = e => { const b = e.target.closest('[data-h]'); if (!b || busy) return; const i = +b.dataset.h; Sfx.play('card'); pickU = peek = 0; pickC = pickC === i ? -1 : i; draw(); };
+  $('#end').onclick = endTurn;
+  $('#menu').onclick = () => ask(`<h2>Paused</h2><p>Your match is saved. You can leave and continue it later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${me.mute ? 'Turn sound on' : 'Turn sound off'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button></div>`, { help: () => help(), mute, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave });
+  addEventListener('keydown', e => { if ($('#match').hidden || dlg.open || e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return; if (e.key === 'e' || e.key === 'Enter') endTurn(); else if (/^[1-4]$/.test(e.key)) { const b = $(`#hand [data-h="${e.key - 1}"]`); if (b) b.click(); } else if (e.key === 'Escape') { pickU = peek = 0; pickC = -1; if (S) draw(); } });
+  addEventListener('resize', () => { if (!$('#home').hidden) lay(); if (!$('#match').hidden) inset(); });
+  Scene.onTap = tap;
+  const title = document.fonts ? Promise.race([document.fonts.load('900 38px "Londrina Solid"'), new Promise(r => setTimeout(r, 1500))]).catch(() => {}) : 0;
+  room(); show('home');
+  (async () => { try { await title; lay(); await Scene.init($('#stage'), $('#over')); if (S) { Scene.load(S); draw(); } } catch (e) { console.error(e); $('#fail').hidden = false; } })();
+}

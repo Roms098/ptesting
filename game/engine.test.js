@@ -1,0 +1,92 @@
+// Run: node --test game/
+const test = require('node:test'), assert = require('node:assert');
+const E = require('./engine.js');
+const all = Object.keys(E.CREATURES);
+const seed = n => () => ((n = (n * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+const game = (map = 'attic', rnd = seed(1), a = all.slice(0, 8), b = a) => E.create({ map, rnd, players: [{ name: 'A', team: a }, { name: 'B', team: b }] });
+const put = (s, k, p, at, x = {}) => { const st = E.stat(k, 1), u = { id: s.nid++, k, p, at, hp: st.hp, max: st.hp, atk: st.atk, lv: 1, moved: false, acted: false, fresh: false, frozen: 0, poison: 0, ...x }; s.units.push(u); return u; };
+const T = (c, r) => r * E.W + c;
+
+test('every map is a mirror and both hearts can be walked to', () => {
+  for (const m in E.MAPS) {
+    E.MAPS[m].rows.forEach((row, r) => {
+      assert.equal(row.length, r & 1 ? 10 : 11);
+      const flip = [...row].reverse().map(c => ({ a: 'b', b: 'a', A: 'B', B: 'A' }[c] || c)).join('');
+      assert.equal(flip, row, m + ' row ' + r);
+    });
+    const s = game(m), d = E.steps(s, E.heartTile(s, 1), false);
+    for (const h of E.holes(m, 0)) assert.ok(d[h] < 20, m);
+    for (const l in s.locks) assert.ok(d[l] < 20, m + ' lock ' + l);
+  }
+});
+test('summoning costs keys, needs a free keyhole, and the newcomer cannot attack', () => {
+  const s = game(); s.P[0].hand[0] = 'sock'; s.P[0].keys = 3;
+  assert.ok(E.summon(s, 0, T(0, 0)));
+  assert.equal(s.P[0].keys, 1);
+  s.P[0].hand[1] = 'ticktock';
+  assert.equal(E.summon(s, 1, T(0, 0)), null);
+  put(s, 'sock', 1, T(1, 0));
+  assert.deepEqual(E.targets(s, s.units[0]), []);
+  assert.ok(E.stops(E.reach(s, s.units[0])).length > 1);
+});
+test('walkers go round furniture, flyers go over it but never land on it', () => {
+  const s = game(), w = put(s, 'sock', 0, T(3, 1)), f = put(s, 'brolly', 0, T(4, 1));
+  assert.ok(!E.reach(s, w).has(T(4, 2)));
+  const r = E.reach(s, f);
+  assert.ok(r.has(T(4, 2)) && !E.stops(r).includes(T(4, 2)));
+  for (const i of E.stops(r)) assert.equal(E.pathTo(r, i)[0], f.at);
+});
+test('furniture blocks shots but not lobs', () => {
+  const s = game(), p = put(s, 'peeper', 0, T(3, 2)), j = put(s, 'jack', 0, T(3, 2)), o = put(s, 'sock', 1, T(5, 2));
+  assert.equal(E.canHit(s, p, p.at, o.at), false);
+  assert.equal(E.canHit(s, j, j.at, o.at), true);
+});
+test('locks change hands and pay a key each turn', () => {
+  const s = game(), u = put(s, 'sock', 0, T(4, 0));
+  E.move(s, u.id, T(5, 0)); assert.equal(s.locks[T(5, 0)], 0);
+  E.endTurn(s); const k = s.P[0].keys; E.endTurn(s);
+  assert.equal(s.P[0].keys, k + 4);
+});
+test('abilities: freeze, poison, thorns, shove, sweep, boom', () => {
+  let s = game(), a = put(s, 'chill', 0, T(3, 1)), b = put(s, 'molar', 1, T(4, 1));
+  E.attack(s, a.id, b.at); E.endTurn(s);
+  assert.equal(E.move(s, b.id, T(5, 1)), null); E.endTurn(s); E.endTurn(s);
+  assert.ok(E.move(s, b.id, T(5, 1)), 'thaws after one turn');
+
+  s = game(); a = put(s, 'crumb', 0, T(3, 1)); b = put(s, 'prickle', 1, T(4, 1));
+  E.attack(s, a.id, b.at); assert.equal(a.hp, 430 - 90);
+  const hp = b.hp; E.endTurn(s); assert.equal(b.hp, hp - 70);
+
+  s = game(); a = put(s, 'hoover', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1));
+  E.attack(s, a.id, b.at); assert.equal(b.at, T(5, 1));
+
+  s = game(); a = put(s, 'tub', 0, T(4, 1)); b = put(s, 'molar', 1, T(5, 1)); const c = put(s, 'ticktock', 1, T(3, 1)), d = put(s, 'sock', 1, T(2, 1));
+  E.attack(s, a.id, b.at);
+  assert.equal(b.hp, 1080 - 270); assert.ok(!s.units.includes(c) || c.hp > 0);
+  assert.equal(d.hp, 480, '270 does not quite finish a 280 Tick-Tock');
+  c.hp = 1; a.acted = false; E.attack(s, a.id, c.at);
+  assert.equal(d.hp, 480 - 160); assert.equal(a.hp, 1050 - 160);
+});
+test('machines cannot be poisoned', () => {
+  const s = game(), a = put(s, 'crumb', 0, T(3, 1)), b = put(s, 'hoover', 1, T(4, 1));
+  E.attack(s, a.id, b.at); assert.equal(b.poison, 0);
+});
+test('smashing the heart wins', () => {
+  const s = game(), u = put(s, 'ted', 0, T(8, 3)); s.P[1].heart = 100;
+  const ev = E.attack(s, u.id, E.heartTile(s, 1));
+  assert.equal(s.over.win, 0); assert.equal(ev.at(-1).t, 'over');
+});
+test('AI matches always finish, stay legal, and favour neither side much', () => {
+  let n = 0, first = 0;
+  for (const m in E.MAPS) for (let g = 0; g < 40; g++) {
+    const rnd = seed(g * 7 + 3), pick = () => all.slice().sort(() => rnd() - 0.5).slice(0, 8), s = game(m, rnd, pick(), pick());
+    for (let i = 0; !s.over; i++) {
+      assert.ok(i < 1500, 'match never ended');
+      assert.ok(E.act(s, E.think(s, 0.1, rnd)), 'AI made an illegal move');
+      const seats = s.units.map(u => u.at); assert.equal(new Set(seats).size, seats.length);
+      JSON.stringify(s);
+    }
+    n++; first += s.over.win === 0;
+  }
+  assert.ok(first / n > 0.35 && first / n < 0.65, 'first player wins ' + first / n);
+});

@@ -1,0 +1,303 @@
+// Dreadlings rules and AI. No DOM and no graphics here, so `node --test` can run it.
+// The whole match is one plain JSON object. Every action changes it and returns a
+// list of events, which the 3D scene plays back.
+(function (root) {
+  'use strict';
+
+  // fam 'machine': cannot be poisoned.
+  // ab: ability id. text: what the card says.
+  const CREATURES = {
+    ticktock: { name: 'Tick-Tock', cost: 1, hp: 280, atk: 130, mv: 3, rng: 1, ab: 'boom', fam: 'machine', fear: 'Being late', text: 'Blows up when smashed: 160 to everything next to it.' },
+    sock: { name: 'Odd Sock', cost: 2, hp: 480, atk: 170, mv: 4, rng: 1, ab: '', fear: 'Laundry day', text: 'No tricks. Just quick.' },
+    crumb: { name: 'Crumb', cost: 2, hp: 430, atk: 120, mv: 3, rng: 1, ab: 'poison', fear: 'The back of the fridge', text: 'Poisons: 70 damage a turn for 3 turns.' },
+    brolly: { name: 'Brolly', cost: 3, hp: 420, atk: 200, mv: 4, rng: 1, ab: 'fly', fear: 'Bats', text: 'Flies over furniture and pits.' },
+    peeper: { name: 'Peeper', cost: 3, hp: 370, atk: 190, mv: 2, rng: 3, ab: '', fam: 'machine', fear: 'Being watched', text: 'Shoots 3 hexes in a clear line.' },
+    prickle: { name: 'Aunt Prickle', cost: 3, hp: 760, atk: 150, mv: 2, rng: 1, ab: 'thorns', fear: 'Hugs', text: 'Thorns: melee attackers take 90.' },
+    waxy: { name: 'Waxwick', cost: 3, hp: 500, atk: 130, mv: 3, rng: 2, ab: 'heal', fear: 'The dark', text: 'Each turn, heals friends next to it by 110.' },
+    molar: { name: 'Dr. Molar', cost: 4, hp: 1080, atk: 210, mv: 2, rng: 1, ab: '', fear: 'The dentist', text: 'A wall with a drill.' },
+    jack: { name: 'Jackpop', cost: 4, hp: 430, atk: 200, mv: 2, rng: 4, ab: 'lob', fear: 'Surprises', text: 'Lobs bombs over furniture. Half damage around the target.' },
+    hoover: { name: 'Hoovermaw', cost: 4, hp: 740, atk: 210, mv: 3, rng: 1, ab: 'shove', fam: 'machine', fear: 'Loud noises', text: 'Shoves its target back. If it can\u2019t move, 100 extra.' },
+    needle: { name: 'Nurse Nip', cost: 5, hp: 560, atk: 260, mv: 4, rng: 1, ab: 'drain', fly: 1, fear: 'Injections', text: 'Flies. Heals itself by half the damage it deals.' },
+    chill: { name: 'Chillbert', cost: 5, hp: 860, atk: 180, mv: 2, rng: 2, ab: 'freeze', fam: 'machine', fear: 'Midnight snacks', text: 'Freezes: the target loses its next turn.' },
+    tub: { name: 'The Plughole', cost: 6, hp: 1050, atk: 270, mv: 2, rng: 1, ab: 'sweep', fear: 'Bath time', text: 'Hits every enemy next to it at once.' },
+    ted: { name: 'Big Ted', cost: 7, hp: 1500, atk: 430, mv: 2, rng: 1, ab: '', fear: 'Old toys', text: 'Remembers when you stopped playing.' }
+  };
+
+  // . floor   # furniture   o pit   x lock   A/B hearts   a/b keyholes
+  // Odd rows are one hex shorter, which makes each map an exact mirror.
+  const MAPS = {
+    attic: { name: 'The Crooked Attic', rows: ['a..#.x.#..b', '..........', '.#..#.#..#.', 'A.x.##.x.B', '.#..#.#..#.', '..........', 'a..#.x.#..b'] },
+    boiler: { name: 'Boiler Room', rows: ['..#..x..#..', 'a.#....#.b', '....x.x....', 'A..#..#..B', '....x.x....', 'a.#....#.b', '..#..x..#..'] },
+    bath: { name: 'The Leaky Bathhouse', rows: ['a.x..#..x.b', '..#....#..', '...ooxoo...', 'A........B', '...ooxoo...', '..#....#..', 'a.x..#..x.b'] }
+  };
+  const W = 11, H = 7, HEART = 1000, RESERVE = 42, MAXU = 8, HAND = 4;
+
+  const at = (m, i) => { const c = i % W, r = (i / W) | 0; return MAPS[m].rows[r][c] || ' '; };
+  const NB = [];
+  for (let i = 0; i < W * H; i++) {
+    const c = i % W, r = (i / W) | 0, o = r & 1, l = [];
+    for (const [dc, dr] of [[1, 0], [o, 1], [o - 1, 1], [-1, 0], [o - 1, -1], [o, -1]]) {
+      const x = c + dc, y = r + dr;
+      l.push(x >= 0 && x < W && y >= 0 && y < H && !((y & 1) && x === W - 1) ? y * W + x : -1);
+    }
+    NB[i] = l; // same six directions, in order, for every hex
+  }
+  const cube = i => { const c = i % W, r = (i / W) | 0, x = c - (r - (r & 1)) / 2; return [x, -x - r, r]; };
+  const dist = (a, b) => { const p = cube(a), q = cube(b); return Math.max(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1]), Math.abs(p[2] - q[2])); };
+  function line(a, b) {
+    const n = dist(a, b), p = cube(a), q = cube(b), out = [];
+    for (let k = 1; k < n; k++) {
+      const f = p.map((v, j) => v + (q[j] - v) * k / n + [1e-4, 2e-4, -3e-4][j]);
+      const g = f.map(Math.round), d = f.map((v, j) => Math.abs(v - g[j]));
+      if (d[0] > d[1] && d[0] > d[2]) g[0] = -g[1] - g[2]; else if (d[1] <= d[2]) g[2] = -g[0] - g[1];
+      out.push(g[2] * W + g[0] + (g[2] - (g[2] & 1)) / 2);
+    }
+    return out;
+  }
+
+  const flies = u => CREATURES[u.k].ab === 'fly' || !!CREATURES[u.k].fly;
+  const unitAt = (s, i) => s.units.find(u => u.at === i);
+  const heartAt = (s, i) => { const t = at(s.map, i); return t === 'A' ? 0 : t === 'B' ? 1 : -1; };
+  const heartTile = (s, p) => { for (let i = 0; i < W * H; i++) if (at(s.map, i) === 'AB'[p]) return i; };
+  const holes = (m, p) => { const l = []; for (let i = 0; i < W * H; i++) if (at(m, i) === 'ab'[p]) l.push(i); return l; };
+  const solid = (s, i, fly) => { const t = at(s.map, i); return t === ' ' || t === 'A' || t === 'B' || (!fly && (t === '#' || t === 'o')); };
+  const canLand = (s, i) => i >= 0 && !solid(s, i, false) && !unitAt(s, i);
+  const stat = (k, lv) => { const c = CREATURES[k], f = 1 + 0.06 * (lv - 1); return { hp: Math.round(c.hp * f / 5) * 5, atk: Math.round(c.atk * f / 5) * 5 }; };
+
+  function shuffle(a, rnd) { for (let i = a.length - 1; i > 0; i--) { const j = (rnd() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+  function create({ map = 'attic', players, rnd = Math.random }) {
+    const s = { v: 1, map, units: [], nid: 1, turn: 1, cur: 0, left: null, over: null, locks: {}, P: [] };
+    for (let i = 0; i < W * H; i++) if (at(map, i) === 'x') s.locks[i] = -1;
+    players.forEach(p => {
+      const deck = shuffle(p.team.slice(), rnd);
+      // Never open with a hand you can't afford anything from.
+      const cheap = deck.findIndex(k => CREATURES[k].cost <= 3);
+      if (cheap >= HAND) [deck[0], deck[cheap]] = [deck[cheap], deck[0]];
+      s.P.push({ name: p.name, face: p.face || p.team[0], keys: 0, reserve: RESERVE, heart: HEART, hand: deck.splice(0, HAND), deck, lv: p.lv || {} });
+    });
+    s.P[1].keys = 1; s.P[1].reserve--; // going second is worth one key
+    startTurn(s, []);
+    return s;
+  }
+
+  // Tiles a unit can reach: Map of tile -> previous tile.
+  function reach(s, u) {
+    const prev = new Map([[u.at, -1]]);
+    if (u.moved || u.acted || u.frozen) return prev;
+    const fly = flies(u); let edge = [u.at];
+    for (let n = CREATURES[u.k].mv; n > 0; n--) {
+      const next = [];
+      for (const i of edge) for (const j of NB[i]) {
+        if (j < 0 || prev.has(j) || solid(s, j, fly)) continue;
+        const o = unitAt(s, j);
+        if (o && o.p !== u.p && !fly) continue;
+        prev.set(j, i); next.push(j);
+      }
+      edge = next;
+    }
+    for (const i of [...prev.keys()]) if (i !== u.at && !canLand(s, i)) prev.set(i, ~prev.get(i)); // pass through only
+    return prev;
+  }
+  const stops = r => [...r].filter(([, p]) => p >= -1).map(([i]) => i);
+  function pathTo(r, i) { const out = [i]; let p = r.get(i); while (p !== -1) { if (p < -1) p = ~p; out.push(p); p = r.get(p); if (p < -1) p = ~p; } return out.reverse(); }
+
+  function canHit(s, u, from, i) {
+    const c = CREATURES[u.k], d = dist(from, i);
+    if (d < 1 || d > c.rng) return false;
+    const h = heartAt(s, i), o = unitAt(s, i);
+    if (h >= 0 ? h === u.p : !o || o.p === u.p) return false;
+    if (d === 1 || c.ab === 'lob') return true;
+    return line(from, i).every(j => at(s.map, j) !== '#' && heartAt(s, j) < 0);
+  }
+  const mayAttack = u => !u.acted && !u.frozen && !u.fresh;
+  function targets(s, u, from = u.at) {
+    if (!mayAttack(u)) return [];
+    const l = [heartTile(s, 1 - u.p)];
+    for (const o of s.units) if (o.p !== u.p) l.push(o.at);
+    return l.filter(i => canHit(s, u, from, i));
+  }
+
+  function capture(s, u, ev) {
+    if (u.at in s.locks && s.locks[u.at] !== u.p) { s.locks[u.at] = u.p; ev.push({ t: 'lock', at: u.at, p: u.p }); }
+  }
+  function hurt(s, u, n, ev, why) {
+    if (u.hp <= 0) return;
+    u.hp = Math.max(0, u.hp - n);
+    ev.push({ t: 'hurt', id: u.id, n, hp: u.hp, why });
+  }
+  function bury(s, ev) {
+    for (let dead; (dead = s.units.find(u => u.hp <= 0));) {
+      s.units.splice(s.units.indexOf(dead), 1);
+      const boom = CREATURES[dead.k].ab === 'boom';
+      ev.push({ t: 'die', id: dead.id, at: dead.at, boom });
+      if (boom) for (const j of NB[dead.at]) {
+        if (j < 0) continue;
+        const o = unitAt(s, j), h = heartAt(s, j);
+        if (o) hurt(s, o, 160, ev, 'boom');
+        if (h >= 0) hurtHeart(s, h, 160, ev);
+      }
+    }
+  }
+  function hurtHeart(s, p, n, ev) {
+    if (s.over) return;
+    const P = s.P[p]; P.heart = Math.max(0, P.heart - n);
+    ev.push({ t: 'heart', p, n, hp: P.heart });
+    if (!P.heart) { s.over = { win: 1 - p, why: 'heart' }; }
+  }
+  const finish = (s, ev) => { if (s.over && !ev.some(e => e.t === 'over')) ev.push({ t: 'over', ...s.over }); return ev; };
+
+  function move(s, id, to) {
+    const u = s.units.find(x => x.id === id), r = u && u.p === s.cur && !s.over && reach(s, u);
+    if (!r || to === u.at || !r.has(to) || r.get(to) < -1) return null;
+    const ev = [{ t: 'move', id, path: pathTo(r, to) }];
+    u.at = to; u.moved = true; capture(s, u, ev);
+    return ev;
+  }
+
+  function attack(s, id, to) {
+    const u = s.units.find(x => x.id === id);
+    if (!u || u.p !== s.cur || s.over || !targets(s, u).includes(to)) return null;
+    const c = CREATURES[u.k], ev = [{ t: 'attack', id, to, k: u.k }];
+    u.acted = u.moved = true;
+    const hitTile = (i, n) => { const o = unitAt(s, i), h = heartAt(s, i); if (o && o.p !== u.p) { hurt(s, o, n, ev); return o; } if (h === 1 - u.p) hurtHeart(s, h, n, ev); };
+    const main = hitTile(to, u.atk);
+    if (c.ab === 'sweep') for (const j of NB[u.at]) if (j >= 0 && j !== to) hitTile(j, u.atk);
+    if (c.ab === 'lob') for (const j of NB[to]) if (j >= 0) hitTile(j, Math.round(u.atk / 2));
+    if (c.ab === 'drain') { const n = Math.min(u.max - u.hp, Math.round(u.atk / 2)); if (n > 0) { u.hp += n; ev.push({ t: 'heal', id, n, hp: u.hp }); } }
+    if (main && main.hp > 0) {
+      if (c.ab === 'poison' && !CREATURES[main.k].fam) { main.poison = 3; ev.push({ t: 'status', id: main.id, s: 'poison' }); }
+      if (c.ab === 'freeze') { main.frozen = 1; ev.push({ t: 'status', id: main.id, s: 'frozen' }); }
+      if (c.ab === 'shove') {
+        const j = NB[to][NB[u.at].indexOf(to)];
+        if (canLand(s, j)) { main.at = j; ev.push({ t: 'shove', id: main.id, to: j }); capture(s, main, ev); }
+        else hurt(s, main, 100, ev, 'slam');
+      }
+    }
+    if (main && CREATURES[main.k].ab === 'thorns' && dist(u.at, to) === 1) hurt(s, u, 90, ev, 'thorns');
+    bury(s, ev);
+    return finish(s, ev);
+  }
+
+  function openHoles(s, p = s.cur) { return holes(s.map, p).filter(i => !unitAt(s, i)); }
+  function summon(s, h, to) {
+    const P = s.P[s.cur], k = P.hand[h];
+    if (!k || s.over || CREATURES[k].cost > P.keys || !openHoles(s).includes(to) || s.units.filter(u => u.p === s.cur).length >= MAXU) return null;
+    P.keys -= CREATURES[k].cost;
+    P.hand[h] = P.deck.shift(); P.deck.push(k);
+    const lv = P.lv[k] || 1, st = stat(k, lv);
+    const u = { id: s.nid++, k, p: s.cur, at: to, hp: st.hp, max: st.hp, atk: st.atk, lv, moved: false, acted: false, fresh: true, frozen: 0, poison: 0 };
+    s.units.push(u);
+    return [{ t: 'summon', u: { ...u } }];
+  }
+
+  function startTurn(s, ev) {
+    const P = s.P[s.cur];
+    const own = Object.values(s.locks).filter(o => o === s.cur).length;
+    const n = Math.min(P.reserve, (s.turn === 1 && s.cur === 0 ? 2 : 3) + own);
+    P.reserve -= n; P.keys += n;
+    ev.push({ t: 'turn', p: s.cur, turn: s.turn, keys: n });
+    for (const u of s.units) if (u.p === s.cur) {
+      u.moved = u.acted = u.fresh = false;
+      if (u.frozen === 1) u.frozen = 2; // sits this turn out; thaws in endTurn
+      if (CREATURES[u.k].ab === 'heal' && !u.frozen) for (const j of NB[u.at]) {
+        const o = j >= 0 && unitAt(s, j);
+        if (o && o.p === u.p && o.hp < o.max) { const h = Math.min(110, o.max - o.hp); o.hp += h; ev.push({ t: 'heal', id: o.id, n: h, hp: o.hp }); }
+      }
+    }
+    for (const u of s.units) if (u.p === s.cur && u.poison) { u.poison--; hurt(s, u, 70, ev, 'poison'); }
+    bury(s, ev);
+    if (s.left === null && !s.P[0].reserve && !s.P[1].reserve) { s.left = 6; ev.push({ t: 'lights', left: 3 }); }
+    return finish(s, ev);
+  }
+
+  function endTurn(s) {
+    if (s.over) return null;
+    const ev = [];
+    for (const u of s.units) if (u.p === s.cur && u.frozen === 2) { u.frozen = 0; ev.push({ t: 'thaw', id: u.id }); }
+    if (s.left !== null && --s.left <= 0) {
+      const own = p => Object.values(s.locks).filter(o => o === p).length;
+      const d = s.P[0].heart - s.P[1].heart || own(0) - own(1);
+      s.over = { win: d > 0 ? 0 : d < 0 ? 1 : -1, why: 'lights' };
+      return finish(s, ev);
+    }
+    s.cur = 1 - s.cur; if (!s.cur) s.turn++;
+    return startTurn(s, ev);
+  }
+
+  // ---------- AI ----------
+  // Steps from every tile to a goal, ignoring units.
+  const mapCache = {};
+  function steps(s, goal, fly) {
+    const key = s.map + goal + fly; if (mapCache[key]) return mapCache[key];
+    const d = Array(W * H).fill(99); d[goal] = 0; const q = [goal];
+    for (let n = 0; n < q.length; n++) for (const j of NB[q[n]]) if (j >= 0 && d[j] === 99 && !solid(s, j, fly)) { d[j] = d[q[n]] + 1; q.push(j); }
+    return (mapCache[key] = d);
+  }
+  function hitValue(s, u, from, to) {
+    const c = CREATURES[u.k]; let v = 0;
+    const one = (i, n) => {
+      const h = heartAt(s, i), o = unitAt(s, i);
+      if (h === 1 - u.p) v += n >= s.P[h].heart ? 9999 : 20 + 80 * n / s.P[h].heart;
+      else if (o && o.p !== u.p) { const w = CREATURES[o.k].cost + 1; v += w * 5 * Math.min(1, n / o.hp) + (n >= o.hp ? w * 5 : 0); }
+    };
+    one(to, u.atk);
+    if (c.ab === 'sweep') for (const j of NB[from]) if (j >= 0 && j !== to) one(j, u.atk);
+    if (c.ab === 'lob') for (const j of NB[to]) if (j >= 0) one(j, u.atk / 2);
+    const o = unitAt(s, to);
+    if (o && u.atk < o.hp) {
+      if (c.ab === 'freeze') v += CREATURES[o.k].cost * 2;
+      if (c.ab === 'poison' && !o.poison && !CREATURES[o.k].fam) v += 6;
+    }
+    if (o && CREATURES[o.k].ab === 'thorns' && dist(from, to) === 1) v -= 90 / u.hp * 12;
+    if (o && CREATURES[o.k].ab === 'boom' && u.atk >= o.hp && dist(from, to) === 1) v -= 160 / u.hp * 10;
+    return v;
+  }
+  function tileValue(s, u, i) {
+    const c = CREATURES[u.k], foe = heartTile(s, 1 - u.p), home = heartTile(s, u.p);
+    let v = -2.2 * Math.max(0, steps(s, foe, flies(u))[i] - c.rng);
+    if (i in s.locks) v += s.locks[i] === u.p ? 1.5 : s.locks[i] < 0 ? 9 : 12;
+    let danger = 0;
+    for (const o of s.units) if (o.p !== u.p) {
+      const oc = CREATURES[o.k], d = dist(i, o.at);
+      if (d <= oc.mv + oc.rng && !o.frozen) danger += o.atk;
+      const near = dist(o.at, home);
+      if (near <= 4) v += (5 - near) * Math.max(0, 5 - d) * 0.5; // someone is at the heart: go and meet them
+    }
+    v -= Math.min(1.3, danger / u.hp) * c.cost * 0.9;
+    if (holes(s.map, u.p).includes(i)) v -= 4;
+    return v;
+  }
+  // Best next action for the current player. slip 0..1 is how often it errs.
+  function think(s, slip = 0, rnd = Math.random) {
+    let best = null; const fuzz = () => (rnd() - 0.5) * slip * 26;
+    for (const u of s.units) {
+      if (u.p !== s.cur || u.frozen || u.acted) continue;
+      const r = reach(s, u), base = tileValue(s, u, u.at);
+      for (const i of stops(r)) {
+        const tv = tileValue(s, u, i) - base;
+        if (i !== u.at && tv > 0.4) { const v = tv + fuzz() * 0.4; if (!best || v > best.v) best = { v, id: u.id, to: i }; }
+        for (const t of targets(s, u, i)) { const v = 6 + tv * 0.6 + hitValue(s, u, i, t) + fuzz(); if (!best || v > best.v) best = { v, id: u.id, to: i, hit: t }; }
+      }
+    }
+    if (best) return best;
+    const P = s.P[s.cur], open = openHoles(s);
+    if (!open.length || s.units.filter(u => u.p === s.cur).length >= MAXU) return null;
+    const foes = s.units.filter(u => u.p !== s.cur).length, mine = s.units.filter(u => u.p === s.cur).length;
+    let pick = -1, pv = -1;
+    P.hand.forEach((k, h) => { const c = CREATURES[k].cost; if (c <= P.keys) { const v = c + rnd() * (2 + slip * 4); if (v > pv) { pv = v; pick = h; } } });
+    if (pick < 0) return null;
+    // Save up for something big now and then, but not while outnumbered.
+    if (CREATURES[P.hand[pick]].cost <= 2 && P.keys < 5 && mine > foes && P.reserve && rnd() < 0.5) return null;
+    return { summon: pick, to: open[(rnd() * open.length) | 0] };
+  }
+  function act(s, a) {
+    if (!a) return endTurn(s);
+    if ('summon' in a) return summon(s, a.summon, a.to);
+    const u = s.units.find(x => x.id === a.id), ev = a.to !== u.at ? move(s, a.id, a.to) : [];
+    return a.hit === undefined ? ev : ev.concat(attack(s, a.id, a.hit));
+  }
+
+  const api = { CREATURES, MAPS, W, H, HEART, RESERVE, NB, MAXU, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
+  if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
+})(typeof self !== 'undefined' ? self : this);
