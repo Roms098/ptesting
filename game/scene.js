@@ -519,7 +519,7 @@
     await tween(470, t => { const q = Math.sin(t * PI); v.sy = 1 + 0.18 * q; v.sx = 1 - 0.07 * q; v.hop = 0.22 * q; un.uF.value = 0.35 * t * t; }, ease.lin); un.uF.value = v.hop = 0; v.sx = v.sy = 1; v.act = '';
   }
   // Ranged attacks: colour, height of the arc, and how it travels.
-  const SHOT = { bolt: ['#ffe45c', 0, 'bolt'], kite: ['#ff7a1c', 0, 'fire'], pilot: ['#ff8a2c', 0.8], icicle: ['#a7efff', 0.5], queen: ['#ff4a6e', 0.3], joker: ['#e07aff', 0.4], hush: ['#ffe45c', 0, 'bolt'], wick: ['#ff8a2c', 0.8], squid: ['#ff9ab8', 0.7], rex: ['#7dffb0', 0, 'beam'], moon: ['#ffe9a0', 1.6], gloop: ['#8bd450', 0.9], peeper: ['#ff3b2a', 0, 'beam'], jack: ['#2a2430', 3.2], waxy: ['#ffa02e', 0.8], chill: ['#a7efff', 0.5], pins: ['#ff9ad0', 0.35], web: ['#ffffff', 0.9], ringer: ['#5ff0d0', 0, 'beam'], plug: ['#ffe45c', 0, 'bolt'], cuckoo: ['#ffd23f', 0.15], toast: ['#ff7a1c', 1.3], kettle: ['#ffffff', 0, 'jet'], tv: ['#7fe8dc', 0, 'beam'], hat: ['#e07aff', 1], tome: ['#8fe0a0', 0.9] };
+  const SHOT = { bolt: ['#ffe45c', 0, 'bolt'], kite: ['#ff7a1c', 0, 'fire'], pilot: ['#ff8a2c', 0.8], icicle: ['#a7efff', 0.5], queen: ['#ff4a6e', 0.3], joker: ['#e07aff', 0.4], hush: ['#ffe45c', 0, 'bolt'], wick: ['#ff8a2c', 0.8], squid: ['#ff9ab8', 0.7], rex: ['#7dffb0', 0, 'beam'], moon: ['#ffe9a0', 1.6], gloop: ['#8bd450', 0.9], peeper: ['#ff3b2a', 0, 'beam'], jack: ['#2a2430', 3.2], gift: ['#ffd35c', 0, 'gift'], waxy: ['#ffa02e', 0.8], chill: ['#a7efff', 0.5], pins: ['#ff9ad0', 0.35], web: ['#ffffff', 0.9], ringer: ['#5ff0d0', 0, 'beam'], plug: ['#ffe45c', 0, 'bolt'], cuckoo: ['#ffd23f', 0.15], toast: ['#ff7a1c', 1.3], kettle: ['#ffffff', 0, 'jet'], tv: ['#7fe8dc', 0, 'beam'], hat: ['#e07aff', 1], tome: ['#8fe0a0', 0.9] };
   const face = (v, to) => { const r = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), q = to.clone().sub(v.g.position), d = q.dot(r); if (Math.abs(d) > 0.2) v.dir = Math.sign(d); };
   // Turning left or right is a quick spin on the heel: narrow, then wide the other way.
   function turning(v, dt) { v.look += Math.sign(v.dir - v.look) * Math.min(Math.abs(v.dir - v.look), dt / 70); return Math.abs(v.look) < 0.1 ? 0.1 * v.dir : v.look; }
@@ -573,7 +573,7 @@
       await tween(300, t => { v.off.copy(dir).multiplyScalar(-0.35 * t); v.lean = -0.24 * t; v.sx = 1 + 0.16 * t; v.sy = 1 - 0.2 * t; if (!calm) v.off.x += 0.035 * Math.sin(t * 60) * t; v.off.y = 0; un.uF.value = 0.35 * t; un.uC.value.set(c); if (!calm && n++ % 2) { const q = Math.random() * 6.3, r = 1.3; bit('dot', a.clone().add(new T.Vector3(Math.cos(q) * r, Math.sin(q) * r, 0)), { c, add: 1, s: 0.3, e: 0.1, life: 200, v: new T.Vector3(-Math.cos(q) * r * 4.5, -Math.sin(q) * r * 4.5, 0) }); } });
       mood(MOOD.rage); un.uF.value = 0; v.act = 'hit'; wait(420).then(() => v.act === 'hit' && (v.act = ''));
       if (far) {
-        const kind = far[2], s0 = a.clone().addScaledVector(dir, 0.6); blast(s0, 0.9, c, 160); Sfx.play(kind ? 'zap' : 'throw');
+        const kind = far[2], s0 = a.clone().addScaledVector(dir, 0.6); if (kind !== 'gift') blast(s0, 0.9, c, 160); Sfx.play(kind && kind !== 'gift' ? 'zap' : 'throw');
         tween(260, t => { v.off.copy(dir).multiplyScalar(-0.35 - 0.3 * Math.sin(t * Math.PI) + 0.35 * t); v.lean = -0.24 * (1 - t); v.sx = v.sy = 1 + 0.14 * Math.sin(Math.min(1, t * 1.15) * Math.PI); un.uC.value.set('#fff6c8'); un.uF.value = 0.6 * (1 - t); }).then(() => { v.off.set(0, 0, 0); v.sx = v.sy = 1; un.uF.value = 0; });
         if (kind === 'beam') { beam(s0, b, c, 480); await wait(70); }
         else if (kind === 'bolt') {
@@ -586,6 +586,13 @@
           const mouth = a.clone().addScaledVector(dir, 0.75).add(new T.Vector3(0, 0.35, 0)), n = calm ? 1 : 16; Sfx.play('poison');
           await Promise.all(Array.from({ length: n }, (_, k) => wait(k * 26).then(() => { const q = Math.random() * 6.3, r = 0.15 + 0.4 * Math.random(); return sprite('p:flame', mouth.clone(), 210, (m, t) => { m.position.lerpVectors(mouth, b, t); m.position.x += Math.cos(q) * r * t; m.position.y += Math.sin(q) * r * t; m.scale.setScalar(0.35 + 0.75 * t); m.material.rotation = -s1 * 1.571 * (1 - t); m.material.opacity = t < 0.75 ? 1 : 4 * (1 - t); }, k % 3 ? '#ffffff' : '#ffd9a0', false); })));
           if (!calm) for (let k = 0; k < 5; k++) bit('p:flame', b.clone().add(new T.Vector3((k - 2) * 0.3, -0.5, 0.1)), { s: 0.7, e: 0.1, life: 480, v: new T.Vector3(0, 1.8, 0) });
+        }
+        else if (kind === 'gift') {
+          // Peekabox opens and spits out a small present. It lands on the target, swells, and its lid blows off.
+          const top = headOf(v).add(new T.Vector3(0, -0.35, 0)), hit = b.clone().add(new T.Vector3(0, 0.3, 0)), bits2 = ['#ff5a4a', '#ffd23f', '#58d86a', '#4aa8ff', '#ffffff']; v.act = 'wind'; burst(top, 8, 'dot', bits2, { sp: 2, up: 5, s: 0.34, g: 9 }); let n2 = 0;
+          await fly('parcel', calm ? 200 : 430, (m, t) => { m.position.lerpVectors(top, hit, t); m.position.y += 1.7 * Math.sin(t * PI); m.scale.setScalar(0.45 + 0.5 * Math.min(1, t * 2.5)); m.material.rotation = -s1 * t * 6.283; if (!calm && n2++ % 2) bit('star', m.position, { c, s: 0.28, e: 0.04, life: 300 }); }, ease.lin, 0); v.act = 'hit'; Sfx.play('card');
+          if (!calm) await fly('parcel', 190, (m, t) => { m.position.copy(hit); m.position.x += 0.05 * Math.sin(t * 60); m.scale.set(0.95 + 0.35 * t, 0.95 + 0.2 * t - 0.25 * Math.sin(t * PI), 1); m.material.rotation = 0.1 * Math.sin(t * 45); }, ease.lin, 0);
+          Sfx.play('boom'); ring(to.clone().setY(0.3), 2.6, c, 380); glow(hit, 2.8, c, 420); burst(hit, 34, 'dot', bits2, { sp: 4.6, up: 7, s: 0.5, g: 9 }); fly('lid', 620, (m, t) => { m.position.copy(hit).add(new T.Vector3(s1 * 1.3 * t, 0.3 + 2.6 * t - 3.1 * t * t, 0.2)); m.scale.setScalar(1.05); m.material.rotation = -s1 * t * 8; m.material.opacity = t < 0.7 ? 1 : (1 - t) / 0.3; }, ease.lin, 0);
         }
         else if (kind === 'jet') { const end = b.clone().addScaledVector(dir, 1.9); for (let k = 0; k < 12; k++) wait(k * 14).then(() => bit('puff', s0.clone(), { s: 0.2, e: 0.55, life: 330, o: 0.85, v: end.clone().sub(s0).multiplyScalar(3).add(new T.Vector3((Math.random() - 0.5) * 2, Math.random(), (Math.random() - 0.5) * 2)) })); await wait(190); }
         else {
@@ -604,7 +611,14 @@
       blast(b, 1.7, '#fff', 200); if (!calm) { if (legend(e.k)) FINISH[e.k](b, a.clone().setY(0.9)); else FX[fx](prop, b, s1); shake = Math.max(shake, 0.14); burst(b, 5, 'dot', [c, '#fff'], { sp: 2.6, up: 3, s: 0.2, add: 1 }); } stop(60); await wait(40);
     },
     // The ability starts resting, or comes back.
-    async present(e) { const v = units.get(e.id); say(headOf(v), '+1 puzzle piece', 'heal'); glow(mid(v), 2.6, '#ffd35c'); burst(mid(v), 9, 'star', ['#ffd35c', '#ff5a4a', '#58d86a'], { sp: 3, up: 4, s: 0.3 }); Sfx.play('win'); v.act = 'show'; await tween(380, t => { v.sy = 1 + 0.22 * Math.sin(t * Math.PI); }, ease.lin); v.sy = 1; v.act = ''; },
+    // The box rattles, the lid flies open in a cloud of confetti, and a puzzle piece jumps out. The page flies the piece to the counter.
+    async present(e) {
+      const v = units.get(e.id), p = v.g.position, un = v.body.userData.un, c = '#ffd35c'; un.uC.value.set(c); v.act = 'show'; if (!calm) { focus(p, 1.3); mood(MOOD.dark, [v]); } Sfx.play('charge'); glow(mid(v), 2.4, c, 460);
+      await tween(calm ? 120 : 460, t => { if (!calm) { v.lean = 0.2 * t * Math.sin(t * 46); v.hop = 0.14 * t * Math.abs(Math.sin(t * 23)); v.sy = 1 - 0.14 * t; v.sx = 1 + 0.1 * t; } un.uF.value = 0.3 * t; }, ease.lin); v.lean = 0; v.act = 'wind';
+      const top = headOf(v); Sfx.play('win'); blast(top, 1.3, '#ffffff', 160); glow(top, 2, c, 900); ring(p.clone().setY(0.3), 2.8, c, 460); burst(top, 34, 'dot', ['#ff5a4a', '#ffd23f', '#58d86a', '#4aa8ff', '#ffffff'], { sp: 4.2, up: 9, s: 0.5, g: 9 }); burst(top, 8, 'star', [c, '#ffffff'], { sp: 2.6, up: 6, s: 0.34, g: 6 });
+      const out = api.onPresent(v.u.at, v.size, e.p); await tween(calm ? 120 : 420, t => { const q = Math.sin(t * PI); v.hop = calm ? 0 : 0.45 * q; v.sy = 0.86 + 0.14 * t + 0.3 * q; v.sx = 1.1 - 0.1 * t - 0.12 * q; un.uF.value = 0.25 * (1 - t); }, ease.lin); v.hop = un.uF.value = 0; v.sx = v.sy = 1; if (!v.lift) dust(p, 5, 1.2); say(mid(v), '+1 puzzle piece', 'heal');
+      await out; v.act = ''; mood();
+    },
     async cool(e) { const v = units.get(e.id); v.u.cool = e.n; paint(v); if (!e.n) { glow(mid(v), 2, '#ffe9a0', 420); ring(v.g.position.clone().setY(0.3), 2, '#ffe9a0'); } },
     async again(e) { const v = units.get(e.id), b = pos(e.to).setY(1.1), a = mid(v); v.act = 'wind'; mood(MOOD.rage); await wait(120); v.act = 'hit'; beam(a, b, '#ffd23f', 300); blast(b, 1.5, '#ffd23f', 220); Sfx.play('hit'); stop(50); await wait(60); v.act = ''; },
     async miss(e) { const v = units.get(e.id); say(headOf(v), 'Missed', 'ice'); Sfx.play('throw'); const un = v.body.userData.un; un.uEC.value.set('#9fc4ff'); un.uF.value = 0; await tween(420, t => { un.uE.value = Math.sin(t * Math.PI); v.lean = 0.3 * Math.sin(t * 9) * (1 - t); v.hop = 0.35 * Math.sin(t * Math.PI); }, ease.lin); un.uE.value = v.lean = v.hop = 0; mood(); },

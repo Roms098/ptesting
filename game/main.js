@@ -372,7 +372,7 @@
   function inset() { const h = $('#hand').offsetHeight || 110, tall = innerWidth < innerHeight, short = innerHeight < 520, a = safe(); Scene.inset(tall ? { top: 168 + a.top, bottom: h + 150 + a.bottom, side: 6 } : { top: (short ? (window.Builda ? 66 : 44) : 84) + a.top, bottom: h * (short ? 0.52 : 1) + 14 + a.bottom, side: 14 + Math.max(a.left, a.right) }); }
   async function sign(text, p = S.cur) { const s = $('#sign'); s.style.setProperty('--p', p === mine() ? '#2563b8' : '#b3261c'); s.firstElementChild.textContent = text || (match.mode !== 'duel' && p === mine() ? 'Your turn' : S.P[p].name + '\u2019s turn'); s.classList.remove('show'); void s.offsetWidth; s.classList.add('show'); Sfx.play('turn'); await new Promise(r => setTimeout(r, 1050)); }
   function hud() {
-    S.P.forEach((p, i) => { const w = $('.w' + i); w.classList.toggle('on', S.cur === i); w.innerHTML = `${face(p.face)}<div><strong>${p.name}</strong><span class="keys">${ic('key')}${p.keys}<small>${p.reserve} left</small></span><span class="crew ${E.full(S, i) ? 'full' : ''}" title="Creatures out">${ic('crew')}${E.crew(S, i)}/${E.MAPS[S.map].cap}</span></div>`; });
+    S.P.forEach((p, i) => { const w = $('.w' + i); w.classList.toggle('on', S.cur === i); w.innerHTML = `${face(p.face)}<div><strong>${p.name}</strong><span class="keys">${ic('key')}${p.keys - (busy ? owed[i] : 0)}<small>${p.reserve} left</small></span><span class="crew ${E.full(S, i) ? 'full' : ''}" title="Creatures out">${ic('crew')}${E.crew(S, i)}/${E.MAPS[S.map].cap}</span></div>`; });
     const c = $('#clock'); c.className = S.left !== null ? 'late' : ''; c.innerHTML = `${S.left !== null ? `Lights out in ${Math.ceil(S.left / 2)}` : `Turn ${S.turn}`}<span id="time"></span>`; showTime();
   }
   // The first battle teaches: one tip at a time, each gone for good once the player has done it. No timer meanwhile.
@@ -448,9 +448,22 @@
     const at = (x, y, s, r) => ({ transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${s}) rotate(${r}deg)` }), a = d.animate([at(x0, y0, 0.8, 0), at(mx, my, 1.7, 200), at(x1, y1, 1, 450)], { duration: 380 / Scene.speed, easing: 'ease-in-out', fill: 'both' });
     return new Promise(ok => (a.onfinish = a.oncancel = ok)).then(() => d.remove()); // `finished` is missing in Chrome 83
   }
+  // Presents still on their way: the counter shows the piece only once it has landed.
+  let owed = [0, 0];
+  Scene.onPresent = async (at, size, p) => {
+    const a = Scene.where(at, size * 0.7), b = keySpot(p); await popKey(a, b); if (owed[p]) owed[p]--; draw(); const w = $('.w' + p); w.classList.add('gain'); setTimeout(() => w.classList.remove('gain'), 500); Sfx.play('card');
+  };
+  // Up out of the box, a moment in the air, then home with a tail of smaller ones.
+  async function popKey([x0, y0], [x1, y1]) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; const up = y0 - 74, at = (x, y, s, r, o) => ({ transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${s}) rotate(${r}deg)`, opacity: o });
+    await Promise.all([0, 1, 2, 3, 4].map(i => { const d = document.createElement('div'), s = i ? 0.75 - i * 0.12 : 1; d.className = 'fly'; d.innerHTML = ic('key'); $('#over').append(d);
+      const a = d.animate([{ ...at(x0, y0, 0.2, -120, i ? 0 : 1), easing: 'ease-out' }, { ...at(x0, up, 2.9 * s, 8, i ? 0 : 1), offset: 0.3 }, { ...at(x0, up - 5, 2.5 * s, -8, i ? 0 : 1), offset: 0.55, easing: 'ease-in' }, { ...at((x0 + x1) / 2, Math.min(up, (up + y1) / 2 - 24), 2 * s, 170, i ? 0.7 : 1), offset: 0.78 }, at(x1, y1, s, 352, i ? 0 : 1)], { duration: 1050 / Scene.speed, delay: i * 38 / Scene.speed, fill: 'both' });
+      return new Promise(ok => (a.onfinish = a.oncancel = ok)).then(() => d.remove()); }));
+  }
   async function perform(evs) {
-    if (!evs) { Sfx.play('no'); return; } learn(evs); const r = run; if (!net()) record(evs); busy = true; draw(); keep(); const sent = letter() && match.done ? post() : null;
+    if (!evs) { Sfx.play('no'); return; } owed = [0, 1].map(p => evs.filter(e => e.t === 'present' && e.p === p).length); learn(evs); const r = run; if (!net()) record(evs); busy = true; draw(); keep(); const sent = letter() && match.done ? post() : null;
     await Scene.play(evs, cue(() => r === run)).catch(x => { if (x) console.error(x); }); // a failed animation must not freeze the match; draw() re-syncs
+    if (r === run) owed = [0, 0];
     if (r !== run) return; if (sent) return sealed(sent); busy = false; if (S.over) return finish(); draw();
   }
   // What the page does around each step of the board's animation. It stops the animation once `on` says no.
@@ -458,7 +471,6 @@
       if (e.t === 'summon' && !e.hatch) { const a = keySpot(e.u.p), b = Scene.where(e.u.at, 0.2), n = Math.min(4, C[e.u.k].cost); for (let i = 1; i < n; i++) { flyKey(a, b); await Scene.wait(75); } await flyKey(a, b); }
       if (e.t === 'turn') { draw(); const w = $('.w' + e.p); for (const i in S.locks) if (S.locks[i] === e.p) flyKey(Scene.where(+i, 0.3), keySpot(e.p)); w.classList.add('gain'); setTimeout(() => w.classList.remove('gain'), 500); await sign(); }
       if (e.t === 'die') { ribbon(Scene.where(e.at, 1), 1 - e.p); Scene.gloat(1 - e.p); setTimeout(() => Sfx.play('riff'), 380 / Scene.speed); } if (e.t === 'heart') setTimeout(() => ribbon(Scene.where(Scene.base(e.p), 1.5), 1 - e.p), 350 / Scene.speed);
-      if (e.t === 'present') { draw(); const u = S.units.find(x => x.id === e.id); if (u) flyKey(Scene.where(u.at, 0.6), keySpot(e.p)); }
       if (e.t === 'lights') await sign(`Lights out in ${e.left} turns`);
       if (!on()) throw 0; // left the match, or skipped
   };

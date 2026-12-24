@@ -101,7 +101,7 @@ const module: any = { exports: {} };
   };
 
   // The Christmas event's own card: its last reward, never in a pack.
-  CREATURES.gift = { name: 'Peekabox', cost: 3, hp: 580, atk: 180, mv: 2, rng: 1, ab: 'present', trick: 'Little present', fear: 'What is in the box', text: 'Gives you 1 extra puzzle piece every 2 turns.' };
+  CREATURES.gift = { name: 'Peekabox', cost: 3, hp: 580, atk: 180, mv: 2, rng: 2, ab: 'present', trick: 'Little present', fear: 'What is in the box', text: 'Gives you 1 extra puzzle piece every 2 turns.' };
   CREATURES.bolt = { name: 'Rusty v2', cost: 4, hp: 540, atk: 180, mv: 2, rng: 2, ab: 'zap', cd: 2, fam: 'machine', trick: 'Short circuit', fear: 'Sockets that spark', text: 'Electrifies machines and anything with a plug: 100 extra damage, and they lose their next turn.' };
   // Everything Rusty v2 can electrify: the machines, and the ghosts that live in something with a plug.
   const PLUGGED = ['hoover', 'chill', 'ringer', 'toast', 'tv', 'washer'], powered = k => CREATURES[k].fam === 'machine' || PLUGGED.includes(k), SURGE = 100;
