@@ -352,7 +352,7 @@ $ExplicitIssueBase = [string]$env:BUILDA_ISSUE_BASE
 $ExplicitEarlyAccessUrl = [string]$env:BUILDA_EARLY_ACCESS_URL
 $ProjectFile = if ($ExplicitProjectFile) { $ExplicitProjectFile } else { Join-Path $ProjectStateDir "game.json" }
 $LegacyProjectFile = if ($env:BUILDA_LEGACY_PROJECT_FILE) { $env:BUILDA_LEGACY_PROJECT_FILE } else { "builda.game.json" }
-$Version = "0.4.241"
+$Version = "0.4.243"
 $RuntimeVersionFile = Join-Path $Root "VERSION"
 $SdkVersionFile = Join-Path $ProjectStateDir "sdk-version"
 $DefaultBase = "https://builda-godot-api.poni.fun"
@@ -9355,7 +9355,7 @@ $LogicExitRetry = 5
 $LogicWasmLimit = 8MB
 # Logic SDK archives known to this CLI come from the feature's feature.json "artifacts" (rendered in by the
 # release builder; read from ..\feature.json when run from source). Same data as cli/logic.py.
-$LogicFeatureArtifacts = '{"logic-sdk":{"file":"cysj-logic-sdk-{version}.tar","current":"0.1.0-r17","versions":{"0.1.0-r1":"6127aa5370ca0b5f774aa2fc880d7b9891d070ebca42104234d8edbb3760307d","0.1.0-r10":"eb7a0e13d91466b7e1645cdbe4139a57e9af4299fe3c267f48dd9be2cdc10dd7","0.1.0-r11":"a6961c7c36d689482aa93618c4a4f4ee2d54864597ebeb8e227f386c708261f1","0.1.0-r12":"da75403e27c08ab8d6e6e8a134c12b3b3105b164177063fce3cfc44123badb61","0.1.0-r13":"60533fd4ac27a13e3a0c0a2e74acf84a217efe94ee9c9c77d7358f9ea0af2322","0.1.0-r14":"023a8f32ef2e06cf391ada39942caf74261b236724fb5864b8c9a1bd4e318cb4","0.1.0-r15":"132e4c1e574fec05e7f51b76733277760c070566af1040bfc98b8353dc87389c","0.1.0-r16":"73b1fc2ec5d2297c1aaefb9abe03fbdb5557685d16da67201d332feb9fb6c4cc","0.1.0-r17":"d70855afc8108d36c81e1e904b30e9a5adf8fc49d0cbad76b12023afdc0d5e4e","0.1.0-r2":"da614e29a25e05c9a12952e036a1609ea80e84e1ef70e9ba95bf649921d6e3d0","0.1.0-r3":"b05585d7ac3e2ac211143845b06deee0d25c65e433b63c6a67cc5070adfbf3b6","0.1.0-r4":"8c8fbcc4f234b078a8e73fab50d93d2684cca8f9d5a2903160a37102fbb78057","0.1.0-r5":"93cd3fadd3c62eb7e93385c5f8f089ce7dde822ce336faaa3246e7631ba4cd08","0.1.0-r6":"03631ae4ad6ddaf639fe72dcc87b8df5b0c952a561ea12cae1b1adb740d035db","0.1.0-r7":"cac5c5c845a7dbcdad6e0b78cb48c3e1f0a6705c245d786a8b1ec01b6b181526","0.1.0-r8":"8c423be6e736a9386eba401e3443cadd0de81ad3dabb72d0343548f57c2feaaa","0.1.0-r9":"f357505757e3c9c489e026a0563b6356fe803791e41eef793842350fd520afda"}}}'
+$LogicFeatureArtifacts = '{"logic-sdk":{"file":"cysj-logic-sdk-{version}.tar","current":"0.1.0-r18","versions":{"0.1.0-r1":"6127aa5370ca0b5f774aa2fc880d7b9891d070ebca42104234d8edbb3760307d","0.1.0-r10":"eb7a0e13d91466b7e1645cdbe4139a57e9af4299fe3c267f48dd9be2cdc10dd7","0.1.0-r11":"a6961c7c36d689482aa93618c4a4f4ee2d54864597ebeb8e227f386c708261f1","0.1.0-r12":"da75403e27c08ab8d6e6e8a134c12b3b3105b164177063fce3cfc44123badb61","0.1.0-r13":"60533fd4ac27a13e3a0c0a2e74acf84a217efe94ee9c9c77d7358f9ea0af2322","0.1.0-r14":"023a8f32ef2e06cf391ada39942caf74261b236724fb5864b8c9a1bd4e318cb4","0.1.0-r15":"132e4c1e574fec05e7f51b76733277760c070566af1040bfc98b8353dc87389c","0.1.0-r16":"73b1fc2ec5d2297c1aaefb9abe03fbdb5557685d16da67201d332feb9fb6c4cc","0.1.0-r17":"d70855afc8108d36c81e1e904b30e9a5adf8fc49d0cbad76b12023afdc0d5e4e","0.1.0-r18":"a8646b31e5a366feb7fdaa4f7d75c9fa624a596dee2e17ea0c0b6277f63c9252","0.1.0-r2":"da614e29a25e05c9a12952e036a1609ea80e84e1ef70e9ba95bf649921d6e3d0","0.1.0-r3":"b05585d7ac3e2ac211143845b06deee0d25c65e433b63c6a67cc5070adfbf3b6","0.1.0-r4":"8c8fbcc4f234b078a8e73fab50d93d2684cca8f9d5a2903160a37102fbb78057","0.1.0-r5":"93cd3fadd3c62eb7e93385c5f8f089ce7dde822ce336faaa3246e7631ba4cd08","0.1.0-r6":"03631ae4ad6ddaf639fe72dcc87b8df5b0c952a561ea12cae1b1adb740d035db","0.1.0-r7":"cac5c5c845a7dbcdad6e0b78cb48c3e1f0a6705c245d786a8b1ec01b6b181526","0.1.0-r8":"8c423be6e736a9386eba401e3443cadd0de81ad3dabb72d0343548f57c2feaaa","0.1.0-r9":"f357505757e3c9c489e026a0563b6356fe803791e41eef793842350fd520afda"}}}'
 if ($LogicFeatureArtifacts.StartsWith('{{')) { $LogicFeatureArtifacts = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) 'feature.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json | ForEach-Object { $_.artifacts | ConvertTo-Json -Depth 8 } }
 $LogicSdkArtifact = ($LogicFeatureArtifacts | ConvertFrom-Json).'logic-sdk'
 $LogicSdkCurrent = [string]$LogicSdkArtifact.current
@@ -11810,7 +11810,7 @@ function Invoke-LogicLogs {
 }
 # ---- builda logic dev: the crate runs natively on this computer behind the client protocol (same as `dev` in cli/logic.py) ----
 
-$LogicDevUsage = "Usage: builda logic dev [--web <dir|zip>] [--assets <dir|zip>] [--port 18088] [--safearea t,r,b,l] [--dir logic] | dev state | dev advance <10s|5m|2h|1d> | dev reset"
+$LogicDevUsage = "Usage: builda logic dev [--web <dir|zip>] [--assets <dir|zip>] [--port 18088] [--safearea t,r,b,l] [--dir logic] | dev state | dev advance <10s|5m|2h|1d> | dev reservation <true|false|unavailable> [--player <id>] | dev reset"
 
 # Appended to the mock SDK `builda dev` serves (the same text as DEV_SDK_SCRIPT in cli/logic.py).
 $LogicDevSdkScript = @'
@@ -12141,7 +12141,7 @@ function Start-LogicDevPage {
     BUILDA_DEV_PROXY_PORT = [string]$Session.Port
     BUILDA_DEV_PROXY_PREFIX = "/__builda_logic_dev"
     BUILDA_DEV_PROXY_UPSTREAM = "/logic/dev"
-    BUILDA_DEV_PROXY_ROUTES = "GET:state,POST:advance,POST:reset,POST:fault,POST:room-call"
+    BUILDA_DEV_PROXY_ROUTES = "GET:state,POST:advance,POST:reset,POST:fault,POST:reservation,POST:room-call"
     BUILDA_DEV_SHELL_META = "builda-logic-dev=1"
   } "" -Captured
 }
@@ -12191,13 +12191,27 @@ function Format-LogicDevJson {
   return $Out.ToString()
 }
 
-# `dev state|advance|reset`: talks to the server a running `builda logic dev` started.
+# `dev state|advance|reservation|reset`: talks to the server a running `builda logic dev` started.
 function Invoke-LogicDevTool {
   param([string[]]$Rest)
   $What = $Rest[0]; $Body = ""
   if ($What -eq "advance") {
     if ($Rest.Count -lt 2 -or $Rest[1] -cnotmatch '^(\d{1,12})(ms|s|m|h|d)$') { [Console]::Error.WriteLine($LogicDevUsage); exit 2 }
     $Body = "{`"ms`": $([long]$Matches[1] * @{ ms = 1; s = 1000; m = 60000; h = 3600000; d = 86400000 }[$Matches[2]])}"
+  } elseif ($What -ceq "reservation") {
+    if ($Rest.Count -lt 2 -or $Rest[1] -cnotin @("true", "false", "unavailable")) { [Console]::Error.WriteLine($LogicDevUsage); exit 2 }
+    if ($Rest[1] -ceq "unavailable") {
+      if ($Rest.Count -ne 2) { [Console]::Error.WriteLine($LogicDevUsage); exit 2 }
+      $Body = '{"unavailable":true}'
+    } else {
+      $Player = "local-player"
+      if ($Rest.Count -eq 4 -and $Rest[2] -ceq "--player" -and $Rest[3]) {
+        $Player = $Rest[3]
+      } elseif ($Rest.Count -ne 2) {
+        [Console]::Error.WriteLine($LogicDevUsage); exit 2
+      }
+      $Body = ([ordered]@{ player = $Player; reserved = ($Rest[1] -ceq "true") } | ConvertTo-Json -Compress)
+    }
   }
   $Info = Read-LogicJson (Get-LogicDevPath "server.json")
   $Failed = $true; $Busy = $false
@@ -12210,7 +12224,7 @@ function Invoke-LogicDevTool {
     $Client.Timeout = [TimeSpan]::FromSeconds($(if ($What -eq "advance") { 600 } else { 30 }))
     try {
       $Url = "http://127.0.0.1:$($Info.port)/logic/dev/$What"
-      $Resp = if ($What -eq "state") { $Client.GetAsync($Url).GetAwaiter().GetResult() } else { $Client.PostAsync($Url, (New-Object System.Net.Http.StringContent $Body)).GetAwaiter().GetResult() }
+      $Resp = if ($What -eq "state") { $Client.GetAsync($Url).GetAwaiter().GetResult() } else { $Client.PostAsync($Url, (New-Object System.Net.Http.StringContent($Body, $script:Utf8NoBom, "application/json"))).GetAwaiter().GetResult() }
       $Text = $Resp.Content.ReadAsStringAsync().GetAwaiter().GetResult().Trim()
       $Failed = $false
     } catch {
@@ -12245,7 +12259,7 @@ function Get-LogicDevWebDir {
 function Invoke-LogicDev {
   param([string[]]$Rest, [string]$Engine = "h5")
   if ($null -eq $Rest) { $Rest = @() }
-  if ($Rest.Count -gt 0 -and $Rest[0] -in @("state", "advance", "reset")) { Invoke-LogicDevTool $Rest; return }
+  if ($Rest.Count -gt 0 -and $Rest[0] -in @("state", "advance", "reservation", "reset")) { Invoke-LogicDevTool $Rest; return }
   $Known = $Rest.Count % 2 -eq 0
   for ($I = 0; $I -lt $Rest.Count; $I += 2) { if ($Rest[$I] -notin @("--web", "--assets", "--port", "--safearea", "--dir")) { $Known = $false } }
   if (!$Known) { [Console]::Error.WriteLine($LogicDevUsage); exit 2 }
@@ -15039,8 +15053,8 @@ switch ($Cmd) {
       $LogicPinFile = Join-Path $ProjectStateDir "logic-sdk-version"
       $LogicPinned = if (Test-Path -LiteralPath $LogicPinFile) { (Read-Utf8Text $LogicPinFile).Trim() } else { "" }
       Write-Host "logic-sdk-pinned=$(if ($LogicPinned) { $LogicPinned } else { 'none' })"
-      Write-Host "logic-sdk-current=0.1.0-r17"
-      if ($LogicPinned -and $LogicPinned -ne "0.1.0-r17") { Write-Host "logic-sdk-upgrade=available (explicit: builda logic sdk upgrade)" }
+      Write-Host "logic-sdk-current=0.1.0-r18"
+      if ($LogicPinned -and $LogicPinned -ne "0.1.0-r18") { Write-Host "logic-sdk-upgrade=available (explicit: builda logic sdk upgrade)" }
       Write-Host "logic-dev-shell=.builda-agent\builda.cmd logic dev (runs local Logic server + Builda test shell with Logic Dev panel and persisted mock IAP)"
     }
     # The Logic client endpoint (logic-endpoint.js, generated by `logic init`) belongs to one Builda environment:

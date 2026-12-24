@@ -24,7 +24,7 @@ _builda_explicit_issue_base="${BUILDA_ISSUE_BASE:-}"
 _builda_explicit_early_access_url="${BUILDA_EARLY_ACCESS_URL:-}"
 PROJECT_FILE="${BUILDA_PROJECT_FILE:-$PROJECT_STATE_DIR/game.json}"
 LEGACY_PROJECT_FILE="${BUILDA_LEGACY_PROJECT_FILE:-builda.game.json}"
-VERSION="0.4.241"
+VERSION="0.4.243"
 RUNTIME_VERSION_FILE="$ROOT/VERSION"
 SDK_VERSION_FILE="$PROJECT_STATE_DIR/sdk-version"
 # Auth-store selectors come only from the process environment: publish.env must not change them
@@ -12215,7 +12215,7 @@ JSON_MODE = False
 # feature.json "artifacts" (rendered in by the release builder; read from ../feature.json when run from source).
 # deploy/ci/package-logic-sdk.py --check-cli keeps the current entry equal to the sources; never remove older versions.
 def _feature_artifact(name):
-    raw = r'''{"logic-sdk":{"file":"cysj-logic-sdk-{version}.tar","current":"0.1.0-r17","versions":{"0.1.0-r1":"6127aa5370ca0b5f774aa2fc880d7b9891d070ebca42104234d8edbb3760307d","0.1.0-r10":"eb7a0e13d91466b7e1645cdbe4139a57e9af4299fe3c267f48dd9be2cdc10dd7","0.1.0-r11":"a6961c7c36d689482aa93618c4a4f4ee2d54864597ebeb8e227f386c708261f1","0.1.0-r12":"da75403e27c08ab8d6e6e8a134c12b3b3105b164177063fce3cfc44123badb61","0.1.0-r13":"60533fd4ac27a13e3a0c0a2e74acf84a217efe94ee9c9c77d7358f9ea0af2322","0.1.0-r14":"023a8f32ef2e06cf391ada39942caf74261b236724fb5864b8c9a1bd4e318cb4","0.1.0-r15":"132e4c1e574fec05e7f51b76733277760c070566af1040bfc98b8353dc87389c","0.1.0-r16":"73b1fc2ec5d2297c1aaefb9abe03fbdb5557685d16da67201d332feb9fb6c4cc","0.1.0-r17":"d70855afc8108d36c81e1e904b30e9a5adf8fc49d0cbad76b12023afdc0d5e4e","0.1.0-r2":"da614e29a25e05c9a12952e036a1609ea80e84e1ef70e9ba95bf649921d6e3d0","0.1.0-r3":"b05585d7ac3e2ac211143845b06deee0d25c65e433b63c6a67cc5070adfbf3b6","0.1.0-r4":"8c8fbcc4f234b078a8e73fab50d93d2684cca8f9d5a2903160a37102fbb78057","0.1.0-r5":"93cd3fadd3c62eb7e93385c5f8f089ce7dde822ce336faaa3246e7631ba4cd08","0.1.0-r6":"03631ae4ad6ddaf639fe72dcc87b8df5b0c952a561ea12cae1b1adb740d035db","0.1.0-r7":"cac5c5c845a7dbcdad6e0b78cb48c3e1f0a6705c245d786a8b1ec01b6b181526","0.1.0-r8":"8c423be6e736a9386eba401e3443cadd0de81ad3dabb72d0343548f57c2feaaa","0.1.0-r9":"f357505757e3c9c489e026a0563b6356fe803791e41eef793842350fd520afda"}}}'''
+    raw = r'''{"logic-sdk":{"file":"cysj-logic-sdk-{version}.tar","current":"0.1.0-r18","versions":{"0.1.0-r1":"6127aa5370ca0b5f774aa2fc880d7b9891d070ebca42104234d8edbb3760307d","0.1.0-r10":"eb7a0e13d91466b7e1645cdbe4139a57e9af4299fe3c267f48dd9be2cdc10dd7","0.1.0-r11":"a6961c7c36d689482aa93618c4a4f4ee2d54864597ebeb8e227f386c708261f1","0.1.0-r12":"da75403e27c08ab8d6e6e8a134c12b3b3105b164177063fce3cfc44123badb61","0.1.0-r13":"60533fd4ac27a13e3a0c0a2e74acf84a217efe94ee9c9c77d7358f9ea0af2322","0.1.0-r14":"023a8f32ef2e06cf391ada39942caf74261b236724fb5864b8c9a1bd4e318cb4","0.1.0-r15":"132e4c1e574fec05e7f51b76733277760c070566af1040bfc98b8353dc87389c","0.1.0-r16":"73b1fc2ec5d2297c1aaefb9abe03fbdb5557685d16da67201d332feb9fb6c4cc","0.1.0-r17":"d70855afc8108d36c81e1e904b30e9a5adf8fc49d0cbad76b12023afdc0d5e4e","0.1.0-r18":"a8646b31e5a366feb7fdaa4f7d75c9fa624a596dee2e17ea0c0b6277f63c9252","0.1.0-r2":"da614e29a25e05c9a12952e036a1609ea80e84e1ef70e9ba95bf649921d6e3d0","0.1.0-r3":"b05585d7ac3e2ac211143845b06deee0d25c65e433b63c6a67cc5070adfbf3b6","0.1.0-r4":"8c8fbcc4f234b078a8e73fab50d93d2684cca8f9d5a2903160a37102fbb78057","0.1.0-r5":"93cd3fadd3c62eb7e93385c5f8f089ce7dde822ce336faaa3246e7631ba4cd08","0.1.0-r6":"03631ae4ad6ddaf639fe72dcc87b8df5b0c952a561ea12cae1b1adb740d035db","0.1.0-r7":"cac5c5c845a7dbcdad6e0b78cb48c3e1f0a6705c245d786a8b1ec01b6b181526","0.1.0-r8":"8c423be6e736a9386eba401e3443cadd0de81ad3dabb72d0343548f57c2feaaa","0.1.0-r9":"f357505757e3c9c489e026a0563b6356fe803791e41eef793842350fd520afda"}}}'''
     if raw.startswith("{{"):
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "feature.json"), encoding="utf-8") as f:
             return json.load(f)["artifacts"][name]
@@ -13561,7 +13561,7 @@ def init(args, engine, base, manifest):
 # --- builda logic dev: the crate runs natively on this computer behind the client protocol (SDK `devserver`) ---
 
 DEV_DIR = os.path.join(STATE_DIR, "logic-dev")
-DEV_USAGE = "Usage: builda logic dev [--web <dir|zip>] [--assets <dir|zip>] [--port 18088] [--safearea t,r,b,l] [--dir logic] | dev state | dev advance <10s|5m|2h|1d> | dev reset"
+DEV_USAGE = "Usage: builda logic dev [--web <dir|zip>] [--assets <dir|zip>] [--port 18088] [--safearea t,r,b,l] [--dir logic] | dev state | dev advance <10s|5m|2h|1d> | dev reservation <true|false|unavailable> [--player <id>] | dev reset"
 
 class DevStop(KeyboardInterrupt):
     """SIGTERM or SIGHUP: stop like Ctrl-C."""
@@ -13845,7 +13845,7 @@ DEV_SDK_SCRIPT = """(function () {
 """
 
 def dev_tool(rest):
-    """`dev state|advance|reset`: talks to the server a running `builda logic dev` started."""
+    """`dev state|advance|reservation|reset`: talks to the server a running `builda logic dev` started."""
     info = read_json(os.path.join(DEV_DIR, "server.json")) or {}
     what, body = rest[0], None
     if what == "advance":
@@ -13854,7 +13854,28 @@ def dev_tool(rest):
             print(DEV_USAGE, file=sys.stderr)
             sys.exit(EXIT_USAGE)
         body = json.dumps({"ms": int(m.group(1)) * {"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000}[m.group(2)]}).encode()
-    req = urllib.request.Request(f"http://127.0.0.1:{info.get('port', 0)}/logic/dev/{what}", data=body, method="GET" if what == "state" else "POST")
+    elif what == "reservation":
+        if len(rest) < 2 or rest[1] not in ("true", "false", "unavailable"):
+            print(DEV_USAGE, file=sys.stderr)
+            sys.exit(EXIT_USAGE)
+        extra = rest[2:]
+        if rest[1] == "unavailable":
+            if extra:
+                print(DEV_USAGE, file=sys.stderr)
+                sys.exit(EXIT_USAGE)
+            payload = {"unavailable": True}
+        else:
+            player = "local-player"
+            if extra:
+                if len(extra) == 2 and extra[0] == "--player" and extra[1]:
+                    player = extra[1]
+                else:
+                    print(DEV_USAGE, file=sys.stderr)
+                    sys.exit(EXIT_USAGE)
+            payload = {"player": player, "reserved": rest[1] == "true"}
+        body = json.dumps(payload).encode()
+    headers = {"Content-Type": "application/json"} if body is not None else {}
+    req = urllib.request.Request(f"http://127.0.0.1:{info.get('port', 0)}/logic/dev/{what}", data=body, headers=headers, method="GET" if what == "state" else "POST")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         # Moving the clock runs every timer on the way, which can take minutes.
@@ -13879,7 +13900,7 @@ def detect_dev_web_dir(engine):
     return None
 
 def dev(rest, engine="h5"):
-    if rest and rest[0] in ("state", "advance", "reset"):
+    if rest and rest[0] in ("state", "advance", "reservation", "reset"):
         dev_tool(rest)
         return
     known = {"--web", "--assets", "--port", "--safearea", "--dir"}
@@ -13930,7 +13951,7 @@ def dev(rest, engine="h5"):
                     BUILDA_DEV_PROXY_PORT=str(server.port),
                     BUILDA_DEV_PROXY_PREFIX="/__builda_logic_dev",
                     BUILDA_DEV_PROXY_UPSTREAM="/logic/dev",
-                    BUILDA_DEV_PROXY_ROUTES="GET:state,POST:advance,POST:reset,POST:fault,POST:room-call",
+                    BUILDA_DEV_PROXY_ROUTES="GET:state,POST:advance,POST:reset,POST:fault,POST:reservation,POST:room-call",
                     BUILDA_DEV_SHELL_META="builda-logic-dev=1",
                 ),
                 stdin=subprocess.DEVNULL,
@@ -15167,7 +15188,7 @@ JSON_MODE = False
 # feature.json "artifacts" (rendered in by the release builder; read from ../feature.json when run from source).
 # deploy/ci/package-logic-sdk.py --check-cli keeps the current entry equal to the sources; never remove older versions.
 def _feature_artifact(name):
-    raw = r'''{"logic-sdk":{"file":"cysj-logic-sdk-{version}.tar","current":"0.1.0-r17","versions":{"0.1.0-r1":"6127aa5370ca0b5f774aa2fc880d7b9891d070ebca42104234d8edbb3760307d","0.1.0-r10":"eb7a0e13d91466b7e1645cdbe4139a57e9af4299fe3c267f48dd9be2cdc10dd7","0.1.0-r11":"a6961c7c36d689482aa93618c4a4f4ee2d54864597ebeb8e227f386c708261f1","0.1.0-r12":"da75403e27c08ab8d6e6e8a134c12b3b3105b164177063fce3cfc44123badb61","0.1.0-r13":"60533fd4ac27a13e3a0c0a2e74acf84a217efe94ee9c9c77d7358f9ea0af2322","0.1.0-r14":"023a8f32ef2e06cf391ada39942caf74261b236724fb5864b8c9a1bd4e318cb4","0.1.0-r15":"132e4c1e574fec05e7f51b76733277760c070566af1040bfc98b8353dc87389c","0.1.0-r16":"73b1fc2ec5d2297c1aaefb9abe03fbdb5557685d16da67201d332feb9fb6c4cc","0.1.0-r17":"d70855afc8108d36c81e1e904b30e9a5adf8fc49d0cbad76b12023afdc0d5e4e","0.1.0-r2":"da614e29a25e05c9a12952e036a1609ea80e84e1ef70e9ba95bf649921d6e3d0","0.1.0-r3":"b05585d7ac3e2ac211143845b06deee0d25c65e433b63c6a67cc5070adfbf3b6","0.1.0-r4":"8c8fbcc4f234b078a8e73fab50d93d2684cca8f9d5a2903160a37102fbb78057","0.1.0-r5":"93cd3fadd3c62eb7e93385c5f8f089ce7dde822ce336faaa3246e7631ba4cd08","0.1.0-r6":"03631ae4ad6ddaf639fe72dcc87b8df5b0c952a561ea12cae1b1adb740d035db","0.1.0-r7":"cac5c5c845a7dbcdad6e0b78cb48c3e1f0a6705c245d786a8b1ec01b6b181526","0.1.0-r8":"8c423be6e736a9386eba401e3443cadd0de81ad3dabb72d0343548f57c2feaaa","0.1.0-r9":"f357505757e3c9c489e026a0563b6356fe803791e41eef793842350fd520afda"}}}'''
+    raw = r'''{"logic-sdk":{"file":"cysj-logic-sdk-{version}.tar","current":"0.1.0-r18","versions":{"0.1.0-r1":"6127aa5370ca0b5f774aa2fc880d7b9891d070ebca42104234d8edbb3760307d","0.1.0-r10":"eb7a0e13d91466b7e1645cdbe4139a57e9af4299fe3c267f48dd9be2cdc10dd7","0.1.0-r11":"a6961c7c36d689482aa93618c4a4f4ee2d54864597ebeb8e227f386c708261f1","0.1.0-r12":"da75403e27c08ab8d6e6e8a134c12b3b3105b164177063fce3cfc44123badb61","0.1.0-r13":"60533fd4ac27a13e3a0c0a2e74acf84a217efe94ee9c9c77d7358f9ea0af2322","0.1.0-r14":"023a8f32ef2e06cf391ada39942caf74261b236724fb5864b8c9a1bd4e318cb4","0.1.0-r15":"132e4c1e574fec05e7f51b76733277760c070566af1040bfc98b8353dc87389c","0.1.0-r16":"73b1fc2ec5d2297c1aaefb9abe03fbdb5557685d16da67201d332feb9fb6c4cc","0.1.0-r17":"d70855afc8108d36c81e1e904b30e9a5adf8fc49d0cbad76b12023afdc0d5e4e","0.1.0-r18":"a8646b31e5a366feb7fdaa4f7d75c9fa624a596dee2e17ea0c0b6277f63c9252","0.1.0-r2":"da614e29a25e05c9a12952e036a1609ea80e84e1ef70e9ba95bf649921d6e3d0","0.1.0-r3":"b05585d7ac3e2ac211143845b06deee0d25c65e433b63c6a67cc5070adfbf3b6","0.1.0-r4":"8c8fbcc4f234b078a8e73fab50d93d2684cca8f9d5a2903160a37102fbb78057","0.1.0-r5":"93cd3fadd3c62eb7e93385c5f8f089ce7dde822ce336faaa3246e7631ba4cd08","0.1.0-r6":"03631ae4ad6ddaf639fe72dcc87b8df5b0c952a561ea12cae1b1adb740d035db","0.1.0-r7":"cac5c5c845a7dbcdad6e0b78cb48c3e1f0a6705c245d786a8b1ec01b6b181526","0.1.0-r8":"8c423be6e736a9386eba401e3443cadd0de81ad3dabb72d0343548f57c2feaaa","0.1.0-r9":"f357505757e3c9c489e026a0563b6356fe803791e41eef793842350fd520afda"}}}'''
     if raw.startswith("{{"):
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "feature.json"), encoding="utf-8") as f:
             return json.load(f)["artifacts"][name]
@@ -16513,7 +16534,7 @@ def init(args, engine, base, manifest):
 # --- builda logic dev: the crate runs natively on this computer behind the client protocol (SDK `devserver`) ---
 
 DEV_DIR = os.path.join(STATE_DIR, "logic-dev")
-DEV_USAGE = "Usage: builda logic dev [--web <dir|zip>] [--assets <dir|zip>] [--port 18088] [--safearea t,r,b,l] [--dir logic] | dev state | dev advance <10s|5m|2h|1d> | dev reset"
+DEV_USAGE = "Usage: builda logic dev [--web <dir|zip>] [--assets <dir|zip>] [--port 18088] [--safearea t,r,b,l] [--dir logic] | dev state | dev advance <10s|5m|2h|1d> | dev reservation <true|false|unavailable> [--player <id>] | dev reset"
 
 class DevStop(KeyboardInterrupt):
     """SIGTERM or SIGHUP: stop like Ctrl-C."""
@@ -16797,7 +16818,7 @@ DEV_SDK_SCRIPT = """(function () {
 """
 
 def dev_tool(rest):
-    """`dev state|advance|reset`: talks to the server a running `builda logic dev` started."""
+    """`dev state|advance|reservation|reset`: talks to the server a running `builda logic dev` started."""
     info = read_json(os.path.join(DEV_DIR, "server.json")) or {}
     what, body = rest[0], None
     if what == "advance":
@@ -16806,7 +16827,28 @@ def dev_tool(rest):
             print(DEV_USAGE, file=sys.stderr)
             sys.exit(EXIT_USAGE)
         body = json.dumps({"ms": int(m.group(1)) * {"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000}[m.group(2)]}).encode()
-    req = urllib.request.Request(f"http://127.0.0.1:{info.get('port', 0)}/logic/dev/{what}", data=body, method="GET" if what == "state" else "POST")
+    elif what == "reservation":
+        if len(rest) < 2 or rest[1] not in ("true", "false", "unavailable"):
+            print(DEV_USAGE, file=sys.stderr)
+            sys.exit(EXIT_USAGE)
+        extra = rest[2:]
+        if rest[1] == "unavailable":
+            if extra:
+                print(DEV_USAGE, file=sys.stderr)
+                sys.exit(EXIT_USAGE)
+            payload = {"unavailable": True}
+        else:
+            player = "local-player"
+            if extra:
+                if len(extra) == 2 and extra[0] == "--player" and extra[1]:
+                    player = extra[1]
+                else:
+                    print(DEV_USAGE, file=sys.stderr)
+                    sys.exit(EXIT_USAGE)
+            payload = {"player": player, "reserved": rest[1] == "true"}
+        body = json.dumps(payload).encode()
+    headers = {"Content-Type": "application/json"} if body is not None else {}
+    req = urllib.request.Request(f"http://127.0.0.1:{info.get('port', 0)}/logic/dev/{what}", data=body, headers=headers, method="GET" if what == "state" else "POST")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         # Moving the clock runs every timer on the way, which can take minutes.
@@ -16831,7 +16873,7 @@ def detect_dev_web_dir(engine):
     return None
 
 def dev(rest, engine="h5"):
-    if rest and rest[0] in ("state", "advance", "reset"):
+    if rest and rest[0] in ("state", "advance", "reservation", "reset"):
         dev_tool(rest)
         return
     known = {"--web", "--assets", "--port", "--safearea", "--dir"}
@@ -16882,7 +16924,7 @@ def dev(rest, engine="h5"):
                     BUILDA_DEV_PROXY_PORT=str(server.port),
                     BUILDA_DEV_PROXY_PREFIX="/__builda_logic_dev",
                     BUILDA_DEV_PROXY_UPSTREAM="/logic/dev",
-                    BUILDA_DEV_PROXY_ROUTES="GET:state,POST:advance,POST:reset,POST:fault,POST:room-call",
+                    BUILDA_DEV_PROXY_ROUTES="GET:state,POST:advance,POST:reset,POST:fault,POST:reservation,POST:room-call",
                     BUILDA_DEV_SHELL_META="builda-logic-dev=1",
                 ),
                 stdin=subprocess.DEVNULL,
@@ -18164,8 +18206,8 @@ BUILDA_DIAGNOSTICS_PY
     if [ -f logic/Cargo.toml ]; then
       logic_sdk_pinned="$(tr -d '[:space:]' < "$PROJECT_STATE_DIR/logic-sdk-version" 2>/dev/null || true)"
       echo "logic-sdk-pinned=${logic_sdk_pinned:-none}"
-      echo "logic-sdk-current=0.1.0-r17"
-      if [ -n "$logic_sdk_pinned" ] && [ "$logic_sdk_pinned" != "0.1.0-r17" ]; then
+      echo "logic-sdk-current=0.1.0-r18"
+      if [ -n "$logic_sdk_pinned" ] && [ "$logic_sdk_pinned" != "0.1.0-r18" ]; then
         echo "logic-sdk-upgrade=available (explicit: builda logic sdk upgrade)"
       fi
       echo "logic-dev-shell=./.builda-agent/builda logic dev (runs local Logic server + Builda test shell with Logic Dev panel and persisted mock IAP)"
