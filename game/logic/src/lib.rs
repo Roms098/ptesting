@@ -94,6 +94,8 @@ pub struct Quest {
     /// Daily present: the last day it was taken and how many were taken.
     pub login_day: Option<i64>,
     pub logins: Option<i64>,
+    /// Wins during the Christmas event.
+    pub gifts: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -128,6 +130,10 @@ struct Num {
     pt_duel: i64,
     pt_duel_lose: i64,
     pt_cap: i64,
+    #[serde(default)]
+    event_from: i64,
+    #[serde(default)]
+    event_to: i64,
     start: Vec<String>,
 }
 #[derive(Deserialize)]
@@ -178,6 +184,7 @@ pub struct Counts {
     pub got: Vec<i64>,
     pub login_day: i64,
     pub logins: i64,
+    pub gifts: i64,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Claim {
@@ -326,8 +333,8 @@ impl Player {
         if self.quest.day != day {
             let daily = |i: &str| row::<Mission>(ctx, "missions", i).map_or(true, |m| m.daily);
             let got = self.quest.got.split(',').filter(|i| !i.is_empty() && !daily(i)).collect::<Vec<_>>().join(",");
-            let Quest { points, total, login_day, logins, .. } = (*self.quest).clone();
-            *self.quest = Quest { points, day, total, got, login_day, logins, ..Quest::default() };
+            let Quest { points, total, login_day, logins, gifts, .. } = (*self.quest).clone();
+            *self.quest = Quest { points, day, total, got, login_day, logins, gifts, ..Quest::default() };
         }
         Ok(num)
     }
@@ -344,6 +351,9 @@ impl Player {
         if win {
             self.quest.wins += 1;
             self.quest.total += 1;
+            if (num.event_from..num.event_to).contains(&ctx.now_ms()) {
+                self.quest.gifts = Some(self.quest.gifts.unwrap_or(0) + 1);
+            }
         }
     }
     /// Cards shown before under this request id, so a repeat never draws again.
@@ -414,6 +424,7 @@ impl Player {
                 got: self.quest.got.split(',').filter_map(|i| i.parse().ok()).collect(),
                 login_day: self.quest.login_day.unwrap_or(0),
                 logins: self.quest.logins.unwrap_or(0),
+                gifts: self.quest.gifts.unwrap_or(0),
             },
         }
     }
@@ -518,6 +529,7 @@ impl Player {
             "wins" => self.quest.wins,
             "duels" => self.quest.duels,
             "total" => self.quest.total,
+            "gifts" => self.quest.gifts.unwrap_or(0),
             "lesson" => m.need, // played on the device: the player's word is all there is, and it pays once
             _ => self.save.won,
         };

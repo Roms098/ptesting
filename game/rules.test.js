@@ -57,3 +57,13 @@ test('tutorials pay coins and only the team one gives a pack, each once', () => 
   assert.equal(l.length, require('./lesson.js').LESSONS.length + 1);
   assert.deepEqual(l.map(i => R.claim(me, i).length), [0, 0, 0, 1]); assert.ok(me.candy >= had + 225); for (const i of l) assert.throws(() => R.claim(me, i));
 });
+
+test('the Christmas event counts wins only while it runs, over many days, and pays each present once', () => {
+  const R = require('./rules.js'), real = Date.now, l = R.MISSIONS.map((m, i) => (m.stat === 'gifts' ? i : -1)).filter(i => i >= 0); let now = R.NUM.eventFrom - 1; Date.now = () => now;
+  try {
+    const me = R.fresh(); R.finish(me, 0, true); assert.equal(me.q.gifts, 0); assert.throws(() => R.claim(me, l[0]));
+    now = R.NUM.eventFrom; R.finish(me, 0, false); assert.equal(me.q.gifts, 0); for (let i = 0; i < 10; i++) { now += 864e5; R.finish(me, 0, true); } assert.equal(me.q.gifts, 10);
+    now = R.NUM.eventTo; R.finish(me, 0, true); assert.equal(me.q.gifts, 10);
+    assert.deepEqual(l.map(i => R.claim(me, i).length), [0, 0, 3]); for (const i of l) assert.throws(() => R.claim(me, i));
+  } finally { Date.now = real; }
+});

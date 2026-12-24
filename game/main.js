@@ -90,6 +90,14 @@
 
   // ---------- home: a bedroom, with something under the bed ----------
   const SPOTS = { play: [800, 610], album: [258, 580], ladder: [1330, 612], duel: [1330, 706], help: [258, 690], resume: [800, 740], packs: [1096, 740], missions: [500, 740], ranks: [258, 474] };
+  // A Santa hat, `w` wide, its rim centred on (x, y). Pass a negative `w` for a creature that looks left.
+  const HAT = [['M330 440L316 330L300 262L268 262L232 316L186 300L204 226L262 152L350 104L440 104L508 150L560 236L588 330L600 408L470 372Z', '#d8323a', 'M330 440L316 330L300 262L268 262L232 316L186 300L196 262L250 224L300 206L340 240L356 320L372 420Z', '#8f1a2c'],
+    ['M300 470L286 430L306 396L340 392L364 362L404 366L436 338L474 352L516 340L548 366L590 366L614 398L640 414L642 454L618 478L584 470L552 448L512 452L478 448L440 458L406 446L382 466L352 468L332 490Z', '#fbf6ea', 'M300 470L332 490L352 468L382 466L406 446L440 458L478 448L512 452L552 448L584 470L618 478L642 454L640 436L606 450L560 424L516 428L476 406L436 418L398 412L370 440L336 444Z', '#c9bfae'],
+    ['M148 300L150 262L182 244L214 236L246 256L262 288L254 324L260 350L226 370L194 372L166 358L142 340Z', '#fbf6ea', 'M142 340L166 358L194 372L226 370L260 350L256 336L222 346L186 340L158 316Z', '#c9bfae']];
+  const santa = (x, y, w, turn = 0) => `<g transform="translate(${x} ${y}) rotate(${turn}) scale(${w / 500} ${Math.abs(w) / 500}) translate(-465 -420)" stroke-linejoin="round">${HAT.map(([d, c, s, k]) => `<path d="${d}" fill="${c}"/><path d="${s}" fill="${k}"/><path d="${d}" fill="none" stroke="#15100f" stroke-width="30"/>`).join('')}</g>`;
+  // Lights on a wire that sags between the points given.
+  const lights = pts => { let wire = '', bulbs = '', n = 0; for (let i = 0; i + 1 < pts.length; i++) { const [a, b] = pts[i], [c, d] = pts[i + 1], q = [(a + c) / 2, Math.max(b, d) + 46]; wire += `M${a} ${b}Q${q[0]} ${q[1]} ${c} ${d}`; for (const t of [0.12, 0.37, 0.63, 0.88]) { const u = 1 - t, x = u * u * a + 2 * u * t * q[0] + t * t * c, y = u * u * b + 2 * u * t * q[1] + t * t * d, k = ['#ff5a4a', '#ffd23f', '#58d86a', '#4aa8ff'][n % 4]; bulbs += `<g class="bulb b${n++ % 2}"><circle cx="${x}" cy="${y + 13}" r="24" fill="${k}" opacity=".25"/><path d="M${x - 8} ${y + 5}h16q5 14-8 24q-13-10-8-24Z" fill="${k}" stroke="#15100f" stroke-width="5"/><path d="M${x - 6} ${y - 2}h12v8h-12Z" fill="#2c5a3a"/></g>`; } } return `<path d="${wire}" fill="none" stroke="#1c3a28" stroke-width="6"/>${bulbs}`; };
+  const xmas = Sfx.festive(); document.documentElement.classList.toggle('xmas', xmas);
   function room() {
     const { p, f, l, o, b, dot } = Art, im = (k, x, y, w, extra = '') => `<image href="${Art.creature(k)}" x="${x}" y="${y}" width="${w}" height="${w}" ${extra}/>`;
     const eyes = (x, y, r, c) => `<g class="eyes">${dot(x, y, r, c)}${dot(x + r * 2.7, y - r * 0.3, r, c)}${dot(x + r * 0.3, y, r * 0.4)}${dot(x + r * 3, y - r * 0.3, r * 0.4)}</g>`;
@@ -119,7 +127,8 @@
       ${b('M452 440L484 436L488 716L450 716ZM1116 436L1148 440L1152 716L1112 716Z', '#5a3528', '#2c1814', 9)}
       ${blocks.map(([x, y, s, c, t]) => `<g>${b(`M${x} ${y}h${s}v${s}h${-s}Z`, c, '#2a1430', 8, -10, -10)}<text x="${x + s / 2}" y="${y + s * 0.74}" font-family="Londrina Solid, Arial Black" font-weight="900" font-size="66" text-anchor="middle" fill="#f6ecd0" stroke="#15100f" stroke-width="7" paint-order="stroke">${t}</text></g>`).join('')}
       <g opacity=".55">${l('M400 -260L560 -120M400 -260L470 -60M400 -260L620 -210M452 -110Q462 -160 510 -164Q520 -210 556 -224M428 -178Q438 -206 462 -206Q466 -230 486 -240M1200 -260L1060 -130M1200 -260L1130 -80M1200 -260L1000 -220M1148 -126Q1136 -170 1096 -164Q1090 -206 1054 -232', '#b9b0b8', 3)}</g>
-      ${im('ticktock', 1290, 176, 122)}${im('sock', 604, 268, 160)}${im('ted', 1440, 500, 230, 'transform="translate(3110 0) scale(-1 1)"')}${im('peeper', 20, 560, 210)}</g>`;
+      ${im('ticktock', 1290, 176, 122)}${im('sock', 604, 268, 160)}${im('ted', 1440, 500, 230, 'transform="translate(3110 0) scale(-1 1)"')}${im('peeper', 20, 560, 210)}
+      ${!xmas ? '' : f('M922 268q18-20 40-12q20-22 48-8q26-18 50-2q30-18 52 2q24-8 30 14l-4 12L926 284Z', '#f4f8ff') + l('M922 268q18-20 40-12q20-22 48-8q26-18 50-2q30-18 52 2q24-8 30 14', '#15100f', 5) + lights([[474, 262], [690, 238], [910, 234], [1122, 262]]) + santa(700, 322, 78, -6) + santa(1350, 200, 74, 4) + santa(1532, 566, -96, 8)}</g>`;
     lay();
   }
   function lay() {
@@ -129,7 +138,7 @@
     for (const k in SPOTS) { const b = $('.sign.' + k), x = w / 2 + (SPOTS[k][0] - vb[0] - vb[2] / 2) * s, y = h / 2 + (SPOTS[k][1] - vb[1] - vb[3] / 2) * s, m = b.offsetWidth / 2 + 12; b.style.left = Math.max(m, Math.min(w - m, x)) + 'px'; b.style.top = Math.max(40, Math.min(h - 34, y)) + 'px'; }
   }
   const nextFoe = () => Math.min(me.won, FOES.length - 1);
-  $('#soon img').src = Art.creature('tin');
+  $('#soon img').src = Art.creature('chill'); $('#soon').hidden = !R.event(); $('#soon').onclick = () => { Sfx.play('tap'); need(() => { $('#tasks').scrollTop = 0; show('missions'); })(); };
   function home() { reheard(); labels(); $('#go-name b').textContent = prefs.name || 'Your name'; $('#next-foe').textContent = ready ? 'vs ' + FOES[nextFoe()].name : ''; const n = ready ? R.MISSIONS.filter((_, i) => ripe(i)).length : 0; $('#todo').hidden = !n; $('#todo').textContent = n; $('#go-resume').hidden = !match; $('#soon').className = match ? 'tight' : ''; $('#go-resume b').textContent = match && match.s.over ? 'Collect your reward' : 'Continue match'; lay(); }
 
   // ---------- album ----------
@@ -221,16 +230,17 @@
   const ripe = i => R.MISSIONS[i].stat !== 'lesson' && !me.q.got.includes(i) && R.progress(me, i) >= R.MISSIONS[i].need;
   function missions() {
     if (R.today && Math.floor(Date.now() / 864e5) !== me.q.day && !working) { bank('load').then(r => r && !$('#missions').hidden && missions()); return; } // a new day began
-    const row = (m, i) => { const p = PACKS[m.pack], n = R.progress(me, i), got = me.q.got.includes(i); return `<li class="${got ? 'got' : ''}"><span class="prize" style="--t:${p.t}"><img src="${Art.creature(p.face)}" alt=""></span><div><strong>${m.text}</strong><small>${p.name}, ${p.n === 1 ? '1 card' : p.n + ' cards'}</small><span class="bar2"><i style="width:${100 * n / m.need}%"></i></span></div>${got ? '<b>Done</b>' : ripe(i) ? `<button class="sign green" data-claim="${i}"><b>Open</b></button>` : `<b>${n}/${m.need}</b>`}</li>`; };
-    const part = daily => R.MISSIONS.map((m, i) => (m.stat !== 'lesson' && m.daily === daily ? row(m, i) : '')).join(''), next = LESSON.find(i => !me.q.got.includes(i));
+    const row = (m, i) => { const p = PACKS[m.pack], n = R.progress(me, i), got = me.q.got.includes(i); return `<li class="${got ? 'got' : ''}">${m.coins ? `<span class="prize coin">${ic('candy')}</span>` : `<span class="prize" style="--t:${p.t}"><img src="${Art.creature(p.face)}" alt=""></span>`}<div><strong>${m.text}</strong><small>${m.coins ? `${m.coins} coins` : `${p.name}, ${p.n === 1 ? '1 card' : p.n + ' cards'}`}</small><span class="bar2"><i style="width:${100 * n / m.need}%"></i></span></div>${got ? '<b>Done</b>' : ripe(i) ? `<button class="sign green" data-claim="${i}"><b>${m.coins ? 'Collect' : 'Open'}</b></button>` : `<b>${n}/${m.need}</b>`}</li>`; };
+    const gifts = R.MISSIONS.map((m, i) => (m.stat === 'gifts' && (R.event() || ripe(i)) ? row(m, i) : '')).join('');
+    const part = daily => R.MISSIONS.map((m, i) => (m.stat !== 'lesson' && m.stat !== 'gifts' && m.daily === daily ? row(m, i) : '')).join(''), next = LESSON.find(i => !me.q.got.includes(i));
     const school = LESSON.map((i, n) => { const m = R.MISSIONS[i], p = PACKS[m.pack], got = me.q.got.includes(i); return `<li class="${got ? 'learnt' : ''}">${m.coins ? `<span class="prize coin">${ic('candy')}</span>` : `<span class="prize" style="--t:${p.t}"><img src="${Art.creature(p.face)}" alt=""></span>`}<div><strong>${m.text}</strong><small>${got ? 'Reward collected' : m.coins ? `${m.coins} coins` : `${p.name}, ${p.n === 1 ? '1 card' : p.n + ' cards'}`}</small></div><button class="sign ${i === next ? 'hot' : ''}" data-lesson="${n}"><b>${got ? 'Play again' : 'Start'}</b></button></li>`; }).join('');
     const left = Math.ceil((864e5 - Date.now() % 864e5) / 36e5);
-    $('#tasks').innerHTML = (next === undefined ? '' : `<h3>Tutorials</h3>${school}`) + `<h3>Today<small>New ones in ${left} hour${left === 1 ? '' : 's'}</small></h3>${part(true)}<h3>Once only</h3>${part(false)}` + (next === undefined ? `<h3>Tutorials</h3>${school}` : '');
+    $('#tasks').innerHTML = (gifts && `<h3 class="gifts">Christmas event<small>Until January 7. Every battle you win counts.</small></h3>${gifts}`) + (next === undefined ? '' : `<h3>Tutorials</h3>${school}`) + `<h3>Today<small>New ones in ${left} hour${left === 1 ? '' : 's'}</small></h3>${part(true)}<h3>Once only</h3>${part(false)}` + (next === undefined ? `<h3>Tutorials</h3>${school}` : '');
   }
   $('#tasks').onclick = async e => {
     const t = e.target.closest('[data-lesson]'); if (t) { Sfx.play('tap'); return startLesson(+t.dataset.lesson); }
     const b = e.target.closest('[data-claim]'); if (!b || working) return; const i = +b.dataset.claim;
-    const r = await bank('claim', i, packId()); if (!r) return; missions(); if (r.refused) return Sfx.play('no'); reveal(PACKS[R.MISSIONS[i].pack], r.got);
+    const r = await bank('claim', i, packId()); if (!r) return; missions(); if (r.refused) return Sfx.play('no'); if (R.MISSIONS[i].coins) return Sfx.play('win'); reveal(PACKS[R.MISSIONS[i].pack], r.got);
   };
 
   // ---------- who is online ----------

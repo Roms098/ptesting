@@ -96,6 +96,7 @@
 
   api.play = k => { if (api.on) try { boot(); FX[k](); } catch { /* sound is never worth stopping a match for */ } };
   api.voice = (k, cost, mood) => { if (api.on) try { boot(); voice(k, cost, mood); } catch { /* same */ } };
+  api.festive = festive;
   api.song = name => { if (name && festive()) name += 'X'; if (name !== song) { song = name; step = 0; } try { band(); } catch { /* same */ } };
   api.set = (on, music) => { api.on = on; api.music = music; try { band(); } catch { /* same */ } };
   // For checking by machine: draw a sound or some seconds of a song into a buffer.

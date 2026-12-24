@@ -39,6 +39,8 @@
     "ptDuel": 30,
     "ptDuelLose": 5,
     "ptCap": 20,
+    "eventFrom": 1796032800000,
+    "eventTo": 1799409600000,
     "start": [
       "ticktock",
       "sock",

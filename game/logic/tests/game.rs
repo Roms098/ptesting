@@ -443,3 +443,34 @@ fn a_letter_can_be_called_back_or_given_up() {
     w.run_until_idle();
     assert_eq!((letters(&mut w, &a)[0].win, letters(&mut w, &b)[0].win), (-1, 1));
 }
+
+#[test]
+fn the_christmas_event_counts_wins_only_while_it_runs() {
+    let mut w = World::new();
+    let p = rich(&mut w, 0);
+    let num: serde_json::Value = serde_json::from_str(include_str!("../config/num.json")).unwrap();
+    let (from, to) = (num["all"]["eventFrom"].as_i64().unwrap(), num["all"]["eventTo"].as_i64().unwrap());
+    let win = |w: &mut World, n: i64| {
+        w.call_as_room::<DuelPaid>("r", &p, "duel_done", json!({"match": format!("x{n}"), "win": true})).unwrap();
+        w.run_until_idle();
+    };
+    let now = w.now_ms() as i64;
+    if now < from {
+        win(&mut w, 0);
+        assert_eq!(load(&mut w, &p).q.gifts, 0);
+        w.advance_ms((from - now) as u64);
+    }
+    let had = load(&mut w, &p).q.gifts;
+    win(&mut w, 1);
+    w.advance_ms(DAY_MS); // a new day keeps the count
+    let s = load(&mut w, &p);
+    assert_eq!((s.q.gifts, s.q.wins), (had + 1, 0));
+    refused(w.call::<Bought>(&p, "claim", json!({"mission": 12, "id": "gift-00012"})), "not_done");
+    let a: Bought = w.call(&p, "claim", json!({"mission": 11, "id": "gift-00011"})).unwrap();
+    assert_eq!((a.me.candy - s.candy, a.got.len()), (100, 0));
+    refused(w.call::<Bought>(&p, "claim", json!({"mission": 11, "id": "gift-0011b"})), "claimed");
+    let left = to - w.now_ms() as i64;
+    w.advance_ms(left as u64);
+    win(&mut w, 2);
+    assert_eq!(load(&mut w, &p).q.gifts, had + 1);
+}

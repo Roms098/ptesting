@@ -78,5 +78,28 @@
     "need": 1,
     "pack": 0,
     "daily": false
+  },
+  "11": {
+    "text": "Win 1 battle",
+    "stat": "gifts",
+    "need": 1,
+    "pack": 0,
+    "daily": false,
+    "coins": 100
+  },
+  "12": {
+    "text": "Win 5 battles",
+    "stat": "gifts",
+    "need": 5,
+    "pack": 0,
+    "daily": false,
+    "coins": 200
+  },
+  "13": {
+    "text": "Win 10 battles",
+    "stat": "gifts",
+    "need": 10,
+    "pack": 1,
+    "daily": false
   }
 }

@@ -119,6 +119,11 @@ Tap a creature that is not in your team yet.|点一只还不在队伍里的怪�
 Tap Put in team.|点“加入队伍”。|Нажмите «В команду».|「チームへ」をタップ。
 Now tap the teammate it should replace.|现在点要换下的队员。|Теперь нажмите на того, кого заменить.|入れ替える仲間をタップ。
 Your team is ready! Swap creatures any time, or tap Auto team for a good mix.|队伍准备好了！随时可以更换，也可以点“自动组队”。|Команда готова! Меняйте монстров когда угодно или нажмите «Автоподбор».|チーム完成！いつでも入れ替えられます。「おまかせ編成」も使えます。
+Christmas event|圣诞活动|Рождество|クリスマスイベント
+Until January 7|到1月7日|До 7 января|1月7日まで
+Until January 7. Every battle you win counts.|到1月7日。每场胜利都算。|До 7 января. Считается каждая победа.|1月7日まで。どのバトルの勝利も数えます。
+Win 1 battle|赢得1场对战|Победите 1 раз|1回勝つ
+Win 5 battles|赢得5场对战|Победите 5 раз|5回勝つ
 Ranking|排行榜|Рейтинг|ランキング
 How to play|玩法说明|Как играть|遊び方
 Sound on|声音开|Звук вкл.|音あり
