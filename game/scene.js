@@ -46,17 +46,24 @@
   // A creature's sixteen poses on one sheet. The canvas is there at once and the picture lands a moment later.
   const SHEET = 1.179; // the sheet leaves this much more room around a creature than its card picture
   // One picture is unpacked at a time, with a frame in between, so a match never freezes while its creatures arrive.
+  // A creature on the board goes to the front: online, nobody knows a rival's card before it is played.
   let queue = [], busy = false;
-  function sheet(k) {
-    if (tex[k]) return; const { w, h } = Art.SHEET, c = cv(w, h); tex[k] = texture(c); tex[k].version = 0; queue.push([k, c, tex[k]]); if (!busy) unpack();
+  function sheet(k, now) {
+    if (tex[k]) { const i = now ? queue.findIndex(q => q[0] === k && q[2] === tex[k]) : -1; if (i > 0) queue.unshift(queue.splice(i, 1)[0]); return; }
+    const { w, h } = Art.SHEET, c = cv(w, h); tex[k] = texture(c); tex[k].version = 0; queue[now ? 'unshift' : 'push']([k, c, tex[k]]); if (!busy) unpack();
   }
   async function unpack() {
     busy = true;
     for (let job; (job = queue.shift());) { const [k, c, t] = job; if (tex[k] !== t) continue;
-      try { const im = new Image(); im.src = Art.sheet(k); await im.decode(); if (tex[k] === t) { c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); t.needsUpdate = true; delete masks[k]; } } catch (x) { console.error(k, x); }
+      for (let go = 0; go < 3; go++) try {
+        const im = new Image(), src = Art.sheet(k); await (go ? new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = src; }) : (im.src = src, im.decode()));
+        if (tex[k] === t) { c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); t.needsUpdate = true; t.userData.drawn = true; delete masks[k]; } break;
+      } catch (x) { console.error(k, x); await new Promise(r => setTimeout(r, 150)); }
       await new Promise(r => setTimeout(r, 16)); }
     busy = false;
   }
+  // Nobody walks on stage before their picture is there, but a match never hangs on one either.
+  async function drawn(k) { sheet(k, true); for (let n = 0; n < 100 && tex[k] && !tex[k].userData.drawn; n++) await new Promise(r => setTimeout(r, 40)); }
   function softDot() { const c = cv(64, 64), g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(0.35, 'rgba(255,255,255,.55)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return texture(c); }
   function puffTex() { const c = cv(64, 64), g = c.getContext('2d'); g.fillStyle = '#fff'; for (const [x, y, r] of [[24, 34, 17], [40, 30, 17], [33, 44, 15]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } return texture(c); }
   function starTex() { const c = cv(64, 64), g = c.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, r = i & 1 ? 9 : 31; g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); } g.fill(); return texture(c); }
@@ -270,7 +277,7 @@
   }
   const level = (x, l) => l[Math.round((x + 1) / 2 * (l.length - 1))];
   function addUnit(u) {
-    const c = E.CREATURES[u.k], size = 1.66 + c.cost * 0.045, g = new T.Group(), body = cutout(u.k, size), sh = blob(0.5 + c.cost * 0.025), cast = cutout(u.k, size, 2, body), lb = label(1.55); thicken(body, u.k, size); cast.matrixAutoUpdate = false; cast.renderOrder = 1;
+    sheet(u.k, true); const c = E.CREATURES[u.k], size = 1.66 + c.cost * 0.045, g = new T.Group(), body = cutout(u.k, size), sh = blob(0.5 + c.cost * 0.025), cast = cutout(u.k, size, 2, body), lb = label(1.55); thicken(body, u.k, size); cast.matrixAutoUpdate = false; cast.renderOrder = 1;
     const ring = new T.Mesh(new T.RingGeometry(0.74, 0.88, 6, 1), new T.MeshBasicMaterial({ color: TEAM[u.p], transparent: true, depthWrite: false })); ring.rotation.set(-Math.PI / 2, 0, Math.PI / 6); ring.position.y = 0.04;
     const lift = E.flies(u) ? 0.5 : 0; lb.position.y = size * TALL * 0.93 + lift; g.add(ring, sh, cast, body, lb); g.position.copy(pos(u.at)); world.add(g);
     const v = { id: u.id, g, body, sh, cast, ring, lb, lift, u: { ...u }, dir: u.p ? -1 : 1, hop: 0, sx: 1, sy: 1, lean: 0, walk: 0, step: 0, spin: 0, tilt: 0, look: u.p ? -1 : 1, fid: Math.random() * 7, act: '', was: '', run: [], at: 0, over: true, idle: 4 + Math.random() * 9, blink: Math.random() * 4, nap: 0.24, off: new T.Vector3(), ph: Math.random() * 6, ready: false, size };
@@ -520,6 +527,7 @@
   const gloat = p => { const h = hearts[p]; if (!h.act) { h.act = 14; h.till = clock + 1.1; } };
   const PLAY = {
     async summon(e) {
+      await drawn(e.u.k);
       const v = addUnit(e.u), un = v.body.userData.un, p = v.g.position, c = TEAM[e.u.p], hot = foe(e.u.p) ? '#ff5c4c' : '#59d8ff';
       un.uE.value = 1; v.act = 'fall'; un.uEC.value.set(hot); v.lb.visible = v.ring.visible = false; focus(p, 1.4);
       if (e.hatch) { dust(p, 10); blast(mid(v), 2.4, '#ffe9b0'); Sfx.play('summon'); await tween(420, t => { v.sx = v.sy = t; v.hop = (1 - t) * 1.2; un.uE.value = 1 - t; }, ease.back); }
@@ -599,6 +607,7 @@
     },
     // Horse and rider: he vaults over, both spin up in blue fire, and one creature lands.
     async join(e) {
+      await drawn(e.u.k);
       const v = units.get(e.id), w = units.get(e.id2), a = w.g.position.clone(), b = v.g.position.clone(), c = '#7fdcff'; focus(b, 1.45); mood(MOOD.dark, [v, w]); Sfx.play('charge'); face(w, b); w.act = v.act = 'show';
       await tween(340, t => { w.g.position.lerpVectors(a, b, t); w.hop = 1.5 * Math.sin(t * Math.PI) + 0.5 * t; w.tilt = w.dir * -0.4 * Math.sin(t * Math.PI); }, ease.lin);
       column(b, c, 0.75, 620, 4); await tween(300, t => { for (const o of [v, w]) { o.spin = t * t * 12.566; o.sx = 1 - 0.75 * t; o.body.userData.un.uC.value.set(c); o.body.userData.un.uF.value = t; } }, ease.lin); const dir = v.dir; removeUnit(v); removeUnit(w);
@@ -607,6 +616,7 @@
     },
     // The egg rocks harder and harder, bursts, and the little one jumps out.
     async hatch(e) {
+      await drawn(e.u.k);
       const v = units.get(e.id), p = v.g.position.clone(), c = '#c9a0ff', dir = v.dir; focus(p, 1.4); Sfx.play('charge'); v.act = 'show';
       await tween(calm ? 200 : 620, t => { v.lean = 0.3 * t * Math.sin(t * 38); v.hop = 0.16 * t * Math.abs(Math.sin(t * 19)); }, ease.lin); removeUnit(v);
       const n = addUnit(e.u); n.dir = dir; n.act = 'show'; Sfx.play('summon'); blast(mid(n), 1.9, c, 240); burst(mid(n), 9, 'puff', ['#e6dcf6', '#a898c8', '#ffffff'], { sp: 3, up: 3, s: 0.3 }); dust(p, 7); say(headOf(n), 'Hatched', 'heal');
