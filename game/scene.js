@@ -528,12 +528,12 @@
       un.uE.value = 1; v.act = 'fall'; un.uEC.value.set(hot); v.lb.visible = v.ring.visible = false; focus(p, 1.4);
       if (e.hatch) { dust(p, 10); blast(mid(v), 2.4, '#ffe9b0'); Sfx.play('summon'); await tween(420, t => { v.sx = v.sy = t; v.hop = (1 - t) * 1.2; un.uE.value = 1 - t; }, ease.back); }
       else {
-        // An x-ray of the creature tumbles out of the light, slams flat, then fills with colour.
-        mood(MOOD.summon[e.u.p], [v]); Sfx.play('charge'); for (const b of beams) if (b.at === e.u.at) b.kick = 1.6;
-        glow(mid(v).setY(2.2), 5, c, 620); column(p, hot, 0.85, 760, 7); v.sx = v.sy = 0.2;
-        await tween(430, t => { v.sx = v.sy = 0.2 + 0.8 * ease.out(t); v.hop = 1.3; v.spin = (1 - t) * 7; v.tilt = 0.5 * (1 - t); if (!calm && Math.random() < 0.6) bit('dot', p.clone().add(new T.Vector3(Math.random() - 0.5, 1 + Math.random() * 2, 0)), { c: hot, add: 1, s: 0.22, life: 500, v: new T.Vector3(0, 1.6, 0) }); }, ease.lin);
-        v.spin = v.tilt = 0;
-        await tween(130, t => { v.hop = 1.3 * (1 - t) + 0.5 * Math.sin(t * Math.PI); v.sy = 1 + 0.35 * t; v.sx = 1 - 0.2 * t; }, ease.in);
+        // The player's own crystal throws the creature out: an x-ray of it bursts from the stone, leaps to the gate, slams flat, then fills with colour.
+        const to = p.clone(), h = hearts[e.u.p], from = h.g.position.clone(), far = from.distanceTo(to), ms = calm ? 120 : 340 + far * 32; face(v, to); if (Math.abs(to.x - from.x) < 0.2) v.dir = e.u.p ? -1 : 1; p.copy(from); v.sx = v.sy = 0.05;
+        focus(from, 1.4); mood(MOOD.summon[e.u.p], [v, h]); Sfx.play('charge'); h.act = 14; h.till = clock + 0.9; const stone = from.clone().setY(1.2); glow(stone, 4, c, 420); enclose(from, 1.2, hot, calm ? 60 : 300);
+        await wait(calm ? 60 : 300); blast(stone, 2.6, '#ffffff', 240); ring(stone, 3.4, hot); scraps(stone, 8, [hot, '#fff']); Sfx.play('throw'); focus(to, 1.4); for (const b of beams) if (b.at === e.u.at) b.kick = 1.6; column(to, hot, 0.85, ms + 260, 7);
+        let puff = 0; await tween(ms, t => { p.lerpVectors(from, to, t); const g = Math.min(1, t * 2.6); v.sx = g * (1 - 0.12 * Math.sin(t * Math.PI)); v.sy = g * (1 + 0.16 * Math.sin(t * Math.PI)); v.hop = 1.1 * (1 - t) + (1.3 + far * 0.13) * Math.sin(t * Math.PI); v.tilt = v.dir * 0.3 * Math.cos(t * Math.PI); if (!calm && clock > puff) { puff = clock + 0.025 / api.speed; bit('dot', p.clone().add(new T.Vector3((Math.random() - 0.5) * 0.4, v.hop + 0.5, 0)), { c: hot, add: 1, s: 0.45, e: 0.04, life: 420, v: new T.Vector3(0, 0.3, 0) }); } }, ease.lin);
+        p.copy(to); v.tilt = 0;
         Sfx.play('slam'); Sfx.voice(e.u.k, E.CREATURES[e.u.k].cost, 'hi'); shake = 0.25 + E.CREATURES[e.u.k].cost * 0.03; ring(p.clone().setY(0.3), 4.6, hot); dust(p, 12, 3.4); scraps(p.clone().setY(0.2), 10, [hot, '#fff']); v.hop = 0; v.sy = 0.16; v.sx = 1.5; v.act = 'hit'; stop(50); mood();
         await tween(330, t => { v.sy = 0.16 + 0.84 * t; v.sx = 1.5 - 0.5 * t; un.uE.value = Math.min(1, 1.1 - t); }, ease.back);
       }
