@@ -151,10 +151,12 @@
   let turned = -1;
   // The chance that a pack holds this very card.
   const chance = (k, p) => { const i = ODDS.indexOf(rarity(k)), n = RARE[rarity(k)].length, q = o => o[i] / o.reduce((a, b) => a + b) / n, l = p.sure ? [0, 0, p.odds[2], p.odds[3]] : p.odds; return 100 * (1 - (1 - q(p.odds)) ** (p.n - 1) * (1 - q(l))); };
+  // Test coins: only in a Builda draft or on a plain test page. Never in the published game, even if it had to save on the phone.
+  const testing = () => Bank.where() === 'device' && (!window.Builda || ['draft', 'local_mock'].includes(Builda.runtime.environment()));
   function packs() {
-    labels(); $('#gift').hidden = Bank.where() !== 'device'; $('#stall').innerHTML = PACKS.map((p, i) => `<div class="pack" style="--t:${p.t}"><button class="wrap ${turned === i ? 'over' : ''}" data-turn="${i}" aria-label="${p.name}: see the odds">${me.firsts.includes(i) ? '' : `<i class="sure">First one: ${Object.values(TIERS)[p.first]}${p.first < 3 ? ' or better' : ''}</i>`}<span class="fr"><img src="${Art.creature(p.face)}" alt=""><b>${p.name}</b></span><span class="bk"><strong>${p.n === 1 ? '1 card' : p.n + ' cards'}</strong>${ODDS.map((r, j) => `<em><span>${pips(r)}</span><span>${p.odds[j]}%</span></em>`).join('')}<small>${p.note}</small></span></button><button class="sign ${me.candy < p.price ? '' : 'green'}" data-buy="${i}" ${me.candy < p.price ? 'disabled' : ''}>${ic('candy')}<b>${p.price}</b></button></div>`).join('');
+    labels(); $('#gift').hidden = !testing(); $('#stall').innerHTML = PACKS.map((p, i) => `<div class="pack" style="--t:${p.t}">${me.firsts.includes(i) ? '' : `<i class="sure">First one: ${Object.values(TIERS)[p.first]}${p.first < 3 ? ' or better' : ''}</i>`}<button class="wrap ${turned === i ? 'over' : ''}" data-turn="${i}" aria-label="${p.name}: see the odds"><span class="fr"><img src="${Art.creature(p.face)}" alt=""><b>${p.name}</b></span><span class="bk"><strong>${p.n === 1 ? '1 card' : p.n + ' cards'}</strong>${ODDS.map((r, j) => `<em><span>${pips(r)}</span><span>${p.odds[j]}%</span></em>`).join('')}<small>${p.note}</small></span></button><button class="sign ${me.candy < p.price ? '' : 'green'}" data-buy="${i}" ${me.candy < p.price ? 'disabled' : ''}>${ic('candy')}<b>${p.price}</b></button></div>`).join('');
   }
-  $('#gift').onclick = async () => { if (!working && await bank('gift')) { Sfx.play('card'); packs(); } };
+  $('#gift').onclick = async () => { if (!working && testing() && await bank('gift')) { Sfx.play('card'); packs(); } };
   async function buy(i) {
     const p = PACKS[i]; if (me.candy < p.price || working) return;
     const r = await bank('buyPack', i, packId()); if (!r) return; packs(); if (r.refused) return Sfx.play('no'); reveal(p, r.got, () => buy(i));
