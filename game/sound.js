@@ -11,11 +11,11 @@
     shh = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = shh.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   const boot = () => { if (!ctx) build(new (window.AudioContext || window.webkitAudioContext)()); if (ctx.state !== 'running' && !document.hidden) ctx.resume(); };
-  const env = (t, dur, vol, att, to, echo) => { const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + att); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); g.connect(to || out); if (echo) { const e = ctx.createGain(); e.gain.value = echo; g.connect(e).connect(wet); } return g; };
+  const env = (t, dur, vol, att, to, echo) => { const g = ctx.createGain(); g.gain.value = 0.0001; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + att); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); g.connect(to || out); if (echo) { const e = ctx.createGain(); e.gain.value = echo; g.connect(e).connect(wet); } return g; };
   // A note that slides from f0 to f1.
   function tone(f0, f1, dur, type = 'sine', vol = 0.5, at = 0, { echo = 0.25, att = 0.004, to } = {}) { const o = ctx.createOscillator(), t = ctx.currentTime + at; o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); o.connect(env(t, dur, vol, att, to, echo)); o.start(t); o.stop(t + dur + 0.02); }
   // Filtered hiss, the filter sliding from f0 to f1: cloth, dust, air, impact.
-  function noise(dur, f0, f1, vol = 0.5, at = 0, { type = 'lowpass', q = 0.8, echo = 0.2, att = 0.002, to } = {}) { const s = ctx.createBufferSource(), k = ctx.createBiquadFilter(), t = ctx.currentTime + at; s.buffer = shh; s.loop = true; k.type = type; k.Q.value = q; k.frequency.setValueAtTime(f0, t); k.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur); s.connect(k).connect(env(t, dur, vol, att, to, echo)); s.start(t, rnd(0, 0.9)); s.stop(t + dur + 0.02); }
+  function noise(dur, f0, f1, vol = 0.5, at = 0, { type = 'lowpass', q = 0.8, echo = 0.2, att = 0.002, to } = {}) { const s = ctx.createBufferSource(), k = ctx.createBiquadFilter(), t = ctx.currentTime + at; s.buffer = shh; s.loop = true; k.type = type; k.Q.value = q; k.frequency.value = f0; k.frequency.setValueAtTime(f0, t); k.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur); s.connect(k).connect(env(t, dur, vol, att, to, echo)); s.start(t, rnd(0, 0.9)); s.stop(t + dur + 0.02); }
   // A small metal or glass bell: the partials of a struck bar.
   const bell = (f, dur, vol, at = 0, o = {}) => { tone(f, f, dur, 'sine', vol, at, { echo: 0.6, ...o }); tone(f * 2.76, f * 2.76, dur * 0.4, 'sine', vol * 0.35, at, { echo: 0.4, ...o }); if (f < 3600) tone(f * 5.4, f * 5.4, dur * 0.15, 'sine', vol * 0.16, at, { echo: 0, ...o }); };
   const thud = (f, dur, vol, at = 0) => { tone(f, f * 0.3, dur, 'sine', vol, at, { echo: 0.1 }); noise(0.05, 2400, 500, vol * 0.6, at); };
@@ -57,7 +57,7 @@
   }
 
   // ---------- music ----------
-  // Two loops of sixteen bars, written for this game. Notes are semitones over A3; a dot is a rest, one character group per step.
+  // Loops of sixteen bars, written for this game. Notes are semitones over A3; a dot is a rest, one character group per step.
   const hz = n => 220 * 2 ** (n / 12), row = s => s.trim().split(/\s+/).map(x => x === '.' ? null : +x);
   const SONGS = {
     // The bedroom: a music box in three, a little out of tune, over a slow low hum.
@@ -65,19 +65,30 @@
       lead: row('12 . 15 . 19 . 17 . 15 . . . 20 . 19 . 15 . 12 . . . . . 17 . 20 . 24 . 22 . 20 . . . 19 . 23 . 26 . 23 . . . . . 24 . 22 . 19 . 15 . . . 19 . 20 . 19 . 15 . 12 . 15 . 19 . 17 . 15 . 14 . 11 . 14 . 12 . . . . . . . . . . . . .') },
     // The battle: tiptoeing bass, a clock for a drum, and the same family of tune in fours.
     fight: { step: 0.142, bar: 16, roots: [0, 0, -4, -5, 0, 0, 3, -5, 5, 5, 0, 0, -4, -4, -5, -5], minor: [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0],
-      bass: [0, , , 0, , , 7, , 0, , , 12, , , 7, ,], lead: row('. . 12 . 15 . 12 . 19 . . 18 19 . . . . . 12 . 15 . 19 . 22 . . 19 15 . . . . . 20 . 19 . 15 . 12 . . 15 20 . . . 19 . . 17 14 . 11 . . . . . . . . .') }
+      bass: [0, , , 0, , , 7, , 0, , , 12, , , 7, ,], lead: row('. . 12 . 15 . 12 . 19 . . 18 19 . . . . . 12 . 15 . 19 . 22 . . 19 15 . . . . . 20 . 19 . 15 . 12 . . 15 20 . . . 19 . . 17 14 . 11 . . . . . . . . .') },
+    // The same two places at Christmas: brighter keys and sleigh bells. Own tunes too, no carol is quoted.
+    roomX: { xmas: true, step: 0.27, bar: 6, roots: [0, 0, -3, -3, 5, 5, -5, -5, 0, 0, -3, 4, 5, -5, 0, 0], minor: [0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0],
+      lead: row('19 . 24 . 28 . 26 . 24 . 19 . 21 . 24 . 28 . 26 . 24 . . . 29 . 28 . 26 . 24 . 20 . 17 . 19 . 23 . 26 . 23 . . . . . 19 . 24 . 28 . 31 . 28 . 24 . 28 . 26 . 24 . 23 . 19 . 16 . 17 . 21 . 24 . 26 . 23 . 19 . 24 . . . 28 . 24 . . . . .') },
+    fightX: { xmas: true, step: 0.134, bar: 16, roots: [3, 0, -4, -2, 3, 0, 5, -2, 0, -5, 0, -4, 5, -2, 3, -2], minor: [0, 1, 0, 0, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0],
+      bass: [0, , , , 7, , , , 0, , , , 7, , 12, ,], // the tune is written in eighths, two steps each
+      lead: row('15 19 22 . 27 . 22 . 24 . 22 19 17 . 19 . 20 . 24 . 27 . 24 . 22 . 20 17 14 . . . 15 19 22 . 27 . 22 . 24 . 27 . 31 . 27 . 29 . 27 24 20 . 24 . 26 . 22 . 26 . . . 24 . 24 27 24 . 19 . 23 . 23 26 23 . 19 . 24 27 31 . 27 . 24 . 20 . 24 . 27 . . . 29 . 27 . 24 . 20 . 26 . 24 . 22 . 17 . 19 . 22 . 27 . 22 . 26 . 24 26 . . . .').flatMap(n => [n, null]) }
   };
+  // Christmas runs from 1 December to 7 January by the player's own calendar.
+  const festive = (d = new Date()) => d.getMonth() === 11 || d.getMonth() === 0 && d.getDate() < 8;
+  const sleigh = (v, at) => { noise(0.09, 7600, 6400, v * 0.8, at, { type: 'bandpass', q: 1.6, att: 0.014, to: tune, echo: 0.25 }); for (const f of [4300, 5450, 6700]) tone(f, f, 0.07, 'sine', v * 0.16, at, { to: tune, echo: 0.3, att: 0.01 }); };
   let song = '', step = 0, due = 0, timer = 0;
   function play(name, i, at) {
     const s = SONGS[name], bar = (i / s.bar | 0) % 16, b = i % s.bar, r = s.roots[bar], third = s.minor[bar] ? 3 : 4, round = (i / s.bar / 16 | 0) % 2, box = (n, v, d = 1.1) => bell(hz(n) * 1.002, d, v, at, { to: tune, echo: 0.3 });
-    if (name === 'room') {
+    if (s.bar === 6) {
+      if (s.xmas && b % 2 === 0) sleigh(b ? 0.06 : 0.11, at);
       if (!b) tone(hz(r - 24), hz(r - 24), 1.7, 'triangle', 0.3, at, { to: tune, att: 0.25, echo: 0.2 }); if (b === 2 || b === 4) for (const n of [third, 7]) box(r + n, 0.07, 0.6);
       const n = s.lead[i % s.lead.length]; if (n != null) box(n, 0.2);
     } else {
       const n = s.bass[b], l = s.lead[i % s.lead.length]; if (n != null) { tone(hz(r + n - 24), hz(r + n - 24), 0.2, 'triangle', 0.55, at, { to: tune, echo: 0.05 }); tone(hz(r + n - 12), hz(r + n - 12), 0.09, 'square', 0.05, at, { to: tune, echo: 0 }); }
-      if (b % 4 === 0) noise(0.025, b % 8 ? 2600 : 3900, 2000, 0.3, at, { type: 'bandpass', q: 4, to: tune }); if (b === 0 || b === 10) tone(105, 42, 0.16, 'sine', 0.6, at, { to: tune, echo: 0 }); if (b === 4 || b === 12) noise(0.09, 3000, 900, 0.16, at, { type: 'bandpass', to: tune }); if (b % 2) noise(0.02, 8000, 6000, 0.05, at, { type: 'highpass', to: tune, echo: 0 });
+      if (s.xmas && b % 2 === 0) sleigh(b % 4 ? 0.07 : 0.15, at);
+      if (!s.xmas && b % 4 === 0) noise(0.025, b % 8 ? 2600 : 3900, 2000, 0.3, at, { type: 'bandpass', q: 4, to: tune }); if (b === 0 || b === 10) tone(105, 42, 0.16, 'sine', 0.6, at, { to: tune, echo: 0 }); if (b === 4 || b === 12) noise(0.09, 3000, 900, 0.16, at, { type: 'bandpass', to: tune }); if (b % 2) noise(0.02, 8000, 6000, 0.05, at, { type: 'highpass', to: tune, echo: 0 });
       // The tune sits out the first half of every other round, so it does not wear thin.
-      if (l != null && (round === 0 || bar > 7)) box(l + (r === 5 ? 5 : 0), 0.12, 0.5); if (round && b % 4 === 2) box(r + [0, third, 7, 12][b >> 2], 0.06, 0.3);
+      if (l != null && (round === 0 || bar > 7)) box(l + (r === 5 && !s.xmas ? 5 : 0), 0.12, 0.5); if (round && b % 4 === 2) box(r + [0, third, 7, 12][b >> 2], 0.06, 0.3);
     }
   }
   function pump() { if (!ctx || ctx.state !== 'running') return; const now = ctx.currentTime; if (due < now) due = now + 0.08; while (due < now + 0.5) { play(song, step++, due - now); due += SONGS[song].step; } }
@@ -85,7 +96,7 @@
 
   api.play = k => { if (api.on) try { boot(); FX[k](); } catch { /* sound is never worth stopping a match for */ } };
   api.voice = (k, cost, mood) => { if (api.on) try { boot(); voice(k, cost, mood); } catch { /* same */ } };
-  api.song = name => { if (name !== song) { song = name; step = 0; } try { band(); } catch { /* same */ } };
+  api.song = name => { if (name && festive()) name += 'X'; if (name !== song) { song = name; step = 0; } try { band(); } catch { /* same */ } };
   api.set = (on, music) => { api.on = on; api.music = music; try { band(); } catch { /* same */ } };
   // For checking by machine: draw a sound or some seconds of a song into a buffer.
   api.sample = async (secs, what) => { const keep = [ctx, out, wet, tune, shh], C = window.OfflineAudioContext; build(new C(2, secs * 44100, 44100)); const c = ctx; what({ FX, voice, song: n => { for (let i = 0; i * SONGS[n].step < secs; i++) play(n, i, i * SONGS[n].step); } }); [ctx, out, wet, tune, shh] = keep; return c.startRendering(); };
