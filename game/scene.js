@@ -772,13 +772,15 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
     return lit[best] ? best : near.find(foe) ?? near[0] ?? under[0] ?? best;
   }
 
-  const LOOK = { go: ['#fffbd6', 0.34], hit: ['#ff2f2a', 0.62], far: ['#ff6a3a', 0.4], spawn: ['#ffffff', 0.5], sel: ['#ffffff', 0.5] };
+  // A hex you can step on: yellow with a dark rim and a dot. Everything out of reach goes dark.
+  const stepTex = () => { const c = cv(192, 192), g = c.getContext('2d'); g.translate(96, 96); g.rotate(Math.PI / 6); hexPath(g, 0, 0, 90); g.fillStyle = 'rgba(255,220,30,.26)'; g.fill(); g.lineJoin = 'round'; for (const [w, s] of [[20, '#15100f'], [10, '#ffe11f']]) { hexPath(g, 0, 0, 80); g.lineWidth = w; g.strokeStyle = s; g.stroke(); } g.beginPath(); g.arc(0, 0, 17, 0, 7); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 7; g.strokeStyle = '#15100f'; g.stroke(); return texture(c); };
+  const LOOK = { off: ['#0b0618', 0.42], go: ['#ffffff', 1], hit: ['#ff2f2a', 0.62], far: ['#ff6a3a', 0.4], spawn: ['#ffffff', 0.5], sel: ['#ffffff', 0.5] };
   const api = {
     names: {},
     speed: 1, onTap: null, TEAM,
     async init(c, o) {
       canvas = c; over = o; renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.outputColorSpace = T.LinearSRGBColorSpace;
-      scene = new T.Scene(); cam = new T.PerspectiveCamera(27, 1, 1, 200); world = new T.Group(); scene.add(world); tex._dot = softDot(); tex._puff = puffTex(); tex._star = starTex(); const flat = cv(2, 2), fg = flat.getContext('2d'); fg.fillStyle = '#8080ff'; fg.fillRect(0, 0, 2, 2); tex._flat = texture(flat); tex._ring = ringTex(); tex._blast = blastTex(); tex._scr = scrTex(); tex._scrap = scrapTex(); tex._fade = fadeTex(); tex._sigil = sigilTex(); tex._chip = chipTex();
+      scene = new T.Scene(); cam = new T.PerspectiveCamera(27, 1, 1, 200); world = new T.Group(); scene.add(world); tex._dot = softDot(); tex._puff = puffTex(); tex._star = starTex(); tex._go = stepTex(); const blank = cv(2, 2), bg = blank.getContext('2d'); bg.fillStyle = '#fff'; bg.fillRect(0, 0, 2, 2); tex._blank = texture(blank); const flat = cv(2, 2), fg = flat.getContext('2d'); fg.fillStyle = '#8080ff'; fg.fillRect(0, 0, 2, 2); tex._flat = texture(flat); tex._ring = ringTex(); tex._blast = blastTex(); tex._scr = scrTex(); tex._scrap = scrapTex(); tex._fade = fadeTex(); tex._sigil = sigilTex(); tex._chip = chipTex();
       await Promise.all([loadImg('_grave', Art.grave()), ...Art.props.map(k => loadImg('_p:' + k, Art.prop(k), 128))]);
       listen(); new ResizeObserver(resize).observe(canvas); requestAnimationFrame(frame);
     },
@@ -791,7 +793,7 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
       map = s.map; theme = THEMES[map]; scene.background = new T.Color(theme.far); const rnd = rand(map.length * 977 + 5);
       room = [floor(theme, rnd), furnish(theme, rnd)]; world.add(...room); wash.goal.set('#ffffff'); wash.now.set('#ffffff'); wash.deep = wash.k = still = shake = 0; cine.p = null; cine.off.set(0, 0, 0); cine.zoom = 1;
       const hex = new T.CircleGeometry(0.93, 6); hex.rotateZ(Math.PI / 6);
-      bad.length = 0; for (let i = 0; i < E.W * E.H; i++) { const t = E.at(map, i); if (t === ' ') continue; if ('^~%@'.includes(t)) bad.push([t, pos(i)]); const m = new T.Mesh(hex, new T.MeshBasicMaterial({ transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.copy(pos(i)).setY(0.035); m.visible = false; m.userData.at = i; world.add(m); tiles[i] = m; }
+      bad.length = 0; for (let i = 0; i < E.W * E.H; i++) { const t = E.at(map, i); if (t === ' ') continue; if ('^~%@'.includes(t)) bad.push([t, pos(i)]); const m = new T.Mesh(hex, new T.MeshBasicMaterial({ map: tex._blank, transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.copy(pos(i)).setY(0.035); m.visible = false; m.userData.at = i; world.add(m); tiles[i] = m; }
       for (const i in s.locks) setLock(+i, s.locks[i]);
       for (const p of [0, 1]) {
         for (const i of E.holes(map, p)) { const b = mouseHole(p); b.at = i; b.position.copy(pos(i)); world.add(b); beams.push(b); }
@@ -810,7 +812,7 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
       for (const v of [...units.values()]) if (!s.units.some(u => u.id === v.id)) removeUnit(v);
     },
     rest() { for (const v of units.values()) v.ready = false; },
-    light(o) { lit = o || {}; pulse = []; for (const m of tiles) if (m) { const k = LOOK[lit[m.userData.at]]; m.visible = !!k; if (k) { m.material.color.set(k[0]); m.material.opacity = m.userData.o = k[1]; if (lit[m.userData.at] !== 'go') pulse.push(m); } } for (const b of beams) b.hot = lit[b.at] === 'spawn'; },
+    light(o) { lit = o || {}; pulse = []; const on = Object.keys(lit).length > 0; for (const m of tiles) if (m) { const w = lit[m.userData.at] || (on ? 'off' : ''), k = LOOK[w]; m.visible = !!k; if (k) { m.material.map = w === 'go' ? tex._go : tex._blank; m.material.color.set(k[0]); m.material.opacity = m.userData.o = k[1]; if (w !== 'go' && w !== 'off') pulse.push(m); } } for (const b of beams) b.hot = lit[b.at] === 'spawn'; },
     look(i) { if (zoom > 1.05 && i >= 0) { const a = pan.clone(), b = pos(i).sub(fit.t).multiplyScalar(0.8); tween(260, t => { pan.lerpVectors(a, b, t); clampPan(); }); } },
     stop() { map = null; tweens = []; pops = []; },
     base: p => hearts[p].at, gloat,
