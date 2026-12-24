@@ -49,5 +49,7 @@ window.Lore = {
   kite: "The string was cut. It came back lower.",
   pilot: "The gas is off. The flame is watching.",
   icicle: "It hangs over the door and waits for you to leave.",
-  rattle: "Dig it up and it will follow you home."
+  rattle: "Dig it up and it will follow you home.",
+  nag: "You hear hooves stop under your window.",
+  rider: "He is looking for his head. He is holding it."
 };

@@ -2,7 +2,7 @@
 {
   'use strict';
   const E = Engine, R = Rules, C = E.CREATURES, $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
-  const TINT = Object.fromEntries(E.CARDS.map(k => [k, Ink.tint(k)]));
+  const TINT = Object.fromEntries([...E.CARDS, 'nod'].map(k => [k, Ink.tint(k)]));
   // slip: how often the rival errs. What a win pays is in rules.js.
   const FOES = [
     { name: 'Nibs', face: 'sock', map: 'pillow', slip: 0.95, lv: 1, team: ['ticktock', 'dust', 'sock', 'rat', 'crumb', 'brolly', 'peeper', 'molar'], line: 'Chews ankles. Not very bright.' },
