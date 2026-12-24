@@ -22,7 +22,7 @@ Then serve `dist/` and open `index.html?builda_mock_shell=1&builda_mock_player=a
 
 ## Release order
 
-1. `./.builda-agent/builda logic publish --release-key rev:1`
+1. `./.builda-agent/builda logic publish --release-key rev:4`
 2. `./pack.sh`, then `./.builda-agent/builda publish dreadlings-web.zip`
 3. `./.builda-online/bin/builda-online deploy online/room builda.online.json`
 4. Release the game in the Builda app.
