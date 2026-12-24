@@ -79,10 +79,10 @@ test('abilities: freeze, poison, thorns, shove, sweep, boom', () => {
   assert.equal(b.hp, b.max - a.atk); assert.equal(c.hp, 900 - a.atk);
   assert.equal(d.hp, d.max, 'not next to the tub');
   c.hp = 1; a.acted = false; E.attack(s, a.id, c.at);
-  assert.equal(d.hp, d.max - 160); assert.equal(a.hp, a.max - 160);
+  assert.equal(d.hp, d.max - 160); assert.equal(a.hp, a.max - 220); // the blast, and the ghost's 60
 });
 test('machines cannot be poisoned', () => {
-  const s = game(), a = put(s, 'crumb', 0, T(3, 1)), b = put(s, 'hoover', 1, T(4, 1));
+  const s = game(), a = put(s, 'crumb', 0, T(3, 1)), b = put(s, 'tin', 1, T(4, 1));
   E.attack(s, a.id, b.at); assert.equal(b.poison, 0);
 });
 test('smashing the heart wins', () => {
@@ -180,15 +180,26 @@ test('lava burns whoever stops there and again at the start of their turn, and c
   u.hp = 90; const n = s.units.length, w = put(s, 'crumb', 0, T(1, 2), { hp: 50 }); u.at = T(5, 6); const ev = E.move(s, w.id, T(2, 2));
   assert.ok(ev.some(e => e.t === 'die')); assert.equal(s.units.length, n);
 });
-test('possessed appliances are ghosts, robots are machines, and neither can be poisoned', () => {
+test('possessed appliances are ghosts, robots are machines, and only ghosts of the two can be poisoned', () => {
   const G = ['ticktock', 'hoover', 'chill', 'ringer', 'plug', 'cuckoo', 'toast', 'tv', 'washer', 'jack', 'kettle', 'piano', 'sheet'], M = ['tin', 'scrap', 'rat', 'rex'];
   assert.deepEqual(Object.keys(E.CREATURES).filter(k => E.CREATURES[k].fam === 'ghost').sort(), G.sort()); assert.deepEqual(Object.keys(E.CREATURES).filter(k => E.CREATURES[k].fam === 'machine').sort(), M.sort());
   const hit = k => { const s = game(), a = put(s, 'crumb', 0, T(3, 1)), b = put(s, k, 1, T(4, 1)); E.attack(s, a.id, b.at); const n = b.poison; b.at = T(8, 5); return n; };
-  for (const k of [...G, ...M]) assert.equal(hit(k), 0, k); assert.equal(hit('peeper'), 3);
+  for (const k of M) assert.equal(hit(k), 0, k); for (const k of G) if (k !== 'sheet') assert.equal(hit(k), 3, k); // the first hit goes through a sheet
+  assert.equal(hit('peeper'), 3);
 });
 test('poison ground poisons, but not machines', () => {
   const s = game('ground'), u = put(s, 'sock', 0, T(1, 4)); E.move(s, u.id, T(2, 4)); assert.equal(u.poison, 3);
-  const m = put(s, 'ticktock', 0, T(7, 4)); E.move(s, m.id, T(8, 4)); assert.equal(m.poison, 0);
+  const m = put(s, 'tin', 0, T(7, 4)); E.move(s, m.id, T(8, 4)); assert.equal(m.poison, 0);
+});
+test('poison takes 123 a turn from a ghost and 70 from the rest; fire takes 70 from both', () => {
+  for (const [k, burn, n] of [['tv', false, 123], ['molar', false, 70], ['tv', true, 70]]) { const s = game(), u = put(s, k, 1, T(5, 1), { poison: 3, burn }); put(s, 'bed', 0, T(2, 1)); E.endTurn(s); assert.equal(u.max - u.hp, n, k); }
+});
+test('whoever smashes a ghost takes 60, from any distance; poison and shoves off the board bring no revenge', () => {
+  const s = game(), a = put(s, 'peeper', 0, T(3, 1)), g = put(s, 'tv', 1, T(5, 1), { hp: 10 }); put(s, 'bed', 1, T(8, 5));
+  const ev = E.attack(s, a.id, g.at); assert.ok(ev.some(e => e.t === 'hurt' && e.id === a.id && e.why === 'haunt' && e.n === 60)); assert.equal(a.hp, a.max - 60);
+  const z = game(), b = put(z, 'peeper', 0, T(3, 1)), h = put(z, 'tv', 1, T(5, 1)); E.attack(z, b.id, h.at); assert.equal(b.hp, b.max); // it lived
+  const y = game(), c = put(y, 'peeper', 0, T(3, 1)), p = put(y, 'tv', 1, T(5, 1), { hp: 10, poison: 2 }); put(y, 'bed', 1, T(8, 5)); E.endTurn(y); assert.ok(!y.units.includes(p)); assert.equal(c.hp, c.max);
+  const x = game(), d = put(x, 'peeper', 0, T(3, 1), { hp: 50 }), q = put(x, 'tv', 1, T(5, 1), { hp: 10 }); put(x, 'bed', 1, T(8, 5)); put(x, 'bed', 0, T(1, 5)); E.attack(x, d.id, q.at); assert.ok(!x.units.includes(d) && !x.units.includes(q) && !x.over);
 });
 test('a shove into the abyss kills at once and for good; walkers can\u2019t step in, and it never shoves a flyer in', () => {
   const s = game('ground'), u = put(s, 'hoover', 0, T(2, 2)), v = put(s, 'ted', 1, T(3, 2));
