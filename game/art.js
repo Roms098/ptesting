@@ -7,12 +7,26 @@
   // Shaded body: dark fill, then the same shape nudged up-left in the light tone.
   const b = (d, hi, lo, w = 6, dx = -9, dy = -8) => { const i = 'c' + n++; return `<clipPath id="${i}"><path d="${d}"/></clipPath><g clip-path="url(#${i})"><path d="${d}" fill="${lo}"/><path d="${d}" fill="${hi}" transform="translate(${dx} ${dy})"/></g><path d="${d}" fill="none" stroke="${INK}" stroke-width="${w}"/>`; };
   // Poses. While a pose is set the same drawing code swings limbs, opens the mouth, and shuts or turns the eyes.
-  let pose = null, arms = 0, lids = [], eyed = [], maw = null;
+  let pose = null, arms = 0, lids = [], eyed = [], maw = null, who = '', lip = null;
   const MOUTH = new Set(['#3a0f12', '#4a1a2c', '#3a0f22', '#4a1520', '#2a0d14', '#16302f', '#4a1030', '#5a1526', '#17060f', '#2a0d1c', '#1a0d14', '#123250', '#33101c']), TONGUE = new Set(['#d85a7f', '#c93a5c', '#f6ecd0', '#e6fbff']);
   // On the board a creature looks where it is going: its face (eyes, brows, mouth, teeth) sits towards its front. Card pictures look at you.
   const TURN = 10, BROW = /^M-?[\d.]+ -?[\d.]+L-?[\d.]+ -?[\d.]+M-?[\d.]+ -?[\d.]+L-?[\d.]+ -?[\d.]+$/;
   const aside = s => pose ? `<g transform="translate(${TURN} 0)">${s}</g>` : s, ineye = (x, y) => pose && eyed.some(e => Math.hypot(e[0] - x, e[1] - y) < e[2] + 1), from = d => { const m = d.match(/-?[\d.]+/g); return m ? [+m[0], +m[1]] : [-99, -99]; };
+  // Where a mouth is: the box around its outline.
+  const box = d => {
+    let x = 0, y = 0, X = [], Y = []; const put = (a, b) => { X.push(a); Y.push(b); };
+    for (const [, c, r] of d.matchAll(/([a-zA-Z])([^a-zA-Z]*)/g)) {
+      const n = (r.match(/-?[\d.]+/g) || []).map(Number), C = c.toUpperCase(), rel = c !== C, s = { M: 2, L: 2, T: 2, H: 1, V: 1, Q: 4, S: 4, C: 6, A: 7 }[C]; if (!s) continue;
+      for (let i = 0; i + s <= n.length; i += s) { const q = n.slice(i, i + s), ox = rel ? x : 0, oy = rel ? y : 0, sx = x, sy = y; x = C === 'V' ? x : ox + (C === 'H' ? q[0] : q[s - 2]); y = C === 'H' ? y : oy + q[s - 1]; if (C === 'Q') put(sx / 4 + (ox + q[0]) / 2 + x / 4, sy / 4 + (oy + q[1]) / 2 + y / 4); if (C === 'C') put((sx + x + 3 * (2 * ox + q[0] + q[2])) / 8, (sy + y + 3 * (2 * oy + q[1] + q[3])) / 8); put(x, y); }
+    }
+    return { l: Math.min(...X), r: Math.max(...X), a: Math.min(...Y), b: Math.max(...Y) };
+  };
+  // The dentures bite shut by themselves; under a bed, a lid or a snout there is something to see once the mouth is shut.
+  const GAPE = new Set(['fang']), SKIN = { bed: '#5d2f5e', mimic: '#c9783a', rex: '#a9b9d0' }, hush = () => pose && pose.hush;
+  const inlip = (x, y) => lip && x > lip.l - 6 && x < lip.r + 6 && y > lip.a - 8 && y < lip.b + 8;
+  const shutup = d => { const m = lip = box(d), h = m.b - m.a, w = m.r - m.l, y = m.a + h * 0.3, g = Math.min(12, h * 0.4), t = Math.min(9, w * 0.16), at = k => [m.l + 3 + (w - 6) * k, y + 2 * k * (1 - k) * g]; return (SKIN[who] ? `<path d="${d}" fill="${SKIN[who]}" stroke="${who === 'rex' ? SKIN[who] : INK}" stroke-width="5"/>` : '') + aside(l(`M${m.l + 3} ${y}Q${(m.l + m.r) / 2} ${y + g} ${m.r - 3} ${y}`, INK, 6) + [0.24, 0.76].map(k => { const [a, b] = at(k); return `<path d="M${a - t / 2} ${b}h${t}l${-t / 2} ${t * 1.15}Z" fill="#f6ecd0" stroke="${INK}" stroke-width="3"/>`; }).join('')); };
   const p = (d, f, w = 5) => {
+    if (pose && pose.hush && !GAPE.has(who)) { if (MOUTH.has(f)) return shutup(d); if (TONGUE.has(f) && inlip(...from(d))) return ''; }
     const s = `<path d="${d}" fill="${f}" stroke="${INK}" stroke-width="${w}"/>`; if (!pose || !pose.mouth) return s; if (!MOUTH.has(f) && ineye(...from(d))) return aside(s);
     const y = [...d.matchAll(/[MLQ ]-?[\d.]+ (-?[\d.]+)/g)].map(m => +m[1]);
     if (MOUTH.has(f) && y.length) { const a = Math.min(...y), b = Math.max(...y); maw = { a, b, k: 1 + (pose.mouth - 1) * Math.min(1, 34 / (b - a)) }; }
@@ -35,7 +49,7 @@
   const dot = (x, y, r, c = INK) => { if (pose && pose.shut && lids.some(e => Math.hypot(e[0] - x, e[1] - y) < e[2])) return ''; const s = `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`; return ineye(x, y) ? aside(s) : s; };
   const ring = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
   // A row of fangs from x0 to x1, hanging down (h>0) or up (h<0).
-  const teeth = (x0, x1, y, h, k, c = '#f6ecd0') => { const s = (x1 - x0) / k; let d = ''; for (let i = 0; i < k; i++) d += `M${x0 + i * s} ${y}l${s / 2} ${h}l${s / 2} ${-h}Z`; return aside(p(d, c, 3)); };
+  const teeth = (x0, x1, y, h, k, c = '#f6ecd0') => { if (pose && pose.hush && inlip((x0 + x1) / 2, y)) return ''; const s = (x1 - x0) / k; let d = ''; for (let i = 0; i < k; i++) d += `M${x0 + i * s} ${y}l${s / 2} ${h}l${s / 2} ${-h}Z`; return aside(p(d, c, 3)); };
 
   const fit = (q, s) => `<g transform="translate(${100 - 100 * q} ${190 - 190 * q}) scale(${q})">${s}</g>`; // for the ones too big for the frame
   const BONE = '#f7f0da', SHADE = '#b9ab90';
@@ -100,7 +114,7 @@
       b('M66 74Q64 60 76 62Q84 50 98 58Q112 50 122 60Q138 58 136 76L142 176Q100 186 60 176Z', '#f7edd2', '#c9b088') +
       b('M66 76Q64 60 76 62Q84 50 98 58Q112 50 122 60Q138 58 136 76Q138 104 130 104Q124 104 124 88Q118 78 112 92Q112 122 104 122Q96 122 96 94Q88 78 82 92Q82 108 74 108Q64 108 66 76Z', '#fffaea', '#e3cfa4', 4) +
       l('M100 58V44', INK, 6) + `<path d="M100 -2Q132 24 116 44Q100 56 84 44Q72 28 88 20Q90 28 94 26Q92 10 100 -2Z" fill="#ff8a1f" stroke="${INK}" stroke-width="5"/>` + f('M102 18Q116 32 109 42Q100 48 92 42Q88 34 96 32Z', '#ffe768') +
-      p('M78 116Q88 108 96 120Q92 132 82 130ZM110 120Q120 108 130 114Q130 130 118 131Z', INK, 2) + dot(90, 121, 3, '#ffb03a') + dot(122, 121, 3, '#ffb03a') + p('M94 146Q104 138 116 146Q116 162 105 162Q94 162 94 146Z', INK, 2) +
+      p('M78 116Q88 108 96 120Q92 132 82 130ZM110 120Q120 108 130 114Q130 130 118 131Z', INK, 2) + dot(90, 121, 3, '#ffb03a') + dot(122, 121, 3, '#ffb03a') + (hush() ? l('M94 149Q105 156 117 148', INK, 5) : p('M94 146Q104 138 116 146Q116 162 105 162Q94 162 94 146Z', INK, 2)) +
       limb('M64 134Q40 130 34 148', '#efdfbb', 9) + limb('M138 130Q158 122 164 134', '#efdfbb', 9),
     molar: () =>
       b('M42 76Q34 30 70 34Q100 44 126 34Q164 28 158 76Q156 116 146 138L140 184Q132 194 122 186Q116 154 100 154Q84 154 78 186Q68 194 60 184L54 138Q44 112 42 76Z', '#f7f0dc', '#c3b190') +
@@ -269,7 +283,7 @@
       l('M66 58L92 72M136 56L110 71', INK, 9) + o(84, 80, 14, '#fff') + o(120, 79, 16, '#fff') + dot(88, 81, 6, '#2f6fd6') + dot(125, 80, 7, '#2f6fd6') + p('M72 106Q102 98 132 105Q126 134 102 134Q78 134 72 106Z', '#123250', 5) + teeth(77, 128, 104, 11, 6),
     washer: () =>
       p('M34 172H62V190H34ZM138 172H166V190H138Z', '#39474f') + limb('M24 100Q-4 104 0 136', '#cfe0ea', 12) + limb('M176 98Q206 100 202 132', '#cfe0ea', 12) + b('M30 2H170Q180 2 180 12V168Q180 178 170 178H30Q20 178 20 168V12Q20 2 30 2Z', '#eef4f8', '#a3b9c9') + p('M22 34H178V42H22Z', '#a3b9c9', 3) + p('M32 12H78V28H32Z', '#5aa9e0', 4) + o(148, 19, 10, '#ffd23f', 4) + l('M148 19l5-5', INK, 3) + dot(120, 20, 5, '#e8452f') + dot(102, 20, 5, '#5fc46a') +
-      l('M46 46L84 60M154 44L116 59', INK, 10) + o(72, 66, 13, '#ffe45c') + o(128, 65, 15, '#ffe45c') + dot(76, 67, 6) + dot(133, 66, 7) + o(100, 124, 47, '#8fa6b4', 6) + p('M62 124Q64 88 100 86Q138 88 138 124Q136 162 100 162Q64 160 62 124Z', '#123250', 5) + p('M66 132Q84 118 102 130Q120 142 135 128Q132 160 100 160Q70 158 66 132Z', '#e6fbff', 3) + l('M82 142Q92 134 104 146', '#e8452f', 7) + teeth(70, 130, 93, 14, 6),
+      l('M46 46L84 60M154 44L116 59', INK, 10) + o(72, 66, 13, '#ffe45c') + o(128, 65, 15, '#ffe45c') + dot(76, 67, 6) + dot(133, 66, 7) + o(100, 124, 47, '#8fa6b4', 6) + p('M62 124Q64 88 100 86Q138 88 138 124Q136 162 100 162Q64 160 62 124Z', '#123250', 5) + p('M66 132Q84 118 102 130Q120 142 135 128Q132 160 100 160Q70 158 66 132Z', '#e6fbff', 3) + (hush() ? '' : l('M82 142Q92 134 104 146', '#e8452f', 7)) + teeth(70, 130, 93, 14, 6),
     // The undead: old folklore kinds, each with a bedroom of its own.
     tin: () =>
       limb('M78 164L74 182', '#7f8ea6', 11, p('M58 182Q74 172 88 182V191H56Z', '#d8492f', 5)) + limb('M122 164L126 182', '#7f8ea6', 11, p('M112 182Q126 172 144 182V191H112Z', '#d8492f', 5)) + l('M36 134H12', INK, 13) + l('M40 134H12', '#ffc23d', 5) + p('M16 134Q-8 108 2 104Q18 102 16 134Q18 166 2 164Q-8 158 16 134Z', '#ffc23d', 5) +
@@ -283,9 +297,9 @@
       l('M72 78Q104 62 138 84', INK, 10) + o(106, 100, 25, '#ffffff') + p(ring(113, 102, 12), '#e8452f', 4) + dot(115, 102, 6) + dot(110, 96, 3, '#fff') + p('M58 136Q104 126 152 136Q150 172 106 172Q62 172 58 136Z', '#33101c', 5) + p('M84 160Q104 146 128 160Q122 171 106 171Q90 171 84 160Z', '#d85a7f', 3) + teeth(64, 104, 134, 15, 2) + teeth(116, 146, 134, 15, 2),
     fang: () =>
       b('M20 176Q-2 96 32 44L58 74H142L168 44Q202 96 180 176Q150 160 100 164Q50 160 20 176Z', '#5a3a86', '#2c1a4a') + f('M34 60L56 84L50 156Q34 158 28 164Q14 104 34 60ZM166 60L144 84L150 156Q166 158 172 164Q186 104 166 60Z', '#c4261d') + limb('M70 164L62 188L44 190', '#e8a0b0', 9) + limb('M130 164L140 188L158 190', '#e8a0b0', 9) +
-      l('M78 60V34M124 60V30', INK, 14) + l('M78 60V34M124 60V30', '#e8a0b0', 6) + o(76, 30, 18, '#fff') + o(124, 26, 21, '#fff') + dot(82, 32, 7, '#c4261d') + dot(131, 28, 8, '#c4261d') + l('M54 10L92 24M150 2L108 14', INK, 9) +
       p('M46 84H154V140H46Z', '#2a0d14', 5) + b('M40 136Q36 172 100 174Q164 172 160 136Q152 126 146 138Q100 152 54 138Q46 126 40 136Z', '#ff9db0', '#b84a68') + [0, 1, 2, 3, 4, 5].map(i => p(`M${54 + i * 15.6} ${140 + (i > 0 && i < 5 ? 3 : 0)}v-15q7 -6 14 0v15Z`, '#fff4da', 3)).join('') +
-      hinge(46, 110, -7, b('M38 98Q32 54 100 52Q168 54 162 98Q156 106 148 96Q100 84 52 96Q44 106 38 98Z', '#ff9db0', '#b84a68') + [1, 2, 3, 4].map(i => p(`M${54 + i * 15.6} 89v12q7 6 14 0v-12Z`, '#fff4da', 3)).join('') + p('M52 92Q62 88 70 90Q70 116 61 130Q52 114 52 92ZM132 90Q142 88 150 92Q150 114 141 130Q132 116 132 90Z', '#fff4da', 4) + l('M58 72Q74 62 92 62', '#ffd6de', 5)),
+      `<g transform="translate(0 ${hush() ? 25 : 0})">` + l('M78 60V34M124 60V30', INK, 14) + l('M78 60V34M124 60V30', '#e8a0b0', 6) + o(76, 30, 18, '#fff') + o(124, 26, 21, '#fff') + dot(82, 32, 7, '#c4261d') + dot(131, 28, 8, '#c4261d') + l('M54 10L92 24M150 2L108 14', INK, 9) +
+      hinge(46, 110, -7, b('M38 98Q32 54 100 52Q168 54 162 98Q156 106 148 96Q100 84 52 96Q44 106 38 98Z', '#ff9db0', '#b84a68') + [1, 2, 3, 4].map(i => p(`M${54 + i * 15.6} 89v12q7 6 14 0v-12Z`, '#fff4da', 3)).join('') + p('M52 92Q62 88 70 90Q70 116 61 130Q52 114 52 92ZM132 90Q142 88 150 92Q150 114 141 130Q132 116 132 90Z', '#fff4da', 4) + l('M58 72Q74 62 92 62', '#ffd6de', 5)) + '</g>',
     cat: () =>
       l('M44 150Q4 150 10 104Q12 82 30 84', INK, 19) + l('M44 150Q4 150 10 104Q12 82 30 84', '#6f6a86', 10) + l('M2 118l17 4M6 96l15 9', INK, 4) + b('M38 172Q30 112 86 104H128Q168 116 164 172Q100 188 38 172Z', '#7d7896', '#3f3a55') + p('M78 142Q104 134 124 142Q132 168 104 178Q74 168 78 142Z', '#b9b4cc', 0) + l('M46 128l14 4M44 144l14 2M156 130l-12 3', '#3f3a55', 5) +
       limb('M60 160L56 186L44 188', '#6f6a86', 11) + limb('M140 160L146 186L160 188', '#6f6a86', 11) +
@@ -409,13 +423,14 @@
   const creature = k => cache[k] || (cache[k] = uri(wrap(DRAW[k]())));
 
   // Sixteen poses on one sheet, for the 3D scene. Halfway poses are worked out, so movement flows instead of jumping.
+  // The mouth is closed in the first ten and open in the rest.
   // 0 rest, 1 blink, 2-5 idle sway, 6-9 stride, 10-11 wind-up, 12 strike, 13 follow-through, 14 ouch, 15 showing off.
-  const REST = { part: 0, leg: 0, left: 0, right: 0, mouth: 1, wave: 0, shut: 0 };
+  const REST = { part: 0, leg: 0, left: 0, right: 0, mouth: 1, wave: 0, shut: 0, hush: 0 };
   const mix = (a, k) => Object.fromEntries(Object.entries({ ...REST, ...a }).map(([n, v]) => [n, n === 'shut' ? v : REST[n] + (v - REST[n]) * k]));
   const SWAY = { part: 0.45, left: 15, right: 17, wave: 5, leg: 3 }, STEP = { part: 0.6, leg: 27, left: 28, right: -26 }, WIND = { part: -1.2, leg: 7, left: 36, right: 50, mouth: 0.84, wave: 6 }, HIT = { part: 1.4, leg: -12, left: 66, right: 82, mouth: 1.45, wave: 10 };
-  const POSES = [REST, { ...REST, shut: 1 }, mix(SWAY, -1), mix(SWAY, -0.5), mix(SWAY, 0.5), mix(SWAY, 1), mix(STEP, 1), mix(STEP, 0.5), mix(STEP, -0.5), mix(STEP, -1), mix(WIND, 0.5), mix(WIND, 1), mix(HIT, 1), mix(HIT, 0.5), { part: -1.5, leg: 16, left: 78, right: 74, mouth: 1.22, shut: 2, wave: 14 }, { part: 1, leg: 4, left: 58, right: 62, mouth: 1.36, shut: 1, wave: -10 }];
+  const POSES = [REST, { ...REST, shut: 1 }, mix(SWAY, -1), mix(SWAY, -0.5), mix(SWAY, 0.5), mix(SWAY, 1), mix(STEP, 1), mix(STEP, 0.5), mix(STEP, -0.5), mix(STEP, -1), mix(WIND, 0.5), mix(WIND, 1), mix(HIT, 1), mix(HIT, 0.5), { part: -1.5, leg: 16, left: 78, right: 74, mouth: 1.22, shut: 2, wave: 14 }, { part: 1, leg: 4, left: 58, right: 62, mouth: 1.36, shut: 1, wave: -10 }].map((q, i) => ({ ...q, hush: i < 10 }));
   const SHEET = { n: 4, rows: 4, w: 1152, h: 1120 };
-  const sheet = k => `<svg xmlns="http://www.w3.org/2000/svg" width="${SHEET.w}" height="${SHEET.h}" viewBox="0 0 1000 972" preserveAspectRatio="none"><g stroke-linejoin="round" stroke-linecap="round">${POSES.map((q, i) => { pose = q; arms = 0; lids = []; eyed = []; maw = null; const x = i % 4 * 250, y = (i >> 2) * 243, s = `<svg x="${x}" y="${y}" width="250" height="243" viewBox="-25 -47 250 243">${DRAW[k]()}</svg>`; pose = null; return s; }).join('')}</g></svg>`;
+  const sheet = k => `<svg xmlns="http://www.w3.org/2000/svg" width="${SHEET.w}" height="${SHEET.h}" viewBox="0 0 1000 972" preserveAspectRatio="none"><g stroke-linejoin="round" stroke-linecap="round">${POSES.map((q, i) => { pose = q; arms = 0; lids = []; eyed = []; maw = lip = null; who = k; const x = i % 4 * 250, y = (i >> 2) * 243, s = `<svg x="${x}" y="${y}" width="250" height="243" viewBox="-25 -47 250 243">${DRAW[k]()}</svg>`; pose = null; return s; }).join('')}</g></svg>`;
 
   const grave = () => uri(wrap(b('M58 190V110Q58 62 100 62Q142 62 142 110V190Z', '#b9bcc4', '#70727f') + o(100, 112, 19, '#f3ead2') + dot(93, 111, 5) + dot(108, 111, 5) + p('M91 126h18v11h-18Z', '#f3ead2', 4) + l('M100 127v9', INK, 3) + l('M44 190h112', INK, 7)));
   // Things creatures throw, swing and shed when they attack. Drawn once each, 200 by 200.
