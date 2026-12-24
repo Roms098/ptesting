@@ -109,7 +109,7 @@
   const aims = u => !!CREATURES[u.k].cd && CREATURES[u.k].ab !== 'storm';
   const rest = (u, ev) => { if (CREATURES[u.k].cd) { u.cool = CREATURES[u.k].cd + 1; ev.push({ t: 'cool', id: u.id, n: u.cool - 1 }); } };
   // The first set: the fifty creatures that have a card. The others wait for a later set and cannot be owned or played.
-  const CARDS = Object.keys(CREATURES).slice(0, 50).concat('nag', 'rider', 'gift', 'bolt'); // the first fifty, the two halves of the Dullahan, the Christmas card and the thunder bird
+  const CARDS = Object.keys(CREATURES).slice(0, 50).concat('nag', 'rider', 'gift'); // the first fifty, the two halves of the Dullahan and the Christmas card. Rumblewing (bolt) is kept for later
   const PAIR = { nag: 'rider', rider: 'nag' };
 
   // . floor   # toys   o spill   x socket   A/B dream shards   a/b mouse holes

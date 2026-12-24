@@ -163,7 +163,7 @@
     "need": 780,
     "pack": 0,
     "daily": false,
-    "card": "bolt"
+    "coins": 500
   },
   "24": {
     "stat": "gifts",

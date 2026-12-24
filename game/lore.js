@@ -53,5 +53,4 @@ window.Lore = {
   nag: "You hear hooves stop under your window.",
   rider: "He is looking for his head. He is holding it.",
   gift: "Nobody remembers putting it under the tree.",
-  bolt: "Count the seconds. It is counting too."
 };
