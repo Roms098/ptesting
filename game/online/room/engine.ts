@@ -89,7 +89,7 @@ const module: any = { exports: {} };
   // poison ground poisons, and an abyss is a hole: nobody walks in, but anyone thrown in is gone.
   const GROUND = { '^': 'lava', '~': 'swamp', '%': 'poison', '@': 'abyss' }, LAVA = 100;
   const ZAP = 50; // what claiming a socket does to the rival's shard
-  const W = 11, H = 7, HEART = 1000, RESERVE = 42, HAND = 4;
+  const W = 11, H = 7, HEART = 1500, RESERVE = 42, HAND = 4;
 
   const at = (m, i) => { const c = i % W, r = (i / W) | 0; return MAPS[m].rows[r][c] || ' '; };
   const NB = [];
@@ -170,6 +170,9 @@ const module: any = { exports: {} };
     if (c.ab === 'lob') return true;
     return line(from, i).every(j => at(s.map, j) !== '#' && heartAt(s, j) < 0);
   }
+  // Every creature has two actions a turn, each a move or an attack in any order. `moved` and `acted` mean none are left.
+  const ACTS = 2, left = u => (u.acted ? 0 : ACTS - (u.used || 0));
+  const spend = u => { u.used = (u.used || 0) + 1; u.moved = u.acted = u.used >= ACTS; };
   const mayAttack = u => !u.acted && !u.frozen && !u.fresh;
   function targets(s, u, from = u.at) {
     if (!mayAttack(u)) return [];
@@ -237,14 +240,14 @@ const module: any = { exports: {} };
   function pair(s, u, ev) {
     const o = PAIR[u.k] && s.units.find(o => o.p === u.p && o.k === PAIR[u.k] && dist(o.at, u.at) === 1); if (!o) return;
     s.units.splice(s.units.indexOf(o), 1);
-    Object.assign(u, { k: 'nod', hp: u.hp + o.hp + 200, max: u.max + o.max + 200, atk: u.atk + o.atk + 60, lv: Math.max(u.lv, o.lv), acted: u.acted || o.acted, fresh: u.fresh && o.fresh, frozen: 0, snared: 0, poison: 0 });
+    Object.assign(u, { k: 'nod', hp: u.hp + o.hp + 200, max: u.max + o.max + 200, atk: u.atk + o.atk + 60, lv: Math.max(u.lv, o.lv), used: Math.max(u.used || 0, o.used || 0), moved: u.moved || o.moved, acted: u.acted || o.acted, fresh: u.fresh && o.fresh, frozen: 0, snared: 0, poison: 0 });
     ev.push({ t: 'join', id: u.id, id2: o.id, u: { ...u } });
   }
   function move(s, id, to) {
     const u = s.units.find(x => x.id === id), r = u && u.p === s.cur && !s.over && reach(s, u);
     if (!r || to === u.at || !r.has(to) || r.get(to) < -1) return null;
     const ev = [{ t: 'move', id, path: pathTo(r, to) }];
-    u.at = to; u.moved = true; u.ran = ev[0].path.length - 1; capture(s, u, ev); if (u.hp > 0) pair(s, u, ev);
+    u.at = to; spend(u); u.ran = (u.ran || 0) + ev[0].path.length - 1; capture(s, u, ev); if (u.hp > 0) pair(s, u, ev);
     bury(s, ev); return finish(s, ev);
   }
 
@@ -260,11 +263,11 @@ const module: any = { exports: {} };
     const u = s.units.find(x => x.id === id);
     if (!u || u.p !== s.cur || s.over || !targets(s, u).includes(to)) return null;
     const save = plain === true && aims(u), ab = save ? '' : ready(u), ev = [{ t: 'attack', id, to, k: u.k, ...(save ? { plain: true } : {}) }];
-    u.acted = u.moved = true;
+    spend(u);
     const hitTile = (i, n) => { const o = unitAt(s, i), h = heartAt(s, i); if (o && o.p !== u.p) return hurt(s, o, n, ev) === null ? undefined : o; if (h === 1 - u.p) hurtHeart(s, h, n, ev); };
     const prey = unitAt(s, to), before = prey ? prey.hp : 0;
     if (prey && !u.cool && !save) rest(u, ev);
-    let main = hitTile(to, power(u, prey)); if (ab === 'ambush') u.struck = true;
+    let main = hitTile(to, power(u, prey)); u.ran = 0; if (ab === 'ambush') u.struck = true;
     if (ab === 'pierce') { const j = behind(u.at, to); if (j >= 0) hitTile(j, u.atk); }
     if (ab === 'twice' && !s.over && (!prey || prey.hp > 0)) { ev.push({ t: 'again', id, to }); main = hitTile(to, Math.round(u.atk / 2)); }
     if (ab === 'chain') { const j = NB[to].find(j => j >= 0 && j !== u.at && (unitAt(s, j) || {}).p === 1 - u.p); if (j !== undefined) { ev.push({ t: 'arc', from: to, to: j }); hitTile(j, Math.round(u.atk / 2)); } }
@@ -305,7 +308,7 @@ const module: any = { exports: {} };
     // Every card works once a battle: it leaves the hand for good and the next one takes its place.
     if (P.deck.length) P.hand[h] = P.deck.shift(); else P.hand.splice(h, 1);
     const lv = P.lv[k] || 1, st = stat(k, lv);
-    const u = { id: s.nid++, k, p: s.cur, at: to, hp: st.hp, max: st.hp, atk: st.atk, lv, moved: false, acted: false, fresh: true, frozen: 0, poison: 0 };
+    const u = { id: s.nid++, k, p: s.cur, at: to, hp: st.hp, max: st.hp, atk: st.atk, lv, moved: false, acted: false, fresh: false, frozen: 0, poison: 0 };
     s.units.push(u);
     const ev = [{ t: 'summon', u: { ...u } }]; pair(s, u, ev); return ev;
   }
@@ -317,7 +320,7 @@ const module: any = { exports: {} };
     P.reserve -= n; P.keys += n;
     ev.push({ t: 'turn', p: s.cur, turn: s.turn, keys: n });
     for (const u of s.units) if (u.p === s.cur) {
-      u.moved = u.acted = u.fresh = false; u.ran = 0; if (u.cool) { u.cool--; ev.push({ t: 'cool', id: u.id, n: Math.max(0, u.cool) }); }
+      u.moved = u.acted = u.fresh = false; u.used = u.ran = 0; if (u.cool) { u.cool--; ev.push({ t: 'cool', id: u.id, n: Math.max(0, u.cool) }); }
       if (u.frozen === 1) u.frozen = 2; // sits this turn out; thaws in endTurn
       if (u.snared === 1) u.snared = 2;
       if (CREATURES[u.k].ab === 'grow' && (u.grown || 0) < 5) { u.grown = (u.grown || 0) + 1; u.atk += 20; ev.push({ t: 'grow', id: u.id, n: 20 }); }
@@ -417,7 +420,7 @@ const module: any = { exports: {} };
       for (const i of stops(r)) {
         const tv = tileValue(s, u, i) - base;
         if (i !== u.at && tv > 0.4) { const v = tv + fuzz() * 0.4; if (!best || v > best.v) best = { v, id: u.id, to: i }; }
-        for (const t of targets(s, u, i)) { const v = 6 + tv * 0.6 + hitValue(s, u, i, t) + fuzz(); if (!best || v > best.v) best = { v, id: u.id, to: i, hit: t }; }
+        for (const t of i === u.at || left(u) > 1 ? targets(s, u, i) : []) { const v = 6 + tv * 0.6 + hitValue(s, u, i, t) + fuzz(); if (!best || v > best.v) best = { v, id: u.id, to: i, hit: t }; }
       }
     }
     if (best) return best;
@@ -438,7 +441,7 @@ const module: any = { exports: {} };
     return a.hit === undefined ? ev : ev.concat(attack(s, a.id, a.hit) || []);
   }
 
-  const api = { ZAP, aims, ground, CREATURES, CARDS, ready, MAPS, W, H, HEART, RESERVE, NB, crew, full, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
+  const api = { ZAP, left, aims, ground, CREATURES, CARDS, ready, MAPS, W, H, HEART, RESERVE, NB, crew, full, at, dist, line, create, reach, stops, pathTo, targets, canHit, mayAttack, move, attack, summon, openHoles, endTurn, think, act, stat, holes, heartAt, heartTile, unitAt, flies, steps };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);
 const E: any = module.exports;
