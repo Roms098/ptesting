@@ -205,7 +205,7 @@
     if (match) ask(`<h2>Drop your match?</h2><p>You have a match in progress against ${match.s.P[1].name}. Starting a new one ends it.</p><div class="row"><button class="sign hot" data-a="new"><b>Start new match</b></button><button class="sign" data-a="old"><b>Continue match</b></button></div>`, { new: go, old: () => enter(false) }); else go();
   }
   async function enter(fresh) {
-    S = match.s; run++; busy = true; pickU = 0; pickC = -1; peek = 0; const r = run; keep(); show('match'); inset(); Scene.load(S); $('#hand').classList.add('away'); draw(); if (S.over) return finish();
+    S = match.s; run++; busy = true; past = []; pickU = 0; pickC = -1; peek = 0; const r = run; keep(); show('match'); inset(); Scene.load(S); $('#hand').classList.add('away'); draw(); if (S.over) return finish();
     if (fresh && !prefs.taught && !net()) { prefs.taught = true; savePrefs(); await new Promise(ok => help(ok)); }
     if (r !== run) return; if (fresh) await versus(); if (r !== run) return; await sign(); if (r !== run) return; busy = false; turn();
   }
@@ -249,7 +249,7 @@
     Scene.light(pl.o); if (busy) Scene.rest(); else Scene.sync(S, x => mine && canAct(x));
     const h = $('#hand'); h.classList.toggle('away', !mine);
     if (human()) h.innerHTML = P.hand.map((k, i) => card(k, { attr: `data-h="${i}" aria-pressed="${i === pickC}"`, cls: C[k].cost > P.keys ? 'dear' : '' })).join('') + (P.deck.length ? `<small class="more">${P.deck.length} more</small>` : '');
-    const idle = mine && !S.units.some(canAct) && !canBuy(); $('#end').disabled = !mine; $('#end').classList.toggle('hot', idle);
+    const idle = mine && !S.units.some(canAct) && !canBuy(); $('#end').disabled = !mine; $('#end').classList.toggle('hot', idle); $('#undo').hidden = !mine || !past.length;
     const show = pickC >= 0 ? { k: P.hand[pickC] } : S.units.find(x => x.id === (pickU || peek)), box = $('#info'); box.hidden = !show;
     // The box sits on the side of the screen the player is not looking at.
     box.classList.toggle('right', !!show && (innerWidth > innerHeight ? (show.hp ? Scene.where(show.at)[0] < innerWidth / 2 : S.cur === 0) : !!show.hp && Scene.where(show.at)[0] < innerWidth / 2 && Scene.where(show.at)[1] < innerHeight * 0.4));
@@ -288,16 +288,26 @@
     while (r === run && !S.over && !human() && !net()) { const f = FOES[match.mode], a = E.think(S, f.slip); if (a && 'to' in a) Scene.look(a.to); await Scene.wait(a ? 240 : 380); if (r !== run) return; await perform(E.act(S, a)); }
     if (r === run && !S.over) { clock = TURN; showTime(); }
   }
-  async function endTurn() { if (busy || !human() || S.over) return; pickU = peek = 0; pickC = -1; if (net()) return order([{ t: 'end' }]); await perform(E.endTurn(S)); if (S && !S.over) turn(); }
+  // Steps taken this turn can be taken back until something is summoned or attacked. Online, the server has already played them.
+  let past = [];
+  function undo() {
+    if (busy || !past.length || !S || S.over || !human() || net()) return; const { s, id } = past.pop(); S = match.s = JSON.parse(s); pickU = id; pickC = -1; peek = 0; keep(); Scene.load(S); Sfx.play('tap'); draw();
+  }
+  // Ending early is easy to do by mistake, so it asks first when there is still something to do.
+  function askEnd() {
+    if (busy || !human() || S.over || dlg.open) return; const n = S.units.filter(canAct).length, buy = canBuy(); if (!n && !buy) return endTurn(); const r = run;
+    ask(`<h2>End your turn?</h2><p>${n ? `${n} of your creatures can still move or attack. ` : ''}${buy ? `You can still summon with ${S.P[S.cur].keys} ${S.P[S.cur].keys === 1 ? 'battery' : 'batteries'}.` : ''}</p><p>${S.P[1 - S.cur].name} plays next.</p><div class="row"><button class="sign hot" data-a="end"><b>End turn</b></button><button class="sign" data-a="stay"><b>Keep playing</b></button></div>`, { end: () => { if (r === run) endTurn(); }, stay: () => {} });
+  }
+  async function endTurn() { if (busy || !human() || S.over) return; past = []; pickU = peek = 0; pickC = -1; if (net()) return order([{ t: 'end' }]); await perform(E.endTurn(S)); if (S && !S.over) turn(); }
   const GROUND = { lava: 'Lava: 100 damage to walkers who stop or start a turn here', swamp: 'Swamp: costs walkers two steps', poison: 'Poison ground: stop here and take 70 damage a turn for 3 turns', abyss: 'Abyss: a creature thrown in is gone for good. Flyers cross it.' };
   async function tap(i) {
     if (busy || !S || S.over || !human()) return; const on = E.unitAt(S, i), u = S.units.find(x => x.id === pickU);
-    if (pickC >= 0) { const c = pickC, ok = E.openHoles(S).includes(i); pickC = -1; if (ok) return net() ? order([{ t: 'summon', h: c, to: i }]) : perform(E.summon(S, c, i)); }
+    if (pickC >= 0) { const c = pickC, ok = E.openHoles(S).includes(i); pickC = -1; if (ok) return net() ? order([{ t: 'summon', h: c, to: i }]) : (past = [], perform(E.summon(S, c, i))); }
     else if (u && u.p === S.cur) {
       const { o, from } = plan(u);
       if (net() && o[i] && o[i] !== 'sel') { if (o[i] !== 'go') pickU = 0; return order(o[i] === 'go' ? [{ t: 'move', id: u.id, to: i }] : [...(o[i] === 'far' ? [{ t: 'move', id: u.id, to: from[i].i }] : []), { t: 'hit', id: u.id, to: i }]); }
-      if (o[i] === 'go') { await perform(E.move(S, u.id, i)); if (S && !S.over && (!S.units.includes(u) || !canAct(u))) { pickU = 0; draw(); } return; }
-      if (o[i] === 'hit' || o[i] === 'far') { const evs = o[i] === 'far' ? E.move(S, u.id, from[i].i) : []; pickU = 0; return perform(evs.concat(E.attack(S, u.id, i) || [])); }
+      if (o[i] === 'go') { past.push({ s: JSON.stringify(S), id: u.id }); await perform(E.move(S, u.id, i)); if (S && !S.over && (!S.units.includes(u) || !canAct(u))) { pickU = 0; draw(); } return; }
+      if (o[i] === 'hit' || o[i] === 'far') { const evs = o[i] === 'far' ? E.move(S, u.id, from[i].i) : []; pickU = 0; past = []; return perform(evs.concat(E.attack(S, u.id, i) || [])); }
     }
     pickU = peek = 0; if (on) { if (on.p === S.cur && on.id !== (u && u.id)) pickU = on.id; else if (on.p !== S.cur) peek = on.id; Sfx.play('tap'); } draw();
     const g = !on && E.ground(S, i); if (g) $('#hint').textContent = GROUND[g];
@@ -357,7 +367,7 @@
     ask(`<img src="${Art.creature(won ? avatar() : foe.face)}" alt=""><h2>${w < 0 ? 'A draw' : won ? 'You beat ' + foe.name : foe.name + ' wins'}</h2><p>${why}</p>${gain ? `<div class="loot"><span class="purse">${ic('candy')}<b>+${gain}</b></span></div>` : ''}${up > 0 ? `<p>+${up} ranking points</p>` : ''}<div class="row"><button class="sign hot" data-a="again"><b>Find another</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { again: () => net1({ kind: 'find' }), home: () => show('home') }, 'end');
   }
   function help(then) {
-    ask(`<h2>How to play</h2><dl><dt>Win</dt><dd>Shatter the other player\u2019s dream shard before they shatter yours. It cracks as you damage it.</dd><dt>Summon</dt><dd>Spend batteries on a card, then tap one of your glowing mouse holes. Every card works once a battle. New creatures can move at once but attack from next turn. A small board holds 5 creatures a side, a large one 8.</dd><dt>Fight</dt><dd>Each creature moves once, then attacks once. Tap a red target and it walks over by itself. You have 60 seconds a turn; the pause menu can switch the timer off.</dd><dt>Resting</dt><dd>Some abilities rest 1 or 2 turns once used. The number over a creature counts down; its plain attack still works.</dd><dt>Sockets</dt><dd>End a move on a power socket to claim it. Each one you hold charges an extra battery every turn.</dd><dt>Ground</dt><dd>Swamp takes two steps to enter. Lava burns for 100 when a creature stops on it or starts a turn there. Poison ground poisons. An abyss swallows anyone shoved into it, whatever their health. Flyers ignore all four. Tap a hex to read it.</dd><dt>Lights out</dt><dd>When both battery supplies run dry, three turns remain. Then the brighter shard wins.</dd><dt>Tiers</dt><dd>The ghosts on a card show how rare it is: ${Object.keys(TIERS).map(k => `${pips(k)}`).join(' ')}. The album lists the exact chance of each card.</dd><dt>Look around</dt><dd>Drag to pan, pinch or scroll to zoom, tap any creature to read it.</dd></dl><div class="row"><button class="sign hot" data-a="ok"><b>${then ? 'Start the match' : 'Got it'}</b></button></div>`); dlg.addEventListener('close', () => then && then(), { once: true });
+    ask(`<h2>How to play</h2><dl><dt>Win</dt><dd>Shatter the other player\u2019s dream shard before they shatter yours. It cracks as you damage it.</dd><dt>Undo</dt><dd>Moved to the wrong hex? Tap Undo to take the step back. It works until you attack, summon or end your turn, but not in online battles.</dd><dt>Summon</dt><dd>Spend batteries on a card, then tap one of your glowing mouse holes. Every card works once a battle. New creatures can move at once but attack from next turn. A small board holds 5 creatures a side, a large one 8.</dd><dt>Fight</dt><dd>Each creature moves once, then attacks once. Tap a red target and it walks over by itself. You have 60 seconds a turn; the pause menu can switch the timer off.</dd><dt>Resting</dt><dd>Some abilities rest 1 or 2 turns once used. The number over a creature counts down; its plain attack still works.</dd><dt>Sockets</dt><dd>End a move on a power socket to claim it. Each one you hold charges an extra battery every turn.</dd><dt>Ground</dt><dd>Swamp takes two steps to enter. Lava burns for 100 when a creature stops on it or starts a turn there. Poison ground poisons. An abyss swallows anyone shoved into it, whatever their health. Flyers ignore all four. Tap a hex to read it.</dd><dt>Lights out</dt><dd>When both battery supplies run dry, three turns remain. Then the brighter shard wins.</dd><dt>Tiers</dt><dd>The ghosts on a card show how rare it is: ${Object.keys(TIERS).map(k => `${pips(k)}`).join(' ')}. The album lists the exact chance of each card.</dd><dt>Look around</dt><dd>Drag to pan, pinch or scroll to zoom, tap any creature to read it.</dd></dl><div class="row"><button class="sign hot" data-a="ok"><b>${then ? 'Start the match' : 'Got it'}</b></button></div>`); dlg.addEventListener('close', () => then && then(), { once: true });
   }
   const leave = () => { run++; S = null; busy = false; show('home'); };
 
@@ -368,9 +378,9 @@
   $('#rungs').onclick = e => { const b = e.target.closest('[data-foe]'); if (b) { Sfx.play('tap'); begin(+b.dataset.foe); } };
   $$('[data-home]').forEach(b => (b.onclick = () => { swapping = false; Sfx.play('tap'); show('home'); })); $$('[data-mute]').forEach(b => (b.onclick = mute));
   $('#hand').onclick = e => { const b = e.target.closest('[data-h]'); if (!b || busy) return; const i = +b.dataset.h; Sfx.play('card'); pickU = peek = 0; pickC = pickC === i ? -1 : i; draw(); };
-  $('#end').onclick = endTurn;
+  $('#end').onclick = askEnd; $('#undo').onclick = undo;
   $('#menu').onclick = () => net() ? ask(`<h2>Online battle</h2><p>The clock keeps running. Leaving now counts as a loss.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : 'Turn sound off'}</b></button><button class="sign" data-a="leave"><b>Give up</b></button></div>`, { mute, leave: () => { Online.giveUp(); hang(); } }) : ask(`<h2>Paused</h2><p>Your match is saved. You can leave and continue it later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : 'Turn sound off'}</b></button><button class="sign" data-a="timer"><b>${prefs.timer ? 'Turn timer off' : 'Turn timer on'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button></div>`, { help: () => help(), mute, timer: () => { prefs.timer = !prefs.timer; clock = TURN; savePrefs(); showTime(); }, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave });
-  addEventListener('keydown', e => { if ($('#match').hidden || dlg.open || e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return; if (e.key === 'e' || e.key === 'Enter') endTurn(); else if (/^[1-4]$/.test(e.key)) { const b = $(`#hand [data-h="${e.key - 1}"]`); if (b) b.click(); } else if (e.key === 'Escape') { pickU = peek = 0; pickC = -1; if (S) draw(); } });
+  addEventListener('keydown', e => { if ($('#match').hidden || dlg.open || e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return; if (e.key === 'e' || e.key === 'Enter') askEnd(); else if (e.key === 'z') undo(); else if (/^[1-4]$/.test(e.key)) { const b = $(`#hand [data-h="${e.key - 1}"]`); if (b) b.click(); } else if (e.key === 'Escape') { pickU = peek = 0; pickC = -1; if (S) draw(); } });
   addEventListener('resize', () => { if (!$('#home').hidden) lay(); if (!$('#match').hidden) inset(); });
   if (window.Builda) Builda.events.on('safeArea', () => { lay(); if (!$('#match').hidden) inset(); });
   Scene.onTap = tap;
