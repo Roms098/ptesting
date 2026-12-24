@@ -1,0 +1,52 @@
+--- scene.js	2026-12-24 14:04:43.386997059 +0000
++++ /tmp/claude-0/s/920459116041/scratchpad/sceneB.js	2026-12-24 14:05:06.221279657 +0000
+@@ -196,7 +196,7 @@
+     face(mid, T0, a, b); face(lit, T0, b, c); face(low, T0, c, d); face(lit, a, b, B, A); face(mid, b, c, C, B); face(dim, c, d, D, C); face(mid, A, B, Z); face(low, B, C, Z); face(dim, C, D, Z); g.restore();
+   }
+   function lockDecal(o) {
+-    return decal(g => {
++    return decal(g => { const gems = () => {};
+       const col = o < 0 ? null : TEAM[o]; g.lineJoin = g.lineCap = 'round';
+       if (col) { hexPath(g, 0, 0, 90); g.fillStyle = col; g.fill(); g.strokeStyle = '#15100f'; g.lineWidth = 7; g.stroke(); hexPath(g, 0, 0, 72); g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 5; g.stroke(); }
+       else { hexPath(g, 0, 0, 80); g.setLineDash([26, 15]); g.strokeStyle = 'rgba(255,250,220,.85)'; g.lineWidth = 6; g.stroke(); g.setLineDash([]); }
+@@ -291,7 +291,7 @@
+     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('bary', new T.Float32BufferAttribute(B, 3)); g.computeVertexNormals(); return g;
+   }
+   // Cel-shaded: four flat tones by the way each facet faces, white seams, and a glint that runs up it now and then.
+-  const gemMat = (p, un, back) => new T.ShaderMaterial({ side: back ? T.BackSide : T.FrontSide, transparent: !back, depthWrite: !!back, uniforms: { ...un, uTone: { value: (foe(p) ? ['#ffe3dc', '#ff8a78', '#f0392b', '#8a1420'] : ['#e9fcff', '#7bdcff', '#2f97ff', '#2340b8']).map(c => new T.Color(c)) }, uBack: { value: back ? 1 : 0 }, uD: dim, uT: time },
++  const gemMat = (p, un, back) => new T.ShaderMaterial({ side: back ? T.BackSide : T.FrontSide, transparent: !back, depthWrite: !!back, uniforms: { ...un, uTone: { value: (p < 0 ? ['#ffffff', '#e2daee', '#b3a5c8', '#6f5f8a'] : foe(p) ? ['#ffe3dc', '#ff8a78', '#f0392b', '#8a1420'] : ['#e9fcff', '#7bdcff', '#2f97ff', '#2340b8']).map(c => new T.Color(c)) }, uBack: { value: back ? 1 : 0 }, uD: dim, uT: time },
+     vertexShader: 'attribute vec3 bary; varying vec3 vB, vN, vP, vW; void main() { vB = bary; vP = position; vN = mat3(modelMatrix) * normal; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+     fragmentShader: `uniform vec3 uTone[4], uC, uD, uEnv; uniform float uF, uK, uT, uHurt, uBack; varying vec3 vB, vN, vP, vW;
+       void main() { vec3 n = normalize(vN) * (uBack > .5 ? -1. : 1.), v = normalize(cameraPosition - vW); float t = dot(n, normalize(vec3(-.5, .72, .48))), e = min(vB.x, min(vB.y, vB.z)), fr = pow(1. - abs(dot(n, v)), 2.);
+@@ -665,7 +665,13 @@
+       if (o) { await tween(130, t => { o.rotation.x = lay + t * Math.PI / 2; o.position.y = 0.025 + 0.5 * t; }, ease.in); world.remove(o); } const m = setLock(e.at, e.p); Sfx.play('lock'); burst(p.clone().setY(0.3), 10, 'star', TEAM[e.p], { add: 1, sp: 3, up: 3 }); ring(p.clone().setY(0.3), 3.6, TEAM[e.p]); glow(p.clone().setY(0.4), 3.6, TEAM[e.p], 460); say(p.clone().setY(1.6), e.d > 0 ? 'In the lead!' : e.d < 0 ? 'Still behind: no damage' : 'Even: no damage', e.d > 0 ? 'skill' : 'ice');
+       m.material.side = T.DoubleSide; await tween(260, t => { m.rotation.x = lay - (1 - t) * Math.PI / 2; m.position.y = 0.025 + 0.5 * (1 - t); m.scale.setScalar(1 + 0.15 * Math.sin(Math.min(1, t) * Math.PI)); }, ease.out); m.rotation.x = lay; m.position.y = 0.025; }
+   };
+-  function setLock(i, o) { const m = lockDecal(o); m.position.copy(pos(i)).setY(0.025); if (yaw) m.rotation.z = yaw; world.add(m); m.material.color.copy(wash.now); locks[i] = m; return m; }
++  // The solid copy above a hex. It ducks away while somebody stands there.
++  const minis = {};
++  function mini(i, o) {
++    if (minis[i]) world.remove(minis[i].g); const un = { uF: { value: 0 }, uC: { value: new T.Color('#fff') }, uK: { value: 1 }, uHurt: { value: 0 }, uEnv: { value: new T.Color(theme.cloth[2 % theme.cloth.length]) } }, geo = gemGeo(0), g = new T.Group(), spin = new T.Group(), hull = new T.Mesh(geo, new T.MeshBasicMaterial({ color: '#15100f', side: T.BackSide })), back = new T.Mesh(geo, gemMat(o, un, 1)), front = new T.Mesh(geo, gemMat(o, un, 0));
++    hull.scale.set(1.16, 1.09, 1.16); hull.position.y = -0.08; front.renderOrder = 6; spin.add(hull, back, front); g.add(blob(0.34), spin); g.position.copy(pos(i)); world.add(g); minis[i] = { g, spin, k: 1 };
++  }
++  function setLock(i, o) { mini(i, o); const m = lockDecal(o); m.position.copy(pos(i)).setY(0.025); if (yaw) m.rotation.z = yaw; world.add(m); m.material.color.copy(wash.now); locks[i] = m; return m; }
+ 
+   // ---------- camera ----------
+   const fwd = () => new T.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), right = () => new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+@@ -721,6 +727,7 @@
+       v.ring.material.opacity = v.ready ? 0.75 + 0.25 * Math.sin(clock * 5) : 0.55; v.ring.scale.setScalar(v.ready ? 1.06 + 0.05 * Math.sin(clock * 5) : 1);
+     }
+     // The shards hover and turn their light; splinters circle them. Hurt ones sink, flicker and shed dust.
++    for (const i in minis) { const m = minis[i], on = [...units.values()].some(v => v.g.position.distanceTo(m.g.position) < 0.9); m.k += ((on ? 0 : 1) - m.k) * 0.18; m.g.visible = m.k > 0.03; m.spin.scale.set(0.56 * m.k, 0.72 * m.k, 0.56 * m.k); m.spin.position.y = 0.16 + (calm ? 0 : Math.sin(clock * 1.9 + i) * 0.05); if (!calm) m.spin.rotation.y += dt / 1000 * 0.55; }
+     for (const h of hearts) {
+       const un = h.body.userData.un, t = clock * [3.2, 4.2, 6][h.mood] + h.p * 2, k = Math.floor(t), wild = h.act === 14 ? 1 : 0, slow = calm ? 0 : clock; if (h.act && h.till && clock > h.till) h.act = h.till = 0;
+ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 : h.mood === 2 ? [4, 14, 5, 4][k & 3] : [0, 3, 1, 4][k & 3]; un.uX.value = h.p ? -1 : 1;
+@@ -798,7 +805,7 @@
+     warm(list) { list.forEach(sheet); },
+     inset(v) { inset = v; if (map) resize(); },
+     load(s) {
+-      tweens = []; bits = []; units.clear(); locks = {}; hearts = []; beams = []; tiles = []; pulse = []; zoom = 1; pan.set(0, 0, 0);
++      tweens = []; bits = []; units.clear(); locks = {}; for (const i in minis) delete minis[i]; hearts = []; beams = []; tiles = []; pulse = []; zoom = 1; pan.set(0, 0, 0);
+       scene.remove(world); world.traverse(o => { if (o.geometry && !o.isSprite) o.geometry.dispose(); if (o.material) { if (o.material.map && !Object.values(tex).includes(o.material.map)) o.material.map.dispose(); o.material.dispose(); } }); world = new T.Group(); scene.add(world);
+       // Only the creatures in this match are kept in memory.
+       const cast = new Set([...s.P.flatMap(p => [...p.hand, ...p.deck]), ...s.units.map(u => u.k), ...s.P.map(p => p.face), 'moth']); if (cast.has('tome')) cast.add('fetch'); if (cast.has('nag') || cast.has('rider')) cast.add('nod'); for (const k of Art.keys) if (!cast.has(k) && tex[k]) { tex[k].dispose(); delete tex[k]; delete masks[k]; }
