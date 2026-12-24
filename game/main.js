@@ -1,30 +1,52 @@
 // Screens, saving, and the flow of a match.
 {
   'use strict';
-  const E = Engine, C = E.CREATURES, $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
+  const E = Engine, R = Rules, C = E.CREATURES, $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
   const TINT = { ticktock: '#d8702c', sock: '#d9584a', crumb: '#7a5bb0', brolly: '#d79a2b', peeper: '#c2453f', prickle: '#c95f8e', waxy: '#4b5fae', molar: '#3f8fa3', jack: '#5b9a3c', hoover: '#4a7fc0', needle: '#a83a5c', chill: '#3a5fa8', tub: '#8a4fae', ted: '#5a8a4a' };
-  const START = ['ticktock', 'sock', 'crumb', 'brolly', 'peeper', 'prickle', 'waxy', 'molar', 'jack'];
-  // slip: how often the rival errs. gift: creature it hands over the first time you win.
+  // slip: how often the rival errs. What a win pays is in rules.js.
   const FOES = [
     { name: 'Nibs', face: 'sock', map: 'attic', slip: 0.95, lv: 1, team: ['ticktock', 'ticktock', 'sock', 'sock', 'crumb', 'brolly', 'peeper', 'molar'], line: 'Chews ankles. Not very bright.' },
-    { name: 'Gran Gristle', face: 'prickle', map: 'attic', slip: 0.75, lv: 1, team: ['prickle', 'prickle', 'crumb', 'sock', 'waxy', 'peeper', 'molar', 'ticktock'], gift: 'hoover', line: 'Wants a hug.' },
+    { name: 'Gran Gristle', face: 'prickle', map: 'attic', slip: 0.75, lv: 1, team: ['prickle', 'prickle', 'crumb', 'sock', 'waxy', 'peeper', 'molar', 'ticktock'], line: 'Wants a hug.' },
     { name: 'Boris Bulb', face: 'peeper', map: 'boiler', slip: 0.6, lv: 1, team: ['peeper', 'peeper', 'jack', 'sock', 'waxy', 'molar', 'ticktock', 'crumb'], line: 'Never blinks. Keep out of his line of sight.' },
-    { name: 'Mrs. Suds', face: 'tub', map: 'bath', slip: 0.5, lv: 2, team: ['tub', 'brolly', 'crumb', 'sock', 'hoover', 'waxy', 'prickle', 'ticktock'], gift: 'needle', line: 'You missed a spot.' },
-    { name: 'The Pop Twins', face: 'jack', map: 'attic', slip: 0.4, lv: 2, team: ['jack', 'jack', 'ticktock', 'ticktock', 'sock', 'molar', 'hoover', 'crumb'], gift: 'chill', line: 'Everything they own explodes.' },
-    { name: 'Count Drizzle', face: 'brolly', map: 'bath', slip: 0.3, lv: 3, team: ['brolly', 'brolly', 'needle', 'sock', 'peeper', 'crumb', 'molar', 'waxy'], gift: 'tub', line: 'Comes in over the water.' },
+    { name: 'Mrs. Suds', face: 'tub', map: 'bath', slip: 0.5, lv: 2, team: ['tub', 'brolly', 'crumb', 'sock', 'hoover', 'waxy', 'prickle', 'ticktock'], line: 'You missed a spot.' },
+    { name: 'The Pop Twins', face: 'jack', map: 'attic', slip: 0.4, lv: 2, team: ['jack', 'jack', 'ticktock', 'ticktock', 'sock', 'molar', 'hoover', 'crumb'], line: 'Everything they own explodes.' },
+    { name: 'Count Drizzle', face: 'brolly', map: 'bath', slip: 0.3, lv: 3, team: ['brolly', 'brolly', 'needle', 'sock', 'peeper', 'crumb', 'molar', 'waxy'], line: 'Comes in over the water.' },
     { name: 'Sister Sting', face: 'needle', map: 'boiler', slip: 0.2, lv: 4, team: ['needle', 'needle', 'crumb', 'waxy', 'prickle', 'hoover', 'sock', 'jack'], line: 'This will only hurt a lot.' },
-    { name: 'Old Frosty', face: 'chill', map: 'boiler', slip: 0.1, lv: 5, team: ['chill', 'chill', 'peeper', 'sock', 'molar', 'jack', 'ticktock', 'waxy'], gift: 'ted', line: 'Has been humming in the kitchen for years.' },
+    { name: 'Old Frosty', face: 'chill', map: 'boiler', slip: 0.1, lv: 5, team: ['chill', 'chill', 'peeper', 'sock', 'molar', 'jack', 'ticktock', 'waxy'], line: 'Has been humming in the kitchen for years.' },
     { name: 'The Bedtime King', face: 'ted', map: 'attic', slip: 0, lv: 6, team: ['ted', 'tub', 'hoover', 'needle', 'sock', 'crumb', 'jack', 'chill'], line: 'He was yours once.' }
   ];
-  const MAXLV = 10, price = lv => 30 + 30 * lv;
+  FOES.forEach((f, i) => (f.gift = R.GIFTS[i]));
+  const MAXLV = R.NUM.maxLv, price = R.price;
 
   // ---------- saving ----------
-  let me = { v: 1, candy: 60, won: 0, team: START.slice(0, 8), own: START.slice(), lv: {}, mute: false, taught: false };
-  let match = null;
-  const KEY = 'dreadlings', store = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* private window: play on without saving */ } }, load = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-  const save = () => store(KEY, me);
-  { const s = load(KEY); if (s && s.v === 1 && Array.isArray(s.team) && s.team.length === 8 && s.team.every(k => C[k])) me = { ...me, ...s }; const m = load(KEY + '-match'); if (m && m.s && m.s.v === 1 && !m.s.over) match = m; }
-  Sfx.on = !me.mute;
+  // me: the save as the bank last reported it. Only the bank changes it. Sound and the match on the board stay on this device.
+  let me = R.fresh(), match = null, ready = false, working = false;
+  const KEY = 'dreadlings', store = Bank.put, prefs = { mute: false, taught: false, ...(Bank.get(KEY + '-prefs') || (({ mute, taught }) => ({ mute, taught }))(Bank.get(KEY) || {})) };
+  const savePrefs = () => store(KEY + '-prefs', prefs);
+  // A finished ladder match is kept until its reward has been paid.
+  { const m = Bank.get(KEY + '-match'); if (m && m.s && m.s.v === 1 && (!m.s.over || m.mode !== 'duel')) match = m; }
+  // Every call can safely be repeated, so "Try again" sends the same one. Answers null if the player puts it off.
+  async function bank(name, ...a) {
+    if (working) return null; working = true; $('#busy').textContent = name === 'load' ? 'Loading your save' : 'Saving'; document.body.classList.add('working');
+    try {
+      for (;;) try { const r = await Bank.call(name, ...a); if (r.me) me = r.me; labels(); return r; } catch (e) {
+        console.warn('bank', name, e.code, e.authorCode || '');
+        if (e.code === 'rejected') { try { me = (await Bank.call('load')).me; labels(); } catch { ready = false; } return { refused: e.authorCode }; }
+        Bank.drop(); const moved = e.code === 'session_replaced' || e.code === 'closed'; document.body.classList.remove('working');
+        if (!await new Promise(ok => ask(`<h2>${moved ? 'Open somewhere else' : 'Can\u2019t reach your save'}</h2><p>${moved ? 'Dreadlings is running on another screen with your account.' : 'Check your connection, then try again.'}</p><div class="row"><button class="sign hot" data-a="yes"><b>${moved ? 'Play here' : 'Try again'}</b></button><button class="sign" data-a="no"><b>Later</b></button></div>`, { yes: () => ok(true), no: () => ok(false) }, 'end'))) { ready = false; labels(); return null; }
+        document.body.classList.add('working');
+      }
+    } finally { working = false; document.body.classList.remove('working'); }
+  }
+  async function open() {
+    const r = await bank('load'); if (!r || r.refused) return false; ready = true;
+    // The server knows the latest match. An older one, or another account's, can't be finished any more.
+    if (match && match.mode !== 'duel' && r.run !== undefined && r.run !== match.id) { match = null; store(KEY + '-match', null); }
+    if (!$('#home').hidden) home(); return true;
+  }
+  const need = f => async () => { if (ready || await open()) f(); };
+  Bank.onReset = () => Bank.call('load').then(r => { me = r.me; labels(); if (!$('#album').hidden) album(); if (!$('#packs').hidden) packs(); }).catch(() => {});
+  Sfx.on = !prefs.mute;
 
   // ---------- pieces ----------
   const ic = n => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`, lvOf = k => me.lv[k] || 1;
@@ -34,8 +56,8 @@
   const dlg = $('#dlg');
   function ask(html, on = {}, cls = '') { dlg.className = cls; dlg.innerHTML = html; dlg.oncancel = e => { if (cls === 'end') e.preventDefault(); }; dlg.onclick = e => { const b = e.target.closest('[data-a]'); if (b) { Sfx.play('tap'); dlg.close(); (on[b.dataset.a] || (() => {}))(); } }; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; }
   function show(id) { $$('.screen').forEach(s => (s.hidden = s.id !== id)); if (id !== 'match') Scene.stop(); ({ home, album, packs, ladder }[id] || (() => {}))(); }
-  const mute = () => { me.mute = !me.mute; Sfx.on = !me.mute; save(); labels(); Sfx.play('tap'); };
-  const labels = () => { $$('[data-candy]').forEach(b => (b.textContent = me.candy)); $$('[data-mute] b').forEach(b => (b.textContent = me.mute ? 'Sound off' : 'Sound on')); };
+  const mute = () => { prefs.mute = !prefs.mute; Sfx.on = !prefs.mute; savePrefs(); labels(); Sfx.play('tap'); };
+  const labels = () => { $$('[data-candy]').forEach(b => (b.textContent = ready ? me.candy : '\u2026')); $$('[data-mute] b').forEach(b => (b.textContent = prefs.mute ? 'Sound off' : 'Sound on')); };
 
   // ---------- home: a bedroom, with something under the bed ----------
   const SPOTS = { play: [800, 610], album: [258, 580], ladder: [1330, 612], duel: [1330, 706], help: [258, 690], resume: [800, 740], packs: [1096, 740] };
@@ -75,10 +97,10 @@
     for (const k in SPOTS) { const b = $('.sign.' + k), x = w / 2 + (SPOTS[k][0] - vb[0] - vb[2] / 2) * s, y = h / 2 + (SPOTS[k][1] - vb[1] - vb[3] / 2) * s, m = b.offsetWidth / 2 + 12; b.style.left = Math.max(m, Math.min(w - m, x)) + 'px'; b.style.top = Math.max(40, Math.min(h - 34, y)) + 'px'; }
   }
   const nextFoe = () => Math.min(me.won, FOES.length - 1);
-  function home() { labels(); $('#next-foe').textContent = 'vs ' + FOES[nextFoe()].name; $('#go-resume').hidden = !match; lay(); }
+  function home() { labels(); $('#next-foe').textContent = ready ? 'vs ' + FOES[nextFoe()].name : ''; $('#go-resume').hidden = !match; $('#go-resume b').textContent = match && match.s.over ? 'Collect your reward' : 'Continue match'; lay(); }
 
   // ---------- album ----------
-  const RARE = { common: ['ticktock', 'sock', 'crumb', 'brolly', 'molar'], uncommon: ['peeper', 'prickle', 'waxy', 'jack'], rare: ['hoover', 'needle', 'chill'], 'ultra rare': ['tub', 'ted'] };
+  const RARE = R.RARE;
   const rarity = k => Object.keys(RARE).find(r => RARE[r].includes(k));
   const ABIL = { boom: 'Last alarm', poison: 'Mouldy bite', fly: 'Wings', thorns: 'Thorns', heal: 'Warm glow', lob: 'Bomb toss', shove: 'Shove', drain: 'Blood draw', freeze: 'Deep freeze', sweep: 'Tentacle sweep' };
   let sel = 'sock', swapping = false, tab = 'mine', flipped = false;
@@ -96,40 +118,31 @@
     $('#detail').innerHTML = `<button class="flip ${flipped ? 'over' : ''}" id="flip" aria-label="Turn the card over" data-r="${rarity(sel)}" style="--t:${TINT[sel]}"><span class="big">${front}</span><span class="big back">${back}</span></button><small class="tip">Tap the card to turn it over</small>` + (!own ? `<p>Beat ${from.name} on the ladder to win this one, or find it in a pack.</p>` : !mine ? '' :
       (lv < MAXLV ? `<button class="sign green" id="lvup" ${me.candy < price(lv) ? 'disabled' : ''}><b>Level up for ${price(lv)}</b></button><small class="tip">Health ${st.hp} to ${up.hp}, attack ${st.atk} to ${up.atk}</small>` : '<p>Fully grown.</p>') + (me.team.includes(sel) ? '' : `<button class="sign" id="swap"><b>${swapping ? 'Cancel swap' : 'Put in team'}</b></button>`));
   }
-  $('#album').addEventListener('click', e => {
+  $('#album').addEventListener('click', async e => {
     const c = e.target.closest('[data-k]'), r = e.target.closest('[data-cost]'), t = e.target.closest('[data-tab]');
-    if (c) { Sfx.play('card'); const k = c.dataset.k; if (swapping && me.team.includes(k)) { me.team[me.team.indexOf(k)] = sel; swapping = false; save(); } else { sel = k; swapping = flipped = false; } album(); }
+    if (c) { Sfx.play('card'); const k = c.dataset.k; if (swapping && me.team.includes(k)) { if (!await bank('setTeam', me.team.map(t => t === k ? sel : t))) return; swapping = false; } else { sel = k; swapping = flipped = false; } album(); }
     else if (r) { Sfx.play('tap'); $('#shelf').scrollTo({ top: $('#cost-' + r.dataset.cost).offsetTop - 8, behavior: 'smooth' }); }
     else if (t) { Sfx.play('tap'); tab = t.dataset.tab; swapping = false; if (tab === 'mine' && !me.own.includes(sel)) sel = me.team[0]; $('#shelf').scrollTop = 0; album(); }
     else if (e.target.closest('#flip')) { Sfx.play('card'); flipped = !flipped; $('#flip').classList.toggle('over', flipped); }
-    else if (e.target.closest('#lvup') && me.candy >= price(lvOf(sel))) { me.candy -= price(lvOf(sel)); me.lv[sel] = lvOf(sel) + 1; save(); Sfx.play('win'); album(); }
+    else if (e.target.closest('#lvup') && me.candy >= price(lvOf(sel))) { const r = await bank('levelUp', sel, lvOf(sel) + 1); if (!r) return; Sfx.play(r.refused ? 'no' : 'win'); album(); }
     else if (e.target.closest('#swap')) { swapping = !swapping; Sfx.play('tap'); album(); if (swapping) $('#shelf').scrollTop = 0; }
   });
 
   // ---------- packs: bought with candy won in matches, never money ----------
-  const ODDS = ['common', 'uncommon', 'rare', 'ultra rare'];
+  const ODDS = R.ODDS;
   const PACKS = [
-    { name: 'Crumpled pack', price: 90, n: 1, face: 'crumb', t: '#c9403a', odds: [70, 25, 5, 0], note: 'One card, a bit squashed.' },
-    { name: 'Sticky pack', price: 240, n: 3, face: 'jack', t: '#2f7fd6', odds: [60, 28, 10, 2], note: 'Do not ask what the stain is.' },
-    { name: 'Cursed pack', price: 480, n: 4, face: 'ted', t: '#8a3fc4', odds: [40, 35, 18, 7], sure: true, note: 'The last card is always rare or better.' }
-  ];
-  function pull(p, last) {
-    const o = last && p.sure ? [0, 0, p.odds[2], p.odds[3]] : p.odds; let r = Math.random() * o.reduce((a, b) => a + b), i = 0; while (r >= o[i]) r -= o[i++];
-    const l = RARE[ODDS[i]]; return l[(Math.random() * l.length) | 0];
-  }
+    { name: 'Crumpled pack', face: 'crumb', t: '#c9403a', note: 'One card, a bit squashed.' },
+    { name: 'Sticky pack', face: 'jack', t: '#2f7fd6', note: 'Do not ask what the stain is.' },
+    { name: 'Cursed pack', face: 'ted', t: '#8a3fc4', note: 'The last card is always rare or better.' }
+  ].map((p, i) => ({ ...p, ...R.PACKS[i] }));
   let turned = -1;
   function packs() {
     labels(); $('#stall').innerHTML = PACKS.map((p, i) => `<div class="pack" style="--t:${p.t}"><button class="wrap ${turned === i ? 'over' : ''}" data-turn="${i}" aria-label="${p.name}: see the odds"><span class="fr"><img src="${Art.creature(p.face)}" alt=""><b>${p.name}</b></span><span class="bk"><strong>${p.n === 1 ? '1 card' : p.n + ' cards'}</strong>${ODDS.map((r, j) => `<em><span>${r[0].toUpperCase() + r.slice(1)}</span><span>${p.odds[j]}%</span></em>`).join('')}<small>${p.note}</small></span></button><button class="sign ${me.candy < p.price ? '' : 'green'}" data-buy="${i}" ${me.candy < p.price ? 'disabled' : ''}>${ic('candy')}<b>${p.price}</b></button></div>`).join('');
   }
-  function buy(i) {
-    const p = PACKS[i]; if (me.candy < p.price) return; me.candy -= p.price; Sfx.play('summon');
-    const got = [...Array(p.n)].map((_, j) => {
-      const k = pull(p, j === p.n - 1), lv = lvOf(k);
-      if (!me.own.includes(k)) { me.own.push(k); return [k, 'New!', 'new']; }
-      if (lv < MAXLV) { me.lv[k] = lv + 1; return [k, `Level ${lv} to ${lv + 1}`, '']; }
-      me.candy += 60; return [k, 'Fully grown: 60 candy', ''];
-    });
-    save(); packs();
+  async function buy(i) {
+    const p = PACKS[i]; if (me.candy < p.price || working) return;
+    const r = await bank('buyPack', i, 'p-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12)); if (!r) return; packs(); if (r.refused) return Sfx.play('no');
+    Sfx.play('summon'); const got = r.got.map(({ k, from, to }) => !from ? [k, 'New!', 'new'] : from === to ? [k, `Fully grown: ${R.NUM.full} candy`, ''] : [k, `Level ${from} to ${to}`, '']);
     ask(`<h2>${p.name}</h2><div id="cards">${got.map(([k, t, c], j) => `<div class="got" style="--i:${j}"><div class="turn">${card(k, { attr: `tabindex="-1" data-r="${rarity(k)}"` })}<span class="down">${ic('key')}</span></div><p class="${c}">${t}</p></div>`).join('')}</div><div class="row">${me.candy >= p.price ? `<button class="sign green" data-a="more"><b>Another for ${p.price}</b></button>` : ''}<button class="sign hot" data-a="ok"><b>Keep them</b></button></div>`, { more: () => buy(i) }, 'haul');
     got.forEach(([, , c], j) => setTimeout(() => dlg.open && Sfx.play(c ? 'win' : 'card'), j * 450 + 500));
   }
@@ -145,18 +158,19 @@
   let S = null, busy = false, pickU = 0, pickC = -1, peek = 0, run = 0;
   const human = () => match.mode === 'duel' || S.cur === 0;
   function begin(n) {
-    const go = () => {
+    const go = async () => {
       const seat = f => ({ name: f.name, face: f.face, team: f.team, lv: Object.fromEntries(f.team.map(k => [k, f.lv])) });
       const you = { name: 'You', face: me.team[0], team: me.team, lv: me.lv };
       if (n === 'duel') { const maps = Object.keys(E.MAPS); match = { mode: 'duel', s: E.create({ map: maps[(Math.random() * maps.length) | 0], players: [{ name: 'Blue', face: 'sock', team: Object.keys(C).sort(() => Math.random() - 0.5).slice(0, 8) }, { name: 'Orange', face: 'jack', team: Object.keys(C).sort(() => Math.random() - 0.5).slice(0, 8) }] }) }; }
-      else match = { mode: n, s: E.create({ map: FOES[n].map, players: [you, seat(FOES[n])] }) };
+      else { const id = await bank('startMatch', n); if (typeof id !== 'string') { if (id) show('ladder'); else if (!$('#match').hidden) leave(); return; } match = { mode: n, id, s: E.create({ map: FOES[n].map, players: [you, seat(FOES[n])] }) }; }
       enter(true);
     };
-    if (match && !match.s.over) ask(`<h2>Drop your match?</h2><p>You have a match in progress against ${match.s.P[1].name}. Starting a new one ends it.</p><div class="row"><button class="sign hot" data-a="new"><b>Start new match</b></button><button class="sign" data-a="old"><b>Continue match</b></button></div>`, { new: go, old: () => enter(false) }); else go();
+    if (match && match.s.over) return enter(false); // its reward comes first
+    if (match) ask(`<h2>Drop your match?</h2><p>You have a match in progress against ${match.s.P[1].name}. Starting a new one ends it.</p><div class="row"><button class="sign hot" data-a="new"><b>Start new match</b></button><button class="sign" data-a="old"><b>Continue match</b></button></div>`, { new: go, old: () => enter(false) }); else go();
   }
   async function enter(fresh) {
-    S = match.s; run++; busy = true; pickU = 0; pickC = -1; peek = 0; const r = run; keep(); show('match'); inset(); Scene.load(S); $('#hand').classList.add('away'); draw();
-    if (fresh && !me.taught) { me.taught = true; save(); await new Promise(ok => help(ok)); }
+    S = match.s; run++; busy = true; pickU = 0; pickC = -1; peek = 0; const r = run; keep(); show('match'); inset(); Scene.load(S); $('#hand').classList.add('away'); draw(); if (S.over) return finish();
+    if (fresh && !prefs.taught) { prefs.taught = true; savePrefs(); await new Promise(ok => help(ok)); }
     if (r !== run) return; await sign(); if (r !== run) return; busy = false; turn();
   }
   const keep = () => store(KEY + '-match', match);
@@ -215,14 +229,17 @@
     }
     pickU = peek = 0; if (on) { if (on.p === S.cur && on.id !== (u && u.id)) pickU = on.id; else if (on.p !== S.cur) peek = on.id; Sfx.play('tap'); } draw();
   }
-  function finish() {
-    store(KEY + '-match', null); const w = S.over.win, duel = match.mode === 'duel', n = match.mode, won = w === 0, first = !duel && won && n === me.won; let loot = '', gain = 0;
-    const why = S.over.why === 'heart' ? '' : w < 0 ? '<p>Lights out, and both hearts are level.</p>' : '<p>Lights out. The healthier heart wins.</p>';
-    match = null; $('#hand').classList.add('away'); $('#hint').textContent = ''; Sfx.play(duel || won ? 'win' : 'lose');
-    if (duel) return ask(`<img src="${Art.creature(w < 0 ? 'waxy' : S.P[w].face)}" alt=""><h2>${w < 0 ? 'A draw' : S.P[w].name + ' wins'}</h2>${why}<div class="row"><button class="sign hot" data-a="again"><b>Play again</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { again: () => begin('duel'), home: () => show('home') }, 'end');
-    gain = won ? (first ? 70 + n * 20 : 35 + n * 5) : 15; me.candy += gain; if (first) { me.won++; const g = FOES[n].gift; if (g && me.own.includes(g)) { gain += 100; me.candy += 100; } else if (g) { me.own.push(g); sel = g; loot = card(g, { lv: 1 }); } } save();
+  async function finish() {
+    const S0 = S, w = S0.over.win, n = match.mode, duel = n === 'duel', won = w === 0; let loot = '';
+    const why = S0.over.why === 'heart' ? '' : w < 0 ? '<p>Lights out, and both hearts are level.</p>' : '<p>Lights out. The healthier heart wins.</p>';
+    busy = true; $('#hand').classList.add('away'); $('#hint').textContent = ''; $('#end').disabled = true; Sfx.play(duel || won ? 'win' : 'lose');
+    if (duel) { match = null; store(KEY + '-match', null); return ask(`<img src="${Art.creature(w < 0 ? 'waxy' : S0.P[w].face)}" alt=""><h2>${w < 0 ? 'A draw' : S0.P[w].name + ' wins'}</h2>${why}<div class="row"><button class="sign hot" data-a="again"><b>Play again</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { again: () => begin('duel'), home: () => show('home') }, 'end'); }
+    const paid = await bank('finishMatch', match.id || 'device', n, won); if (!paid) return leave(); // kept: the bedroom offers to collect it
+    match = null; store(KEY + '-match', null);
+    if (paid.refused) return ask('<h2>This match no longer counts</h2><p>A newer one was started, maybe on another device.</p><div class="row"><button class="sign hot" data-a="home"><b>Back to the bedroom</b></button></div>', { home: leave }, 'end');
+    const { gain, first, gift } = paid; if (gift) { sel = gift; loot = card(gift, { lv: 1 }); }
     const champ = first && n === FOES.length - 1, more = won && !champ && me.won > n;
-    ask(`<img src="${Art.creature(won ? me.team[0] : FOES[n].face)}" alt=""><h2>${w < 0 ? 'A draw' : won ? (champ ? 'You rule the dark' : FOES[n].name + ' is beaten') : FOES[n].name + ' wins'}</h2>${why}${loot ? `<p>${C[FOES[n].gift].name} joins your album.</p>` : won ? '' : '<p>Level up your team in the album, or try a different eight.</p>'}<div class="loot">${loot}<span class="purse">${ic('candy')}<b>+${gain}</b></span></div><div class="row"><button class="sign hot" data-a="go"><b>${more ? 'Next rival' : won ? 'Rematch' : 'Try again'}</b></button><button class="sign" data-a="album"><b>Album</b></button><button class="sign" data-a="home"><b>Bedroom</b></button></div>`, { go: () => begin(more ? n + 1 : n), album: () => { tab = 'mine'; show('album'); }, home: () => show('home') }, 'end');
+    ask(`<img src="${Art.creature(won ? me.team[0] : FOES[n].face)}" alt=""><h2>${w < 0 ? 'A draw' : won ? (champ ? 'You rule the dark' : FOES[n].name + ' is beaten') : FOES[n].name + ' wins'}</h2>${why}${loot ? `<p>${C[gift].name} joins your album.</p>` : won ? '' : '<p>Level up your team in the album, or try a different eight.</p>'}<div class="loot">${loot}<span class="purse">${ic('candy')}<b>+${gain}</b></span></div><div class="row"><button class="sign hot" data-a="go"><b>${more ? 'Next rival' : won ? 'Rematch' : 'Try again'}</b></button><button class="sign" data-a="album"><b>Album</b></button><button class="sign" data-a="home"><b>Bedroom</b></button></div>`, { go: () => begin(more ? n + 1 : n), album: () => { tab = 'mine'; show('album'); }, home: () => show('home') }, 'end');
   }
   function help(then) {
     ask(`<h2>How to play</h2><dl><dt>Win</dt><dd>Smash the heart in the other player\u2019s jar.</dd><dt>Summon</dt><dd>Spend keys on a card, then tap one of your glowing keyholes. New creatures can move at once but attack from next turn.</dd><dt>Fight</dt><dd>Each creature moves once, then attacks once. Tap a red target and it walks over by itself.</dd><dt>Locks</dt><dd>End a move on a key hex to claim it. Each one you hold pays an extra key every turn.</dd><dt>Lights out</dt><dd>When both key supplies run dry, three turns remain. Then the healthier heart wins.</dd><dt>Look around</dt><dd>Drag to pan, pinch or scroll to zoom, tap any creature to read it.</dd></dl><div class="row"><button class="sign hot" data-a="ok"><b>${then ? 'Start the match' : 'Got it'}</b></button></div>`); dlg.addEventListener('close', () => then && then(), { once: true });
@@ -230,18 +247,18 @@
   const leave = () => { run++; S = null; busy = false; show('home'); };
 
   // ---------- wiring ----------
-  $('#go-play').onclick = () => { Sfx.play('tap'); begin(nextFoe()); }; $('#go-resume').onclick = () => enter(false); $('#go-duel').onclick = () => { Sfx.play('tap'); begin('duel'); }; $('#go-help').onclick = () => help();
-  $('#go-album').onclick = () => { Sfx.play('tap'); show('album'); }; $('#go-packs').onclick = () => { Sfx.play('tap'); show('packs'); }; $('#go-ladder').onclick = () => { Sfx.play('tap'); show('ladder'); };
+  $('#go-play').onclick = need(() => { Sfx.play('tap'); begin(nextFoe()); }); $('#go-resume').onclick = () => (match.mode === 'duel' ? enter(false) : need(() => match ? enter(false) : home())()); $('#go-duel').onclick = () => { Sfx.play('tap'); begin('duel'); }; $('#go-help').onclick = () => help();
+  $('#go-album').onclick = need(() => { Sfx.play('tap'); show('album'); }); $('#go-packs').onclick = need(() => { Sfx.play('tap'); show('packs'); }); $('#go-ladder').onclick = need(() => { Sfx.play('tap'); show('ladder'); });
   $('#rungs').onclick = e => { const b = e.target.closest('[data-foe]'); if (b) { Sfx.play('tap'); begin(+b.dataset.foe); } };
   $$('[data-home]').forEach(b => (b.onclick = () => { swapping = false; Sfx.play('tap'); show('home'); })); $$('[data-mute]').forEach(b => (b.onclick = mute));
   $('#hand').onclick = e => { const b = e.target.closest('[data-h]'); if (!b || busy) return; const i = +b.dataset.h; Sfx.play('card'); pickU = peek = 0; pickC = pickC === i ? -1 : i; draw(); };
   $('#end').onclick = endTurn;
-  $('#menu').onclick = () => ask(`<h2>Paused</h2><p>Your match is saved. You can leave and continue it later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${me.mute ? 'Turn sound on' : 'Turn sound off'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button></div>`, { help: () => help(), mute, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave });
+  $('#menu').onclick = () => ask(`<h2>Paused</h2><p>Your match is saved. You can leave and continue it later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : 'Turn sound off'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button></div>`, { help: () => help(), mute, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave });
   addEventListener('keydown', e => { if ($('#match').hidden || dlg.open || e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return; if (e.key === 'e' || e.key === 'Enter') endTurn(); else if (/^[1-4]$/.test(e.key)) { const b = $(`#hand [data-h="${e.key - 1}"]`); if (b) b.click(); } else if (e.key === 'Escape') { pickU = peek = 0; pickC = -1; if (S) draw(); } });
   addEventListener('resize', () => { if (!$('#home').hidden) lay(); if (!$('#match').hidden) inset(); });
   if (window.Builda) Builda.events.on('safeArea', () => { lay(); if (!$('#match').hidden) inset(); });
   Scene.onTap = tap;
   const title = document.fonts ? Promise.race([document.fonts.load('900 38px "Londrina Solid"'), new Promise(r => setTimeout(r, 1500))]).catch(() => {}) : 0;
-  room(); show('home');
+  room(); show('home'); open();
   (async () => { try { await title; lay(); await Scene.init($('#stage'), $('#over')); if (S) { Scene.load(S); draw(); } } catch (e) { console.error(e); $('#fail').hidden = false; } })();
 }

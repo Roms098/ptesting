@@ -1,0 +1,28 @@
+{
+  "all": {
+    "candy": 60,
+    "team": 8,
+    "maxLv": 10,
+    "lvBase": 30,
+    "lvStep": 30,
+    "full": 60,
+    "dupGift": 100,
+    "first": 70,
+    "firstStep": 20,
+    "again": 35,
+    "againStep": 5,
+    "lose": 15,
+    "minMs": 20000,
+    "start": [
+      "ticktock",
+      "sock",
+      "crumb",
+      "brolly",
+      "peeper",
+      "prickle",
+      "waxy",
+      "molar",
+      "jack"
+    ]
+  }
+}

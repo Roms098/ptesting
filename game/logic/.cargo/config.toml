@@ -1,0 +1,4 @@
+# BEGIN builda logic sdk (managed by `builda logic`; the version is pinned in .builda-agent/logic-sdk-version)
+[patch.crates-io]
+cysj-logic-sdk = { path = "../.builda-agent/logic-sdk/0.1.0-r17-d70855afc810/cysj-logic-sdk-0.1.0-r17/sdk/rust/cysj-logic-sdk" }
+# END builda logic sdk
