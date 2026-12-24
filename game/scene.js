@@ -2,6 +2,8 @@
 // animation for every engine event. Knows nothing about whose turn it is.
 (function () {
   'use strict';
+  // Chrome before 99 has no rounded rectangles on a canvas.
+  const pen = CanvasRenderingContext2D.prototype; if (!pen.roundRect) pen.roundRect = function (x, y, w, h, r) { this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r); this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath(); };
   const T = THREE, E = Engine, S3 = Math.sqrt(3);
   T.ColorManagement.enabled = false;
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -188,21 +190,17 @@
   }
 
   function decal(draw, size, color) { const c = cv(192, 192), g = c.getContext('2d'); g.translate(96, 96); draw(g); const m = new T.Mesh(new T.PlaneGeometry(size, size), new T.MeshBasicMaterial({ map: texture(c), transparent: true, depthWrite: false, color: color || '#ffffff' })); m.rotation.x = -Math.PI / 2; return m; }
-  // The hex to capture carries a small copy of the players' own crystal, seen from the front: a tip, a waist, a point.
-  function gems(g, [lit, mid, low, dim, ink], k) {
-    const T0 = [0, -76], a = [-25, -36], b = [-9, -30], c = [16, -31], d = [25, -37], A = [-37, -12], B = [-14, 0], C = [18, -1], D = [37, -13], Z = [0, 66];
-    const face = (q, ...p) => { g.beginPath(); p.forEach(([x, y], n) => (n ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); if (q) { g.fillStyle = q; g.fill(); } g.stroke(); };
-    g.save(); g.scale(k, k); g.lineJoin = 'round'; g.strokeStyle = ink; g.lineWidth = 15; face(ink, T0, d, D, Z, A, a); g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2.5;
-    face(mid, T0, a, b); face(lit, T0, b, c); face(low, T0, c, d); face(lit, a, b, B, A); face(mid, b, c, C, B); face(dim, c, d, D, C); face(mid, A, B, Z); face(low, B, C, Z); face(dim, C, D, Z); g.restore();
-  }
+  // A gap in a jigsaw. Whoever claims it gets their piece fitted in.
+  const PIECE = new Path2D('M18 32h20c-7-18 25-18 18 0h20v20c18-7 18 25 0 18v18H18V70c16 6 16-24 0-18z');
+  function piece(g, fill, ink, k) { g.save(); g.scale(k, k); g.translate(-51, -55); g.fillStyle = fill; g.fill(PIECE); g.strokeStyle = ink; g.lineWidth = 7; g.stroke(PIECE); g.restore(); }
   function lockDecal(o) {
     return decal(g => {
       const col = o < 0 ? null : TEAM[o]; g.lineJoin = g.lineCap = 'round';
       if (col) { hexPath(g, 0, 0, 90); g.fillStyle = col; g.fill(); g.strokeStyle = '#15100f'; g.lineWidth = 7; g.stroke(); hexPath(g, 0, 0, 72); g.strokeStyle = 'rgba(0,0,0,.25)'; g.lineWidth = 5; g.stroke(); }
       else { hexPath(g, 0, 0, 80); g.setLineDash([26, 15]); g.strokeStyle = 'rgba(255,250,220,.85)'; g.lineWidth = 6; g.stroke(); g.setLineDash([]); }
       g.rotate(-0.12);
-      if (col) { g.save(); g.translate(5, 6); gems(g, Array(5).fill('rgba(0,0,0,.22)'), 0.92); g.restore(); gems(g, foe(o) ? ['#ffe3dc', '#ff9f8f', '#e8483a', '#a01c26', '#15100f'] : ['#e9fcff', '#8fe2ff', '#3f9fff', '#2748b8', '#15100f'], 0.92); }
-      else gems(g, ['#ffffff', '#e2daee', '#b8aacb', '#8b7ba3', '#33203f'], 0.82);
+      if (col) { g.save(); g.translate(5, 6); piece(g, 'rgba(0,0,0,.3)', 'rgba(0,0,0,0)', 1.05); g.restore(); piece(g, foe(o) ? '#ffd9cf' : '#d6f2ff', '#15100f', 1.05); }
+      else { g.fillStyle = '#fff8e6'; g.strokeStyle = '#5a4660'; g.lineWidth = 6; g.beginPath(); g.roundRect(-44, -44, 88, 88, 14); g.fill(); g.stroke(); piece(g, '#33203f', '#5a4660', 0.78); }
     }, 2.06);
   }
   // Creatures climb out of a mouse hole. Something is already looking.

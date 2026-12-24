@@ -15,7 +15,7 @@
       // Test drafts and plain pages only: this save never reaches the server or the ranking.
       where: 'device', gift: async () => act(m => { m.candy += 5000; }), load: async () => act(m => { R.today(m); R.welcome(m); }),
       daily: async () => act(m => ({ got: R.daily(m) })),
-      claim: async i => act(m => ({ got: R.claim(m, i) })), board: async () => null,
+      claim: async i => act(m => ({ got: R.claim(m, i) })), board: async () => null, here: async () => 0,
       levelUp: async (k, to) => act(m => R.levelUp(m, k, to)), setTeam: async team => act(m => R.setTeam(m, team)),
       buyPack: async i => act(m => ({ got: R.buyPack(m, i) })), startMatch: async () => 'device', finishMatch: async (id, n, win) => act(m => R.finish(m, n, win))
     };
@@ -36,6 +36,7 @@
       claim: (mission, id) => call('claim', { mission, id }),
       // The best players and this player's place arrive a moment after the call.
       board: async () => { const both = Promise.all([next('board'), next('rank')]); both.catch(() => {}); await logic.call('board', null); const [b, r] = await both; return { list: b.list, rank: r.rank }; },
+      here: async first => { const n = next('online'); n.catch(() => {}); await logic.call('here', first); return (await n).n; },
       buyPack: (pack, id) => call('buy_pack', { pack, id }), startMatch: n => logic.call('start_match', n), finishMatch: (id, n, win) => call('finish_match', { id, win })
     };
   }

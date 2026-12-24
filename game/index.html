@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Dreadlings</title>
-<meta name="claude:search" content="Dreadlings, a turn-based hex tactics card game about the monsters under the bed. Pick a team of eight creepy household creatures, spend puzzle pieces to summon them, capture the crystal hexes and shatter the rival's dream shard. Play a nine-rival ladder against the computer or pass the device to a friend. Inked cartoon creatures on a 3D board, in the style of collectible monster strategy games.">
+<meta name="claude:search" content="Dreadlings, a turn-based hex tactics card game about the monsters under the bed. Pick a team of eight creepy household creatures, spend puzzle pieces to summon them, fill the puzzle gaps and shatter the rival's dream shard. Play a nine-rival ladder against the computer or pass the device to a friend. Inked cartoon creatures on a 3D board, in the style of collectible monster strategy games.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Supplied by the Builda app when the game runs there; missing and harmless anywhere else. -->
 <script src="builda-sdk.js"></script>
@@ -28,13 +28,13 @@
 
 <main id="home" class="screen">
   <svg id="room" aria-hidden="true"></svg>
-  <header><h1>Dreadlings</h1><p>What scares you fights for you.</p></header>
+  <header><h1 data-raw>Dreadlings</h1><p>What scares you fights for you.</p><span id="online" hidden></span></header>
   <div class="purse"><svg><use href="#i-candy"/></svg><b data-candy></b></div>
   <button id="go-name" aria-label="Change your name"><b></b><svg><use href="#i-pen"/></svg></button>
   <nav>
     <button class="sign play" id="go-play"><b>Play</b><span id="next-foe"></span></button>
     <button class="sign resume" id="go-resume" hidden><b>Continue match</b></button>
-    <button class="sign album" id="go-album"><b>Album</b></button>
+    <button class="sign album" id="go-album"><b>Dreadlings</b></button>
     <button class="sign packs" id="go-packs"><b>Packs</b></button>
     <button class="sign ladder" id="go-ladder"><b>Ladder</b></button>
     <button class="sign duel" id="go-duel"><b>Two players</b></button>
@@ -46,28 +46,28 @@
   </nav>
 </main>
 
-<main id="album" class="screen" hidden>
-  <header class="bar"><h2>Album</h2><p id="album-note"></p><div class="purse"><svg><use href="#i-candy"/></svg><b data-candy></b></div><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
+<main id="album" class="screen barred" hidden>
+  <header class="bar"><h2>Dreadlings</h2><p id="album-note"></p><div class="purse"><svg><use href="#i-candy"/></svg><b data-candy></b></div><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
   <div class="cols"><nav id="rail" aria-label="Jump to key cost"></nav><section id="shelf"></section><aside id="detail"></aside></div>
-  <div class="tabs"><button data-tab="all" id="tab-all"><b>Album</b> <small></small></button><button data-tab="mine" id="tab-mine"><b>My dreadlings</b> <small></small></button></div>
+  <div class="tabs"><button data-tab="all" id="tab-all"><b>All</b> <small></small></button><button data-tab="mine" id="tab-mine"><b>My dreadlings</b> <small></small></button></div>
 </main>
 
-<main id="packs" class="screen" hidden>
+<main id="packs" class="screen barred" hidden>
   <header class="bar"><h2>Packs</h2><p>Win coins in matches. Doubles give copies, which you need to level up.</p><button class="sign green" id="gift" aria-label="Test gift: 5000 coins" hidden><b>+5000</b></button><div class="purse"><svg><use href="#i-candy"/></svg><b data-candy></b></div><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
   <div id="stall"></div>
 </main>
 
-<main id="ladder" class="screen" hidden>
+<main id="ladder" class="screen barred" hidden>
   <header class="bar"><h2>Ladder</h2><p>Beat a rival to climb to the next one.</p><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
   <ol id="rungs"></ol>
 </main>
 
-<main id="missions" class="screen" hidden>
+<main id="missions" class="screen barred" hidden>
   <header class="bar"><h2>Missions</h2><p>Finish one, then open its pack for free.</p><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
   <ul id="tasks"></ul>
 </main>
 
-<main id="ranks" class="screen" hidden>
+<main id="ranks" class="screen barred" hidden>
   <header class="bar"><h2>Ranking</h2><p id="rank-note"></p><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
   <ol id="board"></ol>
   <div class="tabs"><button data-page="rank"><b>Ranking</b></button><button data-page="log"><b>My battles</b></button></div>

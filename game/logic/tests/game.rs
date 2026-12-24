@@ -258,3 +258,29 @@ fn every_level_takes_more_coins_and_more_copies() {
     let s: State = w.call(&p, "level_up", json!({"k": "sock", "to": 3})).unwrap();
     assert_eq!((s.candy, s.copies["sock"], s.lv["sock"]), (850, 1, 3));
 }
+
+#[test]
+fn players_seen_lately_are_online_and_old_ones_are_cleared() {
+    let mut w = World::new();
+    let (p, q) = (rich(&mut w, 0), w.player("p2"));
+    let online = |w: &World, id: &str| w.events(id).iter().rev().find(|e| e["name"] == "online").map(|e| e["data"]["n"].as_u64().unwrap());
+    let here = |w: &mut World, a, first: bool| {
+        w.call::<()>(a, "here", json!(first)).unwrap();
+        w.run_until_idle();
+    };
+    here(&mut w, &p, true);
+    here(&mut w, &q, true);
+    assert_eq!(online(&w, "p2"), Some(2));
+    // Still here: a second check-in does not count anyone twice.
+    w.advance_ms(45_000);
+    here(&mut w, &q, false);
+    assert_eq!(online(&w, "p2"), Some(2));
+    // p1 closed the game.
+    w.advance_ms(90_000);
+    here(&mut w, &q, false);
+    assert_eq!(online(&w, "p2"), Some(1));
+    assert_eq!(w.sorted_index("here").len(), 2);
+    w.advance_ms(DAY_MS + 60_000);
+    here(&mut w, &q, true);
+    assert_eq!(w.sorted_index("here").iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["p2"]);
+}
