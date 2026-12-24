@@ -12,15 +12,8 @@
     "sprout",
     "dust",
     "fish",
-    "fetch",
     "tin",
-    "gloop",
-    "spork",
-    "owl",
-    "scarab",
-    "imp",
-    "ninja",
-    "spore"
+    "gloop"
   ],
   "1": [
     "peeper",
@@ -33,23 +26,11 @@
     "doll",
     "kettle",
     "coat",
-    "hop",
-    "tut",
-    "nag",
     "fang",
     "cat",
     "scrap",
     "slime",
-    "pilot",
-    "joker",
-    "witch",
-    "wick",
-    "bull",
-    "squid",
-    "shark",
-    "gourd",
-    "gutter",
-    "ash"
+    "pilot"
   ],
   "2": [
     "hoover",
@@ -65,20 +46,8 @@
     "tv",
     "hat",
     "snow",
-    "grub",
-    "rider",
-    "tome",
     "kite",
-    "icicle",
-    "check",
-    "queen",
-    "hush",
-    "block",
-    "mo",
-    "sphinx",
-    "mimic",
-    "reaper",
-    "rex"
+    "icicle"
   ],
   "3": [
     "tub",
@@ -86,10 +55,6 @@
     "bed",
     "piano",
     "washer",
-    "sheep",
-    "closet",
-    "rattle",
-    "penny",
-    "moon"
+    "rattle"
   ]
 }

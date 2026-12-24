@@ -8,21 +8,22 @@
   // Whoever holds this device is blue and the enemy red, in whichever seat an online battle puts them.
   const BLUE = '#2f8dff', RED = '#f0392b', TEAM = [BLUE, RED], foe = p => TEAM[p] === RED;
   const seat = me => { TEAM[0] = me ? RED : BLUE; TEAM[1] = me ? BLUE : RED; };
+  // Night in every one of them: cold moonlight on dark ground, black at the edges.
   const THEMES = {
-    pillow: { lit: '#cfeee0', mid: '#5c9a8f', dark: '#1d3f4a', far: '#0a1a22', sun: '#fffbe0', cloth: ['#bfe6d2', '#f7efdc', '#a5d6dc', '#f3d6c4', '#d8edc0'], hex: '#a9d8cd', toys: 'pillow' },
-    quilt: { lit: '#e9b7c4', mid: '#8a5a8f', dark: '#33204f', far: '#130c26', sun: '#fff0c4', cloth: ['#e2a08f', '#f0d3a0', '#8fb4cf', '#b592c4', '#f2e6d0', '#8abfae', '#d97f8e'], hex: '#b592c4', toys: 'quilt' },
-    rug: { lit: '#7fb2d8', mid: '#35588f', dark: '#17234d', far: '#090e22', sun: '#e8f4ff', cloth: ['#4f7fb5', '#5f92c4', '#456fa6', '#6fa3cf', '#527bb8'], hex: '#5a8cc0', toys: 'rug' },
-    picnic: { lit: '#f6dd9a', mid: '#b98a45', dark: '#4a2a20', far: '#1c0f0c', sun: '#fff6d8', cloth: ['#f5e8c8', '#e6bf62', '#d59a48'], hex: '#e3bd70', toys: 'picnic' },
-    bog: { lit: '#b9d8a0', mid: '#4d6b52', dark: '#1b2e2a', far: '#0a1512', sun: '#f0ffd0', cloth: ['#9dbb86', '#c9cf9a', '#86a98f', '#b7b98a', '#7fa382'], hex: '#97b584', toys: 'quilt' },
-    hearth: { lit: '#e8a07a', mid: '#6b3a3f', dark: '#2a1420', far: '#120810', sun: '#ffd9a0', cloth: ['#a8605a', '#8f4f5c', '#c07a62', '#7d4658', '#b56c50'], hex: '#9c5a5a', toys: 'pillow' },
-    edge: { lit: '#c3b7e8', mid: '#5b5088', dark: '#221a44', far: '#0a0718', sun: '#eee8ff', cloth: ['#a79ad6', '#d9cfee', '#8f86c4', '#c6b2dc', '#b9b4e6'], hex: '#a79ad6', toys: 'rug' }
+    pillow: { lit: '#8fb0b4', mid: '#2f4a50', dark: '#101d26', far: '#04080c', sun: '#cfe6ff', cloth: ['#3f5f63', '#6b7f7c'], hex: '#4b6c70', toys: 'yard' },
+    quilt: { lit: '#a08aa8', mid: '#43304f', dark: '#1a1026', far: '#07040d', sun: '#e4d0ff', cloth: ['#5a4668', '#7d6a86'], hex: '#66517a', toys: 'crypt' },
+    rug: { lit: '#7f98b8', mid: '#263a58', dark: '#0d1628', far: '#03060d', sun: '#cfe0ff', cloth: ['#3a5272', '#647a94'], hex: '#456084', toys: 'yard' },
+    picnic: { lit: '#b09a78', mid: '#4f3b2c', dark: '#1f140f', far: '#080504', sun: '#ffe2b8', cloth: ['#6b553e', '#8c7658'], hex: '#77614a', toys: 'wood' },
+    bog: { lit: '#8fa07a', mid: '#32442f', dark: '#121d16', far: '#050906', sun: '#e0ffc0', cloth: ['#4d6145', '#74855f'], hex: '#586d50', toys: 'wood' },
+    hearth: { lit: '#b07a62', mid: '#4d2428', dark: '#1d0b10', far: '#090305', sun: '#ffc890', cloth: ['#6e3a3a', '#8f5a4c'], hex: '#7a4444', toys: 'crypt' },
+    edge: { lit: '#938ab8', mid: '#352e58', dark: '#130e28', far: '#040309', sun: '#ddd4ff', cloth: ['#574f82', '#7e76a4'], hex: '#625a90', toys: 'yard' }
   };
   const pos = i => { const c = i % E.W, r = (i / E.W) | 0; return new T.Vector3(S3 * (c + (r & 1) * 0.5 - 5), 0, 1.5 * (r - 3)); };
   const ELEV = 0.78, TALL = 1 / Math.cos(ELEV) * 0.94; // stretch upright cut-outs to undo the camera's tilt
 
   let renderer, scene, cam, world, canvas, over, W = 1, H = 1, theme, map;
   let units = new Map(), hearts = [], tiles = [], locks = {}, beams = [], tweens = [], bits = [], pulse = [];
-  let yaw = 0, zoom = 1, pan = new T.Vector3(), fit = { d: 40, t: new T.Vector3() }, shake = 0, clock = 0, still = 0, room = [], inset = { top: 60, bottom: 100, side: 10 };
+  let yaw = 0, zoom = 1, pan = new T.Vector3(), fit = { d: 40, t: new T.Vector3() }, shake = 0, clock = 0, still = 0, room = [], watchers = [], inset = { top: 60, bottom: 100, side: 10 };
   const masks = {}, tex = {}, dim = { value: new T.Color('#ffffff') }, time = { value: 0 }; // shared by every cut-out
   const wash = { goal: new T.Color('#ffffff'), now: new T.Color('#ffffff'), deep: 0, k: 0 }; // colour of the room
   const cine = { p: null, z: 1, hold: 0, off: new T.Vector3(), zoom: 1 }; // where the action is
@@ -127,17 +128,17 @@
       if (E.at(map, i) === ' ') continue; const q = pos(i);
       patch(g, q.x, q.z, th.hex, th); // one colour, so claimed gaps and hazards stand out
     }
-    // A star projector turns above the bed.
-    g.globalCompositeOperation = 'soft-light'; g.fillStyle = th.sun; for (let k = 0; k < 34; k++) { const x = -11 + rnd() * 22, y = -6 + rnd() * 12, s = 0.3 + rnd() * 0.6, a0 = rnd() * 6; g.globalAlpha = 0.5 + rnd() * 0.4; g.beginPath(); for (let i = 0; i < 10; i++) { const a = a0 + i * Math.PI / 5, q = i & 1 ? s * 0.45 : s; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.fill(); }
-    g.globalCompositeOperation = 'multiply'; g.globalAlpha = 1; const R = g.createRadialGradient(0, 0, 3, 0, 0, 13); R.addColorStop(0, '#ffffff'); R.addColorStop(0.5, '#e6dcf0'); R.addColorStop(1, th.mid); g.fillStyle = R; g.fillRect(-20, -14, 40, 28); g.globalCompositeOperation = 'source-over';
+    // The moon finds the middle of the ground and little else.
+    g.globalCompositeOperation = 'soft-light'; const M = g.createRadialGradient(-1.5, -1.5, 0.5, 0, 0, 9); M.addColorStop(0, th.sun); M.addColorStop(1, th.sun + '00'); g.globalAlpha = 0.75; g.fillStyle = M; g.fillRect(-20, -14, 40, 28);
+    g.globalCompositeOperation = 'multiply'; g.globalAlpha = 1; const R = g.createRadialGradient(0, 0, 3, 0, 0, 13); R.addColorStop(0, '#ffffff'); R.addColorStop(0.5, '#cfc8dc'); R.addColorStop(1, th.mid); g.fillStyle = R; g.fillRect(-20, -14, 40, 28); g.globalCompositeOperation = 'source-over';
     // Spills to go around, and soft shadows under the toys.
     for (let i = 0; i < E.W * E.H; i++) {
       const t = E.at(map, i), q = pos(i);
-      if (t === 'o') { g.globalAlpha = 0.35; g.fillStyle = '#2a0a14'; hexPath(g, q.x + 0.05, q.z + 0.1, 1.02); g.fill(); g.globalAlpha = 1; hexPath(g, q.x, q.z, 1.02); g.fillStyle = '#8e2148'; g.fill(); }
+      if (t === 'o') { g.globalAlpha = 0.35; g.fillStyle = '#2a0a14'; hexPath(g, q.x + 0.05, q.z + 0.1, 1.02); g.fill(); g.globalAlpha = 1; hexPath(g, q.x, q.z, 1.02); g.fillStyle = '#4a0810'; g.fill(); }
     }
     for (let i = 0; i < E.W * E.H; i++) {
       const t = E.at(map, i), q = pos(i);
-      if (t === 'o') { hexPath(g, q.x, q.z + 0.03, 0.9); g.fillStyle = '#b8315e'; g.fill(); g.strokeStyle = '#ffb3c8'; g.lineWidth = 0.08; g.globalAlpha = 0.75; g.beginPath(); g.ellipse(q.x - 0.1 + rnd() * 0.3, q.z - 0.1, 0.4, 0.16, -0.2, 2.6, 5.2); g.stroke(); g.globalAlpha = 1; }
+      if (t === 'o') { hexPath(g, q.x, q.z + 0.03, 0.9); g.fillStyle = '#7d0f1a'; g.fill(); g.strokeStyle = '#ff8a84'; g.lineWidth = 0.08; g.globalAlpha = 0.75; g.beginPath(); g.ellipse(q.x - 0.1 + rnd() * 0.3, q.z - 0.1, 0.4, 0.16, -0.2, 2.6, 5.2); g.stroke(); g.globalAlpha = 1; }
       if ('^~%@'.includes(t)) hazard(g, q.x, q.z, t, rnd);
       if (t === '#') { g.globalAlpha = 0.5; g.fillStyle = th.dark; g.filter = 'blur(6px)'; g.beginPath(); g.ellipse(q.x + 0.28, q.z + 0.32, 1.02, 0.78, 0.2, 0, 7); g.fill(); g.filter = 'none'; }
     }
@@ -165,14 +166,16 @@
   const BRIGHT = ['#e8604f', '#f2b63c', '#4f9fd8', '#6fbf73', '#b07ad0', '#f08aa8'], some = (l, r) => l[r() * l.length | 0];
   const round = g => { g.userData.round = true; return g; }; // keep smooth shading
   const soft = (w, h, d) => { const g = new T.SphereGeometry(1, 20, 12), p = g.attributes.position, e = (v, k) => Math.sign(v) * Math.abs(v) ** k; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = new T.Vector3(x / w, y / h, z / d).normalize(); p.setXYZ(i, e(x, 0.55) * w, y * h, e(z, 0.55) * d); g.attributes.normal.setXYZ(i, n.x, n.y, n.z); } return round(g); };
-  const pillow = (b, x, z, r) => { const a = (r() - 0.5) * 0.9, c = some(['#f6ecdc', '#f3c9cf', '#c9d8f0', '#e4d0f0'], r); b.add(soft(0.72, 0.36, 0.55), c, x, 0.36, z, a); b.add(soft(0.62, 0.32, 0.48), some(['#fff6e6', '#f6dce2', '#dbe6f8'], r), x + 0.06, 0.88, z - 0.04, a + 0.5, 0.08, 0.06); };
-  const books = (b, x, z, r) => { let y = 0; for (let k = 0; k < 4; k++) { const h = 0.24 + r() * 0.08, w = 1.25 - k * 0.1, a = (r() - 0.5) * 0.8, dx = (r() - 0.5) * 0.14; b.add(box(w, h, 0.92, r, 0.02), some(BRIGHT, r), x + dx, y + h / 2, z, a); b.add(box(w * 0.97, h * 0.62, 0.95, r, 0.01), '#fff3da', x + dx + 0.03, y + h / 2, z + 0.03, a); y += h; } };
-  const blocks = (b, x, z, r) => { const one = (X, Y, Z, s, a) => { const c = some(BRIGHT, r); b.add(box(s, s, s, r, 0.02), c, X, Y + s / 2, Z, a); b.add(box(s * 0.7, s * 0.7, s * 1.06, r, 0.01), '#fff3da', X, Y + s / 2, Z, a); b.add(box(s * 0.44, s * 0.44, s * 1.1, r, 0.01), c, X, Y + s / 2, Z, a + 0.0); b.add(box(s * 0.7, s * 1.05, s * 0.7, r, 0.01), '#fff3da', X, Y + s / 2, Z, a); }; one(x - 0.3, 0, z + 0.12, 0.68, 0.2 - r() * 0.4); one(x + 0.42, 0, z - 0.1, 0.62, r() * 0.6); one(x + 0.02, 0.66, z, 0.56, r()); };
-  const rings = (b, x, z, r) => { ['#e8604f', '#f2b63c', '#6fbf73', '#4f9fd8'].forEach((c, k) => b.add(round(new T.TorusGeometry(0.52 - k * 0.085, 0.17 - k * 0.012, 10, 22)), c, x, 0.16 + k * 0.27, z, 0, Math.PI / 2)); b.add(round(new T.SphereGeometry(0.2, 12, 9)), '#b07ad0', x, 1.26, z); };
-  const cup = (b, x, z, r) => { const c = some(BRIGHT, r), a = r() > 0.5 ? 0 : Math.PI; b.add(new T.CylinderGeometry(0.72, 0.6, 0.08, 14), '#fff6e6', x, 0.05, z); b.add(new T.CylinderGeometry(0.52, 0.38, 0.92, 24), c, x, 0.53, z); b.add(new T.CylinderGeometry(0.45, 0.45, 0.03, 14), '#6b3a26', x, 0.99, z); b.add(new T.TorusGeometry(0.24, 0.07, 6, 12), c, x + Math.cos(a) * 0.52, 0.56, z, a); };
-  const sandwich = (b, x, z, r) => { const a = (r() - 0.5) * 0.7; [['#e9b871', 0.26], ['#7fc05a', 0.09], ['#e8604f', 0.13], ['#ffd65a', 0.08], ['#e9b871', 0.28]].reduce((y, [c, h], k) => { b.add(box(k === 1 || k === 3 ? 1.28 : 1.15, h, k === 1 || k === 3 ? 1.08 : 0.96, r, 0.05), c, x, y + h / 2, z, a + (r() - 0.5) * 0.12); return y + h; }, 0); b.add(new T.CylinderGeometry(0.03, 0.03, 0.7, 5), '#fff3da', x, 1.05, z, 0, 0, 0.12); b.add(new T.SphereGeometry(0.12, 8, 6), '#6f9a3c', x - 0.04, 1.36, z); };
-  const TOYS = { pillow: [rings, blocks, cup], quilt: [pillow, books, pillow], rug: [blocks, rings, books], picnic: [cup, sandwich] };
-  const pencil = (b, x, z, a, r) => { const c = some(BRIGHT, r), w = 1.9 + r(), dx = Math.cos(a), dz = -Math.sin(a), cone = new T.ConeGeometry(0.16, 0.4, 6); b.add(new T.CylinderGeometry(0.16, 0.16, w, 6), c, x, 0.17, z, a, 0, Math.PI / 2); b.add(cone, '#f4d9a8', x - dx * (w / 2 + 0.2), 0.17, z - dz * (w / 2 + 0.2), a, 0, Math.PI / 2); b.add(new T.CylinderGeometry(0.17, 0.17, 0.26, 6), '#f08aa8', x + dx * (w / 2 + 0.1), 0.17, z + dz * (w / 2 + 0.1), a, 0, Math.PI / 2); };
+  // What blocks the way: graves, coffins, dead trees, skulls and candles.
+  const STONE = ['#9aa3ad', '#8b949c', '#a5a59c'];
+  const candle = (b, x, z, h) => { b.add(new T.CylinderGeometry(0.13, 0.17, h, 10), '#f0e2c0', x, h / 2, z); b.add(new T.SphereGeometry(0.1, 8, 6), '#ffd060', x, h + 0.12, z, 0, 0, 0, 1.5); b.add(new T.ConeGeometry(0.08, 0.26, 8), '#ffb030', x, h + 0.26, z, 0, 0, 0, 1.6); };
+  const skull = (b, x, y, z, s, a) => { b.add(round(new T.SphereGeometry(0.34 * s, 14, 10)), '#e6dcc0', x, y + 0.36 * s, z, a); b.add(new T.BoxGeometry(0.36 * s, 0.2 * s, 0.3 * s), '#d2c6a6', x + Math.sin(a) * 0.12 * s, y + 0.1 * s, z + Math.cos(a) * 0.12 * s, a); for (const k of [-1, 1]) b.add(new T.SphereGeometry(0.1 * s, 8, 6), '#0d0808', x + Math.sin(a) * 0.29 * s + Math.cos(a) * k * 0.13 * s, y + 0.36 * s, z + Math.cos(a) * 0.29 * s - Math.sin(a) * k * 0.13 * s); };
+  const grave = (b, x, z, r) => { const c = some(STONE, r), a = (r() - 0.5) * 0.4, q = (r() - 0.5) * 0.22; b.add(box(1.24, 0.22, 0.66, r, 0.05), c, x, 0.11, z, a, 0, 0, 0.8); b.add(box(0.94, 0.95, 0.3, r, 0.05), c, x, 0.64, z, a, 0, q); b.add(new T.CylinderGeometry(0.47, 0.47, 0.3, 18, 1, false, -Math.PI / 2, Math.PI), c, x - q * 1.1, 1.1, z, a, -Math.PI / 2, 0); b.add(new T.BoxGeometry(0.11, 0.6, 0.06), '#3b4048', x + Math.sin(a) * 0.17, 0.8, z + Math.cos(a) * 0.17, a, 0, q); b.add(new T.BoxGeometry(0.38, 0.11, 0.06), '#3b4048', x + Math.sin(a) * 0.17, 0.92, z + Math.cos(a) * 0.17, a, 0, q); b.add(soft(0.5, 0.12, 0.3), '#4a3a2c', x, 0.06, z + 0.42, a); };
+  const coffin = (b, x, z, r) => { const a = 0.35 + (r() - 0.5) * 0.5, s = new T.Shape([[-0.24, -0.86], [0.24, -0.86], [0.42, 0.32], [0.22, 0.86], [-0.22, 0.86], [-0.42, 0.32]].map(v => new T.Vector2(v[0] * 1.1, v[1]))), g = h => new T.ExtrudeGeometry(s, { depth: h, bevelEnabled: false }); b.add(g(0.5), '#6b4028', x, 0.5, z, a, Math.PI / 2, 0); b.add(g(0.14), '#8d5836', x + 0.16, 0.66, z + 0.03, a + 0.18, Math.PI / 2, 0.05); b.add(new T.BoxGeometry(0.1, 0.05, 0.8), '#d8b24a', x + 0.16, 0.7, z, a + 0.18); b.add(new T.BoxGeometry(0.42, 0.05, 0.1), '#d8b24a', x + 0.16, 0.7, z + 0.14, a + 0.18); candle(b, x - 0.62, z + 0.42, 0.5); };
+  const skulls = (b, x, z, r) => { skull(b, x - 0.36, 0, z + 0.2, 1.05, 0.2 - r() * 0.5); skull(b, x + 0.38, 0, z + 0.12, 1, 0.5 * r()); skull(b, x + 0.02, 0, z - 0.36, 1, 0); skull(b, x + 0.02, 0.5, z, 1.05, 0.3 - r() * 0.6); candle(b, x + 0.66, z + 0.46, 0.36); };
+  const tree = (b, x, z, r, k = 1) => { const c = '#54443c', a0 = r() * 6; b.add(new T.CylinderGeometry(0.16 * k, 0.34 * k, 1.5 * k, 7), c, x, 0.75 * k, z, 0, 0, 0.08); for (let i = 0; i < 5; i++) { const a = a0 + i * 1.3, h = (0.85 + i * 0.17) * k, L = (0.95 - i * 0.08) * k, e = 0.75, ux = Math.cos(a) * Math.sin(e), uz = Math.sin(a) * Math.sin(e), uy = Math.cos(e); const m = new T.CylinderGeometry(0.03 * k, 0.09 * k, L, 5); m.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(ux, uy, uz))); b.add(m, c, x + ux * L / 2, h + uy * L / 2, z + uz * L / 2); const n = new T.CylinderGeometry(0.015 * k, 0.045 * k, L * 0.6, 4); n.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(-ux * 0.4, 1, uz).normalize())); b.add(n, c, x + ux * L * 0.75, h + uy * L * 0.75 + L * 0.25, z + uz * L * 0.75); } for (let i = 0; i < 4; i++) b.add(new T.ConeGeometry(0.13 * k, 0.5 * k, 5), c, x + Math.cos(a0 + i * 1.6) * 0.34 * k, 0.1, z + Math.sin(a0 + i * 1.6) * 0.34 * k, 0, 0, Math.cos(a0 + i * 1.6) * -1.1); };
+  const TOYS = { yard: [grave, grave, tree, skulls], crypt: [coffin, skulls, grave], wood: [tree, skulls, tree, grave] };
+  const bone = (b, x, z, a, r) => { const c = '#cfc4a4', w = 1 + r() * 0.5, dx = Math.cos(a), dz = -Math.sin(a); b.add(new T.CylinderGeometry(0.09, 0.09, w, 7), c, x, 0.14, z, a, 0, Math.PI / 2); for (const s of [-1, 1]) for (const k of [-1, 1]) b.add(round(new T.SphereGeometry(0.14, 8, 6)), c, x + dx * s * w / 2 + dz * k * 0.1, 0.14, z + dz * s * w / 2 - dx * k * 0.1); };
   function furnish(th, rnd) {
     const b = propsBuilder(th), set = TOYS[th.toys], [ex, ez] = cloth(), back = 6.7 - ez, side = 11.6 - ex;
     for (let i = 0; i < E.W * E.H; i++) if (E.at(map, i) === '#') { const q = pos(i); some(set, rnd)(b, q.x, q.z, rnd); }
@@ -180,11 +183,11 @@
     for (let i = 0; i < E.W * E.H; i++) { const p = 'AB'.indexOf(E.at(map, i)); if (p < 0) continue; const q = pos(i), c = new T.Color(foe(p) ? '#e65a4c' : '#5f9fe6').lerp(new T.Color(th.cloth[0]), 0.22).getStyle(), d = new T.Color(c).lerp(new T.Color('#fff3da'), 0.75).getStyle(); const k = SHARD; b.add(soft(0.72 * k, 0.21 * k, 0.58 * k), c, q.x, 0.23 * k, q.z); b.add(round(new T.TorusGeometry(0.17 * k, 0.04 * k, 8, 18)), d, q.x, 0.41 * k, q.z, 0, Math.PI / 2); for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { b.add(round(new T.SphereGeometry(0.11 * k, 9, 7)), d, q.x + x * 0.67 * k, 0.18 * k, q.z + z * 0.51 * k); b.add(new T.ConeGeometry(0.12 * k, 0.26 * k, 7), d, q.x + x * 0.76 * k, 0.12 * k, q.z + z * 0.58 * k, 0, 0, x * 0.9); } }
     // The rest of the duvet, heaped up in the dark on either side.
     for (const k of [-1, 1]) for (let z = -8; z < 9; z += 3.1) b.add(soft(2.6 + rnd(), 2.1 + rnd() * 1.6, 2.5), th.mid, k * (17.6 - side + rnd() * 1.2), 0.2, z + rnd(), rnd() * 0.8, 0, k * 0.2, 0.42);
-    // The head of the bed: a rail with posts, and a row of pillows leaning on it.
-    b.add(box(27, 2.5, 0.5, rnd, 0.06), '#8a5a4a', 0, 1.3, back - 10.2, 0, 0, 0, 0.7); b.add(box(27.6, 0.35, 0.8, rnd, 0.04), '#b07a5c', 0, 2.7, back - 10.2, 0, 0, 0, 0.8); for (const x of [-13.4, 13.4]) { b.add(new T.CylinderGeometry(0.45, 0.5, 4, 10), '#8a5a4a', x, 2, back - 10.1, 0, 0, 0, 0.8); b.add(new T.SphereGeometry(0.62, 10, 8), '#b07a5c', x, 4.2, back - 10.1, 0, 0, 0, 0.8); }
-    for (let x = -10.6; x < 11; x += 3.5) b.add(soft(1.55, 0.9, 0.55), some(['#e9dcec', '#cfd9ee', '#f0cfd6', '#d9c6ea'], rnd), x + rnd() * 0.4, 0.85, back - 8.5 - rnd() * 0.3, (rnd() - 0.5) * 0.3, -0.5, (rnd() - 0.5) * 0.16, 0.72);
-    for (const s of [-1, 1]) for (let z = -5; z < 6; z += 2.7 + rnd() * 0.6) { const x = s * (13.2 - side + rnd() * 0.6); rnd() < 0.5 ? some([books, blocks, rings], rnd)(b, x, z, rnd) : pencil(b, x, z, 1.1 + rnd(), rnd); }
-    for (let x = -10; x < 11; x += 4 + rnd() * 2) pencil(b, x, 8 - back + rnd() * 0.5, (rnd() - 0.5) * 0.7, rnd);
+    // At the back an iron fence, and past it dead trees and more graves.
+    for (let x = -13; x < 13.5; x += 0.78) { const h = 1.9 + rnd() * 0.25, q = (rnd() - 0.5) * 0.12; b.add(new T.CylinderGeometry(0.06, 0.06, h, 5), '#5a6270', x, h / 2, back - 8.7, 0, 0, q); b.add(new T.ConeGeometry(0.14, 0.4, 5), '#6d7686', x - q, h + 0.15, back - 8.7, 0, 0, q); } for (const y of [0.55, 1.5]) b.add(new T.BoxGeometry(26.6, 0.1, 0.09), '#5a6270', 0, y, back - 8.7);
+    for (let x = -12; x < 13; x += 4.6 + rnd() * 1.4) tree(b, x, back - 10 - rnd(), rnd, 2 + rnd() * 0.5);
+    for (const s of [-1, 1]) for (let z = -5; z < 6; z += 2.6 + rnd() * 0.7) { const x = s * (13.2 - side + rnd() * 0.6), w = rnd(); w < 0.5 ? grave(b, x, z, rnd) : w < 0.75 ? tree(b, x, z, rnd, 1.35) : skulls(b, x, z, rnd); }
+    for (let x = -10; x < 11; x += 3.6 + rnd() * 2) rnd() < 0.7 ? bone(b, x, 8 - back + rnd() * 0.5, (rnd() - 0.5) * 1.6, rnd) : skull(b, x, 0, 8 - back + rnd() * 0.4, 1, (rnd() - 0.5) * 0.8);
     return b.mesh();
   }
 
@@ -234,9 +237,9 @@
         vec3 q = gl_FragColor.rgb; float ink = smoothstep(.34, .1, dot(q, vec3(.33)));
         // Rounds the picture off: how near is the edge on the lit side, and on the far side?
         if (uPt < .5) { vec2 L = vec2(-.55 * uX, .83); float hi = 1. - (solid(L * .035) + solid(L * .065) + solid(L * .1)) / 3., lo = 1. - (solid(L * -.05) + solid(L * -.095) + solid(L * -.15)) / 3.;
-          q = mix(q, vec3(1., .97, .88), hi * .22 * (1. - ink)); q *= mix(vec3(1.), vec3(.5, .42, .66), lo * .5);
-          vec3 N = normalize(texture2D(uM, vMapUv).xyz * 2. - 1.), S = normalize(vec3(-.5 * uX, .62, .62)); float df = dot(N, S), sp = pow(max(0., dot(N, normalize(S + vec3(0., 0., 1.)))), 26.);
-          q *= mix(vec3(.46, .38, .62), vec3(1.16, 1.12, 1.04), smoothstep(-.35, .95, df)); q += vec3(1., .95, .85) * sp * .3 * (1. - ink * .75); q += vec3(.35, .5, .8) * .22 * smoothstep(.55, 1., dot(N, normalize(vec3(.8 * uX, -.25, .1)))) * (1. - ink); }
+          q = mix(q, vec3(1., .97, .88), hi * .08 * (1. - ink)); q *= mix(vec3(1.), vec3(.62, .56, .72), lo * .28);
+          vec3 N = normalize(texture2D(uM, vMapUv).xyz * 2. - 1.), S = normalize(vec3(-.5 * uX, .62, .62)); float df = dot(N, S);
+          q *= mix(vec3(.86, .83, .92), vec3(1.06, 1.05, 1.02), smoothstep(-.35, .95, df)); q += vec3(.35, .5, .8) * .07 * smoothstep(.55, 1., dot(N, normalize(vec3(.8 * uX, -.25, .1)))) * (1. - ink); }
         else q = q * .34 + vec3(.05, .03, .08);
         q *= mix(vec3(1.), uD, uK);
         q = mix(q, mix(uEC * (.62 + .2 * sin(vMapUv.y * 220. - uT * 14.)), vec3(1.), ink), uE); gl_FragColor.rgb = mix(q, uC, uF); if (uPt > 1.5) gl_FragColor.rgb = vec3(.05, .02, .12);`);
@@ -245,7 +248,7 @@
     const mesh = new T.Mesh(g, m); mesh.userData = { un, name }; if (part) mesh.raycast = () => {}; return mesh;
   }
   // Gives a cut-out a body: two darker layers behind the front, like something cut from thick felt.
-  function thicken(body, name, size) { for (const k of [1, 2]) { const m = cutout(name, size, 1, body); m.position.z = -0.075 * k; body.add(m); } }
+  function thicken(body, name, size) { for (const k of [1, 2]) { const m = cutout(name, size, 1, body); m.position.z = -0.035 * k; body.add(m); } }
   // The outline of a cut-out laid on the ground, pointing away from the lamp.
   const slant = new T.Matrix4().set(1, 0.42, 0, 0, 0, 0, 0, 0.055, 0, -0.4, 0, 0, 0, 0, 0, 1), turn = new T.Matrix4(), squash = new T.Matrix4();
   function castShadow(m, x, y, z, up) { m.matrix.makeRotationY(yaw).multiply(slant).multiply(squash.makeScale(x, y, 1)); m.matrix.setPosition(0, 0.055, 0); m.matrix.premultiply(turn.makeTranslation(z.x + up * 0.42 * Math.cos(yaw), 0, z.z - up * 0.4 * Math.cos(yaw))); }
@@ -271,10 +274,10 @@
   }
   const level = (x, l) => l[Math.round((x + 1) / 2 * (l.length - 1))];
   function addUnit(u) {
-    const c = E.CREATURES[u.k], size = 1.72 + c.cost * 0.09, g = new T.Group(), body = cutout(u.k, size), sh = blob(0.5 + c.cost * 0.025), cast = cutout(u.k, size, 2, body), lb = label(1.55); thicken(body, u.k, size); cast.matrixAutoUpdate = false; cast.renderOrder = 1;
+    const c = E.CREATURES[u.k], size = 1.66 + c.cost * 0.045, g = new T.Group(), body = cutout(u.k, size), sh = blob(0.5 + c.cost * 0.025), cast = cutout(u.k, size, 2, body), lb = label(1.55); thicken(body, u.k, size); cast.matrixAutoUpdate = false; cast.renderOrder = 1;
     const ring = new T.Mesh(new T.RingGeometry(0.74, 0.88, 6, 1), new T.MeshBasicMaterial({ color: TEAM[u.p], transparent: true, depthWrite: false })); ring.rotation.set(-Math.PI / 2, 0, Math.PI / 6); ring.position.y = 0.04;
     const lift = E.flies(u) ? 0.5 : 0; lb.position.y = size * TALL * 0.93 + lift; g.add(ring, sh, cast, body, lb); g.position.copy(pos(u.at)); world.add(g);
-    const v = { id: u.id, g, body, sh, cast, ring, lb, lift, u: { ...u }, dir: u.p ? -1 : 1, hop: 0, sx: 1, sy: 1, lean: 0, walk: 0, step: 0, spin: 0, tilt: 0, look: u.p ? -1 : 1, fid: Math.random() * 7, act: '', was: '', run: [], at: 0, over: true, idle: 4 + Math.random() * 9, blink: Math.random() * 4, off: new T.Vector3(), ph: Math.random() * 6, ready: false, size };
+    const v = { id: u.id, g, body, sh, cast, ring, lb, lift, u: { ...u }, dir: u.p ? -1 : 1, hop: 0, sx: 1, sy: 1, lean: 0, walk: 0, step: 0, spin: 0, tilt: 0, look: u.p ? -1 : 1, fid: Math.random() * 7, act: '', was: '', run: [], at: 0, over: true, idle: 4 + Math.random() * 9, blink: Math.random() * 4, nap: 0.24, off: new T.Vector3(), ph: Math.random() * 6, ready: false, size };
     units.set(u.id, v); paint(v); return v;
   }
   function paint(v) { const u = v.u; v.lb.userData.draw(u.hp, u.max, u.p, [u.frozen && '#8fe6ff', u.snared && '#ffffff', u.poison && (u.burn ? '#ff8a1f' : '#8bd450'), u.cool && u.cool].filter(Boolean)); v.body.material.color.set(u.frozen ? '#8fc4ff' : u.poison ? u.burn ? '#ffc79a' : '#cdf0a0' : '#ffffff'); }
@@ -486,7 +489,7 @@
     // Heavy things rock from foot to foot, and the floor feels it.
     stomp: { ms: 300, slide: t => (Math.floor(t * 2) + ease.io(t * 2 % 1)) / 2, go(v, t, w) { const h = t * 2 % 1, side = t < 0.5 ? 1 : -1, up = Math.sin(h * PI); v.tilt = 0.15 * side * up * w; v.hop = 0.2 * up * w; v.lean = 0.1 * w; v.sy = 1 + (h > 0.85 ? -0.1 : 0.05 * up) * w; v.sx = 1 + (h > 0.85 ? 0.08 : -0.03 * up) * w; }, thud: 1 },
     // Two beats to a stride: hind legs push, front legs reach.
-    gallop: { ms: 165, go(v, t, w) { const q = t * PI * 2; v.hop = 0.34 * Math.max(0, Math.sin(q)) * w; v.tilt = -v.dir * 0.2 * Math.cos(q) * w; v.lean = 0.2 * w; v.sx = 1 + 0.13 * Math.sin(q) * w; v.sy = 1 - 0.08 * Math.sin(q) * w; }, ghost: 1 },
+    gallop: { ms: 215, phase: -PI / 2, go(v, t, w) { const q = t * PI * 2, air = Math.max(0, Math.sin(q)); v.hop = 0.42 * air * w; v.tilt = -v.dir * 0.17 * Math.cos(q) * w; v.lean = 0.12 * w; v.sx = 1 + 0.12 * Math.sin(q) * w; v.sy = 1 - 0.09 * Math.sin(q) * w; } },
     // Tiny legs going far too fast.
     scuttle: { ms: 140, go(v, t, w) { v.hop = 0.07 * Math.abs(Math.sin(t * PI * 5)) * w; v.tilt = 0.1 * Math.sin(t * PI * 5) * w; v.lean = 0.34 * w; v.sy = 1 - 0.13 * w; v.sx = 1 + 0.1 * w; }, quick: 2.4 },
     // No feet to speak of: drifts, sways, leaves a little of itself behind.
@@ -496,14 +499,18 @@
     // On wheels: pops back on its heels to start, then tips forward to brake.
     roll: { ms: 175, go(v, t, w, all) { v.lean = (all < 0.3 ? -0.26 * Math.sin(all / 0.3 * PI) : 0.16) * w; v.tilt = 0.03 * Math.sin(t * PI * 8) * w; v.hop = 0.03 * Math.abs(Math.sin(t * PI * 6)) * w; v.sx = 1 + 0.08 * w; v.sy = 1 - 0.05 * w; } },
     fly: { ms: 165, go(v, t, w, all) { v.lean = 0.34 * w; v.hop = 0.55 * Math.sin(all * PI) + 0.08 * Math.sin(t * PI * 2) * w; v.tilt = 0.12 * Math.sin(all * PI * 2) * w; v.sy = 1 + 0.08 * Math.sin(t * PI * 2) * w; v.sx = 1; }, soft: 1 }
-  }, WAY = {}; for (const [g, l] of Object.entries({ hop: 'sock sprout kettle pins hop toast fish waxy chill gloop fang slime pilot joker wick owl mimic ash spore', stomp: 'bed ted closet piano washer tub manor bin snow molar tin icicle rattle penny spork block mo gutter rex moon', gallop: 'nag nod fetch cat check bull', scuttle: 'rat web ticktock dust crumb plug sphinx scarab squid imp ninja', glide: 'sheet doll hat coat peeper nell kite queen hush witch shark reaper', shamble: 'grub tut tome gourd', roll: 'hoover jack ringer tv scrap' })) for (const k of l.split(' ')) WAY[k] = GAIT[g];
+  }, WAY = {}; for (const [g, l] of Object.entries({ hop: 'sock sprout kettle pins hop toast fish waxy chill gloop fang slime pilot joker wick owl mimic ash spore', stomp: 'bed ted closet piano washer tub manor bin snow molar tin penny spork block mo gutter rex moon', gallop: 'nag nod fetch cat check bull rat icicle rattle', scuttle: 'web ticktock dust crumb plug sphinx scarab squid imp ninja', glide: 'sheet doll hat coat peeper nell kite queen hush witch shark reaper', shamble: 'grub tut tome gourd', roll: 'hoover jack ringer tv scrap' })) for (const k of l.split(' ')) WAY[k] = GAIT[g];
+  // White dust from a footfall. It stays behind on the ground, lifts a little and shrinks to nothing.
+  const kick = (p, dir) => { for (const [x, z, s] of [[-0.1, 0.12, 0.42], [0.14, 0.2, 0.3], [-0.38, 0.16, 0.32], [-0.6, 0.22, 0.2], [0.02, 0, 0.24]]) bit('puff', p.clone().add(new T.Vector3((x - 0.2) * dir, 0.12 + s * 0.25, z)), { c: '#f6f3ea', s, e: 0.02, o: 0.97, life: 480 + s * 700, v: new T.Vector3(-0.35 * dir * s, 0.42, 0) }); };
+  // A hexagon of light that closes round a creature before its ability goes off.
+  const enclose = (p, y, c, ms) => { const lay = [[0.09, '#ffffff', 1], [0.26, c, 0.45]].map(([w, k, o]) => { const m = new T.Mesh(new T.RingGeometry(1 - w / 2, 1 + w / 2, 6), new T.MeshBasicMaterial({ color: k, transparent: true, opacity: o, depthTest: false, side: T.DoubleSide, blending: T.AdditiveBlending })); m.renderOrder = 15; m.position.copy(p).setY(y); m.quaternion.copy(cam.quaternion); world.add(m); return [m, o]; }); return tween(ms, t => { for (const [m, o] of lay) { m.scale.setScalar(2.5 - 2.2 * t); m.quaternion.copy(cam.quaternion); m.rotateZ(t * 1.6); m.material.opacity = o * Math.min(1, t * 5); } }, ease.in).then(() => lay.forEach(([m]) => drop(m))); };
   // Stars circling a creature that took a bad knock.
   const dizzy = v => { for (let i = 0; i < 4; i++) sprite('star', headOf(v), 900, (m, t) => { const a = i / 4 * 6.283 + t * 9; m.position.copy(v.g.position).add(v.off).add(new T.Vector3(Math.cos(a) * 0.55, v.size * 0.98 + v.hop + v.lift + 0.12 * Math.sin(a), Math.sin(a) * 0.3)); m.scale.setScalar(0.3 * Math.min(1, t * 8)); m.material.opacity = Math.min(1, (1 - t) * 4); }, '#ffe27a'); };
   // An ability going off: its name, and its own things drawn in.
   async function cast(v, prop, c) {
-    const p = v.g.position.clone(); say(headOf(v), E.CREATURES[v.u.k].trick || api.names[E.CREATURES[v.u.k].ab] || '', 'skill'); if (legend(v.u.k) || calm) return; Sfx.play('charge'); ring(p.clone().setY(0.25), 2.8, c, 420); column(p, c, 0.3, 420, 2.6); v.act = 'show'; const un = v.body.userData.un; un.uC.value.set(c);
+    const p = v.g.position.clone(); say(headOf(v), E.CREATURES[v.u.k].trick || api.names[E.CREATURES[v.u.k].ab] || '', 'skill'); if (legend(v.u.k) || calm) return; Sfx.play('charge'); mood(MOOD.dark, [v]); enclose(p, v.lift + v.size * 0.45, c, 460).then(() => { blast(mid(v), 1.7, '#ffffff', 200); ring(p.clone().setY(0.25), 2.8, c, 420); }); v.act = 'show'; const un = v.body.userData.un; un.uC.value.set(c);
     orbit(prop, 5, 360, (m, t, a) => { const w = a + t * 5, d = 1.35 * (1 - t * t); m.position.set(p.x + Math.cos(w) * d, 0.4 + v.lift + 0.8 * t, p.z + Math.sin(w) * d * 0.8); m.scale.setScalar(0.42 * Math.min(1, t * 5) * (1 - t * 0.5)); });
-    await tween(360, t => { const q = Math.sin(t * PI); v.sy = 1 + 0.18 * q; v.sx = 1 - 0.07 * q; v.hop = 0.22 * q; un.uF.value = 0.35 * t * t; }, ease.lin); un.uF.value = v.hop = 0; v.sx = v.sy = 1; v.act = '';
+    await tween(470, t => { const q = Math.sin(t * PI); v.sy = 1 + 0.18 * q; v.sx = 1 - 0.07 * q; v.hop = 0.22 * q; un.uF.value = 0.35 * t * t; }, ease.lin); un.uF.value = v.hop = 0; v.sx = v.sy = 1; v.act = '';
   }
   // Ranged attacks: colour, height of the arc, and how it travels.
   const SHOT = { pilot: ['#ff8a2c', 0.8], icicle: ['#a7efff', 0.5], queen: ['#ff4a6e', 0.3], joker: ['#e07aff', 0.4], hush: ['#ffe45c', 0, 'bolt'], wick: ['#ff8a2c', 0.8], squid: ['#ff9ab8', 0.7], rex: ['#7dffb0', 0, 'beam'], moon: ['#ffe9a0', 1.6], gloop: ['#8bd450', 0.9], peeper: ['#ff3b2a', 0, 'beam'], jack: ['#2a2430', 3.2], waxy: ['#ffa02e', 0.8], chill: ['#a7efff', 0.5], pins: ['#ff9ad0', 0.35], web: ['#ffffff', 0.9], ringer: ['#5ff0d0', 0, 'beam'], plug: ['#ffe45c', 0, 'bolt'], cuckoo: ['#ffd23f', 0.15], toast: ['#ff7a1c', 1.3], kettle: ['#ffffff', 0, 'jet'], tv: ['#7fe8dc', 0, 'beam'], hat: ['#e07aff', 1], tome: ['#8fe0a0', 0.9] };
@@ -521,12 +528,12 @@
       un.uE.value = 1; v.act = 'fall'; un.uEC.value.set(hot); v.lb.visible = v.ring.visible = false; focus(p, 1.4);
       if (e.hatch) { dust(p, 10); blast(mid(v), 2.4, '#ffe9b0'); Sfx.play('summon'); await tween(420, t => { v.sx = v.sy = t; v.hop = (1 - t) * 1.2; un.uE.value = 1 - t; }, ease.back); }
       else {
-        // An x-ray of the creature tumbles out of the light, slams flat, then fills with colour.
-        mood(MOOD.summon[e.u.p], [v]); Sfx.play('charge'); for (const b of beams) if (b.at === e.u.at) b.kick = 1.6;
-        glow(mid(v).setY(2.2), 5, c, 620); column(p, hot, 0.85, 760, 7); v.sx = v.sy = 0.2;
-        await tween(430, t => { v.sx = v.sy = 0.2 + 0.8 * ease.out(t); v.hop = 1.3; v.spin = (1 - t) * 7; v.tilt = 0.5 * (1 - t); if (!calm && Math.random() < 0.6) bit('dot', p.clone().add(new T.Vector3(Math.random() - 0.5, 1 + Math.random() * 2, 0)), { c: hot, add: 1, s: 0.22, life: 500, v: new T.Vector3(0, 1.6, 0) }); }, ease.lin);
-        v.spin = v.tilt = 0;
-        await tween(130, t => { v.hop = 1.3 * (1 - t) + 0.5 * Math.sin(t * Math.PI); v.sy = 1 + 0.35 * t; v.sx = 1 - 0.2 * t; }, ease.in);
+        // The player's own crystal throws the creature out: an x-ray of it bursts from the stone, leaps to the gate, slams flat, then fills with colour.
+        const to = p.clone(), h = hearts[e.u.p], from = h.g.position.clone(), far = from.distanceTo(to), ms = calm ? 120 : 340 + far * 32; face(v, to); if (Math.abs(to.x - from.x) < 0.2) v.dir = e.u.p ? -1 : 1; p.copy(from); v.sx = v.sy = 0.05;
+        focus(from, 1.4); mood(MOOD.summon[e.u.p], [v, h]); Sfx.play('charge'); h.act = 14; h.till = clock + 0.9; const stone = from.clone().setY(1.2); glow(stone, 4, c, 420); enclose(from, 1.2, hot, calm ? 60 : 300);
+        await wait(calm ? 60 : 300); blast(stone, 2.6, '#ffffff', 240); ring(stone, 3.4, hot); scraps(stone, 8, [hot, '#fff']); Sfx.play('throw'); focus(to, 1.4); for (const b of beams) if (b.at === e.u.at) b.kick = 1.6; column(to, hot, 0.85, ms + 260, 7);
+        let puff = 0; await tween(ms, t => { p.lerpVectors(from, to, t); const g = Math.min(1, t * 2.6); v.sx = g * (1 - 0.12 * Math.sin(t * Math.PI)); v.sy = g * (1 + 0.16 * Math.sin(t * Math.PI)); v.hop = 1.1 * (1 - t) + (1.3 + far * 0.13) * Math.sin(t * Math.PI); v.tilt = v.dir * 0.3 * Math.cos(t * Math.PI); if (!calm && clock > puff) { puff = clock + 0.025 / api.speed; bit('dot', p.clone().add(new T.Vector3((Math.random() - 0.5) * 0.4, v.hop + 0.5, 0)), { c: hot, add: 1, s: 0.45, e: 0.04, life: 420, v: new T.Vector3(0, 0.3, 0) }); } }, ease.lin);
+        p.copy(to); v.tilt = 0;
         Sfx.play('slam'); Sfx.voice(e.u.k, E.CREATURES[e.u.k].cost, 'hi'); shake = 0.25 + E.CREATURES[e.u.k].cost * 0.03; ring(p.clone().setY(0.3), 4.6, hot); dust(p, 12, 3.4); scraps(p.clone().setY(0.2), 10, [hot, '#fff']); v.hop = 0; v.sy = 0.16; v.sx = 1.5; v.act = 'hit'; stop(50); mood();
         await tween(330, t => { v.sy = 0.16 + 0.84 * t; v.sx = 1.5 - 0.5 * t; un.uE.value = Math.min(1, 1.1 - t); }, ease.back);
       }
@@ -536,14 +543,13 @@
       const v = units.get(e.id), n = e.path.length - 1, g = calm ? GAIT.march : WAY[v.u.k] && !v.lift ? WAY[v.u.k] : v.lift ? GAIT.fly : GAIT.march; face(v, pos(e.path[1])); focus(v.g.position, 1.25);
       // A breath before setting off.
       if (!calm) await tween(110, t => { const q = Math.sin(t * PI / 2); v.lean = -0.2 * q; v.sy = 1 - 0.14 * q; v.sx = 1 + 0.1 * q; }, ease.lin); if (v.lift) { dust(v.g.position, 9); Sfx.play('throw'); }
-      let puff = 0; const go = (async () => {
+      const go = (async () => {
         for (let k = 1; k <= n; k++) {
           const a = pos(e.path[k - 1]), b = pos(e.path[k]); let foot = 0; face(v, b); focus(b, 1.25); if (!v.lift && !g.soft) Sfx.play('step');
-          if (!calm) for (let i = 0; i < 14; i++) wait(i / 14 * g.ms).then(() => bit('scrap', a.clone().lerp(b, i / 14).add(new T.Vector3((Math.random() - 0.5) * 0.7, 0.12 + Math.random() * 0.15, (Math.random() - 0.5) * 0.5)), { c: i % 3 ? TEAM[v.u.p] : '#ffffff', s: 0.2 + Math.random() * 0.2, e: 0.02, o: 0.9, life: 700 + Math.random() * 500, w: (Math.random() - 0.5) * 6 }));
+          if (!calm && !v.lift && !g.soft) kick(a, v.dir);
           await tween(g.ms, t => {
-            const all = (k - 1 + t) / n, w = Math.min(1, all * 5 + 0.15, (1 - all) * 5 + 0.1); v.g.position.lerpVectors(a, b, g.slide ? g.slide(t) : t); v.walk = v.lift ? 0 : w; v.step = (k - 1 + t) * 6.283 * (g.quick || 1); g.go(v, t, w, all);
+            const all = (k - 1 + t) / n, w = Math.min(1, all * 5 + 0.15, (1 - all) * 5 + 0.1); v.g.position.lerpVectors(a, b, g.slide ? g.slide(t) : t); v.walk = v.lift ? 0 : w; v.step = (k - 1 + t) * 6.283 * (g.quick || 1) + (g.phase || 0); g.go(v, t, w, all);
             if (g.thud && !calm && t * 2 >= foot + 0.9) { foot++; dust(v.g.position, 5, 1.7); shake = Math.max(shake, 0.07); Sfx.play('step'); }
-            if (!v.lift && !g.soft && !g.thud && !g.land && !calm && clock > puff) { puff = clock + 0.05 / api.speed; bit('puff', v.g.position.clone().add(new T.Vector3((Math.random() - 0.5) * 0.4, 0.12, 0.1)), { s: 0.24 + Math.random() * 0.22, e: 0.03, life: 420, o: 0.95, v: new T.Vector3(0, 0.5, 0) }); }
           }, ease.lin); if (g.land && !calm) dust(b, 5, 1.5);
         }
       })();
@@ -628,9 +634,9 @@
         await tween(420, t => { v.sx = v.sy = 1 - 0.96 * t; v.hop = -0.35 * t; if (!calm) v.g.rotation.y += 0.25; }, ease.in); removeUnit(v); ring(p.clone().setY(0.2), 2.6, '#9a6cf0'); burst(p.clone().setY(0.2), calm ? 4 : 10, 'puff', ['#7a3fd0', '#3a1a78', '#efe6ff'], { sp: 2.6, s: 0.4 }); shake = 0.2; await wait(320); return;
       } focus(p, 1.4); shake = e.boom ? 0.4 : 0.1; Sfx.play(e.boom ? 'boom' : 'die'); v.lb.visible = v.ring.visible = false; scraps(mid(v), 7, ['#fff6e0', '#b9c4d8', TEAM[v.u.p]]);
       if (e.boom) { blast(mid(v), 3, '#ffb52e', 320); ring(mid(v), 4, '#ff7a1c', 380); burst(p.clone().setY(0.8), 12, 'puff', ['#ffcf4a', '#ff5a1c', '#fff'], { sp: 3.6, s: 0.5 }); }
-      // The scare leaves the body: a pale outline stretches up and is gone.
-      v.act = 'fall'; un.uE.value = 1; un.uEC.value.set('#b9c4d8'); 
-      await tween(230, t => { v.sx = 1 - 0.75 * t; v.sy = 1 + 0.5 * t; v.hop = 0.5 * t; }, ease.in); removeUnit(v);
+      // A beam finds the body, turns it to gold and draws it up.
+      v.act = 'fall'; column(p, '#ff9a3c', 0.75, calm ? 200 : 760, 8); un.uEC.value.set('#ffc83c'); await tween(calm ? 40 : 300, t => { un.uE.value = Math.min(1, t * 1.6); v.hop = 0.12 * t; v.sx = 1 + 0.03 * Math.sin(t * 40); }, ease.lin);
+      await tween(230, t => { v.sx = 1 - 0.8 * t; v.sy = 1 + 0.7 * t; v.hop = 0.12 + 1.5 * t; }, ease.in); removeUnit(v);
       for (let k = 0; k < (calm ? 4 : 8); k++) { const q = Math.random() * 6.3; bit('puff', p.clone().add(new T.Vector3(Math.cos(q) * 0.5, 0.3 + Math.random() * 0.8, Math.sin(q) * 0.4)), { c: k % 2 ? '#8f929c' : '#e8e8ee', v: new T.Vector3(Math.cos(q) * 1.5, 0.8, Math.sin(q) * 1.2), s: 0.55, e: 0.08, life: 500 + Math.random() * 350, o: 0.9 }); }
       if (!calm) for (let k = 0; k < 9; k++) wait(60 + k * 45).then(() => bit('puff', p.clone().add(new T.Vector3((k % 3 - 1) * 0.5, 0.15, 0.25)), { c: k % 2 ? '#77798a' : '#a9abb8', s: 0.5, e: 1.25, o: 0.7, life: 900, v: new T.Vector3((k % 3 - 1) * 0.5, 0.75, 0) }));
       const g = cutout('_grave', 1.25); g.rotation.y = yaw; g.position.copy(p); world.add(g);
@@ -706,7 +712,7 @@
       if (!calm && (v.u.frozen || v.u.poison && !v.u.burn) && Math.random() < dt / 170) { const q = Math.random() * 6.3, r = v.size * 0.42; bit(v.u.frozen ? 'star' : 'dot', mid(v).add(new T.Vector3(Math.cos(q) * r, (Math.random() - 0.4) * v.size * 0.7, 0.15)), { c: v.u.frozen ? '#e6fbff' : Math.random() < 0.6 ? '#8bd450' : '#d5ff9a', s: v.u.frozen ? 0.05 : 0.2, e: v.u.frozen ? 0.26 : 0.03, life: 700, v: new T.Vector3(0, v.u.frozen ? 0.1 : 0.9, 0) }); }
       if (alive && !v.act && v.u.hp > 0 && v.u.hp < v.u.max * 0.3 && Math.random() < dt / 900) bit('dot', headOf(v).add(new T.Vector3((Math.random() - 0.5) * 0.7, -0.25, 0.15)), { c: '#9fe0ff', s: 0.2, e: 0.08, g: 6, life: 480, v: new T.Vector3((Math.random() - 0.5) * 2.4, 1.8, 0) });
       let fid = 0; if (alive && !v.walk) { v.fid -= dt / 1000; if (v.fid < 0) { fid = Math.sin(v.fid * -9) * (1 + v.fid); if (v.fid < -1) v.fid = 3 + Math.random() * 6; } }
-      v.blink -= dt / 1000; if (v.blink < -0.13) v.blink = Math.random() < 0.2 ? 0.12 : 1.5 + Math.random() * 3.5;
+      v.blink -= dt / 1000; if (v.blink < -v.nap) { v.blink = Math.random() < 0.25 ? 0.14 : 1.4 + Math.random() * 2.6; v.nap = Math.random() < 0.18 ? 1.1 : 0.24; }
       const f = posed(v, dt); un.uN.value = f >= 0 ? f : !alive ? 0 : v.walk > 0.2 ? level(Math.cos(v.step), [9, 8, 0, 7, 6]) : fid ? 10 : v.blink < 0 ? 1 : level(Math.sin(clock * 2.6 + v.ph), [2, 3, 0, 4, 5]); const thin = turning(v, dt);
       // Every so often it puts on a little show: rears up, roars and lets off steam.
       if (alive && !v.act && !v.walk && !v.hop && (v.idle -= dt / 1000) < 0) { v.idle = 7 + Math.random() * 11; showOff(v); }
@@ -732,6 +738,7 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
     if (!calm && Math.random() < dt / 260) bit('dot', new T.Vector3((Math.random() - 0.5) * 20, 0.4 + Math.random() * 3, (Math.random() - 0.5) * 11), { c: theme.sun, add: 1, s: 0.05, e: 0.13, o: 0.6, life: 4200, v: new T.Vector3(0.25 + Math.random() * 0.2, 0.12, Math.random() * 0.2) });
     for (const s of bits.slice()) { const d = s.userData; d.t += dt; const k = d.t / d.life; if (s.isMesh) tumble(s, dt); if (d.held) continue; if (k >= 1) { world.remove(s); s.material.dispose(); bits.splice(bits.indexOf(s), 1); continue; } d.v.y -= d.g * dt / 1000; s.position.addScaledVector(d.v, dt / 1000); if (s.position.y < 0.05) { s.position.y = 0.05; if (d.w) { d.v.multiplyScalar(0.55); d.v.y = Math.abs(d.v.y); d.w *= 0.5; } } if (d.w) s.material.rotation += d.w * dt / 1000; s.scale.setScalar(Math.max(0.001, d.a + (d.z - d.a) * k)); s.material.opacity = d.o * (1 - k * k); }
     time.value = calm ? 0 : clock; wash.now.lerp(wash.goal, 1 - Math.exp(-dt * api.speed / 65)); wash.k += (wash.deep - wash.k) * (1 - Math.exp(-dt * api.speed / 65)); dim.value.set('#ffffff').lerp(wash.now, wash.k);
+    for (const m of watchers) { const s = Math.sin(clock * 0.42 + m.userData.ph), shut = Math.sin(clock * 1.7 + m.userData.ph * 3) > 0.97; m.material.opacity = calm ? 0.8 : Math.max(0, Math.min(1, s * 2.4)); m.scale.y = shut && !calm ? 0.06 : 0.52; }
     for (const m of room) m.material.color.copy(wash.now); for (const i in locks) locks[i].material.color.copy(wash.now); scene.background.set(theme.far).multiply(wash.now);
     aimNow(dt); renderer.render(scene, cam);
   }
@@ -794,7 +801,9 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
       // Only the creatures in this match are kept in memory.
       const cast = new Set([...s.P.flatMap(p => [...p.hand, ...p.deck]), ...s.units.map(u => u.k), ...s.P.map(p => p.face), 'moth', 'fetch']); if (cast.has('nag') || cast.has('rider')) cast.add('nod'); for (const k of Art.keys) if (cast.has(k)) sheet(k); else if (tex[k]) { tex[k].dispose(); delete tex[k]; tex['n:' + k].dispose(); delete tex['n:' + k]; delete masks[k]; }
       map = s.map; theme = THEMES[map]; scene.background = new T.Color(theme.far); const rnd = rand(map.length * 977 + 5);
-      room = [floor(theme, rnd), furnish(theme, rnd)]; world.add(...room); wash.goal.set('#ffffff'); wash.now.set('#ffffff'); wash.deep = wash.k = still = shake = 0; cine.p = null; cine.off.set(0, 0, 0); cine.zoom = 1;
+      room = [floor(theme, rnd), furnish(theme, rnd)]; world.add(...room);
+      // Pairs of eyes in the dark around the board. They come and go.
+      watchers = [[-9, -8.4], [-3.5, -8.8], [4, -8.6], [9.5, -8.2], [-13.2, -1.5], [13.2, 0.8], [-13, 4], [13, -4.5]].map(([x, z], i) => { const c = cv(96, 48), g = c.getContext('2d'); g.shadowBlur = 12; g.shadowColor = g.fillStyle = ['#ff3a24', '#ffd23f', '#b8ff5a'][i % 3]; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(48 + s * 19, 24, 11, 8, s * 0.35, 0, 7); g.fill(); } g.shadowBlur = 0; g.fillStyle = '#120505'; for (const s of [-1, 1]) { g.beginPath(); g.ellipse(48 + s * 18, 24, 2.6, 7, 0, 0, 7); g.fill(); } const m = new T.Sprite(new T.SpriteMaterial({ map: texture(c), transparent: true, depthWrite: false, opacity: 0 })); const [ex, ez] = cloth(); m.position.set(x * ex / 11.6, 1 + (i % 3) * 0.35, z * ez / 6.7); m.scale.set(1.05, 0.52, 1); m.userData.ph = i * 2.3; world.add(m); return m; }); wash.goal.set('#ffffff'); wash.now.set('#ffffff'); wash.deep = wash.k = still = shake = 0; cine.p = null; cine.off.set(0, 0, 0); cine.zoom = 1;
       const hex = new T.CircleGeometry(0.93, 6); hex.rotateZ(Math.PI / 6);
       bad.length = 0; for (let i = 0; i < E.W * E.H; i++) { const t = E.at(map, i); if (t === ' ') continue; if ('^~%@'.includes(t)) bad.push([t, pos(i)]); const m = new T.Mesh(hex, new T.MeshBasicMaterial({ map: tex._blank, transparent: true, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.copy(pos(i)).setY(0.035); m.visible = false; m.userData.at = i; world.add(m); tiles[i] = m; }
       for (const i in s.locks) setLock(+i, s.locks[i]);

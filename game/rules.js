@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const START = ['ticktock', 'sock', 'crumb', 'brolly', 'peeper', 'prickle', 'waxy', 'molar', 'jack'];
-  const RARE = { common: ['ticktock', 'sock', 'crumb', 'brolly', 'molar', 'moth', 'knit', 'web', 'rat', 'sprout', 'dust', 'fish', 'fetch', 'tin', 'gloop', 'spork', 'owl', 'scarab', 'imp', 'ninja', 'spore'], uncommon: ['peeper', 'prickle', 'waxy', 'jack', 'pins', 'ringer', 'sheet', 'doll', 'kettle', 'coat', 'hop', 'tut', 'nag', 'fang', 'cat', 'scrap', 'slime', 'pilot', 'joker', 'witch', 'wick', 'bull', 'squid', 'shark', 'gourd', 'gutter', 'ash'], rare: ['hoover', 'needle', 'chill', 'plug', 'snip', 'nell', 'manor', 'cuckoo', 'toast', 'bin', 'tv', 'hat', 'snow', 'grub', 'rider', 'tome', 'kite', 'icicle', 'check', 'queen', 'hush', 'block', 'mo', 'sphinx', 'mimic', 'reaper', 'rex'], 'ultra rare': ['tub', 'ted', 'bed', 'piano', 'washer', 'sheep', 'closet', 'rattle', 'penny', 'moon'] };
+  const RARE = { common: ['ticktock', 'sock', 'crumb', 'brolly', 'molar', 'moth', 'knit', 'web', 'rat', 'sprout', 'dust', 'fish', 'tin', 'gloop'], uncommon: ['peeper', 'prickle', 'waxy', 'jack', 'pins', 'ringer', 'sheet', 'doll', 'kettle', 'coat', 'fang', 'cat', 'scrap', 'slime', 'pilot'], rare: ['hoover', 'needle', 'chill', 'plug', 'snip', 'nell', 'manor', 'cuckoo', 'toast', 'bin', 'tv', 'hat', 'snow', 'kite', 'icicle'], 'ultra rare': ['tub', 'ted', 'bed', 'piano', 'washer', 'rattle'] };
   const ODDS = Object.keys(RARE), CARDS = Object.values(RARE);
   // Percent per rarity. sure: the last card is always rare or better.
   // first: in the first one a player buys, the last card is at least this rarity (3 = ultra rare).
@@ -28,6 +28,8 @@
     if ((me.copies[k] || 0) < need(lv)) no('no_copies');
     me.candy -= price(lv); me.copies[k] -= need(lv); me.lv[k] = to;
   };
+  // Saves from before the first set can hold creatures that are not in it: they are left out, and their places in the team go to others the player owns.
+  const inSet = s => { const has = k => CARDS.some(l => l.includes(k)), own = s.own.filter(has), team = s.team.filter(has); for (const k of own) if (team.length < NUM.team && !team.includes(k)) team.push(k); return { ...s, own, team }; };
   const setTeam = (me, team) => { if (team.length !== NUM.team || new Set(team).size !== NUM.team || !team.every(k => me.own.includes(k))) no('bad_team'); me.team = team.slice(); };
   function pull(p, floor, rnd) {
     const o = p.odds.map((x, i) => (i < floor ? 0 : x)); let r = Math.floor(rnd() * o.reduce((a, b) => a + b)), i = 0; while (r >= o[i]) r -= o[i++];
@@ -72,7 +74,7 @@
   const rows = l => Object.fromEntries(l.map((v, i) => [i, v]));
   const tables = () => ({ num: { all: { ...NUM, start: START } }, packs: rows(PACKS.map(p => ({ sure: false, ...p }))), missions: rows(MISSIONS), rivals: rows(GIFTS.map(gift => ({ gift }))), cards: rows(CARDS) });
 
-  const api = { welcome, daily, MISSIONS, today, progress, claim, START, RARE, ODDS, PACKS, GIFTS, NUM, price, need, fresh, levelUp, setTeam, buyPack, finish, tables };
+  const api = { inSet, welcome, daily, MISSIONS, today, progress, claim, START, RARE, ODDS, PACKS, GIFTS, NUM, price, need, fresh, levelUp, setTeam, buyPack, finish, tables };
   if (typeof module !== 'undefined') {
     module.exports = api;
     if (require.main === module) { const fs = require('fs'), dir = __dirname + '/logic/config/', t = tables(); fs.mkdirSync(dir, { recursive: true }); for (const k in t) fs.writeFileSync(dir + k + '.json', JSON.stringify(t[k], null, 2) + '\n'); }

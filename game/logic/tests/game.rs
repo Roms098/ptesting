@@ -90,14 +90,14 @@ fn packs_follow_the_printed_odds_and_a_full_save_still_loads() {
     for i in 0..n {
         let b: Bought = w.call(&p, "buy_pack", json!({"pack": 2, "id": format!("request-{i}")})).unwrap();
         let is = |c: &Card, l: &[&str]| l.contains(&c.k.as_str());
-        assert!(is(&b.got[3], &["hoover", "needle", "chill", "plug", "snip", "nell", "manor", "cuckoo", "toast", "bin", "tv", "hat", "snow", "grub", "rider", "tome", "kite", "icicle", "check", "queen", "hush", "block", "mo", "sphinx", "mimic", "reaper", "rex", "tub", "ted", "bed", "piano", "washer", "sheep", "closet", "rattle", "penny", "moon"]), "last card {:?}", b.got[3]);
-        rare += b.got[..3].iter().filter(|c| is(c, &["tub", "ted", "bed", "piano", "washer", "sheep", "closet", "rattle", "penny", "moon"])).count();
-        common += b.got[..3].iter().filter(|c| is(c, &["ticktock", "sock", "crumb", "brolly", "molar", "moth", "knit", "web", "rat", "sprout", "dust", "fish", "fetch", "tin", "gloop", "spork", "owl", "scarab", "imp", "ninja", "spore"])).count();
+        assert!(is(&b.got[3], &["hoover", "needle", "chill", "plug", "snip", "nell", "manor", "cuckoo", "toast", "bin", "tv", "hat", "snow", "kite", "icicle", "tub", "ted", "bed", "piano", "washer", "rattle"]), "last card {:?}", b.got[3]);
+        rare += b.got[..3].iter().filter(|c| is(c, &["tub", "ted", "bed", "piano", "washer", "rattle"])).count();
+        common += b.got[..3].iter().filter(|c| is(c, &["ticktock", "sock", "crumb", "brolly", "molar", "moth", "knit", "web", "rat", "sprout", "dust", "fish", "tin", "gloop"])).count();
     }
     let pct = |c: usize| c as f64 * 100.0 / (n * 3) as f64;
     assert!((pct(rare) - 7.0).abs() < 1.5 && (pct(common) - 40.0).abs() < 3.0, "{} {}", pct(rare), pct(common));
     let s = load(&mut w, &p);
-    assert!(s.lv.len() == 85 && s.lv.values().all(|&l| l == 1) && s.copies["sock"] > 100);
+    assert!(s.lv.len() == 50 && s.lv.values().all(|&l| l == 1) && s.copies["sock"] > 100);
     assert!(w.warnings().is_empty(), "{:?}", w.warnings());
 }
 

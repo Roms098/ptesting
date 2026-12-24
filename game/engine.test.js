@@ -3,7 +3,7 @@ const test = require('node:test'), assert = require('node:assert');
 const E = require('./engine.js');
 // Rules are tested on a board of their own, so the game's maps can change freely.
 E.MAPS.bench = { name: 'Test bench', cap: 8, rows: ['a..#.x.#..b', '..........', '.#..#.#..#.', 'A.x.##.x.B', '.#..#.#..#.', '..........', 'a..#.x.#..b'] };
-const all = E.CARDS;
+const all = E.CARDS, C = E.CREATURES;
 const seed = n => () => ((n = (n * 1664525 + 1013904223) >>> 0) / 2 ** 32);
 const game = (map = 'bench', rnd = seed(1), a = all.slice(0, 8), b = a) => E.create({ map, rnd, players: [{ name: 'A', team: a }, { name: 'B', team: b }] });
 const put = (s, k, p, at, x = {}) => { const st = E.stat(k, 1), u = { id: s.nid++, k, p, at, hp: st.hp, max: st.hp, atk: st.atk, lv: 1, moved: false, acted: false, fresh: false, frozen: 0, poison: 0, ...x }; s.units.push(u); return u; };
@@ -68,18 +68,18 @@ test('abilities: freeze, poison, thorns, shove, sweep, boom', () => {
   assert.ok(E.move(s, b.id, T(5, 1)), 'thaws after one turn');
 
   s = game(); a = put(s, 'crumb', 0, T(3, 1)); b = put(s, 'prickle', 1, T(4, 1));
-  E.attack(s, a.id, b.at); assert.equal(a.hp, 430 - 90);
+  E.attack(s, a.id, b.at); assert.equal(a.hp, a.max - 90);
   const hp = b.hp; E.endTurn(s); assert.equal(b.hp, hp - 70);
 
   s = game(); a = put(s, 'hoover', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1));
   E.attack(s, a.id, b.at); assert.equal(b.at, T(5, 1));
 
-  s = game(); a = put(s, 'tub', 0, T(4, 1)); b = put(s, 'molar', 1, T(5, 1)); const c = put(s, 'ticktock', 1, T(3, 1)), d = put(s, 'sock', 1, T(2, 1));
+  s = game(); a = put(s, 'tub', 0, T(4, 1)); b = put(s, 'molar', 1, T(5, 1)); const c = put(s, 'ticktock', 1, T(3, 1), { hp: 900, max: 900 }), d = put(s, 'sock', 1, T(2, 1));
   E.attack(s, a.id, b.at);
-  assert.equal(b.hp, 1080 - 270); assert.ok(!s.units.includes(c) || c.hp > 0);
-  assert.equal(d.hp, 480, '270 does not quite finish a 280 Tick-Tock');
+  assert.equal(b.hp, b.max - a.atk); assert.equal(c.hp, 900 - a.atk);
+  assert.equal(d.hp, d.max, 'not next to the tub');
   c.hp = 1; a.acted = false; E.attack(s, a.id, c.at);
-  assert.equal(d.hp, 480 - 160); assert.equal(a.hp, 1050 - 160);
+  assert.equal(d.hp, d.max - 160); assert.equal(a.hp, a.max - 160);
 });
 test('machines cannot be poisoned', () => {
   const s = game(), a = put(s, 'crumb', 0, T(3, 1)), b = put(s, 'hoover', 1, T(4, 1));
@@ -105,7 +105,7 @@ test('AI matches always finish, stay legal, and favour neither side much', () =>
   assert.ok(first / n > 0.35 && first / n < 0.65, 'first player wins ' + first / n);
 });
 test('new abilities: padding, snare, pull, chain, finish, reflect, hatch, gobble', () => {
-  let s = game(), a = put(s, 'sock', 0, T(3, 1)), b = put(s, 'knit', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, 440 - 130);
+  let s = game(), a = put(s, 'sock', 0, T(3, 1)), b = put(s, 'knit', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - (a.atk - 40));
   s = game(); a = put(s, 'web', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); E.attack(s, a.id, b.at); E.endTurn(s);
   assert.equal(E.move(s, b.id, T(5, 1)), null); assert.ok(E.targets(s, b).includes(a.at), 'snared creatures can still attack'); E.endTurn(s); E.endTurn(s); assert.ok(E.move(s, b.id, T(5, 1)));
   s = game(); a = put(s, 'ringer', 0, T(2, 1)); b = put(s, 'molar', 1, T(5, 1)); E.attack(s, a.id, b.at); assert.equal(E.dist(a.at, b.at), 2);
@@ -116,23 +116,23 @@ test('new abilities: padding, snare, pull, chain, finish, reflect, hatch, gobble
   assert.equal(a.hp, 1300); assert.deepEqual([E.unitAt(s, at).k, E.unitAt(s, at).p, E.unitAt(s, at).fresh], ['moth', 1, true]);
 });
 test('grow, dodge, rage, twice, burn, guard, quake', () => {
-  let s = game(), a = put(s, 'sprout', 0, T(3, 1)), b; for (let k = 0; k < 14; k++) E.endTurn(s); assert.equal(a.atk, 110 + 100);
+  let s = game(), a = put(s, 'sprout', 0, T(3, 1)), b; for (let k = 0; k < 14; k++) E.endTurn(s); assert.equal(a.atk, C.sprout.atk + 100);
   s = game(); a = put(s, 'crumb', 0, T(3, 1)); b = put(s, 'sheet', 1, T(4, 1)); let ev = E.attack(s, a.id, b.at); assert.equal(b.hp, b.max); assert.ok(!b.poison && ev.some(e => e.t === 'miss')); a.acted = false; E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - a.atk);
-  s = game(); a = put(s, 'doll', 0, T(3, 1), { hp: 310 }); b = put(s, 'molar', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - 140 - 70);
-  s = game(); a = put(s, 'cuckoo', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - 225);
-  s = game(); a = put(s, 'cuckoo', 0, T(3, 1)); b = put(s, 'sheet', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - 75);
-  s = game(); a = put(s, 'toast', 0, T(3, 1)); b = put(s, 'plug', 1, T(4, 1)); E.attack(s, a.id, b.at); E.endTurn(s); assert.equal(b.hp, b.max - 170 - 70);
-  s = game(); a = put(s, 'piano', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); const c = put(s, 'bin', 1, T(5, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - 280); assert.equal(c.hp, c.max - 170);
+  s = game(); a = put(s, 'doll', 0, T(3, 1), { hp: C.doll.hp / 2 }); b = put(s, 'molar', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - C.doll.atk - 70);
+  s = game(); a = put(s, 'cuckoo', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - a.atk * 1.5);
+  s = game(); a = put(s, 'cuckoo', 0, T(3, 1)); b = put(s, 'sheet', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - a.atk / 2);
+  s = game(); a = put(s, 'toast', 0, T(3, 1)); b = put(s, 'plug', 1, T(4, 1)); E.attack(s, a.id, b.at); E.endTurn(s); assert.equal(b.hp, b.max - a.atk - 70);
+  s = game(); a = put(s, 'piano', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); const c = put(s, 'bin', 1, T(5, 1)); E.attack(s, a.id, b.at); assert.equal(b.hp, b.max - (a.atk - 60)); assert.equal(c.hp, c.max - Math.round(a.atk / 2));
 });
 test('sneak, undead, pierce, ambush, weaken, swap, storm, fling', () => {
   let s = game(), a = put(s, 'peeper', 0, T(2, 1)), b = put(s, 'dust', 1, T(4, 1)), c; assert.ok(!E.targets(s, a).includes(b.at)); a.at = T(3, 1); assert.ok(E.targets(s, a).includes(b.at));
-  s = game(); a = put(s, 'ted', 0, T(3, 1)); b = put(s, 'fish', 1, T(4, 1)); let ev = E.attack(s, a.id, b.at); assert.ok(ev.some(e => e.t === 'rise') && s.units.includes(b)); assert.equal(b.hp, 150); a.acted = false; E.attack(s, a.id, b.at); assert.ok(!s.units.includes(b));
-  s = game(); a = put(s, 'kettle', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); c = put(s, 'bin', 1, T(5, 1)); E.attack(s, a.id, b.at); assert.equal(b.max - b.hp, 110); assert.equal(c.max - c.hp, 170);
-  s = game(); a = put(s, 'coat', 0, T(3, 1)); b = put(s, 'ted', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.max - b.hp, 380); a.acted = false; E.attack(s, a.id, b.at); assert.equal(b.max - b.hp, 560);
-  s = game(); a = put(s, 'tv', 0, T(3, 1)); b = put(s, 'dust', 1, T(4, 1), { hp: 900, max: 900 }); E.attack(s, a.id, b.at); assert.equal(b.atk, 60); a.acted = false; a.cool = 0; E.attack(s, a.id, b.at); assert.equal(b.atk, 40);
+  s = game(); a = put(s, 'ted', 0, T(3, 1)); b = put(s, 'fish', 1, T(4, 1)); let ev = E.attack(s, a.id, b.at); assert.ok(ev.some(e => e.t === 'rise') && s.units.includes(b)); assert.equal(b.hp, Math.round(b.max * 0.08) * 5); a.acted = false; E.attack(s, a.id, b.at); assert.ok(!s.units.includes(b));
+  s = game(); a = put(s, 'kettle', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); c = put(s, 'bin', 1, T(5, 1)); E.attack(s, a.id, b.at); assert.equal(b.max - b.hp, a.atk - 60); assert.equal(c.max - c.hp, a.atk);
+  s = game(); a = put(s, 'coat', 0, T(3, 1)); b = put(s, 'ted', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.max - b.hp, a.atk + 200); a.acted = false; E.attack(s, a.id, b.at); assert.equal(b.max - b.hp, 2 * a.atk + 200);
+  s = game(); a = put(s, 'tv', 0, T(3, 1)); b = put(s, 'dust', 1, T(4, 1), { hp: 900, max: 900 }); E.attack(s, a.id, b.at); assert.equal(b.atk, C.dust.atk - 60); a.acted = false; a.cool = 0; E.attack(s, a.id, b.at); assert.equal(b.atk, 40);
   s = game(); a = put(s, 'hat', 0, T(3, 1)); b = put(s, 'ted', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.deepEqual([a.at, b.at], [T(4, 1), T(3, 1)]);
   s = game(); a = put(s, 'snow', 1, T(3, 1)); b = put(s, 'ted', 0, T(5, 1)); c = put(s, 'ted', 0, T(6, 1)); E.endTurn(s); assert.deepEqual([b.max - b.hp, c.max - c.hp], [60, 0]);
-  s = game(); a = put(s, 'washer', 0, T(3, 1)); b = put(s, 'ted', 1, T(4, 1)); ev = E.attack(s, a.id, b.at); assert.equal(b.max - b.hp, 320); assert.ok(ev.some(e => e.t === 'shove')); assert.equal(b.at, T(5, 1));
+  s = game(); a = put(s, 'washer', 0, T(3, 1)); b = put(s, 'ted', 1, T(4, 1)); ev = E.attack(s, a.id, b.at); assert.equal(b.max - b.hp, a.atk); assert.ok(ev.some(e => e.t === 'shove')); assert.equal(b.at, T(5, 1));
 });
 
 test('every card works once a battle', () => {
@@ -146,19 +146,19 @@ test('every card works once a battle', () => {
 
 test('the undead: curse, turn, charge, vamp, raise, grave', () => {
   let s = game(), a = put(s, 'ted', 0, T(3, 1)), b = put(s, 'tut', 1, T(4, 1), { hp: 50 }); E.attack(s, a.id, b.at); assert.equal(a.max - a.hp, 220); assert.ok(!s.units.includes(b));
-  s = game(); a = put(s, 'grub', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1), { hp: 50 }); E.attack(s, a.id, b.at); const c = E.unitAt(s, T(4, 1)); assert.deepEqual([c.k, c.p, c.hp, c.fresh], ['molar', 0, 380, true]);
-  s = game(); a = put(s, 'nod', 0, T(3, 1)); b = put(s, 'molar', 1, T(6, 1)); const to = E.stops(E.reach(s, a)).find(i => E.dist(i, b.at) === 1), ran = E.move(s, a.id, to)[0].path.length - 1; E.attack(s, a.id, b.at); assert.equal(b.max - b.hp, 410 + 40 * ran);
-  s = game(); a = put(s, 'sheep', 0, T(3, 1), { hp: 100 }); b = put(s, 'ted', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(a.hp, 360);
+  s = game(); a = put(s, 'grub', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1), { hp: 50 }); E.attack(s, a.id, b.at); const c = E.unitAt(s, T(4, 1)); assert.deepEqual([c.k, c.p, c.hp, c.fresh], ['molar', 0, Math.round(C.molar.hp * 0.07) * 5, true]);
+  s = game(); a = put(s, 'nod', 0, T(3, 1)); b = put(s, 'molar', 1, T(6, 1)); const to = E.stops(E.reach(s, a)).find(i => E.dist(i, b.at) === 1), ran = E.move(s, a.id, to)[0].path.length - 1; E.attack(s, a.id, b.at); assert.equal(b.max - b.hp, C.nod.atk + 40 * ran);
+  s = game(); a = put(s, 'sheep', 0, T(3, 1), { hp: 100 }); b = put(s, 'ted', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(a.hp, 100 + a.atk);
   s = game(); a = put(s, 'tome', 1, T(4, 1)); for (let n = 0; n < 6; n++) E.endTurn(s); assert.equal(s.units.filter(u => u.k === 'fetch' && u.p === 1).length, 2);
-  s = game(); a = put(s, 'closet', 0, T(3, 1)); b = put(s, 'dust', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(a.atk, 440);
+  s = game(); a = put(s, 'closet', 0, T(3, 1)); b = put(s, 'dust', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(a.atk, C.closet.atk + 40);
 });
 
 test('horse and rider side by side become The Dullahan', () => {
   let s = game(), a = put(s, 'rider', 0, T(2, 1), { hp: 300 }), b = put(s, 'nag', 0, T(6, 1)), foe = put(s, 'ted', 1, T(4, 2));
   const to = E.stops(E.reach(s, b)).find(i => E.dist(i, a.at) === 1), ev = E.move(s, b.id, to), n = E.unitAt(s, to);
   assert.ok(ev.some(e => e.t === 'join' && e.id2 === a.id)); assert.ok(!s.units.includes(a)); assert.equal(E.crew(s, 0), 1);
-  assert.deepEqual([n.k, n.hp, n.max, n.atk], ['nod', 300 + 480 + 200, 640 + 480 + 200, 220 + 130 + 60]);
-  foe.at = E.NB[to].find(i => i >= 0 && !E.unitAt(s, i)); foe.hp = foe.max = 3000; const ran = n.ran; E.attack(s, n.id, foe.at); assert.equal(3000 - foe.hp, 410 + 40 * ran);
+  assert.deepEqual([n.k, n.hp, n.max, n.atk], ['nod', 300 + C.nag.hp + 200, C.rider.hp + C.nag.hp + 200, C.rider.atk + C.nag.atk + 60]);
+  foe.at = E.NB[to].find(i => i >= 0 && !E.unitAt(s, i)); foe.hp = foe.max = 3000; const ran = n.ran; E.attack(s, n.id, foe.at); assert.equal(3000 - foe.hp, n.atk + 40 * ran);
   // An enemy's horse is no good to him.
   s = game(); a = put(s, 'rider', 0, T(2, 1)); put(s, 'nag', 1, T(5, 1)); E.move(s, a.id, T(3, 1)); assert.equal(a.k, 'rider');
 });
@@ -170,7 +170,7 @@ test('an ability rests for its turns, the plain attack does not', () => {
 
 E.MAPS.ground = { name: 'Grounds', cap: 8, rows: ['a.........b', '..~~..~~..', '..^.@.@.^..', 'A...xx...B', '..%.....%..', '..........', 'a.........b'] };
 test('swamp takes two steps, and flyers ignore it', () => {
-  const s = game('ground'), u = put(s, 'molar', 0, T(1, 1)), r = E.reach(s, u); // two steps a turn
+  const s = game('ground'), u = put(s, 'crumb', 0, T(1, 1)), r = E.reach(s, u); // two steps a turn
   assert.ok(r.has(T(2, 1)) && !r.has(T(3, 1)));
   const f = put(s, 'brolly', 0, T(1, 5)); f.at = T(1, 1); u.at = T(0, 5); assert.ok(E.reach(s, f).has(T(4, 1)));
 });

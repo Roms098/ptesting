@@ -2,18 +2,18 @@
 {
   'use strict';
   const E = Engine, R = Rules, C = E.CREATURES, $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAll(q)];
-  const TINT = { ticktock: '#d8702c', sock: '#d9584a', crumb: '#7a5bb0', brolly: '#d79a2b', peeper: '#c2453f', prickle: '#c95f8e', waxy: '#4b5fae', molar: '#3f8fa3', jack: '#5b9a3c', hoover: '#4a7fc0', needle: '#a83a5c', chill: '#3a5fa8', tub: '#8a4fae', ted: '#5a8a4a', moth: '#8a5a86', knit: '#3f8f86', pins: '#3f7fa8', web: '#c9803a', ringer: '#b8524a', plug: '#5a55b0', snip: '#3f8a6a', nell: '#7a4a9a', manor: '#4f7a4a', bed: '#c9553a', rat: '#b8763a', sprout: '#b0506e', sheet: '#4f5a9e', doll: '#3f8a86', cuckoo: '#5a7f3f', toast: '#3f6fa8', bin: '#b0683a', piano: '#b03a4a', dust: '#6f7f3a', fish: '#3f7f9a', kettle: '#4a8a5a', coat: '#8a5a3a', tv: '#5a4fa8', hat: '#a03f6a', snow: '#3f66b0', washer: '#c07a2a', fetch: '#7a5a3a', hop: '#a8483f', tut: '#3f7f8f', grub: '#5a5fa0', nod: '#7a4a5a', nag: '#3f6f9a', rider: '#8a3f4a', sheep: '#8a2f4a', tome: '#4f7f5a', closet: '#4a4f7a', tin: '#b0603a', gloop: '#6a4a9a', fang: '#3f5a9a', cat: '#b8772f', scrap: '#c9663a', slime: '#d08a2f', kite: '#3f6f9a', pilot: '#4a6fa8', icicle: '#3f5a9a', rattle: '#7a3f5a', penny: '#3f7a5a', spork: '#5a7f4a', check: '#b0843a', queen: '#4a7f6a', joker: '#c9803a', hush: '#8a4a5a', witch: '#a8583a', wick: '#3f8a8a', block: '#7a4aa0', mo: '#4f7a5a', bull: '#5a7fa0', owl: '#c98a3a', sphinx: '#a84f3a', scarab: '#a8703a', squid: '#3f6fa0', shark: '#c9705a', mimic: '#4a7f9a', gourd: '#5a4a90', reaper: '#a8683a', imp: '#3f6a7a', gutter: '#8a5a4a', rex: '#b0583a', ninja: '#c9a03a', ash: '#3f5a8a', spore: '#5a8a4a', moon: '#5a3f8a' };
+  const TINT = Object.fromEntries(E.CARDS.map(k => [k, Ink.tint(k)]));
   // slip: how often the rival errs. What a win pays is in rules.js.
   const FOES = [
     { name: 'Nibs', face: 'sock', map: 'pillow', slip: 0.95, lv: 1, team: ['ticktock', 'dust', 'sock', 'rat', 'crumb', 'brolly', 'peeper', 'molar'], line: 'Chews ankles. Not very bright.' },
-    { name: 'Gran Gristle', face: 'prickle', map: 'quilt', slip: 0.75, lv: 1, team: ['prickle', 'fetch', 'crumb', 'fish', 'waxy', 'kettle', 'molar', 'ticktock'], line: 'Wants a hug.' },
+    { name: 'Gran Gristle', face: 'prickle', map: 'quilt', slip: 0.75, lv: 1, team: ['prickle', 'sprout', 'crumb', 'fish', 'waxy', 'kettle', 'molar', 'ticktock'], line: 'Wants a hug.' },
     { name: 'Boris Bulb', face: 'peeper', map: 'rug', slip: 0.6, lv: 1, team: ['peeper', 'ringer', 'jack', 'pins', 'waxy', 'molar', 'tv', 'web'], line: 'Never blinks. Keep out of his line of sight.' },
     { name: 'Mrs. Suds', face: 'tub', map: 'picnic', slip: 0.5, lv: 2, team: ['tub', 'brolly', 'crumb', 'knit', 'washer', 'fish', 'bin', 'rat'], line: 'You missed a spot.' },
     { name: 'The Pop Twins', face: 'jack', map: 'edge', slip: 0.4, lv: 2, team: ['jack', 'dust', 'ticktock', 'toast', 'sock', 'plug', 'hoover', 'crumb'], line: 'Everything they own explodes.' },
-    { name: 'Count Drizzle', face: 'brolly', map: 'bog', slip: 0.3, lv: 3, team: ['brolly', 'moth', 'sheep', 'sheet', 'hop', 'hat', 'manor', 'fetch'], line: 'Comes in over the water.' },
-    { name: 'Sister Sting', face: 'needle', map: 'rug', slip: 0.2, lv: 4, team: ['needle', 'tut', 'pins', 'doll', 'cuckoo', 'snip', 'coat', 'jack'], line: 'This will only hurt a lot.' },
+    { name: 'Count Drizzle', face: 'brolly', map: 'bog', slip: 0.3, lv: 3, team: ['brolly', 'moth', 'kite', 'sheet', 'fang', 'hat', 'manor', 'dust'], line: 'Comes in over the water.' },
+    { name: 'Sister Sting', face: 'needle', map: 'rug', slip: 0.2, lv: 4, team: ['needle', 'knit', 'pins', 'doll', 'cuckoo', 'snip', 'coat', 'jack'], line: 'This will only hurt a lot.' },
     { name: 'Old Frosty', face: 'chill', map: 'hearth', slip: 0.1, lv: 5, team: ['chill', 'snow', 'toast', 'sock', 'nell', 'jack', 'plug', 'sheet'], line: 'Has been humming in the kitchen for years.' },
-    { name: 'The Bedtime King', face: 'ted', map: 'quilt', slip: 0, lv: 6, team: ['bed', 'piano', 'ted', 'needle', 'grub', 'closet', 'nag', 'rider'], line: 'He was yours once.' }
+    { name: 'The Bedtime King', face: 'ted', map: 'quilt', slip: 0, lv: 6, team: ['bed', 'piano', 'ted', 'needle', 'rattle', 'washer', 'tub', 'coat'], line: 'He was yours once.' }
   ];
   FOES.forEach((f, i) => (f.gift = R.GIFTS[i]));
   const MAXLV = R.NUM.maxLv, price = R.price;
@@ -24,7 +24,7 @@
   const KEY = 'dreadlings', store = Bank.put, prefs = { mute: false, taught: false, timer: true, ...(Bank.get(KEY + '-prefs') || (({ mute, taught }) => ({ mute, taught }))(Bank.get(KEY) || {})) };
   const savePrefs = () => store(KEY + '-prefs', prefs);
   // A finished ladder match is kept until its reward has been paid.
-  { const m = Bank.get(KEY + '-match'); if (m && m.s && m.s.v === 1 && (!m.s.over || m.mode !== 'duel')) { if (E.MAPS[m.s.map]) match = m; else if (m.s.over) { m.s.map = 'quilt'; m.s.units = []; match = m; } } } // boards from before the redesign are gone
+  { const m = Bank.get(KEY + '-match'); if (m && m.s && m.s.v === 1 && ![...m.s.units.map(u => u.k), ...m.s.P.flatMap(p => [...p.hand, ...p.deck])].some(k => k && !E.CARDS.includes(k)) && (!m.s.over || m.mode !== 'duel')) { if (E.MAPS[m.s.map]) match = m; else if (m.s.over) { m.s.map = 'quilt'; m.s.units = []; match = m; } } } // boards from before the redesign are gone
   // Every call can safely be repeated, so "Try again" sends the same one. Answers null if the player puts it off.
   async function bank(name, ...a) {
     if (working) return null; working = true; $('#busy').textContent = name === 'load' ? 'Loading your save' : 'Saving'; document.body.classList.add('working');
@@ -72,29 +72,32 @@
   function room() {
     const { p, f, l, o, b, dot } = Art, im = (k, x, y, w, extra = '') => `<image href="${Art.creature(k)}" x="${x}" y="${y}" width="${w}" height="${w}" ${extra}/>`;
     const eyes = (x, y, r, c) => `<g class="eyes">${dot(x, y, r, c)}${dot(x + r * 2.7, y - r * 0.3, r, c)}${dot(x + r * 0.3, y, r * 0.4)}${dot(x + r * 3, y - r * 0.3, r * 0.4)}</g>`;
-    const blocks = [[1210, 470, 96, '#c9403a', 'D'], [1308, 474, 92, '#3f8fa3', 'R'], [1402, 468, 98, '#d79a2b', 'E'], [1256, 376, 94, '#7ea23c', 'A'], [1352, 380, 90, '#8a4fc4', 'D'], [1304, 288, 90, '#d9704a', '!']];
+    const blocks = [[1210, 470, 96, '#7d1f1f', 'D'], [1308, 474, 92, '#2c5560', 'R'], [1402, 468, 98, '#80571a', 'E'], [1256, 376, 94, '#4a5f27', 'A'], [1352, 380, 90, '#4d2f70', 'D'], [1304, 288, 90, '#7d3a26', '!']];
     $('#room').innerHTML = `<defs>
-      <radialGradient id="g1" cx=".5" cy=".82" r=".62"><stop offset="0" stop-color="#6a3a6e"/><stop offset=".5" stop-color="#3a2358"/><stop offset="1" stop-color="#170e2a"/></radialGradient>
+      <radialGradient id="g1" cx=".5" cy=".82" r=".62"><stop offset="0" stop-color="#4a1a26"/><stop offset=".5" stop-color="#22121f"/><stop offset="1" stop-color="#09060c"/></radialGradient>
       <linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd257"/><stop offset=".45" stop-color="#ff7a1c"/><stop offset="1" stop-color="#8f1f1c"/></linearGradient>
       <radialGradient id="g3"><stop offset="0" stop-color="#ff9a2e" stop-opacity=".75"/><stop offset="1" stop-color="#ff7a1c" stop-opacity="0"/></radialGradient>
-      <linearGradient id="g4" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#d98bff"/><stop offset="1" stop-color="#5a1fa0"/></linearGradient>
-      <linearGradient id="g5" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bfe0ff" stop-opacity=".42"/><stop offset="1" stop-color="#bfe0ff" stop-opacity="0"/></linearGradient></defs>
+      <linearGradient id="g4" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3a1030"/><stop offset="1" stop-color="#0c0410"/></linearGradient>
+      <linearGradient id="g5" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5a3c" stop-opacity=".3"/><stop offset="1" stop-color="#ff5a3c" stop-opacity="0"/></linearGradient></defs>
       <g stroke-linejoin="round" stroke-linecap="round"><rect x="-600" y="-500" width="2800" height="1900" fill="url(#g1)"/>
       ${[...Array(24)].map((_, i) => f(`M${-440 + i * 108} -500l54 0l-6 1090l-42 0Z`, i % 2 ? '#ffffff08' : '#00000018')).join('')}
-      ${f('M-600 588L2200 588V1500H-600Z', '#2a1838')}${[...Array(17)].map((_, i) => l(`M${800 + (i - 8) * 110} 588L${800 + (i - 8) * 330} 1100`, '#170c22', 5)).join('')}${l('M-600 588H2200', '#150b20', 9)}
-      ${p('M930 60L1120 40L1132 262L936 270Z', '#1e3a78', 12)}${dot(1062, 122, 40, '#fff6cf')}${dot(1078, 112, 34, '#1e3a78')}${dot(970, 108, 3, '#fff')}${dot(992, 190, 4, '#fff')}${dot(1096, 214, 3, '#fff')}${l('M1028 50L1034 266M932 166L1128 152', '#4a2c22', 11)}${l('M930 60L1120 40L1132 262L936 270Z', '#4a2c22', 9)}
+      ${f('M-600 588L2200 588V1500H-600Z', '#160c14')}${[...Array(17)].map((_, i) => l(`M${800 + (i - 8) * 110} 588L${800 + (i - 8) * 330} 1100`, '#0a0509', 5)).join('')}${l('M-600 588H2200', '#150b20', 9)}
+      ${p('M930 60L1120 40L1132 262L936 270Z', '#1a0a12', 12)}${dot(1046, 128, 58, '#5a0d12')}${dot(1046, 128, 46, '#d8301f')}${dot(1032, 116, 9, '#a81c16')}${dot(1062, 140, 12, '#a81c16')}${l('M1130 236Q1086 214 1062 166M1092 208L1052 214M1078 190L1090 142M1062 166L1030 150M1062 166L1070 128', '#0a0508', 7)}${dot(970, 108, 3, '#fff')}${dot(992, 190, 4, '#fff')}${dot(1096, 214, 3, '#fff')}${l('M1028 50L1034 266M932 166L1128 152', '#4a2c22', 11)}${l('M930 60L1120 40L1132 262L936 270Z', '#4a2c22', 9)}
       ${f('M936 270L1132 262L880 800L380 800Z', 'url(#g5)')}
-      ${b('M90 128L400 104L408 610L84 622Z', '#7c4a5e', '#3d2140', 9, -14, -10)}${p('M122 162L370 142L376 588L116 596Z', 'url(#g4)', 8)}${eyes(188, 300, 15, '#fff27a')}${eyes(272, 396, 11, '#fff')}${eyes(176, 446, 8, '#ff9ad0')}
-      ${b('M120 160L204 118L210 650L112 598Z', '#94596a', '#54304e', 8, -10, -8)}${o(190, 392, 9, '#ffc83a')}${b('M372 140L456 108L462 636L378 590Z', '#8a5264', '#4a2946', 8, -10, -8)}
-      ${b('M470 300Q470 236 520 242L1070 236Q1126 232 1126 300L1130 470L468 470Z', '#a8623c', '#5d2f27', 10, -10, -10)}${l('M560 262V440M680 258V440M800 256V440M920 256V440M1040 256V440', '#5d2f27', 7)}
-      ${b('M560 372Q556 326 616 332L760 330Q806 328 802 380Q800 424 756 420L604 422Q562 424 560 372Z', '#f6ecd0', '#b9a9b4', 8)}${b('M830 374Q826 328 882 332L1010 330Q1060 330 1054 378Q1052 422 1010 420L872 420Q832 424 830 374Z', '#f6ecd0', '#b9a9b4', 8)}
+      ${b('M90 128L400 104L408 610L84 622Z', '#3f252e', '#1c1017', 9, -14, -10)}${p('M122 162L370 142L376 588L116 596Z', 'url(#g4)', 8)}${eyes(188, 300, 15, '#fff27a')}${eyes(272, 396, 11, '#fff')}${eyes(176, 446, 8, '#ff9ad0')}
+      ${b('M120 160L204 118L210 650L112 598Z', '#4a2c33', '#24141c', 8, -10, -8)}${o(190, 392, 9, '#ffc83a')}${b('M372 140L456 108L462 636L378 590Z', '#43282f', '#201219', 8, -10, -8)}
+      <g fill="#05030699">${f('M700 238C690 120 640 60 604 -60C652 -10 676 30 700 74C690 -20 672 -90 676 -190C706 -100 726 -40 740 62C752 -30 764 -110 800 -196C798 -90 790 -20 784 74C814 10 840 -34 892 -84C862 0 830 80 822 150C850 124 880 108 926 104C880 140 846 190 830 240Z', '#050306b0')}</g>
+      ${b('M470 300Q470 236 520 242L1070 236Q1126 232 1126 300L1130 470L468 470Z', '#5a3528', '#2c1814', 10, -10, -10)}${l('M560 262V440M680 258V440M800 256V440M920 256V440M1040 256V440', '#2c1814', 7)}
+      ${l('M850 262L826 318M880 258L852 326M910 256L884 320M938 258L916 308', '#1a0c0a', 7)}
+      ${b('M560 372Q556 326 616 332L760 330Q806 328 802 380Q800 424 756 420L604 422Q562 424 560 372Z', '#a79c92', '#5f5560', 8)}${b('M830 374Q826 328 882 332L1010 330Q1060 330 1054 378Q1052 422 1010 420L872 420Q832 424 830 374Z', '#a79c92', '#5f5560', 8)}
       <ellipse cx="800" cy="690" rx="640" ry="190" fill="url(#g3)"/>${p('M478 520L1122 520L1136 700L462 700Z', 'url(#g2)', 0)}
       <g fill="#1c0a14">${f('M520 700Q512 600 566 596Q620 600 612 700ZM548 604l-14-34 28 22ZM590 602l18-30-34 20Z', '#1c0a14')}${f('M990 700Q980 566 1046 562Q1110 570 1100 700ZM1010 588q-30-30-12-44q24 6 26 32ZM1080 584q34-22 22-42q-26 2-32 30Z', '#1c0a14')}${f('M880 700q-8-60 30-62q40 2 34 62Z', '#1c0a14')}</g>
       ${eyes(552, 634, 9, '#ffe45c')}${eyes(1026, 606, 12, '#fff')}${eyes(898, 664, 6, '#ff5a3a')}
-      ${b('M436 430Q800 384 1164 430L1178 560Q1150 520 1122 556Q1090 516 1052 560Q1010 520 972 560Q930 522 890 562Q850 522 808 560Q766 520 722 562Q684 520 640 560Q604 520 562 560Q520 518 486 560Q452 528 424 562Z', '#4a6fc4', '#25366f', 10, -10, -12)}
-      ${[[520, 470], [650, 448], [790, 440], [930, 448], [1070, 468]].map(([x, y]) => f(`M${x} ${y}l9 18 20 3-15 14 4 20-18-10-18 10 4-20-15-14 20-3Z`, '#ffd35c')).join('')}
-      ${b('M452 440L484 436L488 716L450 716ZM1116 436L1148 440L1152 716L1112 716Z', '#a8623c', '#5d2f27', 9)}
+      ${b('M436 430Q800 384 1164 430L1178 560Q1150 520 1122 556Q1090 516 1052 560Q1010 520 972 560Q930 522 890 562Q850 522 808 560Q766 520 722 562Q684 520 640 560Q604 520 562 560Q520 518 486 560Q452 528 424 562Z', '#6e1a22', '#350a12', 10, -10, -12)}
+      ${[[520, 470], [650, 448], [790, 440], [930, 448], [1070, 468]].map(([x, y]) => f(`M${x} ${y}l9 18 20 3-15 14 4 20-18-10-18 10 4-20-15-14 20-3Z`, '#3d0c13')).join('')}
+      ${b('M452 440L484 436L488 716L450 716ZM1116 436L1148 440L1152 716L1112 716Z', '#5a3528', '#2c1814', 9)}
       ${blocks.map(([x, y, s, c, t]) => `<g>${b(`M${x} ${y}h${s}v${s}h${-s}Z`, c, '#2a1430', 8, -10, -10)}<text x="${x + s / 2}" y="${y + s * 0.74}" font-family="Londrina Solid, Arial Black" font-weight="900" font-size="66" text-anchor="middle" fill="#f6ecd0" stroke="#15100f" stroke-width="7" paint-order="stroke">${t}</text></g>`).join('')}
+      <g opacity=".55">${l('M400 -260L560 -120M400 -260L470 -60M400 -260L620 -210M452 -110Q462 -160 510 -164Q520 -210 556 -224M428 -178Q438 -206 462 -206Q466 -230 486 -240M1200 -260L1060 -130M1200 -260L1130 -80M1200 -260L1000 -220M1148 -126Q1136 -170 1096 -164Q1090 -206 1054 -232', '#b9b0b8', 3)}</g>
       ${im('ticktock', 1290, 176, 122)}${im('sock', 604, 268, 160)}${im('ted', 1440, 500, 230, 'transform="translate(3110 0) scale(-1 1)"')}${im('peeper', 20, 560, 210)}</g>`;
     lay();
   }
@@ -121,7 +124,7 @@
     $('#tab-mine').setAttribute('aria-pressed', mine); $('#tab-all').setAttribute('aria-pressed', !mine); $('#tab-mine small').textContent = me.own.length; $('#tab-all small').textContent = all.length;
     const own = me.own.includes(sel), lv = mine && own ? lvOf(sel) : 1, st = E.stat(sel, lv), from = FOES.find(f => f.gift === sel), up = E.stat(sel, lv + 1), c = C[sel];
     const front = `<h3>${c.name}</h3><img src="${Art.creature(sel)}" alt="">${stats(sel, st.hp, st.atk, 1)}<p>${c.text}</p><footer><span>${pips(rarity(sel))}</span><span>Lv ${lv}</span></footer>`;
-    const back = `<h3>${c.trick || ABIL[c.ab] || 'No ability'}</h3><p>${c.ab ? c.text : 'Relies on teeth.'}</p><h4>${c.fam === 'undead' ? 'Undead' : c.fam ? 'Machine' : 'Creature'}</h4><p>${c.fam ? 'Can\u2019t be poisoned.' : 'No special rules.'}</p>${c.ab === 'pair' ? `<h4>Together</h4><p class="join"><img src="${Art.creature('nod')}" alt="">The Dullahan: both added up, plus 200 health and 60 attack.</p>` : `<h4>What scares you</h4><p>${c.fear}</p>`}`;
+    const back = `<h3>${c.trick || ABIL[c.ab] || 'No ability'}</h3><p>${c.ab ? c.text : 'Relies on teeth.'}</p><h4>${c.fam === 'undead' ? 'Undead' : c.fam ? 'Machine' : 'Creature'}</h4><p>${c.fam ? 'Can\u2019t be poisoned.' : 'No special rules.'}</p><p class="lore">${Lore[sel]}</p>`;
     $('#detail').innerHTML = `<button class="flip ${flipped ? 'over' : ''}" id="flip" aria-label="Turn the card over" data-r="${rarity(sel)}" style="--t:${TINT[sel]}"><span class="big">${front}</span><span class="big back">${back}</span></button><small class="tip">Tap the card to turn it over</small><table class="odds"><caption>${TIERS[rarity(sel)]}: chance of this card</caption>${PACKS.map(p => `<tr><td>${p.name}</td><td>${chance(sel, p).toFixed(1)}%</td></tr>`).join('')}</table>` + (!own ? `<p>${from ? `Beat ${from.name} on the ladder to win this one, or find it in a pack.` : 'Find this one in a pack.'}</p>` : !mine ? '' :
       (lv < MAXLV ? `<button class="sign green" id="lvup" ${grows(sel) ? '' : 'disabled'}><b>Level ${lv + 1} for ${ic('candy')}${price(lv)}</b></button><small class="tip">Copies: ${me.copies[sel] || 0} of ${R.need(lv)}. Doubles from packs add ${R.NUM.copies[ODDS.indexOf(rarity(sel))]}. Every level needs more copies and coins.</small><small class="tip">Health ${st.hp} to ${up.hp}, attack ${st.atk} to ${up.atk}</small>` : '<p>Fully grown.</p>') + (me.team.includes(sel) ? '' : `<button class="sign" id="swap"><b>${swapping ? 'Cancel swap' : 'Put in team'}</b></button>`) + (avatar() === sel ? '<small class="tip">This is your avatar</small>' : '<button class="sign" id="me"><b>Use as avatar</b></button>'));
   }

@@ -8,7 +8,7 @@
   const copy = v => JSON.parse(JSON.stringify(v));
 
   function device() {
-    let me = R.fresh(); const s = get(KEY);
+    let me = R.fresh(), s = get(KEY); if (s && Array.isArray(s.team) && Array.isArray(s.own)) s = R.inSet(s);
     if (s && s.v === 1 && Array.isArray(s.team) && s.team.length === R.NUM.team && s.team.every(k => s.own.includes(k))) for (const k in me) me[k] = k === 'q' ? { ...me.q, ...s.q } : s[k] ?? me[k];
     const act = f => { const next = copy(me), out = f(next); me = next; put(KEY, me); return { ...out, me: copy(me) }; };
     return {
@@ -28,7 +28,7 @@
     const logic = await BuildaLogic.connect(token, { endpoint: Builda.logicEndpoint ?? LOGIC_ENDPOINT, connectTimeoutMs: 12000 });
     logic.on('reset', onReset); const news = {}; logic.on('event', e => { if (news[e.name]) news[e.name](e.data); });
     const next = name => new Promise((ok, bad) => { const t = setTimeout(() => bad(Object.assign(new Error(name), { code: 'timeout' })), 8000); news[name] = d => { clearTimeout(t); ok(d); }; });
-    const read = s => ({ v: 1, candy: s.candy, won: s.won, team: s.team, own: Object.keys(s.lv), lv: s.lv, firsts: s.firsts || [], copies: s.copies || {}, points: s.points, q: s.q }), call = async (n, p) => { const r = await logic.call(n, p); return r.me ? { ...r, me: read(r.me) } : { me: read(r) }; };
+    const read = s => R.inSet({ v: 1, candy: s.candy, won: s.won, team: s.team, own: Object.keys(s.lv), lv: s.lv, firsts: s.firsts || [], copies: s.copies || {}, points: s.points, q: s.q }), call = async (n, p) => { const r = await logic.call(n, p); return r.me ? { ...r, me: read(r.me) } : { me: read(r) }; };
     return {
       where: 'server', close: () => logic.close(), load: async () => { const s = await logic.call('load', null); return { me: read(s), run: s.run }; },
       levelUp: (k, to) => call('level_up', { k, to }), setTeam: team => call('set_team', team),
