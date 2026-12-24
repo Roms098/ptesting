@@ -5,7 +5,9 @@
 <title>Dreadlings</title>
 <meta name="claude:search" content="Dreadlings, a turn-based hex tactics card game about the monsters under the bed. Pick a team of eight creepy household creatures, spend keys to summon them, capture locks and smash the rival's heart jar. Play a nine-rival ladder against the computer or pass the device to a friend. Inked cartoon creatures on a 3D board, in the style of collectible monster strategy games.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,500;0,800;1,800&family=Londrina+Solid:wght@400;900&display=swap">
+<!-- Supplied by the Builda app when the game runs there; missing and harmless anywhere else. -->
+<script src="builda-sdk.js"></script>
+<link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -29,6 +31,7 @@
     <button class="sign play" id="go-play"><b>Play</b><span id="next-foe"></span></button>
     <button class="sign resume" id="go-resume" hidden><b>Continue match</b></button>
     <button class="sign album" id="go-album"><b>Album</b></button>
+    <button class="sign packs" id="go-packs"><b>Packs</b></button>
     <button class="sign ladder" id="go-ladder"><b>Ladder</b></button>
     <button class="sign duel" id="go-duel"><b>Two players</b></button>
     <button class="sign help" id="go-help"><b>How to play</b></button>
@@ -40,6 +43,11 @@
   <header class="bar"><h2>Album</h2><p id="album-note"></p><div class="purse"><svg><use href="#i-candy"/></svg><b data-candy></b></div><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
   <div class="cols"><nav id="rail" aria-label="Jump to key cost"></nav><section id="shelf"></section><aside id="detail"></aside></div>
   <div class="tabs"><button data-tab="all" id="tab-all"><b>Album</b> <small></small></button><button data-tab="mine" id="tab-mine"><b>My dreadlings</b> <small></small></button></div>
+</main>
+
+<main id="packs" class="screen" hidden>
+  <header class="bar"><h2>Packs</h2><p>Win candy in matches. A double raises that creature one level.</p><div class="purse"><svg><use href="#i-candy"/></svg><b data-candy></b></div><button class="x" data-home aria-label="Back to the bedroom"><svg><use href="#i-x"/></svg></button></header>
+  <div id="stall"></div>
 </main>
 
 <main id="ladder" class="screen" hidden>
@@ -64,6 +72,7 @@
 <dialog id="dlg"></dialog>
 <p id="fail" hidden>This game needs WebGL, and this browser has it switched off. Try the latest Chrome, Safari or Firefox.</p>
 
+<script>try { window.Builda && Builda.runtime.ready(); } catch (e) { console.error(e); } // Builda shows its loading screen until this</script>
 <script src="three.min.js"></script>
 <script src="engine.js"></script>
 <script src="art.js"></script>
