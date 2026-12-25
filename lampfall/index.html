@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0b0f15">
+<title>Lampfall</title>
+<meta name="claude:search" content="A side-view cave survival game with a cartoon look. You are a courier with a lamp who climbs down a deep cave, collects lost parcels, treats injuries to each arm and leg, hides from creatures and climbs back out. Played with keyboard or touch.">
+<meta name="description" content="Carry a lamp into a lost post office at the bottom of the world. Bring back what you can carry, and yourself.">
+<script src="builda-sdk.js"></script><!-- supplied by Builda; missing and harmless anywhere else -->
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="The cave"></canvas>
+
+<div id="hud" hidden>
+  <button id="bodyBtn" class="figure" aria-label="Treat injuries"></button>
+  <div id="meters">
+    <div class="meter blood"><i></i><b><u></u></b></div>
+    <div class="meter warmth"><i></i><b><u></u></b></div>
+    <div class="meter food"><i></i><b><u></u></b></div>
+    <div class="meter oil"><i></i><b><u></u></b></div>
+  </div>
+  <div id="status"><span id="load"></span><span id="place"></span></div>
+  <button id="pauseBtn" class="round" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  <div id="drag" hidden><span>The Drag</span><b><u></u></b><em></em></div>
+  <button id="actBtn" hidden></button>
+  <div id="pads">
+    <button id="treatPad" class="pad"><span>Treat</span></button>
+    <button id="lampPad" class="pad"><span>Lamp</span></button>
+    <button id="throwPad" class="pad"><img alt=""><span>3</span></button>
+    <button id="jumpPad" class="pad big"><svg viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6"/></svg><span>Jump</span></button>
+  </div>
+  <div id="stick" hidden><i></i></div>
+</div>
+<div id="toast" role="status" hidden></div>
+<div id="veil"></div>
+
+<section id="treat" hidden aria-label="Treat injuries">
+  <button class="close round" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div class="figure big" id="bigFigure"></div>
+  <div class="side">
+    <h2 id="partName"></h2>
+    <p id="partState"></p>
+    <div id="kit"></div>
+    <p id="kitNote"></p>
+  </div>
+</section>
+
+<section id="title" class="screen">
+  <div class="card">
+    <h1>Lampfall</h1>
+    <p class="lead">The old post office fell down a very deep hole. The parcels are still down there. You have a lamp and a brave hat.</p>
+    <button id="goBtn" class="main">Go down</button>
+    <div class="row"><button id="gearBtn">Gear <span id="purse"></span></button><button id="howBtn">How to play</button><button class="soundBtn"></button></div>
+    <p id="best"></p>
+  </div>
+</section>
+
+<section id="how" class="screen" hidden>
+  <div class="card wide">
+    <h2>How to play</h2>
+    <ul>
+      <li><b>Go down, grab parcels, come back up.</b> Only parcels you bring home to the lift count. Deeper ones are worth more.</li>
+      <li><b>Fix yourself.</b> Each arm and leg is hurt on its own. Open Treat, tap the hurt part, then use what you found. Stand still until it is done.</li>
+      <li><b>Mind the Drag.</b> Climbing up fast from the deep makes you ill. Rest on the way.</li>
+      <li><b>Listeners</b> are blind. Walk softly, or throw a pebble to send them away. <b>Glooms</b> fear a bright lamp. <b>Pocketers</b> steal parcels: catch them.</li>
+      <li><b>Walk softly</b> through glass thorns and under loose rocks too.</li>
+      <li><b>Fires</b> warm you and help you heal.</li>
+    </ul>
+    <div class="keys" id="keys"></div>
+    <button class="main back">Got it</button>
+  </div>
+</section>
+
+<section id="gear" class="screen" hidden>
+  <div class="card wide">
+    <h2>Gear <span id="purse2"></span></h2>
+    <p>Parcels earn stamps. Gear is yours for every trip.</p>
+    <div id="shelf"></div>
+    <button class="main back">Back</button>
+  </div>
+</section>
+
+<section id="pause" class="screen" hidden>
+  <div class="card">
+    <h2>Resting</h2>
+    <button id="resumeBtn" class="main">Keep going</button>
+    <div class="row"><button id="quitBtn">Give up this trip</button><button class="soundBtn"></button></div>
+  </div>
+</section>
+
+<section id="end" class="screen" hidden>
+  <div class="card wide">
+    <h2 id="endHead"></h2>
+    <p id="endText"></p>
+    <div id="mail"></div>
+    <p id="endPay"></p>
+    <div class="row"><button id="againBtn" class="main">Go again</button><button id="homeBtn">Title</button></div>
+  </div>
+</section>
+
+<script src="body.js"></script>
+<script src="cave.js"></script>
+<script src="world.js"></script>
+<script src="letters.js"></script>
+<script src="draw.js"></script>
+<script src="sound.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

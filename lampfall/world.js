@@ -1,0 +1,389 @@
+// One run through the cave: movement, creatures, hazards. No graphics in here.
+// step(w, input, dt) moves everything on; w.events says what happened, for sound and messages.
+(function (root) {
+  'use strict';
+  const node = typeof module !== 'undefined';
+  const Body = node ? require('./body.js') : root.Body, Cave = node ? require('./cave.js') : root.Cave;
+  const PW = 0.56, PH = 1.3, GRAV = 26, JUMP = 10.8, RUN = 5, CLIMB = 3.6, REACH = 1.45;
+  const COLD = [0.1, 0.2, 0.33], DRAG = [0, 3.2, 5.5];
+  const LIGHT = { bright: 7.5, dim: 2.8, off: 1 };
+  const EMPTY = { mx: 0, my: 0 };
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+  function create(seed, gear) {
+    gear = gear || {};
+    const cave = Cave.build(seed), body = Body.create(gear);
+    const bag = { bandage: 3 + (gear.bandage ? 2 : 0), splint: gear.splint ? 2 : 1, cleaner: 0, pills: gear.pills ? 1 : 0, tin: 1, oil: 0, pebble: 3 };
+    return {
+      cave, body, bag, gear, rnd: Cave.rng(seed ^ 0x5bd1e995), t: 0, events: [], noises: [], pebbles: [], carried: [],
+      room: gear.satchel ? 6 : 4, deepest: 0, over: null, quake: 0, quakeIn: 6, action: null,
+      p: { x: cave.lift.x, y: cave.lift.y, vx: 0, vy: 0, face: 1, ground: true, vine: null, off: 0, mantle: null, coyote: 0, lamp: 'bright', step: 0, treat: null, breath: 8, refY: cave.lift.y, apex: cave.lift.y, water: false, invuln: 0, slip: 0, dizzy: 0, stun: 0 },
+      creatures: cave.creatures.map((c, i) => Object.assign({ id: i, vx: 0, vy: 0, face: 1, ground: false, mode: 'idle', t: 0, cool: 0, tx: c.x, hold: null, seed: i * 7.3 }, c)),
+    };
+  }
+
+  const emit = (w, t, o) => w.events.push(Object.assign({ t }, o));
+  function noise(w, x, y, r, quiet) { w.noises.push({ x, y, r, t: 0, quiet: !!quiet }); emit(w, 'noise', { x, y, r }); }
+  const storeyAt = y => clamp(Math.floor((y - Cave.TOP + Cave.GAP - 1) / Cave.GAP), 0, Cave.STOREYS - 1);
+  const isSolid = (w, x, y) => Cave.solid(w.cave, Math.floor(x), Math.floor(y));
+  const isWater = (w, x, y) => Cave.at(w.cave, Math.floor(x), Math.floor(y)) === Cave.WATER;
+
+  function hits(w, x, y, bw, bh) {
+    const e = 1e-4;
+    for (let cy = Math.floor(y - bh + e); cy <= Math.floor(y - e); cy++) for (let cx = Math.floor(x - bw / 2 + e); cx <= Math.floor(x + bw / 2 - e); cx++) if (Cave.solid(w.cave, cx, cy)) return true;
+    return false;
+  }
+  // Moves a box through the cave. Returns what it ran into.
+  function move(w, o, bw, bh, dt, through) {
+    const res = { wall: 0, land: false, head: false, plank: null };
+    if (o.vx) {
+      const nx = o.x + o.vx * dt;
+      if (!hits(w, nx, o.y, bw, bh)) o.x = nx;
+      else { res.wall = Math.sign(o.vx); o.x = res.wall > 0 ? Math.floor(nx + bw / 2) - bw / 2 : Math.floor(nx - bw / 2) + 1 + bw / 2; if (hits(w, o.x, o.y, bw, bh)) o.x = nx - o.vx * dt; o.vx = 0; }
+    }
+    const ny = o.y + o.vy * dt;
+    if (o.vy >= 0 && !through) for (const p of w.cave.planks) if (!p.gone && o.y <= p.y + 0.001 && ny >= p.y && o.x + bw / 2 > p.x0 && o.x - bw / 2 < p.x1) { o.y = p.y; res.land = true; res.plank = p; return res; }
+    if (!hits(w, o.x, ny, bw, bh)) o.y = ny;
+    else if (o.vy >= 0) { o.y = Math.floor(ny - 1e-4); if (hits(w, o.x, o.y, bw, bh)) o.y = ny - o.vy * dt; res.land = true; }
+    else { o.y = Math.floor(ny - bh) + 1 + bh; o.vy = 0; res.head = true; }
+    return res;
+  }
+  function sees(w, x0, y0, x1, y1) {
+    const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d * 2.5);
+    for (let i = 1; i < n; i++) if (isSolid(w, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)) return false;
+    return true;
+  }
+  const lampLevel = w => (w.body.oil <= 0 || w.over ? 'off' : w.p.lamp);
+  const carriedLoad = w => w.carried.reduce((n, q) => n + (q.final ? 0 : 1), 0);
+
+  function wound(w, part, amount, o) {
+    Body.hurt(w.body, part, amount, o);
+    w.p.treat = null;
+    emit(w, 'hurt', { part, amount, cut: !!(o && o.cut), broken: !!(o && o.broken) });
+  }
+
+  function ledge(w, dir) {
+    const p = w.p, tx = Math.floor(p.x + dir * (PW / 2 + 0.12)), own = Math.floor(p.x);
+    if (tx === own) return null;
+    for (let L = Math.floor(p.y - 0.05); L >= p.y - REACH; L--) {
+      if (!Cave.solid(w.cave, tx, L) || Cave.solid(w.cave, tx, L - 1) || Cave.solid(w.cave, tx, L - 2)) continue;
+      if (Cave.solid(w.cave, own, L - 1) || Cave.solid(w.cave, own, L - 2)) continue;
+      return { y: L, x: dir > 0 ? tx + 0.32 : tx + 0.68 };
+    }
+    return null;
+  }
+  function findVine(w, x, y) { return w.cave.vines.find(v => Math.abs(v.x - x) < 0.62 && y - PH * 0.9 > v.y0 && y - 0.5 < v.y1); }
+
+  function dropOne(w, x, y) {
+    let q = null;
+    for (const c of w.carried) if (!c.final && (!q || c.value < q.value)) q = c;
+    if (!q) return null;
+    w.carried.splice(w.carried.indexOf(q), 1);
+    q.x = x; q.y = y; q.wait = 1; w.cave.parcels.push(q);
+    return q;
+  }
+
+  function player(w, inp, dt) {
+    const p = w.p, b = w.body, c = w.cave;
+    p.off = Math.max(0, p.off - dt); p.invuln = Math.max(0, p.invuln - dt); p.dizzy = Math.max(0, p.dizzy - dt); p.stun = Math.max(0, p.stun - dt);
+    const down = b.faint > 0 || p.stun > 0;
+    if (down) { inp = EMPTY; p.treat = null; if (b.faint > 0 && p.vine) { p.vine = null; p.off = 1; p.apex = p.y; } }
+    let mx = clamp(inp.mx || 0, -1, 1), my = clamp(inp.my || 0, -1, 1);
+    if (inp.lamp) { p.lamp = p.lamp === 'bright' ? 'dim' : 'bright'; emit(w, 'lamp', { on: p.lamp === 'bright' }); }
+    const load = 1 - 0.035 * w.carried.length, legs = Body.legs(b), arms = Body.arms(b), slow = p.dizzy > 0 ? 0.6 : 1;
+
+    // Treating: stand still until it is done.
+    if (inp.treat && !p.treat && p.ground && !Body.refuse(b, inp.treat.item, inp.treat.part) && w.bag[inp.treat.item] > 0) { p.treat = { item: inp.treat.item, part: inp.treat.part, t: 0, time: Body.ITEMS[inp.treat.item].time * (arms < 0.7 ? 1.4 : 1) }; emit(w, 'treating', p.treat); }
+    if (p.treat) {
+      if (Math.abs(mx) > 0.3 || inp.jump || !p.ground) { p.treat = null; emit(w, 'stopped'); }
+      else if ((p.treat.t += dt) >= p.treat.time) {
+        const k = p.treat; p.treat = null;
+        if (w.bag[k.item] > 0 && Body.treat(b, k.item, k.part)) { w.bag[k.item]--; emit(w, 'treated', k); if (k.item === 'cleaner') noise(w, p.x, p.y, 8); }
+      }
+    }
+
+    if (p.mantle) {
+      const m = p.mantle; m.t += dt;
+      const k = clamp(m.t / m.time, 0, 1);
+      p.y = m.y0 + (m.y1 - m.y0) * Math.min(1, k * 1.5); p.x = m.x0 + (m.x1 - m.x0) * Math.max(0, k * 2 - 1);
+      p.apex = p.y;
+      if (k >= 1) { p.mantle = null; p.vx = p.vy = 0; p.ground = true; }
+      return;
+    }
+
+    p.water = isWater(w, p.x, p.y - 0.2);
+    const wantVine = Math.abs(my) > 0.4 || (!p.ground && !p.water);
+    if (!p.vine && !p.off && !down && wantVine) {
+      const v = findVine(w, p.x, p.y + (p.ground && my > 0 ? 0.6 : 0));
+      if (v && !(p.ground && my > 0 && isSolid(w, v.x - 0.1, p.y + 0.1))) {
+        if (p.vy > 12) wound(w, w.rnd() < 0.5 ? 'armL' : 'armR', (p.vy - 10) * 4, { why: 'a long fall' });
+        p.vine = v; p.vx = p.vy = 0; p.slip = 0; p.treat = null; emit(w, 'grab');
+      }
+    }
+    if (p.vine) {
+      const v = p.vine; p.ground = false; p.apex = p.y;
+      p.x += clamp(v.x - p.x, -dt * 6, dt * 6);
+      if (hits(w, p.x, p.y, PW, PH)) p.x -= clamp(v.x - p.x, -dt * 6, dt * 6);
+      const sp = my < 0 ? CLIMB * arms * load * slow : CLIMB * 1.6 * Math.max(0.6, arms);
+      p.slide = Math.max(0, (p.slide || 0) - dt);
+      const ny = Math.max(v.y0 + PH, p.y + (p.slide ? 6 : my * sp) * dt);
+      if (!hits(w, p.x, ny, PW, PH)) p.y = ny;
+      else if (my > 0 || p.slide) { p.vine = null; p.y = Math.floor(ny - 1e-4); p.ground = true; }
+      if (p.y - 0.4 > v.y1) { p.vine = null; p.off = 0.3; }
+      p.step += Math.abs(my) * sp * dt;
+      if (arms < 0.62 && Math.abs(my) > 0.3 && (p.slip += dt) > 2.5) { p.slip = -w.rnd() * 3; p.slide = 0.4; emit(w, 'slip'); }
+      const side = Math.sign(mx);
+      if (p.vine && inp.jump) {
+        p.vine = null; p.off = side ? 0.3 : 0.55;
+        if (side) { p.vx = side * RUN * Math.max(0.65, legs); p.vy = -JUMP * 0.72 * Math.max(0.75, legs); p.face = side; }
+      } else if (p.vine && Math.abs(mx) > 0.6 && Math.abs(my) < 0.4) {
+        // Step off sideways. Feet a little below the edge still count.
+        const top = Math.floor(p.y), tx = v.x + (side > 0 ? 1.32 : -1.32);
+        if (!hits(w, p.x + side * 0.9, p.y, PW, PH)) { p.vine = null; p.off = 0.3; p.vx = side * 4; p.vy = -4.5; p.face = side; }
+        else for (const L of [top, top - 1]) if (p.y - L < 1.3 && !hits(w, tx, L, PW, PH) && !hits(w, p.x, L, PW, PH) && isSolid(w, tx, L + 0.1)) {
+          p.vine = null; p.off = 0.3; p.face = side;
+          p.mantle = { t: 0, time: (0.14 + 0.17 * (p.y - L)) / Math.max(0.4, arms), x0: p.x, y0: p.y, x1: tx, y1: L };
+          break;
+        }
+      }
+      return;
+    }
+
+    if (inp.sneak) mx = clamp(mx, -0.4, 0.4);
+    const want = mx * RUN * legs * load * slow * (p.water ? 0.6 : 1), acc = p.ground ? 42 : 20;
+    p.vx += clamp(want - p.vx, -acc * dt, acc * dt);
+    if (Math.abs(mx) > 0.05) p.face = Math.sign(mx);
+
+    p.coyote = p.ground ? 0.1 : Math.max(0, p.coyote - dt);
+    if (p.water) {
+      const swim = my < -0.3 || inp.jumpHeld || inp.jump;
+      p.vy += (swim ? -22 : 7) * dt; p.vy = clamp(p.vy, -3.6, 2.6); p.apex = p.y;
+      if (inp.jump && !isWater(w, p.x, p.y - 1)) p.vy = -7;
+      if (isWater(w, p.x, p.y - 1.05)) { p.breath -= dt; if (p.breath < 0) Body.hurt(b, 'chest', dt * 14, { why: 'drowning' }); } else p.breath = Math.min(8, p.breath + dt * 4);
+    } else {
+      p.breath = Math.min(8, p.breath + dt * 4);
+      if (inp.jump && p.coyote > 0) { p.vy = -JUMP * (0.45 + 0.55 * legs) * (1 - 0.012 * w.carried.length); p.coyote = 0; p.ground = false; emit(w, 'jump'); noise(w, p.x, p.y, 3.5, true); }
+      p.vy = Math.min(28, p.vy + GRAV * (p.vy < 0 && !inp.jumpHeld ? 1.5 : 1) * dt);
+    }
+
+    const wasAir = !p.ground, speed = p.vy;
+    if (p.y < p.apex || !wasAir) p.apex = p.y;
+    const r = move(w, p, PW, PH, dt, my > 0.6);
+    p.ground = r.land;
+    if (r.land) {
+      if (wasAir && !p.water && speed > 5) {
+        const h = p.y - p.apex, before = Body.PARTS.filter(k => b.parts[k].broken).length;
+        const over = Body.fall(b, h, w.rnd);
+        emit(w, 'land', { h });
+        noise(w, p.x, p.y, clamp(2 + h * 1.6, 3, 12), h < 1.5);
+        if (over) { p.treat = null; p.stun = Math.min(1.1, 0.2 + over * 0.15); emit(w, 'hurt', { part: 'legL', amount: over * 13, broken: Body.PARTS.filter(k => b.parts[k].broken).length > before, fall: true }); }
+      }
+      p.vy = 0; p.apex = p.y;
+      if (r.plank && r.plank.weak && !r.plank.gone) { r.plank.t = (r.plank.t || 0) + dt; if (r.plank.t === dt) emit(w, 'creak'); if (r.plank.t > 0.75) { r.plank.gone = true; p.ground = false; emit(w, 'snap'); noise(w, p.x, p.y, 9); } }
+    }
+    // Pull up onto a ledge: one step is automatic, two needs a jump first.
+    if (!down && Math.abs(mx) > 0.25 && p.vy < 13) {
+      const L = ledge(w, Math.sign(mx));
+      if (L && (r.wall || p.vx === 0 || p.water) && p.y - L.y > 0.05 && (!p.ground || p.y - L.y < 1.1)) {
+        const rise = p.y - L.y;
+        p.mantle = { t: 0, time: (0.1 + 0.17 * rise) / Math.max(0.4, arms), x0: p.x, y0: p.y, x1: L.x, y1: L.y };
+        p.vx = p.vy = 0; if (rise > 1.1) noise(w, p.x, p.y, 2.5, true);
+      }
+    }
+    if (p.ground && Math.abs(p.vx) > 0.2) {
+      p.step += Math.abs(p.vx) * dt;
+      if ((p.foot = (p.foot || 0) + Math.abs(p.vx) * dt) > 1.35) { p.foot = 0; const loud = Math.abs(p.vx) > 2.3; emit(w, 'step', { loud }); noise(w, p.x, p.y, loud ? 6.5 : 1.4, true); }
+    }
+    for (const q of c.thorns) if (!p.invuln && p.ground && (Math.abs(p.vx) > 2.4 || (wasAir && speed > 5)) && Math.abs(q.x - p.x) < 0.38 && Math.abs(q.y - p.y) < 0.3) { p.invuln = 1.1; wound(w, w.rnd() < 0.5 ? 'legL' : 'legR', 9, { cut: 1, why: 'a cut from glass thorns' }); }
+  }
+
+  function gather(w, inp) {
+    const p = w.p, c = w.cave; w.action = null;
+    const near = (o, r) => Math.abs(o.x - p.x) < r && Math.abs(o.y - p.y) < 1.1;
+    for (let i = c.items.length - 1; i >= 0; i--) { const o = c.items[i]; if (near(o, 0.7) && w.bag[o.kind] < 9) { w.bag[o.kind]++; c.items.splice(i, 1); emit(w, 'item', { kind: o.kind }); } }
+    for (let i = c.parcels.length - 1; i >= 0; i--) {
+      const o = c.parcels[i];
+      if (o.wait > 0 || !near(o, 0.75)) continue;
+      if (o.final || carriedLoad(w) < w.room) { c.parcels.splice(i, 1); w.carried.push(o); emit(w, 'parcel', { parcel: o }); if (o.final) { w.quake = 1.5; emit(w, 'final'); } }
+      else {
+        const low = Math.min(...w.carried.filter(q => !q.final).map(q => q.value));
+        if (low < o.value) w.action = { kind: 'swap', label: 'Swap for a better parcel', o }; else emit(w, 'full');
+      }
+    }
+    for (const f of c.camps) if (near(f, 1.7) && f.lit <= 0) w.action = { kind: 'fire', label: w.body.oil > 12 ? 'Light fire (12 oil)' : 'Need 12 oil for a fire', o: f, no: w.body.oil <= 12 };
+    if (near(c.lift, 1.7)) w.action = { kind: 'lift', label: w.carried.length ? `Ride home with ${w.carried.length}` : 'Ride home empty-handed' };
+    if (inp.action && w.action && !w.action.no && w.body.faint === 0) {
+      const a = w.action; w.action = null;
+      if (a.kind === 'fire') { a.o.lit = 60; w.body.oil -= 12; emit(w, 'fire'); }
+      if (a.kind === 'swap') { dropOne(w, p.x, p.y); c.parcels.splice(c.parcels.indexOf(a.o), 1); w.carried.push(a.o); emit(w, 'parcel', { parcel: a.o }); }
+      if (a.kind === 'lift') { w.over = { home: true, final: w.carried.some(q => q.final) }; emit(w, 'home'); }
+    }
+  }
+
+  function throwPebble(w) {
+    const p = w.p;
+    if (w.bag.pebble < 1 || p.mantle || w.body.faint > 0) return;
+    w.bag.pebble--;
+    w.pebbles.push({ x: p.x + p.face * 0.2, y: p.y - 0.9, vx: p.face * 10 + p.vx * 0.4, vy: -5, hops: 0 });
+    emit(w, 'throw');
+  }
+  function pebbles(w, dt) {
+    for (let i = w.pebbles.length - 1; i >= 0; i--) {
+      const q = w.pebbles[i]; q.vy += GRAV * 0.8 * dt;
+      const vx = q.vx, vy = q.vy, r = move(w, q, 0.16, 0.16, dt);
+      let hit = false;
+      for (const c of w.creatures) if (c.kind !== 'gloom' && !q.spent && Math.hypot(c.x - q.x, c.y - 0.6 - q.y) < 0.8) { hit = true; q.spent = true; if (c.kind === 'thief') { release(w, c); c.mode = 'stunned'; c.t = 3; } else { c.mode = 'hunt'; c.t = 3; c.tx = w.p.x; } emit(w, 'bonk', { x: q.x, y: q.y }); }
+      if (r.wall) q.vx = -vx * 0.4;
+      if (r.land || r.wall || hit) {
+        if (q.hops++ < 3) { noise(w, q.x, q.y, q.hops === 1 ? 11 : 4); emit(w, 'tick', { x: q.x, y: q.y }); }
+        if (r.land) { q.vy = -Math.abs(vy) * 0.35; q.vx *= 0.55; }
+      }
+      if (q.hops >= 4 || q.y > Cave.H) { w.pebbles.splice(i, 1); w.cave.items.push({ id: 'p' + w.t, x: q.x, y: Math.ceil(q.y - 0.01), kind: 'pebble' }); }
+    }
+  }
+
+  function rocks(w, dt) {
+    const p = w.p;
+    for (let i = w.cave.rocks.length - 1; i >= 0; i--) {
+      const q = w.cave.rocks[i];
+      if (q.state === 0) {
+        if (Math.abs(p.x - q.x) < 1 && p.y > q.y && p.y - q.y < 7 && Math.abs(p.vx) > 2.4 && sees(w, q.x, q.y + 0.3, p.x, p.y - 0.8)) { q.state = 1; q.t = 0.55; emit(w, 'crack', { x: q.x, y: q.y }); }
+      } else if (q.state === 1) { if ((q.t -= dt) <= 0) q.state = 2; }
+      else {
+        q.vy += GRAV * dt; q.y += q.vy * dt;
+        if (!q.hit && Math.abs(p.x - q.x) < 0.62 && q.y + 0.7 > p.y - PH && q.y < p.y) { q.hit = true; const head = Math.abs(p.x - q.x) < 0.35; wound(w, head ? 'head' : p.x < q.x ? 'armR' : 'armL', head ? 32 : 28, { cut: 1, broken: !head && w.rnd() < 0.5, why: 'a falling rock' }); }
+        if (isSolid(w, q.x, q.y + 0.8) || q.y > Cave.H) { w.cave.rocks.splice(i, 1); noise(w, q.x, q.y, 10); emit(w, 'smash', { x: q.x, y: q.y + 0.8 }); }
+      }
+    }
+  }
+
+  // Walks a ground creature toward x. It hops up steps and leaps gaps.
+  function stride(w, c, tx, speed, dt) {
+    const R = w.cave.rooms[c.room], dir = Math.sign(tx - c.x);
+    const goal = Math.abs(tx - c.x) < 0.3 ? 0 : dir * speed;
+    if (c.ground || Math.abs(c.vx) < Math.abs(goal)) c.vx += clamp(goal - c.vx, -30 * dt, 30 * dt);
+    if (goal) c.face = dir;
+    if ((c.x <= R.a + 0.6 && c.vx < 0) || (c.x >= R.b + 0.4 && c.vx > 0)) c.vx = 0;
+    const ax = c.x + dir * 0.6, floor = k => isSolid(w, ax, c.y + k) || w.cave.planks.some(q => !q.gone && Math.abs(q.y - c.y) < 0.2 && ax >= q.x0 && ax <= q.x1);
+    if (c.ground && goal && !floor(0.2) && !floor(1.2) && !floor(2.2)) { c.vy = -8.5; c.vx = dir * 5.4; }
+    if (isWater(w, c.x, c.y - 0.3)) c.vy = -7;
+    c.vy = Math.min(20, c.vy + GRAV * dt);
+    const want = c.vx, r = move(w, c, 0.7, 1.1, dt);
+    if (r.land) { c.ground = true; c.vy = 0; } else c.ground = false;
+    if (r.wall && c.ground && want) c.vy = -11;
+    if (!c.ground && r.wall) c.vx = r.wall * 1.5;
+    c.room = storeyAt(c.y);
+  }
+  function release(w, c) { if (c.hold) { c.hold.x = c.x; c.hold.y = c.y; c.hold.wait = 0.4; w.cave.parcels.push(c.hold); c.hold = null; emit(w, 'dropped', { x: c.x, y: c.y }); } }
+
+  const BRAIN = {
+    // Blind. Goes to the last thing it heard.
+    listener(w, c, dt, hurry) {
+      const p = w.p, dx = p.x - c.x, close = Math.abs(dx) < 1.15 && Math.abs(p.y - c.y) < 1.3;
+      if (c.mode === 'bite') {
+        c.vx *= 0.8; stride(w, c, c.x, 0, dt);
+        if ((c.t -= dt) <= 0) {
+          if (Math.abs(dx) < 1.45 && Math.abs(p.y - c.y) < 1.4) {
+            const arm = p.vine || w.rnd() < 0.35, part = (arm ? 'arm' : 'leg') + (w.rnd() < 0.5 ? 'L' : 'R');
+            wound(w, part, 18, { cut: Cave.depthAt(c.y) === 2 ? 2 : 1, why: 'a Listener' });
+            p.vine = null; p.off = 0.4; p.mantle = null; p.vx = Math.sign(dx || 1) * 6; p.vy = -5; p.apex = p.y;
+          }
+          c.mode = 'back'; c.t = 2.8; emit(w, 'snapjaw', { x: c.x, y: c.y });
+        }
+        return;
+      }
+      let best = null;
+      for (const n of w.noises) if (n.t === 0) { const d = Math.hypot(n.x - c.x, (n.y - c.y) * 1.5); if (d < n.r && (!best || n.r > best.r) && storeyAt(n.y) === c.room) best = n; }
+      if (best && c.mode !== 'back') { if (c.mode !== 'hunt') emit(w, 'heard', { x: c.x, y: c.y }); c.mode = 'hunt'; c.t = 3.2; c.tx = best.x; }
+      if (close && c.cool <= 0 && (c.mode === 'hunt' || Math.abs(dx) < 0.6)) { c.mode = 'bite'; c.t = 0.38; c.cool = 4; c.face = Math.sign(dx || 1); emit(w, 'rear', { x: c.x, y: c.y }); return; }
+      c.t -= dt;
+      if (c.mode === 'hunt') { stride(w, c, c.tx, 4.1 * hurry, dt); if (c.t <= 0) { c.mode = 'idle'; c.t = 1; } }
+      else if (c.mode === 'back') { stride(w, c, c.x - Math.sign(dx || 1) * 2, 2, dt); if (c.t <= 0) { c.mode = 'idle'; c.t = 0.6; } }
+      else {
+        if (c.t <= 0) { const R = w.cave.rooms[c.room]; c.tx = R.a + 1 + w.rnd() * (R.b - R.a - 2); c.t = 3 + w.rnd() * 4; if (Math.abs(c.tx - c.x) > 9) c.tx = c.x + Math.sign(c.tx - c.x) * 9; emit(w, 'click', { x: c.x, y: c.y }); }
+        stride(w, c, c.t > 2 ? c.tx : c.x, 1.3, dt);
+      }
+    },
+    // Keeps out of lamplight. Its touch takes your warmth.
+    gloom(w, c, dt, hurry) {
+      const p = w.p, px = p.x, py = p.y - 0.7, dx = px - c.x, dy = py - c.y, d = Math.hypot(dx, dy) || 1;
+      let flee = 0, fx = dx / d, fy = dy / d;
+      const lit = LIGHT[lampLevel(w)] * 0.72;
+      if (d < lit && lampLevel(w) !== 'off' && sees(w, px, py, c.x, c.y)) flee = 1;
+      for (const f of w.cave.camps) if (f.lit > 0) { const q = Math.hypot(f.x - c.x, f.y - 0.5 - c.y); if (q < 4.5) { flee = 1; fx = (f.x - c.x) / q; fy = (f.y - c.y) / q; } }
+      const range = Math.abs(p.y - c.y) < 8 && d < 13, edge = lampLevel(w) === 'bright' ? lit + 0.7 : 0;
+      let sx = 0, sy = 0;
+      if (flee) { sx = -fx * 3.4; sy = -fy * 3.4; c.mode = 'flee'; }
+      else if (range && d > edge) { sx = dx / d * 2.1 * hurry; sy = dy / d * 2.1 * hurry; c.mode = 'near'; }
+      else { sx = Math.sin(w.t * 0.5 + c.seed) * 0.6; sy = Math.cos(w.t * 0.7 + c.seed) * 0.4; c.mode = 'idle'; }
+      c.vx += (sx - c.vx) * dt * 3; c.vy += (sy - c.vy) * dt * 3;
+      c.x = clamp(c.x + c.vx * dt, 2, Cave.W - 2); c.y = clamp(c.y + c.vy * dt, Cave.TOP + 45, Cave.H - 3);
+      if (dx) c.face = Math.sign(dx);
+      if (d < 0.95 && !flee) { w.body.warmth = Math.max(0, w.body.warmth - 11 * dt); w.body.oil = Math.max(0, w.body.oil - 2 * dt); c.mode = 'touch'; if (c.cool <= 0) { c.cool = 1.2; emit(w, 'chill'); } }
+    },
+    // Wants your parcels. Runs off to admire them.
+    thief(w, c, dt, hurry) {
+      const p = w.p, dx = p.x - c.x, d = Math.abs(dx), level = Math.abs(p.y - c.y) < 2.2, touch = d < 0.75 && Math.abs(p.y - c.y) < 1.2;
+      const R = w.cave.rooms[c.room]; c.t -= dt;
+      if (c.mode === 'stunned') { stride(w, c, c.x, 0, dt); if (c.t <= 0) { c.mode = 'idle'; c.cool = 9; } return; }
+      if (c.hold) {
+        if (touch && c.cool < 7.4) { release(w, c); c.mode = 'stunned'; c.t = 2.5; emit(w, 'caught'); return; }
+        if (c.mode !== 'run' && level && d < 4 && c.t <= 0) { c.mode = 'run'; const away = dx > 0 ? R.a + 1.5 : R.b - 0.5; c.tx = Math.abs(away - c.x) < 2.5 ? (dx > 0 ? R.b - 0.5 : R.a + 1.5) : away; c.t = 1.4; }
+        if (c.mode === 'run') { stride(w, c, c.tx, 5.8 * hurry, dt); if (c.t <= 0 || Math.abs(c.tx - c.x) < 0.5) { c.mode = 'gloat'; c.t = 1.1; } }
+        else stride(w, c, c.x, 0, dt);
+        return;
+      }
+      if (touch && c.cool <= 0 && carriedLoad(w)) {
+        let i = -1; w.carried.forEach((q, k) => { if (!q.final && (i < 0 || q.value > w.carried[i].value)) i = k; });
+        c.hold = w.carried.splice(i, 1)[0]; c.mode = 'run'; c.t = 2; c.cool = 8; c.tx = dx > 0 ? R.a + 1.5 : R.b - 0.5; emit(w, 'stolen'); return;
+      }
+      if (c.cool <= 0 && carriedLoad(w) && level && d < 6.5 && storeyAt(p.y) === c.room) { c.mode = 'sneak'; stride(w, c, p.x, 5.2 * hurry, dt); }
+      else { if (c.t <= 0) { c.t = 1.5 + w.rnd() * 3; c.tx = clamp(c.x + (w.rnd() - 0.5) * 7, R.a + 1, R.b); } c.mode = 'idle'; stride(w, c, c.tx, 2, dt); }
+    },
+  };
+
+  function step(w, inp, dt) {
+    if (w.over) return;
+    inp = inp || EMPTY;
+    const p = w.p, b = w.body;
+    w.t += dt; w.events.length = 0;
+    for (let i = w.noises.length - 1; i >= 0; i--) if ((w.noises[i].t += dt) > 0.6) w.noises.splice(i, 1);
+    player(w, inp, dt);
+    if (inp.throw) throwPebble(w);
+    pebbles(w, dt); rocks(w, dt);
+    const hurry = w.carried.some(q => q.final) ? 1.18 : 1;
+    for (const c of w.creatures) {
+      c.cool = Math.max(0, c.cool - dt);
+      if (Math.abs(c.y - p.y) < 16) BRAIN[c.kind](w, c, dt, hurry);
+    }
+    for (const q of w.cave.parcels) if (q.wait > 0) q.wait -= dt;
+    for (const f of w.cave.camps) f.lit = Math.max(0, f.lit - dt);
+    gather(w, inp);
+
+    // The Drag: rising quickly from the deep is bad for you.
+    const depth = Cave.depthAt(p.y);
+    if (p.y < p.refY) { b.strain += (p.refY - p.y) * DRAG[depth]; p.refY = p.y; } else p.refY = Math.min(p.y, p.refY + dt * 1.5);
+    if (b.strain >= 100) {
+      b.strain = 30; p.dizzy = 5; b.sting = Math.max(b.sting, 28);
+      if (depth === 2) { wound(w, 'head', 9, { cut: 2, why: 'the Drag' }); b.faint = 1.2; } else b.food = Math.max(0, b.food - 12);
+      emit(w, 'drag', { depth });
+    }
+    if (hurry > 1 && (w.quakeIn -= dt) <= 0) {
+      w.quakeIn = 11 + w.rnd() * 7; w.quake = 1; emit(w, 'quake');
+      for (let n = 0; n < 2; n++) {
+        const x = Math.floor(p.x + (n ? p.vx * 0.8 : (w.rnd() - 0.5) * 8)); let y = Math.floor(p.y - 1);
+        while (y > 1 && !Cave.solid(w.cave, x, y)) y--;
+        if (p.y - y < 9 && !Cave.solid(w.cave, x, y + 1)) w.cave.rocks.push({ x: x + 0.5, y: y + 1, state: 1, t: 0.8, vy: 0 });
+      }
+    }
+    w.quake = Math.max(0, w.quake - dt);
+    w.deepest = Math.max(w.deepest, storeyAt(p.y));
+    w.byFire = w.cave.camps.some(f => f.lit > 0 && Math.hypot(f.x - p.x, f.y - p.y) < 3.4);
+    Body.tick(b, dt, { cold: COLD[depth], fire: w.byFire, light: lampLevel(w), water: p.water }, w.rnd);
+    if (b.dead) { w.over = { home: false, why: b.dead }; emit(w, 'dead'); }
+  }
+
+  const stamps = w => (w.over && w.over.home ? w.carried.reduce((n, q) => n + q.value, 0) : 0) + Math.floor(w.deepest / 5);
+  const api = { create, step, sees, lampLevel, carriedLoad, storeyAt, stamps, LIGHT, PW, PH };
+  if (node) module.exports = api; else root.World = api;
+})(this);
