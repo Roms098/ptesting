@@ -434,7 +434,7 @@
     // While events play, the board is still showing the past, so leave it alone.
     Scene.light(pl.o); if (busy) Scene.rest(); else Scene.sync(S, x => mine && canAct(x));
     const h = $('#hand'); h.classList.toggle('away', !mine);
-    if (human()) h.innerHTML = P.hand.map((k, i) => card(k, { attr: `data-h="${i}" aria-pressed="${i === pickC}"`, cls: C[k].cost > P.keys ? 'dear' : '' })).join('') + (P.deck.length ? `<small class="more">${P.deck.length} more</small>` : '');
+    if (human()) h.innerHTML = P.hand.map((k, i) => card(k, { attr: `data-h="${i}" aria-pressed="${i === pickC}"`, cls: C[k].cost > P.keys ? 'dear' : '' })).join('') + (P.deck.length ? `<button class="more" data-more>${P.deck.length} more</button>` : '');
     const idle = mine && !S.units.some(canAct) && !canBuy(); $('#end').disabled = !mine; $('#end').classList.toggle('hot', idle); $('#film').hidden = busy || net() || lesson() || !match.film || teaching(); $('#undo').hidden = !mine || lesson() || !past.length; $('#match').classList.toggle('undoable', !$('#undo').hidden);
     const show = pickC >= 0 ? { k: P.hand[pickC] } : S.units.find(x => x.id === (pickU || peek)), box = $('#info'); box.hidden = !show;
     // The box sits on the side of the screen the player is not looking at.
@@ -728,7 +728,16 @@
   $('#ranks .tabs').onclick = e => { const b = e.target.closest('[data-page]'); if (b) { Sfx.play('tap'); page = b.dataset.page; ranks(); } };
   $('#rungs').onclick = e => { const b = e.target.closest('[data-foe]'); if (b) { Sfx.play('tap'); begin(+b.dataset.foe); } };
   $$('[data-home]').forEach(b => (b.onclick = () => { swapping = false; Sfx.play('tap'); show('home'); })); $$('[data-mute]').forEach(b => (b.onclick = mute));
-  $('#hand').onclick = e => { const b = e.target.closest('[data-h]'); if (!b || busy) return; const i = +b.dataset.h; if (lesson() && !follow('card', i)) return; Sfx.play('card'); pickU = peek = 0; pickC = pickC === i ? -1 : i; draw(); };
+  // The cards still to come: tap "3 more" or swipe across the hand. Their order stays a surprise.
+  function coming() {
+    if (busy || !human() || !S || S.over || lesson() || dlg.open) return; const l = S.P[S.cur].deck, seen = l.filter(k => C[k]).sort((a, b) => C[a].cost - C[b].cost || (a < b ? -1 : 1)); if (!l.length) return; Sfx.play('card');
+    ask(`<h2>Your next cards</h2><p>When you summon a creature, one of these takes its place.</p>${seen.length ? `<div class="rest">${seen.map(k => card(k, { attr: 'disabled' })).join('')}</div>` : ''}<div class="row"><button class="sign hot" data-a="ok"><b>Back to match</b></button></div>`, {}, 'coming');
+  }
+  let drag = null, swiped = false;
+  $('#hand').onpointerdown = e => { drag = [e.clientX, e.clientY]; swiped = false; };
+  addEventListener('pointerup', e => { if (!drag) return; const x = Math.abs(e.clientX - drag[0]), y = Math.abs(e.clientY - drag[1]); drag = null; if (x > 36 && x > y * 1.5) { swiped = true; setTimeout(() => { swiped = false; coming(); }, 0); } });
+  addEventListener('pointercancel', () => { drag = null; });
+  $('#hand').onclick = e => { if (swiped) return; if (e.target.closest('[data-more]')) return coming(); const b = e.target.closest('[data-h]'); if (!b || busy) return; const i = +b.dataset.h; if (lesson() && !follow('card', i)) return; Sfx.play('card'); pickU = peek = 0; pickC = pickC === i ? -1 : i; draw(); };
   $('#new-letter').onclick = need(() => { Sfx.play('tap'); newLetter(places); }); $('#letters').onclick = async e => { const b = e.target.closest('button'); if (!b) return; Sfx.play('tap'); if (b.dataset.open) return openLetter(b.dataset.open); if ('new' in b.dataset) return need(() => newLetter())(); const r = await bank('mailCancel', b.dataset.stop); if (r) setTimeout(mail, r.gone ? 400 : 0); };
   $('#film').onclick = () => { if (!busy) { Sfx.play('tap'); roll(); } }; $('#skip').onclick = () => { if (skip) { Sfx.play('tap'); skip(); } };
   $('#seek').onclick = () => { Sfx.play('tap'); quit(); }; $('#end').onclick = askEnd; $('#undo').onclick = undo; $('#coach-skip').onclick = () => { if (lesson()) return leaveLesson(); doneTips(); draw(); }; $('#coach-next').onclick = () => { if (busy || !lesson()) return; match.step++; Sfx.play('tap'); draw(); };
