@@ -25,7 +25,6 @@ While you were away|你不在的时候|Пока вас не было|留守の�
 Last turn|上一回合|Прошлый ход|前のターン
 {s}'s last turn|{0}的上一回合|Прошлый ход: {0}|{0}の前のターン
 Waiting for {s} to answer|等待{0}回信|{0}: ждём ответа|{0}の返事を待っています
-Take turns over days|几天内轮流出招|Ходы в течение дней|数日かけて交代で
 Looking in the post box…|正在查看信箱…|Смотрим в почтовый ящик…|郵便受けを見ています…
 Can't reach the post box. Close this and try again.|无法连接信箱，请关闭后重试。|Почта недоступна. Закройте и попробуйте снова.|郵便受けにつながりません。閉じてもう一度お試しください。
 Night Mail opens in the published game on Builda. It sends your turns to other players there.|夜间来信在Builda的正式版中开放，会把你的回合寄给其他玩家。|Ночная почта работает в опубликованной игре на Builda: там ходы уходят другим игрокам.|夜の手紙はBuildaの公開版で遊べます。あなたの番がほかのプレイヤーに届きます。
@@ -44,7 +43,7 @@ No battles yet. Start one: you play a turn, close the game, and come back when y
 Update the game|请更新游戏|Обновите игру|ゲームを更新してください
 Night Mail needs the newest version of Dreadlings.|夜间来信需要最新版本的游戏。|Для Ночной почты нужна последняя версия игры.|夜の手紙には最新バージョンが必要です。
 Your letter is in the post box|你的信已投入信箱|Письмо в почтовом ящике|手紙をポストに入れました
-The next player who opens Night Mail gets it and plays first. A red number on Two players tells you when it is your turn.|下一位打开夜间来信的玩家会收到它并先出招。轮到你时，“双人对战”上会出现红色数字。|Его получит следующий, кто откроет Ночную почту, и сделает первый ход. Красная цифра на кнопке «Два игрока» покажет, что ваш черёд.|次に開いたプレイヤーが受け取り、先に動きます。あなたの番になると「2人で対戦」に赤い数字が出ます。
+The next player who opens Night Mail gets it and plays first. A red number on Night Mail tells you when it is your turn.|下一位打开夜间来信的玩家会收到它并先出招。轮到你时，“夜间来信”上会出现红色数字。|Его получит следующий, кто откроет Ночную почту, и сделает первый ход. Красная цифра на «Ночной почте» покажет, что ваш черёд.|次に開いたプレイヤーが受け取り、先に動きます。あなたの番になると「夜の手紙」に赤い数字が出ます。
 This letter can't be read|无法读取这封信|Письмо не читается|この手紙は読めません
 It was written with another version of the game. Update Dreadlings and open it again.|它来自另一个版本的游戏。请更新后再打开。|Оно написано в другой версии игры. Обновите игру и откройте снова.|別のバージョンで書かれています。更新してから開いてください。
 {s} plays first|{0}先出招|Первый ход: {0}|{0}が先に動きます

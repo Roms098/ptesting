@@ -89,7 +89,7 @@
   const labels = () => { $$('[data-candy]').forEach(b => (b.textContent = ready ? me.candy : '\u2026')); $$('[data-mute] b').forEach(b => (b.textContent = heard())); };
 
   // ---------- home: a bedroom, with something under the bed ----------
-  const SPOTS = { play: [800, 610], album: [258, 580], ladder: [1330, 612], duel: [1330, 706], help: [258, 690], resume: [800, 740], packs: [1096, 740], missions: [500, 740], ranks: [258, 474] };
+  const SPOTS = { play: [800, 610], album: [258, 580], ladder: [1330, 612], duel: [1330, 706], help: [258, 690], resume: [800, 740], packs: [1096, 740], missions: [500, 740], post: [800, 452], ranks: [258, 474] };
   // A Santa hat, `w` wide, its rim centred on (x, y). Pass a negative `w` for a creature that looks left.
   const HAT = [['M330 440L316 330L300 262L268 262L232 316L186 300L204 226L262 152L350 104L440 104L508 150L560 236L588 330L600 408L470 372Z', '#d8323a', 'M330 440L316 330L300 262L268 262L232 316L186 300L196 262L250 224L300 206L340 240L356 320L372 420Z', '#8f1a2c'],
     ['M300 470L286 430L306 396L340 392L364 362L404 366L436 338L474 352L516 340L548 366L590 366L614 398L640 414L642 454L618 478L584 470L552 448L512 452L478 448L440 458L406 446L382 466L352 468L332 490Z', '#fbf6ea', 'M300 470L332 490L352 468L382 466L406 446L440 458L478 448L512 452L552 448L584 470L618 478L642 454L640 436L606 450L560 424L516 428L476 406L436 418L398 412L370 440L336 444Z', '#c9bfae'],
@@ -529,7 +529,7 @@
   // ---------- online: the battle server holds the real match, this only shows it ----------
   let held = null, line = Promise.resolve(), pay = null, lag = 0, rival = '';
   function versusWho() {
-    ask(`<h2>Battle a player</h2>${crowd ? `<p class="online">${crowdText()}</p>` : ''}<p class="online waiting" ${waiting ? '' : 'hidden'}>${waitText()}</p><div class="row"><button class="sign hot" data-a="find"><b>Find an opponent</b><br>Online, one on one</button><button class="sign" data-a="friend"><b>Play a friend</b><br>Online, with a code</button><button class="sign night" data-a="mail"><b>Night Mail</b><br>Take turns over days<span class="dot letters" ${turns ? '' : 'hidden'}>${turns}</span></button><button class="sign" data-a="here"><b>Same device</b><br>Take turns</button></div><p>Online you bring your own eight, and every card counts as level 1.</p>`, { find: () => net1({ kind: 'find' }), friend, mail: need(() => show('mail')), here: () => { Online.asked = true; begin('duel'); } });
+    ask(`<h2>Battle a player</h2>${crowd ? `<p class="online">${crowdText()}</p>` : ''}<p class="online waiting" ${waiting ? '' : 'hidden'}>${waitText()}</p><div class="row"><button class="sign hot" data-a="find"><b>Find an opponent</b><br>Online, one on one</button><button class="sign" data-a="friend"><b>Play a friend</b><br>Online, with a code</button><button class="sign" data-a="here"><b>Same device</b><br>Take turns</button></div><p>Online you bring your own eight, and every card counts as level 1.</p>`, { find: () => net1({ kind: 'find' }), friend, here: () => { Online.asked = true; begin('duel'); } });
   }
   const noNet = () => ask('<h2>Online needs Builda</h2><p>Open Dreadlings in the Builda app to battle other players. Two players on one device works everywhere.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
   function friend() {
@@ -649,7 +649,7 @@
   async function newLetter() {
     const r = await bank('mailJoin', { face: avatar(), team: me.team }); if (!r) return; if (r.refused) return ask('<h2>Update the game</h2><p>Night Mail needs the newest version of Dreadlings.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
     if (r.paired) return openLetter(r.id, 6); mail();
-    ask('<h2>Your letter is in the post box</h2><p>The next player who opens Night Mail gets it and plays first. A red number on Two players tells you when it is your turn.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
+    ask('<h2>Your letter is in the post box</h2><p>The next player who opens Night Mail gets it and plays first. A red number on Night Mail tells you when it is your turn.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
   }
   async function openLetter(id, tries = 0) {
     let o = await bank('mailRead', id); if (!o) return;
@@ -704,7 +704,7 @@
   const leave = () => { run++; S = null; busy = false; show('home'); };
 
   // ---------- wiring ----------
-  $('#go-play').onclick = need(() => { Sfx.play('tap'); const go = () => (!prefs.tutored && !prefs.taught && !me.won && !match ? startLesson(0, true) : begin(nextFoe())); prefs.named ? go() : rename(go); }); $('#go-name').onclick = () => { Sfx.play('tap'); rename(); }; $('#go-resume').onclick = () => (match.mode === 'duel' ? enter(false) : need(() => match ? enter(false) : home())()); $('#go-duel').onclick = () => { Sfx.play('tap'); begin('duel'); }; $('#go-help').onclick = () => help();
+  $('#go-play').onclick = need(() => { Sfx.play('tap'); const go = () => (!prefs.tutored && !prefs.taught && !me.won && !match ? startLesson(0, true) : begin(nextFoe())); prefs.named ? go() : rename(go); }); $('#go-name').onclick = () => { Sfx.play('tap'); rename(); }; $('#go-resume').onclick = () => (match.mode === 'duel' ? enter(false) : need(() => match ? enter(false) : home())()); $('#go-duel').onclick = () => { Sfx.play('tap'); begin('duel'); }; $('#go-mail').onclick = need(() => { Sfx.play('tap'); show('mail'); }); $('#go-help').onclick = () => help();
   $('#go-album').onclick = need(() => { Sfx.play('tap'); show('album'); }); $('#go-packs').onclick = need(() => { Sfx.play('tap'); show('packs'); }); $('#go-ladder').onclick = need(() => { Sfx.play('tap'); show('ladder'); });
   $('#go-missions').onclick = need(() => { Sfx.play('tap'); show('missions'); }); $('#go-ranks').onclick = need(() => { Sfx.play('tap'); show('ranks'); });
   $('#ranks .tabs').onclick = e => { const b = e.target.closest('[data-page]'); if (b) { Sfx.play('tap'); page = b.dataset.page; ranks(); } };
