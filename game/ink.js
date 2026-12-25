@@ -441,10 +441,14 @@ const POSES=[{},{shut:1},idle(-1),idle(-.5),idle(.5),idle(1),gait(1),gait(.5),ga
 // Drawn 424 wide with the feet at 322; the game wants 200 wide with the feet at 190.
 const place=(k,q={},z=.5)=>{const s=I[k].z||z;return `<g transform="translate(100 190) scale(${s}) rotate(${q.r||0}) scale(${q.sx||1} ${q.sy||1}) translate(-207 -322)">${body(k,q)}</g>`},uri=s=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s),cache={},G='<g stroke-linejoin="round" stroke-linecap="round">';
 const creature=k=>cache[k]||(uid=0,cache[k]=uri(`<svg xmlns="http://www.w3.org/2000/svg" width="424" height="412" viewBox="-6 -10 212 206">${G}${place(k,{},I[k].card)}</g></svg>`));
-const sheet=k=>{uid=0;return uri(`<svg xmlns="http://www.w3.org/2000/svg" width="1152" height="1120" viewBox="0 0 1000 972" preserveAspectRatio="none">${G}${POSES.map((q,i)=>`<svg x="${i%4*250}" y="${(i>>2)*243}" width="250" height="243" viewBox="-25 -47 250 243">${place(k,{...q,...((I[k].rig||{}).pose||{})[i]})}</svg>`).join('')}</g></svg>`)};
+// Eight more, halfway between two of those, so that nothing jumps: [from, to, how far]. Over 1 swings past the pose before it settles.
+const MIDS=[[0,10,.6],[10,11,.6],[11,12,.5],[11,12,1.06],[13,0,.55],[0,3,.5],[0,4,.5],[15,0,.5]];
+const between=(a,b,t)=>{const o={};for(const n of new Set([...Object.keys(a),...Object.keys(b)])){const z=n==='sx'||n==='sy'?1:REST[n]||0,A=n in a?a[n]:z,B=n in b?b[n]:z;o[n]=n==='shut'||n==='claw'?(t<.5?A:B):A+(B-A)*t}return o};
+const poses=k=>{const own=(I[k].rig||{}).pose||{},l=POSES.map((q,i)=>({...q,...own[i]}));return [...l,...MIDS.map(([a,b,t],i)=>between(l[a],l[b],t))]};
+const sheet=k=>{uid=0;return uri(`<svg xmlns="http://www.w3.org/2000/svg" width="1536" height="996" viewBox="0 0 1500 972" preserveAspectRatio="none">${G}${poses(k).map((q,i)=>`<svg x="${i%6*250}" y="${(i/6|0)*243}" width="250" height="243" viewBox="-25 -47 250 243">${place(k,q)}</svg>`).join('')}</g></svg>`)};
 // Card pictures become small bitmaps one by one while nothing else is going on, so the album never has to redraw fifty drawings at once.
 const bake=async()=>{for(const k of Object.keys(I)){await new Promise(r=>(root.requestIdleCallback||(f=>setTimeout(f,60)))(r,{timeout:400}));try{const im=new Image();im.src=creature(k);await im.decode();const c=document.createElement('canvas');c.width=424;c.height=412;c.getContext('2d').drawImage(im,0,0,424,412);const b=await new Promise(r=>c.toBlob(r)),u=URL.createObjectURL(b),t=new Image();t.src=u;await t.decode();cache[k]=u}catch(e){return}}};
-const api={bake,I,body,POSES,creature,sheet,tint:k=>I[k].a[0]};if(typeof module!=='undefined')module.exports=api;root.Ink=api;
+const api={bake,I,body,POSES,poses,creature,sheet,tint:k=>I[k].a[0]};if(typeof module!=='undefined')module.exports=api;root.Ink=api;
 // These replace the older pictures of the same creatures.
 if(root.Art){const old={creature:root.Art.creature,sheet:root.Art.sheet};root.Art.creature=k=>I[k]?creature(k):old.creature(k);root.Art.sheet=k=>I[k]?sheet(k):old.sheet(k);root.Art.keys=[...new Set([...Object.keys(I),...root.Art.keys])]}
 })(typeof window!=='undefined'?window:globalThis);
