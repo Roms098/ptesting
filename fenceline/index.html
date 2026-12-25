@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#14170f">
+<title>Fenceline</title>
+<meta name="description" content="Hold a fenced yard against the dead. Search by day, mend the fence, last the night.">
+<script src="builda-sdk.js"></script><!-- supplied by Builda; missing and harmless anywhere else -->
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="The yard"></canvas>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <g id="i-heart"><path d="M12 21C5 15 2 12 2 8a5 5 0 0 1 10-2 5 5 0 0 1 10 2c0 4-3 7-10 13z"/></g>
+  <g id="i-bolt"><path d="M13 2 5 13h5l-1 9 9-12h-6z"/></g>
+  <g id="i-food"><path d="M6 2v7a2 2 0 0 0 1 2v11h2V11a2 2 0 0 0 1-2V2H9v6H8.500V2h-1v6H7V2zM17 2c-2 1-3 4-3 7v4h2v9h2V2z"/></g>
+  <g id="i-water"><path d="M12 2c4 6 6 9 6 13a6 6 0 0 1-12 0c0-4 2-7 6-13z"/></g>
+  <g id="i-sleep"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11z"/></g>
+  <g id="i-blood"><path d="M8 2c3 5 5 7 5 10a5 5 0 0 1-10 0c0-3 2-5 5-10zM18 11c2 3 3 5 3 6.500a3 3 0 0 1-6 0c0-1.500 1-3.500 3-6.500z"/></g>
+  <g id="i-hurt"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></g>
+  <g id="i-load"><path d="M9 6a3 3 0 1 1 6 0h3l3 15H3L6 6zm2 0h2a1 1 0 1 0-2 0z"/></g>
+  <g id="i-cold"><path d="M11 2h2v4l3-2 1 2-4 3v2l2-1 4-4 1 2-3 2 4 1v2l-5 0-2-1 2 2 5 2-1 2-3-1 1 3-2 1-2-5-2-1v7h-2v-7l-2 1-2 5-2-1 1-3-3 1-1-2 5-2 2-2-2 1H2v-2l4-1-3-2 1-2 4 4 2 1V9L6 6l1-2 4 2z"/></g>
+  <g id="i-radio"><path d="M7 7 17 2l.8 1.600L11 7h10v14H3V7zm1 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm6 1v2h5v-2zm0 4v2h5v-2z"/></g>
+  <g id="i-eye"><path fill-rule="evenodd" d="M12 5c5 0 9 4 10 7-1 3-5 7-10 7S3 15 2 12c1-3 5-7 10-7zm0 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></g>
+  <g id="i-pause"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></g>
+  <g id="i-bag"><path fill-rule="evenodd" d="M8 5a4 4 0 0 1 8 0c3 1 4 3 4 6v10H4V11c0-3 1-5 4-6zm2 0h4a2 2 0 0 0-4 0zM8 13v4h8v-4z"/></g>
+  <g id="i-light"><path d="M6 2h12v4l-3 5v11H9V11L6 6zm5 11v4h2v-4z"/></g>
+  <g id="i-sneak"><path fill-rule="evenodd" d="M3 2 1.500 3.500l19 19L22 21l-4-4c2-1.500 3.500-3.500 4-5-1-3-5-7-10-7-1.500 0-3 .400-4.200 1zM12 8a4 4 0 0 1 3.500 6L10 8.500A4 4 0 0 1 12 8zM4.500 8.500 8 12a4 4 0 0 0 4 4l2.500 2.500A10 10 0 0 1 12 19c-5 0-9-4-10-7 .400-1.200 1.300-2.400 2.500-3.500z"/></g>
+  <g id="i-reload"><path d="M12 4a8 8 0 0 1 7 4l2-2v7h-7l2.500-2.500A5 5 0 0 0 7.500 10L5 8.500A8 8 0 0 1 12 4zM12 20a8 8 0 0 1-7-4l-2 2v-7h7l-2.500 2.500a5 5 0 0 0 9 .500l2.500 1.500a8 8 0 0 1-7 4.500z"/></g>
+  <g id="i-hand"><path d="M7 11V5a1.300 1.300 0 0 1 2.600 0V3.300a1.300 1.300 0 0 1 2.600 0V4.500a1.300 1.300 0 0 1 2.600 0V7a1.300 1.300 0 0 1 2.600 0v8c0 4-2 7-6 7-3 0-4.500-1.500-6-4l-3-5c-.700-1.500 1-2.500 2-1.500z"/></g>
+  <g id="i-fire"><path fill-rule="evenodd" d="M11 1h2v3a8 8 0 0 1 7 7h3v2h-3a8 8 0 0 1-7 7v3h-2v-3a8 8 0 0 1-7-7H1v-2h3a8 8 0 0 1 7-7zm1 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zm0 3a3 3 0 1 1 0 6 3 3 0 0 1 0-6z"/></g>
+  <g id="i-medkit"><path fill-rule="evenodd" d="M9 3h6v3h6v14H3V6h6zm1.500 1.500V6h3V4.500zM10.500 9v2.500H8v3h2.500V17h3v-2.500H16v-3h-2.500V9z"/></g>
+  <g id="i-ammo"><path d="M5 9c0-3 1-5 2-7 1 2 2 4 2 7v11H5zM11 9c0-3 1-5 2-7 1 2 2 4 2 7v11h-4zM17 9c0-3 1-5 2-7 1 2 2 4 2 7v11h-4z"/></g>
+  <g id="i-plank"><path d="m2 15 15-9 2 3L4 18zM5 20l15-9 2 3-15 9z"/></g>
+  <g id="i-rifle"><path d="M1 9h15V7h2v2h5v2h-9l-1 2h-2l1 5H9l-1-5H6l-3 3H1z"/></g>
+  <g id="i-pistol"><path d="M3 6h18v5h-9l-1 3H9l-1 6H3l2-9H3z"/></g>
+  <g id="i-bat"><path d="M20 2l2 2-1 5L7 19l-3 3-2-2 3-3L15 3z"/></g>
+  <g id="i-sun"><path d="M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10zM11 1h2v4h-2zM11 19h2v4h-2zM1 11h4v2H1zM19 11h4v2h-4zM4 5.500 5.500 4l2.800 2.800-1.500 1.500zM15.700 17.200l1.500-1.500L20 18.500 18.500 20zM4 18.500l2.800-2.800 1.500 1.500L5.500 20zM15.700 6.800 18.500 4 20 5.500l-2.800 2.800z"/></g>
+</defs></svg>
+
+<div id="hud" hidden>
+  <div id="vitals">
+    <div class="row"><svg viewBox="0 0 24 24" class="red"><use href="#i-heart"/></svg><div class="bar hp"><i></i></div><b id="hpNum">100</b></div>
+    <div class="row"><svg viewBox="0 0 24 24" class="yellow"><use href="#i-bolt"/></svg><div class="bar breath"><i></i></div><small>Breath</small></div>
+    <div class="row three">
+      <svg viewBox="0 0 24 24" class="orange"><use href="#i-food"/></svg><div class="bar food"><i></i></div>
+      <svg viewBox="0 0 24 24" class="blue"><use href="#i-water"/></svg><div class="bar water"><i></i></div>
+      <svg viewBox="0 0 24 24" class="violet"><use href="#i-sleep"/></svg><div class="bar sleep"><i></i></div>
+    </div>
+  </div>
+  <div id="under"><button id="radioBtn" class="round"><svg viewBox="0 0 24 24"><use href="#i-radio"/></svg><span>Radio</span></button><div id="moods"></div></div>
+  <div id="corner">
+    <div id="clock"><svg viewBox="0 0 24 24"><use id="skyIcon" href="#i-sun"/></svg><span id="day"></span><b id="hour"></b><span id="deg"></span></div>
+    <div class="tools"><button id="farBtn" aria-label="Look further"><svg viewBox="0 0 24 24"><use href="#i-eye"/></svg></button><button id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 24 24"><use href="#i-pause"/></svg></button><button id="bagBtn"><svg viewBox="0 0 24 24"><use href="#i-bag"/></svg>Bag</button></div>
+    <button id="miniBtn" aria-label="Map"><canvas id="mini" width="220" height="220"></canvas><span>Map</span></button>
+  </div>
+  <div id="stick"><i></i></div>
+  <button id="actBtn" hidden></button>
+  <div id="pads">
+    <button id="lightPad" class="round"><svg viewBox="0 0 24 24"><use href="#i-light"/></svg><span>Light</span></button>
+    <button id="sneakPad" class="round"><svg viewBox="0 0 24 24"><use href="#i-sneak"/></svg><span>Sneak</span></button>
+    <button id="reloadPad" class="round"><svg viewBox="0 0 24 24"><use href="#i-reload"/></svg><span>Reload</span></button>
+    <button id="shovePad" class="round"><svg viewBox="0 0 24 24"><use href="#i-hand"/></svg><span>Shove</span></button>
+    <button id="firePad" class="round"><svg viewBox="0 0 24 24"><use href="#i-fire"/></svg><span>Fire</span></button>
+  </div>
+  <div id="belt">
+    <div id="quick"></div>
+    <button id="gunBtn" aria-label="Change weapon"><svg id="gunPic" viewBox="0 0 24 24"><use href="#i-rifle"/></svg><div><small id="gunKind"></small><strong id="gunName"></strong><em><b id="gunMag"></b> <span id="gunLeft"></span></em></div><i>Swap</i></button>
+  </div>
+  <div id="ring" hidden><i></i></div>
+</div>
+<div id="toasts" role="status"></div>
+<div id="red"></div>
+<div id="sleepVeil" hidden><p>Sleeping</p><b></b><small>Tap to wake up</small></div>
+
+<section id="title" class="screen">
+  <div class="card">
+    <h1>Fenceline</h1>
+    <p>The road out washed away, so you stayed. You have a yard, a fence and a tower. The dead come at night.</p>
+    <button id="goBtn" class="main">Start</button>
+    <button id="newBtn" hidden>New game</button>
+    <div class="pair"><button class="howBtn">How to play</button><button class="soundBtn"></button></div>
+    <p id="best"></p>
+  </div>
+</section>
+<section id="pause" class="screen" hidden>
+  <div class="card"><h2>Paused</h2><p id="tally"></p><button class="main close">Carry on</button><div class="pair"><button class="howBtn">How to play</button><button class="soundBtn"></button></div><button id="shakeBtn"></button></div>
+</section>
+<section id="how" class="screen" hidden>
+  <div class="card wide"><h2>How to play</h2>
+    <ul>
+      <li><b>By day, search.</b> Houses have food, sheds and log piles have planks, army vehicles have rifle rounds. They fill up again after a few days.</li>
+      <li><b>Before 20:00, get ready.</b> Close both gates, repair the fence and reload. Each night brings more of them.</li>
+      <li><b>From the tower</b> you shoot further, straight over the fence. They will attack its legs.</li>
+      <li><b>They hear shots from far away.</b> A bat is quiet. Sneaking up behind one works too.</li>
+      <li><b>Hold Fire</b> to aim and shoot by yourself, or drag it to choose the direction.</li>
+      <li><b>Push the stick all the way</b> to run. Running costs breath and makes noise.</li>
+      <li><b>Too close?</b> Shove, then step back.</li>
+      <li><b>Look after yourself.</b> Tap a coloured sign under the health bar to see what helps.</li>
+    </ul>
+    <p class="keys"><b>Keyboard:</b> WASD move, Shift run, C sneak, mouse aim and fire, R reload, F shove, E action, Q weapon, L light, 1 2 3 use, B bag, M map, Esc pause.</p>
+    <button class="main close">Got it</button></div>
+</section>
+<section id="bag" class="screen" hidden>
+  <div class="card wide"><h2 id="bagTitle">Bag</h2><p id="bagLoad"></p><div id="bagList"></div><button class="main close">Close</button></div>
+</section>
+<section id="map" class="screen" hidden><div class="card wide"><h2>Map</h2><canvas id="big" width="900" height="900"></canvas><p class="legend"><span class="you">You</span><span class="full">Not searched</span><span class="gone">Searched</span><span class="supply">Supply drop</span></p><button class="main close">Close</button></div></section>
+<section id="radio" class="screen" hidden><div class="card"><h2>Radio</h2><p id="talk"></p><p id="forecast"></p><button class="main close">Switch off</button></div></section>
+<section id="over" class="screen" hidden><div class="card"><h2 id="why"></h2><p id="score"></p><button id="againBtn" class="main">Try again</button></div></section>
+
+<script src="three.min.js"></script><script src="map.js"></script><script src="sim.js"></script><script src="models.js"></script><script src="scene.js"></script><script src="sound.js"></script><script src="main.js"></script>
+</body>
+</html>
