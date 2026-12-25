@@ -20,7 +20,7 @@
     needle: { name: 'Nurse Nip', cost: 5, hp: 470, atk: 215, mv: 3, rng: 1, ab: 'drain', fly: 1, fear: 'Injections', text: 'Flies. Heals itself by half the damage it deals.' },
     chill: { name: 'Chillbert', cost: 5, hp: 770, atk: 165, mv: 1, rng: 2, ab: 'freeze', cd: 2, fam: 'ghost', fear: 'Midnight snacks', text: 'Freezes: the target loses its next turn.' },
     tub: { name: 'The Plughole', cost: 6, hp: 1170, atk: 305, mv: 1, rng: 1, ab: 'sweep', cd: 1, fear: 'Bath time', text: 'Hits every enemy next to it at once.' },
-    ted: { name: 'Big Ted', cost: 7, hp: 1320, atk: 380, mv: 1, rng: 1, ab: '', fear: 'Old toys', text: 'Remembers when you stopped playing.' },
+    ted: { name: 'Big Ted', cost: 7, hp: 1400, atk: 320, mv: 1, rng: 1, ab: 'dash', cd: 2, trick: 'Teddy rush', fear: 'Old toys', text: 'Rushes at a creature up to 3 hexes away in a straight line and hits it. That ends his turn.' },
     moth: { name: 'Mothilda', cost: 1, hp: 270, atk: 115, mv: 3, rng: 1, ab: 'fly', fear: 'Things that flutter', text: 'Flies over furniture and pits.' },
     knit: { name: 'Knit Wit', cost: 2, hp: 450, atk: 135, mv: 2, rng: 1, ab: 'tough', fear: 'Loose threads', text: 'Padded: every attack on it does 40 less.' },
     pins: { name: 'Pip Cushion', cost: 2, hp: 410, atk: 160, mv: 2, rng: 2, ab: '', fear: 'Needles in the carpet', text: 'Throws its own pins 2 hexes.' },
@@ -105,8 +105,8 @@
   // cd: how many turns an ability rests once used. The plain attack always works.
   for (const c of Object.values(CREATURES)) if (c.cd) c.text += c.cd > 1 ? ` Rests ${c.cd} turns.` : ' Rests 1 turn.';
   const ready = u => u.cool ? '' : CREATURES[u.k].ab;
-  // Skills the player fires at a chosen enemy: they rest afterwards. (Flurry's storm rests too, but blows by itself.)
-  const aims = u => !!CREATURES[u.k].cd && CREATURES[u.k].ab !== 'storm';
+  // Skills the player fires at a chosen enemy: they rest afterwards. (Flurry's storm rests too, but blows by itself, and Big Ted only rushes at someone he can't reach.)
+  const aims = u => !!CREATURES[u.k].cd && !['storm', 'dash'].includes(CREATURES[u.k].ab);
   const rest = (u, ev) => { if (CREATURES[u.k].cd) { u.cool = CREATURES[u.k].cd + 1; ev.push({ t: 'cool', id: u.id, n: u.cool - 1 }); } };
   // The first set: the fifty creatures that have a card. The others wait for a later set and cannot be owned or played.
   const CARDS = Object.keys(CREATURES).slice(0, 50).concat('nag', 'rider', 'gift', 'bolt'); // the first fifty, the two halves of the Dullahan, the Christmas card and Rusty v2
@@ -207,8 +207,17 @@
   const stops = r => [...r].filter(([, p]) => p >= -1).map(([i]) => i);
   function pathTo(r, i) { const out = [i]; let p = r.get(i); while (p !== -1) { if (p < -1) p = -2 - p; out.push(p); p = r.get(p); if (p < -1) p = -2 - p; } return out.reverse(); }
 
+  // A rush: straight at a creature 2 or 3 hexes away with nothing in between. The hexes it runs over, or null.
+  const RUSH = 3;
+  function rush(s, u, from, i) {
+    const o = unitAt(s, i); if (ready(u) !== 'dash' || u.snared || !o || o.p === u.p || CREATURES[o.k].ab === 'sneak') return null;
+    for (let d = 0; d < 6; d++) { const l = []; for (let j = NB[from][d]; j >= 0 && l.length < RUSH; j = NB[j][d]) { if (j === i) return l.length && stand(s, u, l[l.length - 1]) ? l : null; if (solid(s, j, false) || unitAt(s, j) && unitAt(s, j) !== u) break; l.push(j); } }
+    return null;
+  }
+  const stand = (s, u, i) => !hole(s, i) && (!unitAt(s, i) || unitAt(s, i) === u);
   function canHit(s, u, from, i) {
     const c = CREATURES[u.k], d = dist(from, i);
+    if (d > 1 && rush(s, u, from, i)) return true;
     if (d < 1 || d > c.rng) return false;
     const h = heartAt(s, i), o = unitAt(s, i);
     if (h >= 0 ? h === u.p : !o || o.p === u.p) return false;
@@ -323,10 +332,16 @@
     if (!u || u.p !== s.cur || s.over || !targets(s, u).includes(to)) return null;
     const save = plain === true && aims(u), ab = save ? '' : ready(u), ev = [{ t: 'attack', id, to, k: u.k, ...(save ? { plain: true } : {}) }];
     spend(u);
+    const run = dist(u.at, to) > 1 && rush(s, u, u.at, to);
+    if (run) {
+      ev.unshift({ t: 'dash', id, path: [u.at, ...run] }); u.at = run[run.length - 1]; u.used = ACTS; u.moved = u.acted = true; rest(u, ev);
+      // He may run onto a socket, or into a fire that stops him.
+      const hot = []; capture(s, u, hot); ev.splice(1, 0, ...hot); if (s.over || u.hp <= 0) { ev.splice(ev.findIndex(e => e.t === 'attack'), 1); bury(s, ev); return finish(s, ev); }
+    }
     const hitTile = (i, n) => { const o = unitAt(s, i), h = heartAt(s, i); if (o && o.p !== u.p) return hurt(s, o, n, ev) === null ? undefined : o; if (h === 1 - u.p) hurtHeart(s, h, n, ev); };
     const prey = unitAt(s, to), before = prey ? prey.hp : 0;
     const surge = ab === 'zap' && prey && powered(prey.k); // the skill is only spent on something it can electrify
-    if (prey && !u.cool && !save && (ab !== 'zap' || surge)) rest(u, ev);
+    if (prey && !u.cool && !save && ab !== 'dash' && (ab !== 'zap' || surge)) rest(u, ev);
     let main = hitTile(to, power(u, prey) + (surge ? SURGE : 0)); u.ran = 0; if (ab === 'ambush') u.struck = true;
     if (ab === 'pierce') { const j = behind(u.at, to); if (j >= 0) hitTile(j, u.atk); }
     if (ab === 'twice' && !s.over && (!prey || prey.hp > 0)) { ev.push({ t: 'again', id, to }); main = hitTile(to, Math.round(u.atk / 2)); }

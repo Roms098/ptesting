@@ -126,7 +126,7 @@ test('grow, dodge, rage, twice, burn, guard, quake', () => {
 });
 test('sneak, undead, pierce, ambush, weaken, swap, storm, fling', () => {
   let s = game(), a = put(s, 'peeper', 0, T(2, 1)), b = put(s, 'dust', 1, T(4, 1)), c; assert.ok(!E.targets(s, a).includes(b.at)); a.at = T(3, 1); assert.ok(E.targets(s, a).includes(b.at));
-  s = game(); a = put(s, 'ted', 0, T(3, 1)); b = put(s, 'fish', 1, T(4, 1)); let ev = E.attack(s, a.id, b.at); assert.ok(ev.some(e => e.t === 'rise') && s.units.includes(b)); assert.equal(b.hp, Math.round(b.max * 0.08) * 5); a.acted = false; E.attack(s, a.id, b.at); assert.ok(!s.units.includes(b));
+  s = game(); a = put(s, 'ted', 0, T(3, 1)); b = put(s, 'fish', 1, T(4, 1), { hp: 300 }); let ev = E.attack(s, a.id, b.at); assert.ok(ev.some(e => e.t === 'rise') && s.units.includes(b)); assert.equal(b.hp, Math.round(b.max * 0.08) * 5); a.acted = false; E.attack(s, a.id, b.at); assert.ok(!s.units.includes(b));
   s = game(); a = put(s, 'kettle', 0, T(3, 1)); b = put(s, 'molar', 1, T(4, 1)); c = put(s, 'bin', 1, T(5, 1)); E.attack(s, a.id, b.at); assert.equal(b.max - b.hp, a.atk - 60); assert.equal(c.max - c.hp, a.atk);
   s = game(); a = put(s, 'coat', 0, T(3, 1)); b = put(s, 'ted', 1, T(4, 1)); E.attack(s, a.id, b.at); assert.equal(b.max - b.hp, a.atk + 200); a.acted = false; E.attack(s, a.id, b.at); assert.equal(b.max - b.hp, 2 * a.atk + 200);
   s = game(); a = put(s, 'tv', 0, T(3, 1)); b = put(s, 'dust', 1, T(4, 1), { hp: 900, max: 900 }); E.attack(s, a.id, b.at); assert.equal(b.atk, C.dust.atk - 60); a.acted = false; a.cool = 0; E.attack(s, a.id, b.at); assert.equal(b.atk, 40);
@@ -287,4 +287,14 @@ test('Rusty v2 electrifies what runs on power, and only then rests', () => {
     assert.equal(5000 - o.hp, C.bolt.atk + (on ? 100 : 0) - (k === 'tin' ? 40 : 0), k); assert.equal(!!o.frozen, on); assert.equal(!!u.cool, on); assert.equal(ev.some(e => e.s === 'shocked'), on);
     if (on) { E.endTurn(s); assert.equal(o.frozen, 2); assert.ok(!E.mayAttack(o)); E.endTurn(s); assert.ok(!o.frozen && !o.zap); }
   }
+});
+
+test('Big Ted rushes in a straight line, once, and rests', () => {
+  const s = game(), free = d => { for (let i = 0; i < E.W * E.H; i++) { const l = [i]; for (let n = 0; n < 4; n++) l.push(E.NB[l[n]] ? E.NB[l[n]][d] : -1); if (l.slice(0, 4).every(j => j >= 0 && '.'.includes(E.at(s.map, j)))) return l; } };
+  const l = free(0), u = put(s, 'ted', 0, l[0]), v = put(s, 'bed', 1, l[3]); assert.ok(E.targets(s, u).includes(v.at));
+  const ev = E.attack(s, u.id, v.at); assert.equal(ev[0].t, 'dash'); assert.deepEqual(ev[0].path, l.slice(0, 3)); assert.equal(u.at, l[2]); assert.equal(v.max - v.hp, u.atk); assert.equal(E.left(u), 0); assert.equal(u.cool, 3);
+  u.acted = u.moved = false; u.used = 0; u.at = l[0]; assert.ok(!E.targets(s, u).includes(v.at), 'resting');
+  u.cool = 0; const w = put(s, 'sock', 0, l[1]); assert.ok(!E.targets(s, u).includes(v.at), 'someone stands in the way'); s.units.splice(s.units.indexOf(w), 1);
+  u.snared = 1; assert.ok(!E.targets(s, u).includes(v.at), 'snared'); u.snared = 0;
+  v.at = l[1]; E.attack(s, u.id, v.at); assert.equal(u.cool, 0, 'a hit next to him saves the rush'); assert.equal(u.at, l[0]);
 });
