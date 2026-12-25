@@ -17,11 +17,12 @@
     m.customProgramCacheKey = () => 'g' + amount + (sway || 0); return m;
   }
 
-  function groundTexture(size) {
+  function groundTexture(size, map) { // Command mode passes its own, bigger place
+    const M = map || root.FMap, H = M.HALF, more = (H / 60) ** 2;
     const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'), k = size / M.SIZE, r = M.rng(11), X = v => (v + M.HALF) * k;
     g.fillStyle = '#566533'; g.fillRect(0, 0, size, size);
     const dab = (x, z, rad, color, a) => { const d = g.createRadialGradient(X(x), X(z), 0, X(x), X(z), rad * k); d.addColorStop(0, color + Math.round(a * 255).toString(16).padStart(2, '0')); d.addColorStop(1, color + '00'); g.fillStyle = d; g.fillRect(X(x) - rad * k, X(z) - rad * k, rad * 2 * k, rad * 2 * k); };
-    for (let i = 0; i < 2600; i++) dab((r() * 2 - 1) * 60, (r() * 2 - 1) * 60, 0.8 + r() * 4.5, ['#64753b', '#45542a', '#6f743d', '#3c4c26', '#665f37', '#758046'][i % 6], 0.2 + r() * 0.25);
+    for (let i = 0; i < 2600 * more; i++) dab((r() * 2 - 1) * H, (r() * 2 - 1) * H, 0.8 + r() * 4.5, ['#64753b', '#45542a', '#6f743d', '#3c4c26', '#665f37', '#758046'][i % 6], 0.2 + r() * 0.25);
     const line = (road, w, style, dash, off) => { g.strokeStyle = style; g.lineWidth = w * k; g.lineCap = 'butt'; g.lineJoin = 'round'; g.setLineDash(dash || []); g.beginPath(); road.pts.forEach(([x, z], i) => { const o = off || 0; g[i ? 'lineTo' : 'moveTo'](X(x + (road.pts[0][0] === road.pts[1][0] || i > 2 ? o : 0)), X(z + (road.kind === 'tar' && i < 3 ? o : 0))); }); g.stroke(); g.setLineDash([]); };
     const along = road => { const out = []; road.pts.slice(1).forEach((b, i) => { const a = road.pts[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * 2); for (let j = 0; j < n; j++) out.push([lerp(a[0], b[0], j / n), lerp(a[1], b[1], j / n), Math.atan2(b[1] - a[1], b[0] - a[0])]); }); return out; };
     const [dirt, tar] = M.ROADS;
@@ -170,5 +171,5 @@
     function screenOf(x, y, z) { const v = new T.Vector3(x, y, z).project(cam); return { x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H }; }
     return { draw, pointAt, screenOf, info: R.info, jump(s) { focus.set(s.p.x, 0, s.p.z); wallSig = ''; } };
   }
-  root.FScene = { make };
+  root.FScene = { make, Crowd, grime, groundTexture, NOISE, time };
 })(this);

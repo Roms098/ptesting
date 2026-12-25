@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#14170f">
+<title>Fenceline Command</title>
+<meta name="claude:search" content="A 3D real-time strategy game (RTS) against zombie waves, seen from above at an angle, for phone or computer. You lead squads that take cover by themselves, protect supply trucks, capture three flags for more men, and have engineers build barracks, trenches, wire, sandbags and gun nests around a headquarters.">
+<meta name="description" content="Lead squads, dig in, keep the trucks coming and hold the headquarters against the dead.">
+<script src="builda-sdk.js"></script><!-- supplied by Builda; missing and harmless anywhere else -->
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="command.css">
+</head>
+<body>
+<canvas id="view" aria-label="The battlefield"></canvas>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <g id="i-pause"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></g><g id="i-play"><path d="M6 3l15 9-15 9z"/></g>
+  <g id="i-menu"><path d="M3 5h18v3H3zM3 10.500h18v3H3zM3 16h18v3H3z"/></g>
+  <g id="i-crate"><path fill-rule="evenodd" d="M3 6l9-4 9 4v12l-9 4-9-4zm3 3v7l4.800 2.200v-7zm12 0l-4.800 2.200v7L18 16z"/></g>
+  <g id="i-man"><path d="M12 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM5 22v-6c0-3 3-5 7-5s7 2 7 5v6z"/></g>
+  <g id="i-rifle"><path d="M1 9h15V7h2v2h5v2h-9l-1 2h-2l1 5H9l-1-5H6l-3 3H1z"/></g>
+  <g id="i-mg"><path d="M1 8h13v1h9v2h-8v2h-3v3h-3v-3H7l-1 3H1zM16 13l3 7h-2l-2.500-6zM14 13l-3 7H9l3-6z"/></g>
+  <g id="i-eng"><path d="M14 3a6 6 0 0 1 7 7l-3-1-2-2-1-3zM13 8l3 3L6 21a2.100 2.100 0 0 1-3-3z"/></g>
+  <g id="i-med"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></g>
+  <g id="i-truck"><path fill-rule="evenodd" d="M1 5h13v11H1zM15 8h4l4 4v4h-8zM6 15a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm12 0a3 3 0 1 1 0 6 3 3 0 0 1 0-6z"/></g>
+  <g id="i-barracks"><path fill-rule="evenodd" d="M12 3l10 9v9H2v-9zm-2.500 11v7h5v-7z"/></g>
+  <g id="i-medic"><path fill-rule="evenodd" d="M12 2l10 10v9H2V12zm-1.500 8v2.500H8v3h2.500V18h3v-2.500H16v-3h-2.500V10z"/></g>
+  <g id="i-outpost"><path d="M4 2h2v1h11l-3 3.500 3 3.500H6v4H4zM2 15h20v3h-9v-2h-2v2H2zM2 19h20v3H2z"/></g>
+  <g id="i-nest"><path d="M3 9h9V7h2v2h9v2H13l-1 3H3zM1 15h7v3H1zM9 15h7v3H9zM17 15h6v3h-6zM4 19h7v3H4zM12 19h8v3h-8z"/></g>
+  <g id="i-sand"><path d="M2 14h9v4H2zM13 14h9v4h-9zM6 9h12v4H6zM1 19h10v3H1zM12 19h11v3H12z"/></g>
+  <g id="i-wire"><path d="M1 11h22v2H1zM4 6l2.500 5L4 18l-2-1 2-5-2-5zM11 6l2.500 5L11 18l-2-1 2-5-2-5zM18 6l2.500 5L18 18l-2-1 2-5-2-5z"/></g>
+  <g id="i-trench"><path d="M1 8h6l2 9h6l2-9h6v3h-4l-2 9H7l-2-9H1z"/></g>
+  <g id="i-ammo"><path d="M5 9c0-3 1-5 2-7 1 2 2 4 2 7v11H5zM11 9c0-3 1-5 2-7 1 2 2 4 2 7v11h-4zM17 9c0-3 1-5 2-7 1 2 2 4 2 7v11h-4z"/></g>
+  <g id="i-back"><path d="M12 3L2 12h5v8h10v-8h5z"/></g><g id="i-stop"><path d="M5 5h14v14H5z"/></g><g id="i-turn"><path d="M12 4a8 8 0 0 1 7 4l2-2v7h-7l2.500-2.500A5 5 0 1 0 17 14h3a8 8 0 1 1-8-10z"/></g>
+  <g id="i-plus"><path fill-rule="evenodd" d="M9 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM2 21v-5c0-3 3-5 7-5 1.500 0 3 .300 4 1v9zM17 11h2v3h3v2h-3v3h-2v-3h-3v-2h3z"/></g>
+</defs></svg>
+<div id="tags"></div>
+<div id="hud" class="cmd" hidden>
+  <div id="lead"><button id="pauseBtn" aria-label="Menu"><svg viewBox="0 0 24 24"><use href="#i-menu"/></svg></button><button id="holdBtn" aria-label="Pause the fight"><svg viewBox="0 0 24 24"><use href="#i-pause"/></svg></button><button id="speedBtn">1×</button><button id="allBtn">All</button><button id="multiBtn">Multi</button></div>
+  <div id="strip"></div>
+  <div id="wave"><b></b><span></span><button id="nowBtn">Now</button></div>
+  <div id="purse"><span class="amber"><svg viewBox="0 0 24 24"><use href="#i-crate"/></svg><b id="cash"></b><small id="cashUp"></small></span><span class="blue"><svg viewBox="0 0 24 24"><use href="#i-man"/></svg><b id="pool"></b><small id="poolUp"></small></span></div>
+  <canvas id="mini" width="320" height="320" aria-label="Map"></canvas>
+  <div id="shop"><div id="tabs"><button data-tab="troops">Troops</button><button data-tab="base">Base</button><button data-tab="line">Defences</button></div><div id="wares"></div></div>
+  <div id="pick" hidden></div>
+  <div id="tip" hidden></div>
+</div>
+<div id="toasts" role="status"></div>
+<div id="boxsel" hidden></div>
+
+<section id="title" class="screen"><div class="card">
+  <h1>Fenceline Command</h1>
+  <p>The yard is a headquarters now. You have three squads, two trucks and a road the dead already know.</p>
+  <button id="goBtn" class="main">Start</button><button id="newBtn" hidden>New battle</button>
+  <div class="pair"><button class="howBtn">How to play</button><button class="soundBtn"></button></div>
+  <p id="best"></p><p id="other"><a href="index.html">Play the survivor game instead</a></p>
+</div></section>
+<section id="pause" class="screen" hidden><div class="card"><h2>Menu</h2><p id="tally"></p><button class="main close">Carry on</button><div class="pair"><button class="howBtn">How to play</button><button class="soundBtn"></button></div><button id="shakeBtn"></button></div></section>
+<section id="how" class="screen" hidden><div class="card wide"><h2>How to play</h2>
+  <ul>
+    <li><b>Look around.</b> Drag to move the map, pinch to zoom, tap the small map to jump.</li>
+    <li><b>Give orders.</b> Tap a squad, then tap where it should go. Tap one of the dead to make the squad shoot it first. They find cover by themselves.</li>
+    <li><b>Several squads.</b> Turn on Multi and tap each one, or tap All.</li>
+    <li><b>Take the three flags.</b> Each brings more men and more supply per truck.</li>
+    <li><b>Keep the trucks alive.</b> They drive in from the west. Supply pays for everything.</li>
+    <li><b>Build.</b> Choose something, move it with your finger, tap Place. For wire, sandbags and trenches, drag a line. Engineers walk there and build it.</li>
+    <li><b>Ammunition runs out.</b> Squads refill near the HQ or an outpost. Rearm sends them and brings them back.</li>
+    <li><b>The wounded</b> walk to the medic tent and return. Refill replaces the men you lost.</li>
+    <li><b>The red arrow</b> on the small map shows where the next wave comes from. You can pause and still give orders.</li>
+  </ul>
+  <p class="keys"><b>Mouse and keys:</b> left click selects, drag to select several, right click orders. WASD or arrows move, wheel zooms, 1 to 0 pick a squad, Q all, Space pause, R turn a building, Esc cancel.</p>
+  <button class="main close">Got it</button></div></section>
+<section id="over" class="screen" hidden><div class="card"><h2>The HQ has fallen</h2><p id="score"></p><button id="againBtn" class="main">Try again</button></div></section>
+<script src="three.min.js"></script><script src="map.js"></script><script src="cmd-map.js"></script><script src="cmd.js"></script><script src="models.js"></script><script src="scene.js"></script><script src="cmd-models.js"></script><script src="cmd-scene.js"></script><script src="sound.js"></script><script src="cmd-main.js"></script>
+</body>
+</html>

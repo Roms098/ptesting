@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 rm -rf dist fenceline-web.zip
 mkdir dist
 cp index.html style.css three.min.js map.js sim.js models.js scene.js sound.js main.js dist/
+cp command.html command.css cmd-map.js cmd.js cmd-models.js cmd-scene.js cmd-main.js dist/
 cp -r fonts dist/
 (cd dist && python3 -m zipfile -c ../fenceline-web.zip ./*)
 # Builda's checker only runs from the project it was installed in.
