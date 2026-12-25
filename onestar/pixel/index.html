@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>One Star: pixel art sample</title>
+<style>
+@font-face { font-family: Teko; font-weight: 500; src: url(../fonts/teko-latin-500-normal.woff2) format('woff2'); }
+@font-face { font-family: Teko; font-weight: 700; src: url(../fonts/teko-latin-700-normal.woff2) format('woff2'); }
+:root { --t: env(safe-area-inset-top, 0px); --b: env(safe-area-inset-bottom, 0px); --l: env(safe-area-inset-left, 0px); --r: env(safe-area-inset-right, 0px); --metal: linear-gradient(160deg, #f6dc94, #b67f34 45%, #6e451a 60%, #dcae5c); }
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; background: #c98a4e; color: #fff6e2; font: 500 20px/1.1 Teko, sans-serif; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+canvas { position: fixed; left: 0; top: 0; image-rendering: pixelated; }
+#tag { position: fixed; left: calc(16px + var(--l)); top: calc(12px + var(--t)); text-shadow: 0 2px 0 #3c1d12; }
+#tag b { display: block; font: 700 27px/1 Teko; } 
+nav { position: fixed; left: 0; right: 0; bottom: calc(14px + var(--b)); display: flex; justify-content: center; gap: 8px; padding: 0 12px; }
+button { font: 700 21px/1 Teko; color: #fff6e2; min-height: 48px; min-width: 82px; padding: 5px 16px 0; border: 2px solid transparent; border-radius: 0; background: linear-gradient(#2a1a20, #1a1016) padding-box, var(--metal) border-box; }
+button[aria-pressed="true"] { background: linear-gradient(#a52a2c, #74161f) padding-box, var(--metal) border-box; }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+button:active { transform: translateY(2px); }
+#who { position: fixed; left: calc(16px + var(--l)); top: calc(74px + var(--t)); pointer-events: none; text-shadow: 0 2px 0 #3c1d12; }
+#who b { font: 700 32px/1 Teko; } #who i { font-style: normal; color: #ffd873; display: block; letter-spacing: 2px; }
+@media (orientation: landscape) { nav { left: auto; right: calc(6px + var(--r)); top: calc(10px + var(--t)); bottom: auto; } }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Five pixel-art heroes in a desert"></canvas>
+<div id="tag"><b>Pixel art sample</b><span id="hint">Tap a hero to make them attack</span></div>
+<div id="who" hidden></div>
+<nav><button data-m="walk">March</button><button data-m="fight">Fight</button><button data-m="close">Look closer</button></nav>
+<script src="sprites.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>
