@@ -5,9 +5,9 @@ const draw = kind => {
   const { l, dot } = Art, F = (d, c, x = '') => `<path d="${d}" fill="${c}" ${x}/>`, im = (k, x, y, w, x2 = '') => `<image href="${Art.creature(k)}" x="${x}" y="${y}" width="${w}" height="${w}" ${x2}/>`;
   const word = (t, x, y, s, c, g, turn = 0, a = 'middle') => `<g transform="translate(${x} ${y}) rotate(${turn})" font-family="Londrina Solid" font-weight="900" font-size="${s}" text-anchor="${a}"><text fill="${g}" stroke="${g}" stroke-width="${s * .22}" opacity=".75" filter="url(#b2)">${t}</text><text fill="${c}" stroke="#12080c" stroke-width="${s * .13}" paint-order="stroke" stroke-linejoin="round">${t}</text></g>`;
   const pool = (x, y, rx, ry, c, o = 1) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${c}" opacity="${o}" filter="url(#b3)"/>`;
-  const eyes = (x, y, r, c) => dot(x, y, r, c) + dot(x + r * 2.7, y - r * .3, r, c) + dot(x + r * .3, y, r * .4, '#12080c') + dot(x + r * 3, y - r * .3, r * .4, '#12080c');
+  const eyes = (x, y, r, c) => '<g class="eye">' + dot(x, y, r, c) + dot(x + r * 2.7, y - r * .3, r, c) + dot(x + r * .3, y, r * .4, '#12080c') + dot(x + r * 3, y - r * .3, r * .4, '#12080c') + '</g>';
   const wire = (pts, seed) => { let s = '', n = seed; for (let i = 0; i + 1 < pts.length; i++) { const [a, b] = pts[i], [c, d] = pts[i + 1], q = [(a + c) / 2, Math.max(b, d) + 40]; s += `<path d="M${a} ${b}Q${q[0]} ${q[1]} ${c} ${d}" fill="none" stroke="#0c0609" stroke-width="4"/>`; for (let t = .08; t < 1; t += .14) { const u = 1 - t, x = u * u * a + 2 * u * t * q[0] + t * t * c, y = u * u * b + 2 * u * t * q[1] + t * t * d, k = ['#ff5a4a', '#ffd23f', '#58d86a', '#4aa8ff'][n++ % 4]; s += `<circle cx="${x}" cy="${y + 5}" r="15" fill="${k}" opacity=".45" filter="url(#b1)"/><circle cx="${x}" cy="${y + 5}" r="4.5" fill="${k}"/>`; } } return s; };
-  const pack = (x, y, r, c, d) => `<g transform="translate(${x} ${y}) rotate(${r})">${F('M-34 -52L34 -52L30 60L-30 60Z', c)}${F('M10 -52L34 -52L30 60L12 60Z', d)}${F('M-34 -52l8 -9 9 9 8 -9 9 9 8 -9 9 9 8 -9 9 9Z', c)}${eyes(-13, -4, 9, '#fff')}</g>`;
+  const pack = (x, y, r, c, d) => `<g class="pack"><g transform="translate(${x} ${y}) rotate(${r})">${F('M-34 -52L34 -52L30 60L-30 60Z', c)}${F('M10 -52L34 -52L30 60L12 60Z', d)}${F('M-34 -52l8 -9 9 9 8 -9 9 9 8 -9 9 9 8 -9 9 9Z', c)}${eyes(-13, -4, 9, '#fff')}</g></g>`;
   const snow = Array.from({ length: 80 }, (_, i) => `<circle cx="${(i * 397) % 1600}" cy="${(i * 211) % 740}" r="${1.4 + i * 7 % 5 * .7}" fill="#fff" opacity="${.15 + i % 5 * .12}"/>`).join('');
   // Extra dressing: wallpaper, shafts of light with dust in them, planks with worn edges, pictures, cobwebs.
   const paper = Array.from({ length: 70 }, (_, i) => { const x = 40 + i % 14 * 118 + (i / 14 | 0) % 2 * 59, y = 40 + (i / 14 | 0) * 92; return i % 3 ? `<path d="M${x} ${y - 11}l4 8 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1Z" fill="#fff" opacity=".045"/>` : `<path d="M${x + 6} ${y - 13}a14 14 0 1 0 4 22a11 11 0 1 1 -4 -22Z" fill="#fff" opacity=".055"/>`; }).join('');
@@ -94,7 +94,27 @@ const draw = kind => {
 `}
   ${snow}</svg>`;
 };
+// Brings the picture to life: everything runs on Web Animations, so a video can be taken frame by frame.
+const live = () => {
+  const s = document.querySelector('#s'), q = x => [...s.querySelectorAll(x)], go = (e, k, o) => { e.style.transformBox = 'fill-box'; if (!e.style.transformOrigin) e.style.transformOrigin = '50% 50%'; e.animate(k, { fill: 'both', ...o }); }, T = t => ({ transform: t });
+  q('circle[r="15"][opacity], circle[r="4.5"]').forEach((e, i) => go(e, [{ opacity: 1 }, { opacity: .12 }, { opacity: 1 }], { duration: 1500, iterations: 9, delay: -(i >> 1) % 4 * 375 }));
+  q('.eye').forEach((e, i) => go(e, [T('scaleY(1)'), { ...T('scaleY(1)'), offset: .93 }, { ...T('scaleY(.08)'), offset: .965 }, T('scaleY(1)')], { duration: 2600 + i * 370, iterations: 9, delay: -i * 610 }));
+  q('image').forEach((e, i) => { e.style.transformOrigin = '50% 100%'; if (!e.getAttribute('transform')) go(e, [T('scale(1,1)'), T('scale(1.02,.955)'), T('scale(1,1)')], { duration: 1300 + i * 90, iterations: 9, delay: -i * 330, easing: 'ease-in-out' }); });
+  q('circle[fill="#fff"][opacity]').slice(-80).forEach((e, i) => { const y = +e.getAttribute('cy'), d = 7000 + i % 5 * 1300; go(e, [T(`translate(0,${-y - 10}px)`), T(`translate(${20 - i % 40}px,${750 - y}px)`)], { duration: d, iterations: 9, delay: -(y / 740) * d }); });
+  const w = t => q('g[font-size]').find(g => g.textContent.startsWith(t)), box = t => { const a = w(t), g = document.createElementNS(a.namespaceURI, 'g'); a.before(g); g.append(a); return g; };
+  go(box('PLAY'), [T('scale(1)'), T('scale(1.05)'), T('scale(1)')], { duration: 1500, iterations: 9, easing: 'ease-in-out' });
+  // Three taps: the doll house, the toy chest, then Play.
+  const tap = (x, y, t) => { const g = document.createElementNS(s.namespaceURI, 'g'); g.innerHTML = `<circle cx="${x}" cy="${y}" r="46" fill="none" stroke="#fff" stroke-width="7"/><circle cx="${x}" cy="${y}" r="20" fill="#fff" opacity=".8"/>`; s.append(g); go(g, [{ ...T('scale(.4)'), opacity: 0 }, { ...T('scale(.7)'), opacity: 1, offset: .25 }, { ...T('scale(1.5)'), opacity: 0 }], { duration: 520, delay: t }); };
+  const jump = h => [T('translateY(0)'), { ...T(`translateY(${-h}px) rotate(-5deg)`), offset: .35, easing: 'ease-in' }, { ...T('translateY(0) scale(1.06,.92)'), offset: .7 }, T('none')];
+  tap(192, 520, 2300); q('image').filter(e => +e.getAttribute('x') < 260 && +e.getAttribute('y') > 430).forEach((e, i) => e.animate(jump(20), { duration: 520, delay: 2500 + i * 110, easing: 'ease-out' })); go(box('Dreadlings'), [T('scale(1)'), T('scale(1.14)'), T('scale(1)')], { duration: 600, delay: 2450 });
+  tap(1360, 610, 4000); q('.pack').forEach((e, i) => go(e, jump(74), { duration: 640, delay: 4200 + i * 120, easing: 'ease-out' })); go(box('Packs'), [T('scale(1)'), T('scale(1.14)'), T('scale(1)')], { duration: 600, delay: 4150 });
+  tap(778, 440, 5900); s.style.transformOrigin = '48.6% 66%'; s.animate([T('scale(1)'), T('scale(5)')], { duration: 1100, delay: 6250, fill: 'both', easing: 'cubic-bezier(.6,0,.9,.5)' });
+  const f = document.createElement('div'); f.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;background:#ffb23c'; document.body.append(f); f.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, delay: 6900, fill: 'both' });
+};
+const still = t => document.getAnimations().forEach(a => { a.pause(); a.currentTime = t; });
 (async () => {
-  const [out, w = 844, h = 390, kind = 'room'] = process.argv.slice(2), b = await chromium.launch(), p = await b.newPage({ viewport: { width: +w, height: +h }, deviceScaleFactor: 2 }); p.on('pageerror', e => console.log('ERR', e.message));
-  await p.goto('file://' + path.join(__dirname, '../dist/index.html')); await p.waitForTimeout(1500); await p.evaluate(() => document.querySelectorAll('dialog').forEach(d => d.close())); await p.evaluate(draw, kind); await p.waitForTimeout(900); await p.screenshot({ path: out }); await b.close();
+  const [out, w = 844, h = 390, kind = 'room'] = process.argv.slice(2), b = await chromium.launch(), p = await b.newPage({ viewport: { width: +w, height: +h }, deviceScaleFactor: +process.env.SCALE || 2 }); p.on('pageerror', e => console.log('ERR', e.message));
+  await p.goto('file://' + path.join(__dirname, '../dist/index.html')); await p.waitForTimeout(1500); await p.evaluate(() => document.querySelectorAll('dialog').forEach(d => d.close())); await p.evaluate(draw, kind); await p.waitForTimeout(900); 
+  // Give a folder and FRAMES=from,to,step (ms) to take the moving version one frame at a time.
+  if (process.env.FRAMES) { const [a, z, d] = process.env.FRAMES.split(',').map(Number); await p.evaluate(live); for (let t = a; t < z; t += d) { await p.evaluate(still, t); await p.screenshot({ path: `${out}/${String(Math.round(t / +process.env.STEP)).padStart(4, '0')}.jpg`, type: 'jpeg', quality: 92 }); } } else await p.screenshot({ path: out }); await b.close();
 })();
