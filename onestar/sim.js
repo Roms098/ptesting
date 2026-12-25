@@ -24,10 +24,15 @@
     [[0, 95], [-6, 70], [2, 40], [8, 10], [14, -20], [14, -48], [12, -85], [10, -122]],
     [[-6, 70], [-34, 62], [-72, 52]], [[2, 40], [36, 46], [74, 40]], [[8, 10], [-30, 2], [-58, -14], [-84, -24]], [[-72, 52], [-88, 14], [-84, -24]]
   ];
+  // How far inland a place is. Below zero is the sea, which runs along the south and up the west side.
+  const SEA = -1, shore = (x, z) => { const s = 131 + 6 * sin(x * .045 + 1) + 3 * sin(x * .13) - z, w = x + 127 + 5 * sin(z * .05) + 2.5 * sin(z * .14 + 1) + max(0, -30 - z) * 1.2, k = clamp(.5 + (w - s) / 28, 0, 1); return w + (s - w) * k - 14 * k * (1 - k); };
+  // Green country near the sea, scorched further in.
+  const lushAt = (x, z) => smooth(.35, .65, smooth(78, 14, shore(x, z)) + .16 * sin(x * .07 + z * .03) + .1 * sin(z * .11 - x * .05)) * smooth(-2, 12, z) * smooth(24, 44, hypot(x - 74, z - 40));
   function height(x, z) {
     let h = 2.4 * sin(x * 0.031 + 1) * cos(z * 0.027) + 1.3 * sin(x * 0.067 + z * 0.049) + 0.35 * sin(x * 0.17 - z * 0.13);
     for (const s of SITES) { const d = hypot(x - s.x, z - s.z); if (d < s.r * 1.7) h *= 0.15 + 0.85 * smooth(s.r * 0.7, s.r * 1.7, d); }
-    const e = max(abs(x), abs(z)); if (e > 138 && !(z < 0 && abs(x - 10) < 26)) { const k = (e - 138) / 40; h += k * k * 34 + k * 5 * (1 + sin(x * 0.21) * cos(z * 0.19)); }
+    const e = max(abs(x), abs(z)); if (e > 138 && !(z < 0 && abs(x - 10) < 26)) { const k = (e - 138) / 40; h += (k * k * 34 + k * 5 * (1 + sin(x * 0.21) * cos(z * 0.19))) * smooth(4, 60, shore(x, z)); }
+    const d = shore(x, z); if (d < 26) h = SEA + (h - SEA) * smooth(7, 26, d) + (d > 0 ? min(d, 14) * .075 * smooth(26, 14, d) : max(-3, d * .14));
     return h;
   }
   const snowAt = (x, z) => smooth(4, -14, z + 7 * sin(x * 0.05) + 3 * sin(x * 0.16 + z * 0.1));
@@ -54,10 +59,10 @@
     const g = site('gate');
     for (let i = 0; i < 12; i++) { const a = i / 12 * TAU + .26; put('pillar', g.x + cos(a) * 21, g.z + sin(a) * 21, 1.3, { s: .7 + R() * .7 }); }
     for (let i = 0; i < 10; i++) for (let n = 0; n < 20; n++) { const x = (R() * 2 - 1) * 128, z = (R() * 2 - 1) * 128; if (free(x, z, 3) && roadAt(x, z) > 9 && SITES.every(s => hypot(s.x - x, s.z - z) > s.r + 8)) { put('chest', x, z, .7, { gold: 60 }); break; } }
-    for (let i = 0; i < 1500; i++) {
-      const x = (R() * 2 - 1) * 172, z = (R() * 2 - 1) * 172; if (!free(x, z, 1.4) || roadAt(x, z) < 4 || (abs(x - 10) < 28 && z < -140)) continue;
+    for (let i = 0; i < 1900; i++) {
+      const x = (R() * 2 - 1) * 172, z = (R() * 2 - 1) * 172; if (!free(x, z, 1.4) || roadAt(x, z) < 4 || (abs(x - 10) < 28 && z < -140) || shore(x, z) < 9) continue;
       if (SITES.some(s => hypot(s.x - x, s.z - z) < s.r * (s.id === 'war' ? .95 : 1.1))) continue;
-      const wood = hypot(x - 74, z - 40) < 42, thick = wood ? .85 : (sin(x * .06 + 2) * cos(z * .07) > .1 ? .6 : .1), rim = max(abs(x), abs(z)) > 142;
+      const wood = hypot(x - 74, z - 40) < 42, thick = wood ? .85 : (sin(x * .06 + 2) * cos(z * .07) > (lushAt(x, z) > .5 ? -.25 : .1) ? .72 : .1), rim = max(abs(x), abs(z)) > 142;
       if (R() < (rim ? .5 : thick)) put(wood || R() < .1 ? 'dead' : 'pine', x, z, .45, { s: .8 + R() * .8 });
       else if (R() < .1) put('rock', x, z, 1.1, { s: .5 + R() * 1.2 });
     }
@@ -72,6 +77,8 @@
     bomb: { hp: 20, atk: 26, spd: 5.8, r: .45, reach: 1.7, wind: .6, cd: 9, name: 'Goblin Bomber', xp: 9 },
     brute: { hp: 240, atk: 32, spd: 3.1, r: .85, reach: 2.6, wind: .85, cd: 2.4, name: 'Goblin Brute', xp: 30, heavy: 1 },
     ogre: { hp: 3600, atk: 34, spd: 3.3, r: 2, reach: 5, wind: 1, cd: 1.6, name: 'Gatekeeper', xp: 400, heavy: 1, boss: 1 },
+    cat: { hp: 62, atk: 13, spd: 7.6, r: .55, reach: 1.9, wind: .42, cd: 1.7, name: 'Ash Panther', xp: 12, beast: 1 },
+    deer: { hp: 30, atk: 0, spd: 8.4, r: .5, reach: 0, wind: 1, cd: 9, name: 'Deer', xp: 0, beast: 1, tame: 1 },
     cata: { hp: 240, atk: 40, spd: 0, r: 1.7, reach: 60, wind: .5, cd: 4.5, name: 'Goblin Catapult', xp: 40, still: 1, heavy: 1 },
     totem: { hp: 170, atk: 0, spd: 0, r: .9, reach: 0, wind: 1, cd: 9, name: 'War Totem', xp: 40, still: 1, heavy: 1 },
     sold: { hp: 84, atk: 7, spd: 4.2, r: .42, reach: 1.7, wind: .4, cd: 1.2, name: 'Soldier' },
@@ -228,6 +235,8 @@
     // ---- everyone else ----
     mind(e, dt) {
       const K = e.K, y = this.you; e.t += dt; e.cd -= dt; e.think -= dt; let sp = 0, a = e.face;
+      // Deer graze, wander, and bolt from anyone who comes close.
+      if (K.tame) { if (e.think <= 0) { e.think = .3 + random() * .3; let f = null, m = 81; for (const q of this.ents) if (q !== e && q.kind !== 'deer' && q.alive) { const d = (q.x - e.x) ** 2 + (q.z - e.z) ** 2; if (d < m) { m = d; f = q; } } if (f) { e.bolt = 1.6; e.away = atan2(e.x - f.x, e.z - f.z) + (random() - .5) * .8; if (shore(e.x + sin(e.away) * 8, e.z + cos(e.away) * 8) < 6) e.away += 1.7; } else if (!e.bolt && random() < .12) e.stroll = random() < .5 ? 0 : 1 + random() * 2, e.away = random() * TAU; } e.bolt = max(0, (e.bolt || 0) - dt); e.stroll = max(0, (e.stroll || 0) - dt); sp = e.bolt ? K.spd : e.stroll ? 1.1 : 0; if (sp) e.face = turn(e.face, e.away, .12); e.vx += (sin(e.face) * sp - e.vx) * min(1, 6 * dt); e.vz += (cos(e.face) * sp - e.vz) * min(1, 6 * dt); return; }
       if (e.rout) { e.rout -= dt; const h = e.war ? 0 : atan2(e.x - y.x, e.z - y.z); if (e.rout <= 0) e.gone = true; if (K.still) return; e.st = 'idle'; e.face = turn(e.face, e.war ? Math.PI : h, .1); e.vx = sin(e.face) * K.spd * 1.3; e.vz = cos(e.face) * K.spd * 1.3; return; }
       if (e.party) {
         const hurtK = e.hp / e.max; e.fear = max(0, e.fear - dt * 6); if (hurtK < .3 && e.stars < 4) this.scare(e, dt * 14);
@@ -311,8 +320,11 @@
       } else if (this.live.war && wd > 95) { this.live.war = 0; for (const e of this.ents) if (e.war) e.gone = true; }
       this.packT -= dt; if (this.packT <= 0) {
         this.packT = 16 + random() * 14; const n = this.ents.reduce((n, e) => n + (e.roam ? 1 : 0), 0), a = random() * TAU, x = y.x + sin(a) * 38, z = y.z + cos(a) * 38;
-        if (n < 6 && abs(x) < 130 && abs(z) < 130 && SITES.every(S => hypot(S.x - x, S.z - z) > S.r + 6) && hypot(y.x, y.z - 95) > 30 && this.quiet > 4) { const c = 3 + (random() * 4 | 0), lv = max(1, s.lv - 1); for (let i = 0; i < c; i++) this.spawn(random() < .75 ? 'gob' : 'arch', x + random() * 5, z + random() * 5, 1, lv, { roam: 1, hx: y.x, hz: y.z }); }
+        if (n < 6 && abs(x) < 130 && abs(z) < 130 && SITES.every(S => hypot(S.x - x, S.z - z) > S.r + 6) && hypot(y.x, y.z - 95) > 30 && this.quiet > 4) { const c = 3 + (random() * 4 | 0), lv = max(1, s.lv - 1); if (shore(x, z) < 8) this.packT = 3; else if (random() < .25 + .4 * lushAt(x, z)) for (let i = 0; i < 2 + (lv > 3); i++) this.spawn('cat', x + random() * 6, z + random() * 6, 1, lv, { roam: 1, hx: y.x, hz: y.z }); else for (let i = 0; i < c; i++) this.spawn(random() < .75 ? 'gob' : 'arch', x + random() * 5, z + random() * 5, 1, lv, { roam: 1, hx: y.x, hz: y.z }); }
       }
+      // A few deer keep to the green country.
+      this.herdT = (this.herdT || 0) - dt; if (this.herdT <= 0) { this.herdT = 4; const n = this.ents.reduce((n, e) => n + (e.kind === 'deer' ? 1 : 0), 0), a = random() * TAU, d = this.time < 5 ? 15 : 27, x = y.x + sin(a) * d, z = y.z + cos(a) * d; if (n < 4 && lushAt(x, z) > .5 && shore(x, z) > 10 && hypot(x, z - 95) > 21) for (let i = 0; i < 3; i++) this.spawn('deer', x + random() * 5, z + random() * 5, 0, 1, { wild: 1 }); }
+      for (const e of this.ents) if (e.wild && hypot(e.x - y.x, e.z - y.z) > 48) e.gone = true;
       for (const e of this.ents) if (e.roam && hypot(e.x - y.x, e.z - y.z) > 70) e.gone = true;
     }
     soldier(first) { const x = WAR.x + (random() * 2 - 1) * 38, z = WAR.z + (first ? 4 + random() * 14 : 32); this.spawn(random() < .7 ? 'sold' : 'solb', x, z, 0, 1, { war: 1, face: Math.PI }); }
@@ -328,7 +340,7 @@
       for (const e of E) { e.flash = max(0, e.flash - dt); if (e.K.still) continue; e.x += (e.vx + e.kx) * dt; e.z += (e.vz + e.kz) * dt; const k = Math.exp(-7 * dt); e.kx *= k; e.kz *= k; e.run = hypot(e.vx, e.vz); }
       for (let i = 0; i < E.length; i++) for (let j = i + 1, a = E[i]; j < E.length; j++) { const b = E[j], dx = b.x - a.x, dz = b.z - a.z, r = a.r + b.r + .1; if (dx > r || dx < -r || dz > r || dz < -r) continue; const d = sqrt(dx * dx + dz * dz) || .01; if (d >= r) continue; const am = a.K.still ? 0 : 1 / (a.r * a.r), bm = b.K.still ? 0 : 1 / (b.r * b.r), q = (r - d) / d * .5 / (am + bm || 1); a.x -= dx * q * am; a.z -= dz * q * am; b.x += dx * q * bm; b.z += dz * q * bm; }
       const near = this.props.filter(p => p.alive && abs(p.x - y.x) < 75 && abs(p.z - y.z) < 75);
-      for (const e of E) { for (const p of near) { const dx = e.x - p.x, dz = e.z - p.z, r = p.r + e.r * .8; if (dx > r || dx < -r || dz > r || dz < -r) continue; const d = hypot(dx, dz) || .01; if (d < r) { if (e.st === 'charge' && p.hp) { this.smash(p, 200); continue; } e.x = p.x + dx / d * r; e.z = p.z + dz / d * r; } } e.x = clamp(e.x, -HALF + 8, HALF - 8); e.z = clamp(e.z, -HALF + 4, HALF - 8); }
+      for (const e of E) { for (const p of near) { const dx = e.x - p.x, dz = e.z - p.z, r = p.r + e.r * .8; if (dx > r || dx < -r || dz > r || dz < -r) continue; const d = hypot(dx, dz) || .01; if (d < r) { if (e.st === 'charge' && p.hp) { this.smash(p, 200); continue; } e.x = p.x + dx / d * r; e.z = p.z + dz / d * r; } } e.x = clamp(e.x, -HALF + 8, HALF - 8); e.z = clamp(e.z, -HALF + 4, HALF - 8); let d = shore(e.x, e.z); for (let i = 0; d < -1.5 && i < 4; i++) { const a = shore(e.x + .5, e.z) - d, b = shore(e.x, e.z + .5) - d, l = hypot(a, b) || 1; e.x += a / l * (-1.5 - d); e.z += b / l * (-1.5 - d); d = shore(e.x, e.z); } }
       for (const s of this.shots) {
         s.x += s.vx * dt; s.z += s.vz * dt; s.life -= dt;
         for (const e of E) if (e.side !== s.side && e.alive && hypot(e.x - s.x, e.z - s.z) < e.r + (s.k === 'wave' ? 1.6 : .35)) { if (s.k === 'wave') { if (!s.seen.has(e)) { s.seen.add(e); this.hurt(e, s.dmg, s.by, 6); } } else { this.hurt(e, s.dmg, s.by, 1.5); s.life = 0; break; } }
@@ -347,6 +359,6 @@
       if (!c.gate) return { text: 'Defeat the Gatekeeper', x: 10, z: -122, lv: 7 }; return { text: 'The first floor is open', x: 10, z: -140 };
     }
   }
-  const api = { World, SITES, ROADS, KIND, GIFTS, COST, ODDS, TOWER, HALF, WAR_GOAL, height, snowAt, roadAt, trenchZ, site, seeded, smooth, clamp, turn, pull };
+  const api = { World, SITES, ROADS, KIND, GIFTS, COST, ODDS, TOWER, HALF, WAR_GOAL, height, shore, lushAt, SEA, snowAt, roadAt, trenchZ, site, seeded, smooth, clamp, turn, pull };
   if (typeof module !== 'undefined') module.exports = api; else root.Sim = api;
 })(this);

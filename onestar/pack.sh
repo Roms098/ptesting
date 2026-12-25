@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 rm -rf dist onestar-web.zip; mkdir dist
-cp index.html style.css three.min.js sim.js models.js portrait.js view.js sound.js main.js dist/; cp -r fonts dist/
+cp index.html style.css three.min.js sim.js models.js portrait.js sprites.js crowd.js view.js sound.js main.js dist/; cp -r fonts dist/; mkdir dist/art; cp art/world.js dist/art/
 (cd dist && python3 -m zipfile -c ../onestar-web.zip ./*)
 python3 - <<'PY'
 import re, base64
