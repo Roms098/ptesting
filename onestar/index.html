@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>One Star</title>
+<meta name="claude:search" content="One Star, an open-world action game about being the weakest hero in somebody else's summoning game. Walk a burning grassland and a snowy war front in third person, fight goblin hordes, summon a party with 1 to 7 stars, lose them for good, and face the Gatekeeper at the foot of a tower. Inked cartoon 3D, plays with touch or keyboard.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<!-- Supplied by the Builda app when the game runs there; harmless anywhere else. -->
+<script src="builda-sdk.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c"></canvas><canvas id="o"></canvas><div id="veil"></div>
+<div id="hud" hidden>
+  <div id="team"></div>
+  <div id="goal"><b></b><span></span></div>
+  <div id="boss" hidden><span>GATEKEEPER <i>Lv.7</i></span><div><u></u></div></div>
+  <div id="corner"><canvas id="map" width="220" height="220"></canvas><button id="menu" aria-label="Menu"><i></i><i></i><i></i></button></div>
+  <div id="arrow"><svg viewBox="0 0 40 40"><path d="M20 2 34 32 20 25 6 32Z"/></svg><span></span></div>
+  <div id="stick"><i></i></div>
+  <div id="btns">
+    <button id="b-attack" aria-label="Attack"><svg viewBox="0 0 48 48"><path d="M42 5 20 30l-3-3L42 5ZM11 26l11 11-3 3-4-4-7 7-4-4 7-7-3-3 3-3Z"/></svg></button>
+    <button id="b-dodge" aria-label="Dodge"><svg viewBox="0 0 48 48"><path d="M8 34c4-16 16-22 26-18l-3-7 13 11-14 9 1-7c-8-2-15 2-23 12Z"/></svg><s></s></button>
+    <button id="b-spin" aria-label="Whirl"><svg viewBox="0 0 48 48"><path d="M24 6a18 18 0 0 1 18 18h-6A12 12 0 0 0 24 12l3 6L13 9 27 0l-3 6Zm0 36A18 18 0 0 1 6 24h6a12 12 0 0 0 12 12l-3-6 14 9-14 9 3-6Z"/></svg><s></s></button>
+    <button id="b-rally" aria-label="Rally"><svg viewBox="0 0 48 48"><path d="M12 4h4v3h24l-7 9 7 9H16v19h-4V4Z"/></svg><s></s></button>
+    <button id="b-gift" aria-label="Gift" hidden><svg viewBox="0 0 48 48"><path d="m24 2 6 15 16 1-12 11 4 16-14-9-14 9 4-16L2 18l16-1 6-15Z"/></svg><s></s></button>
+  </div>
+  <button id="act" hidden></button>
+</div>
+<div id="say" hidden><b></b><p></p></div>
+<div id="note"></div>
+<section id="title" class="scr"><div class="ttl"><h1>ONE<em>STAR</em></h1><p>You woke up as the weakest hero in somebody else's game.</p><button class="go" id="play">Start</button><button class="lnk" id="wipe" hidden>Start over</button><small id="keys">WASD move, J attack, Space dodge, K whirl, L rally, I gift, E interact. Drag to turn the camera, scroll to zoom.</small></div></section>
+<section id="stone" class="scr" hidden></section>
+<section id="pause" class="scr" hidden></section>
+<section id="card" class="scr" hidden></section>
+<script src="three.min.js"></script><script src="sim.js"></script><script src="models.js"></script><script src="portrait.js"></script><script src="view.js"></script><script src="sound.js"></script><script src="main.js"></script>
+</body>
+</html>
