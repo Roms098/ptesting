@@ -81,6 +81,8 @@
   function chipTex() { const c = cv(64, 96), g = c.getContext('2d'), poly = (q, f) => { g.beginPath(); for (const [x, y] of q) g.lineTo(x, y); g.closePath(); if (f) { g.fillStyle = f; g.fill(); } else g.stroke(); }; const all = [[32, 6], [56, 36], [32, 90], [8, 36]]; g.lineWidth = 9; g.lineJoin = 'round'; g.strokeStyle = '#15100f'; poly(all, '#fff'); poly([[32, 6], [56, 36], [32, 90]], '#9a9ab8'); poly(all); return texture(c); }
   function scrapTex() { const c = cv(64, 64), g = c.getContext('2d'); g.fillStyle = '#fff'; g.strokeStyle = '#15100f'; g.lineWidth = 6; g.lineJoin = 'round'; g.beginPath(); for (const [x, y] of [[10, 20], [34, 8], [56, 28], [44, 54], [18, 48]]) g.lineTo(x, y); g.closePath(); g.fill(); g.stroke(); return texture(c); }
   function fadeTex() { const c = cv(64, 128), g = c.getContext('2d'), q = g.createLinearGradient(0, 128, 0, 0); q.addColorStop(0, '#fff'); q.addColorStop(0.35, '#ffffff99'); q.addColorStop(1, '#ffffff00'); g.fillStyle = q; g.fillRect(0, 0, 64, 128); g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#0005'; for (const x of [6, 17, 31, 42, 57]) g.fillRect(x, 0, 4, 128); return texture(c); }
+  // One claw mark: a long bent sliver, pointed at both ends.
+  function clawTex() { const c = cv(128, 128), g = c.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(78, 2); g.quadraticCurveTo(26, 60, 56, 126); g.quadraticCurveTo(66, 62, 78, 2); g.fill(); return texture(c); }
   function scrTex() { const c = cv(256, 256), g = c.getContext('2d'); g.strokeStyle = '#fff'; g.lineJoin = 'miter'; g.lineCap = 'round'; for (let k = 0; k < 6; k++) { const a = k * 1.05 + 0.3; g.lineWidth = 3 + k % 3 * 1.5; g.beginPath(); for (let i = 0; i < 6; i++) { const d = 58 + i * 11, b = a + (i % 2 ? 0.17 : -0.12) + i * 0.05; g.lineTo(128 + Math.cos(b) * d, 128 + Math.sin(b) * d); } g.stroke(); } return texture(c); }
 
   // ---------- painted world ----------
@@ -400,7 +402,7 @@
   // Every creature attacks its own way: how its body gets there, what its props do, which prop, and its colour.
   const OWN = {
     ticktock: ['roll', 'stamp', 'clock', '#ffd890'], sock: ['stretch', 'spray', 'button', '#7ad0c0'], crumb: ['hop', 'rain', 'crumb', '#8bd450'], brolly: ['swoop', 'rain', 'drop', '#9a7cff'], prickle: ['spin', 'spray', 'spike', '#8bd450'],
-    molar: ['drill', 'spray', 'tooth', '#9adfff'], hoover: ['suck', 'close', 'fluff', '#c9b8d8'], needle: ['dash', 'stab', 'syringe', '#ff5a6a'], tub: ['hop', 'grow', 'drop', '#7fe0e6'], ted: ['leap', 'stamp', 'paw', '#ffb04a'],
+    molar: ['drill', 'spray', 'tooth', '#9adfff'], hoover: ['suck', 'close', 'fluff', '#c9b8d8'], needle: ['dash', 'stab', 'syringe', '#ff5a6a'], tub: ['hop', 'grow', 'drop', '#7fe0e6'], ted: ['lunge', 'stamp', 'paw', '#ffb04a'],
     moth: ['swoop', 'spray', 'star', '#ffe08a'], knit: ['roll', 'close', 'yarn', '#ff8ac0'], snip: ['dash', 'chop', 'shears', '#ffffff'], nell: ['lunge', 'close', 'glass', '#bff0ff'], manor: ['drop', 'spray', 'wing', '#e0b070'],
     bed: ['drop', 'rain', 'feather', '#b59cff'], rat: ['dash', 'spray', 'cheese', '#ffd23f'], sprout: ['burrow', 'grow', 'leaf', '#8bd450'], sheet: ['ghost', 'close', 'wisp', '#bcd0ff'], doll: ['spin', 'chop', 'knife', '#ff6a8a'],
     bin: ['leap', 'rain', 'can', '#b8d0a0'], piano: ['drop', 'spray', 'note', '#ffffff'], dust: ['roll', 'spray', 'fluff', '#c9c4d4'], fish: ['leap', 'grow', 'bubble', '#7fd8ff'], coat: ['burrow', 'stab', 'hook', '#a08ae0'],
@@ -453,12 +455,8 @@
   const orbit = (k, n, ms, fn, spin) => { for (let i = 0; i < n; i++) fly(k, ms, (m, t) => fn(m, t, i / n * 6.283, i), ease.lin, spin); };
   const fade = (m, t, q = 0.75) => { m.material.opacity = t > q ? (1 - t) / (1 - q) : 1; };
   const FINISH = {
-    // Big Ted: one enormous paw comes down, and the floor shakes twice.
-    // Pennywyrm: a ring of coins closes in and bursts. Rattlewing: bones rise and snap shut. The Night Shift: the stars come down.
-    penny: b => { orbit('button', 9, 760, (m, t, q) => { const d = 1.9 * (1 - ease.in(t)) + 0.1; m.position.set(b.x + Math.cos(q + t * 7) * d, 0.5 + 1.1 * Math.sin(t * PI), b.z + Math.sin(q + t * 7) * d); m.scale.setScalar(0.55); fade(m, t, 0.9); }, 6); wait(740).then(() => { blast(b, 2.6, '#ffd23f', 320); ring(b.clone().setY(0.2), 3.4, '#ffd23f'); Sfx.play('boom'); shake = Math.max(shake, 0.25); }); },
-    rattle: b => { orbit('bone', 8, 860, (m, t, q) => { const d = t < 0.55 ? 1.5 : 1.5 - 1.25 * Math.min(1, (t - 0.55) * 5); m.position.set(b.x + Math.cos(q) * d, -0.6 + 1.7 * Math.min(1, t * 3), b.z + Math.sin(q) * d); m.scale.set(0.8, 1.2, 0.8); fade(m, t, 0.85); }, 2); dust(b.clone().setY(0), 10, 2); wait(660).then(() => { blast(b, 2.3, '#c9a0ff', 300); Sfx.play('slam'); shake = Math.max(shake, 0.25); }); },
-    moon: b => { for (let i = 0; i < 9; i++) wait(i * 65).then(() => fly('star', 330, (m, t) => { const x = Math.cos(i * 2.4) * 0.9, z = Math.sin(i * 2.4) * 0.6; m.position.set(b.x + x - 2 * (1 - t), 0.2 + 4.5 * (1 - t), b.z + z); m.scale.setScalar(0.75); }).then(() => { blast(b.clone().add(new T.Vector3(Math.cos(i * 2.4) * 0.9, 0, Math.sin(i * 2.4) * 0.6)), 1.1, '#ffe9a0', 200); Sfx.play('hit'); shake = Math.max(shake, 0.12); })); },
-    ted: b => { fly('paw', 760, (m, t) => { const q = Math.min(1, t * 3.4); m.position.copy(b).add(new T.Vector3(0, 0.3 + 3.4 * (1 - q * q), 0)); m.scale.setScalar(2.1 + 0.25 * Math.sin(Math.max(0, t - 0.3) * 30) * (1 - t)); m.material.rotation = 0.5 * (1 - q); fade(m, t); }, ease.lin, 0); wait(225).then(() => { shake = Math.max(shake, 0.3); dust(b.clone().setY(0), 12, 3); ring(b.clone().setY(0.2), 3.2, '#ffd890'); Sfx.play('slam'); }); },
+    // Big Ted: his claws tear four long slashes across the target, one after the other, from his side downwards.
+    ted: (b, a) => { const s = Math.sign(b.clone().sub(a).dot(right())) || 1; for (let i = 0; i < 4; i++) wait(i * 28).then(() => { const x = (i - 1.5) * 0.42, y = Math.abs(i - 1.5) * -0.12; for (const [c, w, l] of [['#2a0f12', 1.7, 2.6], ['#ffb04a', 1.25, 2.35], ['#fff6d8', 0.6, 2.1]]) sprite('claw1', b.clone(), 460, (m, t) => { const q = ease.out(Math.min(1, t * 4)); m.position.copy(b).add(spun(s * (x + 0.5 * (q - 1)), y + 0.25 + 1.1 * (1 - q))); m.material.rotation = s * -0.42; m.scale.set(w * (t > 0.55 ? (1 - t) / 0.45 : 1), l * q, 1); m.material.opacity = t > 0.7 ? (1 - t) / 0.3 : 1; }, c, false); }); shake = Math.max(shake, 0.26); burst(b, 9, 'p:fluff', ['#ffffff'], { sp: 3, up: 3, s: 0.34 }); Sfx.play('slam'); },
     // The Underbed: the pillows burst, and feathers rock slowly down.
     bed: b => orbit('feather', 12, 1250, (m, t, a, i) => { const q = ease.out(Math.min(1, t * 2.6)), d = (0.5 + i % 3 * 0.4) * q; m.position.set(b.x + Math.cos(a) * d + 0.2 * Math.sin(t * 9 + i), b.y + 1.7 * q - Math.max(0, t - 0.35) * 3.2, b.z + Math.sin(a) * d * 0.7); m.scale.setScalar(0.55); m.material.rotation = a + 0.8 * Math.sin(t * 9 + i); fade(m, t); }, 3),
     // The Plughole: two rings of water roll outwards.
@@ -564,10 +562,19 @@
       // Pulls up short, rocks, settles.
       tween(320, t => { const q = Math.sin(t * PI * 2.2) * (1 - t); v.lean = l * (1 - t) ** 3 - 0.2 * q; if (!calm) { v.sy = 1 - 0.12 * q; v.sx = 1 + 0.09 * q; } }, ease.lin).then(() => { v.lean = 0; v.sx = v.sy = 1; });
     },
+    // Big Ted paws the floor, drops his head and charges. Everything shakes until he arrives.
+    async dash(e) {
+      const v = units.get(e.id), l = e.path.map(pos), n = l.length - 1, a = l[0], b = l[n], dir = b.clone().sub(a).normalize(), un = v.body.userData.un, c = '#ffb04a'; face(v, b); await cast(v, 'paw', c);
+      focus(a.clone().lerp(b, 0.5), 1.3); mood(MOOD.rage); v.act = 'wind'; Sfx.play('charge'); un.uC.value.set(c); let foot = 0;
+      await tween(calm ? 80 : 460, t => { const s = Math.sin(t * PI * 6); v.off.copy(dir).multiplyScalar(-0.5 * t); v.lean = 0.2 * t + 0.05 * s; v.sx = 1 + 0.16 * t; v.sy = 1 - 0.16 * t - 0.04 * Math.abs(s); un.uF.value = 0.35 * t; if (!calm && t * 3 >= foot) { foot++; kick(a, v.dir); dust(a, 5, 1.6); Sfx.play('step'); } });
+      v.act = 'hit'; const s0 = v.off.clone(); let step = 0; ring(a.clone().setY(0.3), 2.4, c, 320);
+      await trail(v, c, tween(130 + 95 * n, t => { v.g.position.lerpVectors(a, b, t); v.off.copy(s0).multiplyScalar(1 - Math.min(1, t * 4)); v.hop = calm ? 0 : 0.22 * Math.abs(Math.sin(t * n * PI * 1.5)); v.lean = 0.42; v.sx = 1.2; v.sy = 0.9; if (!calm && t * n * 2.5 >= step) { step++; dust(v.g.position, 6, 2); shake = Math.max(shake, 0.12); Sfx.play('step'); } }, ease.in));
+      v.g.position.copy(b); v.off.set(0, 0, 0); v.u.at = e.path[n]; v.hop = 0; v.lean = 0; v.sx = v.sy = 1; v.act = 'wind'; v.rushed = true; un.uF.value = 0; // straight into the blow
+    },
     async attack(e) {
       const v = units.get(e.id), to = pos(e.to), from = v.g.position.clone(), dir = to.clone().sub(from), d = dir.length(), un = v.body.userData.un; dir.normalize(); face(v, to); blow = dir.clone();
-      const foe = [...units.values(), ...hearts].find(o => (o.u ? o.u.at : o.at) === e.to), skill = E.CREATURES[e.k].cd && !v.u.cool && !e.plain && (e.k !== 'bolt' || !!foe && !!foe.u && E.powered(foe.u.k)), far = (d > 2 || skill && e.k === 'kite' || e.k === 'bolt') && SHOT[e.k], b = to.clone().setY(1.1), a = mid(v), [go, fx, prop, c, shot, many] = OWN[e.k], s1 = Math.sign(dir.dot(right())) || 1;
-      if (skill) await cast(v, prop, c); if (legend(e.k)) await gather(v, prop, c);
+      const foe = [...units.values(), ...hearts].find(o => (o.u ? o.u.at : o.at) === e.to), skill = E.CREATURES[e.k].cd && e.k !== 'ted' && !v.u.cool && !e.plain && (e.k !== 'bolt' || !!foe && !!foe.u && E.powered(foe.u.k)), far = (d > 2 || skill && e.k === 'kite' || e.k === 'bolt') && SHOT[e.k], b = to.clone().setY(1.1), a = mid(v), [go, fx, prop, c, shot, many] = OWN[e.k], s1 = Math.sign(dir.dot(right())) || 1;
+      if (skill) await cast(v, prop, c); const rushed = v.rushed; v.rushed = false; if (legend(e.k) && !rushed) await gather(v, prop, c);
       // Wind up: lean away, gather sparks, glow, while the room turns red.
       focus(from.clone().lerp(to, 0.55), 1.25); Sfx.play('charge'); glow(a, 1.8, c, 320); let n = 0; v.act = 'wind'; if (e.k === 'bolt') crackle(a, 0.7, 4, c);
       await tween(300, t => { v.off.copy(dir).multiplyScalar(-0.35 * t); v.lean = -0.24 * t; v.sx = 1 + 0.16 * t; v.sy = 1 - 0.2 * t; if (!calm) v.off.x += 0.035 * Math.sin(t * 60) * t; v.off.y = 0; un.uF.value = 0.35 * t; un.uC.value.set(c); if (!calm && n++ % 2) { const q = Math.random() * 6.3, r = 1.3; bit('dot', a.clone().add(new T.Vector3(Math.cos(q) * r, Math.sin(q) * r, 0)), { c, add: 1, s: 0.3, e: 0.1, life: 200, v: new T.Vector3(-Math.cos(q) * r * 4.5, -Math.sin(q) * r * 4.5, 0) }); } });
@@ -844,7 +851,7 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
     speed: 1, onTap: null, TEAM, seat,
     async init(c, o) {
       canvas = c; over = o; renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.outputColorSpace = T.LinearSRGBColorSpace; renderer.debug.checkShaderErrors = false;
-      scene = new T.Scene(); cam = new T.PerspectiveCamera(27, 1, 1, 200); world = new T.Group(); scene.add(world); tex._dot = softDot(); tex._puff = puffTex(); tex._star = starTex(); tex._go = stepTex(); tex._hit = stepTex(1); const blank = cv(2, 2), bg = blank.getContext('2d'); bg.fillStyle = '#fff'; bg.fillRect(0, 0, 2, 2); tex._blank = texture(blank); tex._ring = ringTex(); tex._blast = blastTex(); tex._scr = scrTex(); tex._scrap = scrapTex(); tex._fade = fadeTex(); tex._sigil = sigilTex(); tex._chip = chipTex();
+      scene = new T.Scene(); cam = new T.PerspectiveCamera(27, 1, 1, 200); world = new T.Group(); scene.add(world); tex._dot = softDot(); tex._puff = puffTex(); tex._star = starTex(); tex._go = stepTex(); tex._hit = stepTex(1); const blank = cv(2, 2), bg = blank.getContext('2d'); bg.fillStyle = '#fff'; bg.fillRect(0, 0, 2, 2); tex._blank = texture(blank); tex._ring = ringTex(); tex._blast = blastTex(); tex._scr = scrTex(); tex._claw1 = clawTex(); tex._scrap = scrapTex(); tex._fade = fadeTex(); tex._sigil = sigilTex(); tex._chip = chipTex();
       await Promise.all([loadImg('_grave', Art.grave()), ...Art.props.map(k => loadImg('_p:' + k, Art.prop(k), 128))]);
       listen(); new ResizeObserver(resize).observe(canvas); requestAnimationFrame(frame);
     },

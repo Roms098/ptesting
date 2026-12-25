@@ -4,7 +4,7 @@
 const K='#130e17';let uid=0,sd=1;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
 const parse=s=>s.trim().split(/\s+/).map(q=>{const m=q.match(/^(-?[\d.]+),(-?[\d.]+)([!~]*)$/);if(!m)throw Error('point '+q);return {x:+m[1],y:+m[2],c:m[3].includes('!'),g:m[3].includes('~')}});
 // Every point is bent by the pose before it is drawn, so a whole drawing moves as one body.
-// rig.jaw = [corner x, y, direction of the bite, how far it can shut]; rig.head = [neck x, y, direction x, y, softness]; J(name, x, y, draw) = a limb that turns at x,y.
+// rig.jaw = [corner x, y, direction of the bite, how far it can shut]; rig.head = [neck x, y, direction x, y, softness]; rig.pose = changes to single POSES for this creature; J(name, x, y, draw) = a limb that turns at x,y.
 const REST={jaw:.45,head:0,n:0,f:0,h:0,g:0,t:0,w:0,shut:0};let now=REST,rig={},limbs=[];
 const sm=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)},spin=(x,y,px,py,a)=>{const c=Math.cos(a),n=Math.sin(a);return [px+(x-px)*c-(y-py)*n,py+(x-px)*n+(y-py)*c]};
 const W=(x,y)=>{for(let i=limbs.length-1;i>=0;i--){const [k,px,py,soft,ank]=limbs[i];if(ank)[x,y]=spin(x,y,ank[0],ank[1],-(now[k]||0)*Math.PI/180*.85*sm((y-ank[1]+8)/16));[x,y]=spin(x,y,px,py,(now[k]||0)*Math.PI/180*sm(Math.hypot(x-px,y-py)/soft))}
@@ -234,15 +234,14 @@ const I={
   goat(238,62,20,'#ffb03a')+Ln('324,102 332,98 338,106',3)+Ln('220,86 262,92 288,84',3)+Ln('212,182 206,200 214,214',4)+
   J('h',118,226,()=>S('134,214~ 96,204 66,226 58,262 74,284 44,290 22,304! 54,302 42,320! 76,306 82,324! 100,304 132,308! 122,288 116,272 140,262~','#87a35a','#566f3e',{in:spots([[92,238,8],[76,262,5]],'#c7c46c',.75)})+Ln('132,212 146,238 138,264',4))+
   J('n',220,236,()=>S('206,226~ 184,246 178,270 192,288 172,302 162,320! 188,310 194,328! 210,310 236,320! 226,300 224,282 212,264 236,246~','#93b064','#566f3e',{in:spots([[196,262,6]],'#c7c46c',.75)}))},
- ted:{rig:{jaw:[256,172,3,20],head:[222,140,1,0,50]},n:'Big Ted',a:['#c4591a','#3c0f0a'],d:()=>
+ ted:{rig:{jaw:[256,172,3,20],head:[222,140,1,0,50],pose:{10:{n:-85,claw:1},11:{n:-162,claw:1,r:-7,head:-10,jaw:1.3},13:{n:-100,claw:1,r:3,head:2,jaw:1.2},12:{n:-60,claw:1,r:6,head:6,jaw:1},14:{r:-8}}},n:'Big Ted',a:['#c4591a','#3c0f0a'],d:()=>{const arm=J('n',206,136,()=>S(`176,122~ 152,152 142,206 144,246 ${F(164,322,21)} 206,262 208,226 232,184 236,140~`,'#b07848','#6a4027')+C(164,322,21),40,[164,274]);return J('g',142,240,()=>S(`118,226 108,258 ${F(122,311,14)} 146,276 160,240~`,'#6a4026','#46291a')+C(122,311,14),40,[122,276])+
   J('f',238,220,()=>S(`214,226 224,256 ${F(236,312,15)} 258,262 262,206~`,'#7a4a2c','#533020')+C(236,312,15),40,[236,278])+
-  J('h',122,240,()=>S(`96,232~ 74,258 ${F(96,314,16)} 132,276 150,250~`,'#7a4a2c','#533020')+C(96,314,16),40,[96,277])+
   S('58,240 48,190 74,132 126,88 184,70 238,80 268,126 262,186 236,236 180,264 112,268 72,262','#a06a3e','#6a4027',{in:Ln('112,98 136,132 128,170 150,196',4)+Ln('106,122 144,112',3,'#e6d9ae')+Ln('112,146 150,138',3,'#e6d9ae')+Ln('116,174 156,162',3,'#e6d9ae')})+
-  J('n',206,136,()=>S(`176,122~ 152,152 142,206 144,246 ${F(164,322,21)} 206,262 208,226 232,184 236,140~`,'#b07848','#6a4027')+C(164,322,21),40,[164,274])+
+  J('h',100,220,()=>S(`74,206~ 52,232 50,258 ${F(74,320,18)} 114,276 134,232 126,204~`,'#a87244','#6a4027')+C(74,320,18),40,[74,280])+(now.claw?'':arm)+
   S('384,146! 340,146 262,158 250,176! 288,190 360,204! 344,184','#25060f')+S('272,182! 300,168 340,176 352,196 322,196','#b8445e',null,{w:3.4})+
   S('216,150 210,108 224,82! 202,64 208,40 234,38 250,62 286,60! 296,36 322,38 326,62 312,76! 344,100 376,118 388,144! 350,146 304,152 258,170! 280,190 322,202 362,200! 350,222 306,232 256,218 226,188','#b8824e','#74492c',{in:Ln('246,62 252,84 240,104 252,126',4)+Ln('234,76 260,72',3,'#e6d9ae')+Ln('232,98 256,94',3,'#e6d9ae')+Ln('236,120 260,114',3,'#e6d9ae')+spots([[222,54,9],[310,52,7]],'#7a3a34',.8)})+
   S('352,112 374,108 390,126 378,138 358,132','#2c1a1c',null,{w:3})+T(278,162,294,156,282,200,-5)+T(308,152,320,150,318,176,1)+T(336,148,352,146,344,190,-4)+T(368,145,380,145,380,166,1)+T(296,194,308,198,306,170,2)+T(332,202,344,203,344,178,2)+
-  orb(322,98,14,{p:.2})+S('268,98 278,90 290,98 288,112 274,114','#2c2430',null,{w:3.4})+Ln('274,96 284,108',2.4,'#cfc4a4')+Ln('284,96 274,108',2.4,'#cfc4a4')+Ln('272,114 268,128 274,138',2.4,'#cfc4a4')+drip(330,152,34)},
+  orb(322,98,14,{p:.2})+S('268,98 278,90 290,98 288,112 274,114','#2c2430',null,{w:3.4})+Ln('274,96 284,108',2.4,'#cfc4a4')+Ln('284,96 274,108',2.4,'#cfc4a4')+Ln('272,114 268,128 274,138',2.4,'#cfc4a4')+drip(330,152,34)+(now.claw?arm:'')}},
  coat:{rig:{head:[200,130,.6,-1,90]},n:'Mister Hook',a:['#4b6a1c','#121f0c'],d:()=>
   
   Ln('214,46 206,16 228,2 246,14 240,30',9)+Ln('214,46 206,16 228,2 246,14 240,30',4,'#a9ada0')+
@@ -442,7 +441,7 @@ const POSES=[{},{shut:1},idle(-1),idle(-.5),idle(.5),idle(1),gait(1),gait(.5),ga
 // Drawn 424 wide with the feet at 322; the game wants 200 wide with the feet at 190.
 const place=(k,q={},z=.5)=>{const s=I[k].z||z;return `<g transform="translate(100 190) scale(${s}) rotate(${q.r||0}) scale(${q.sx||1} ${q.sy||1}) translate(-207 -322)">${body(k,q)}</g>`},uri=s=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s),cache={},G='<g stroke-linejoin="round" stroke-linecap="round">';
 const creature=k=>cache[k]||(uid=0,cache[k]=uri(`<svg xmlns="http://www.w3.org/2000/svg" width="424" height="412" viewBox="-6 -10 212 206">${G}${place(k,{},I[k].card)}</g></svg>`));
-const sheet=k=>{uid=0;return uri(`<svg xmlns="http://www.w3.org/2000/svg" width="1152" height="1120" viewBox="0 0 1000 972" preserveAspectRatio="none">${G}${POSES.map((q,i)=>`<svg x="${i%4*250}" y="${(i>>2)*243}" width="250" height="243" viewBox="-25 -47 250 243">${place(k,q)}</svg>`).join('')}</g></svg>`)};
+const sheet=k=>{uid=0;return uri(`<svg xmlns="http://www.w3.org/2000/svg" width="1152" height="1120" viewBox="0 0 1000 972" preserveAspectRatio="none">${G}${POSES.map((q,i)=>`<svg x="${i%4*250}" y="${(i>>2)*243}" width="250" height="243" viewBox="-25 -47 250 243">${place(k,{...q,...((I[k].rig||{}).pose||{})[i]})}</svg>`).join('')}</g></svg>`)};
 // Card pictures become small bitmaps one by one while nothing else is going on, so the album never has to redraw fifty drawings at once.
 const bake=async()=>{for(const k of Object.keys(I)){await new Promise(r=>(root.requestIdleCallback||(f=>setTimeout(f,60)))(r,{timeout:400}));try{const im=new Image();im.src=creature(k);await im.decode();const c=document.createElement('canvas');c.width=424;c.height=412;c.getContext('2d').drawImage(im,0,0,424,412);const b=await new Promise(r=>c.toBlob(r)),u=URL.createObjectURL(b),t=new Image();t.src=u;await t.decode();cache[k]=u}catch(e){return}}};
 const api={bake,I,body,POSES,creature,sheet,tint:k=>I[k].a[0]};if(typeof module!=='undefined')module.exports=api;root.Ink=api;

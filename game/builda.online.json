@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "onlineCompatibilityRevision": 3,
+  "onlineCompatibilityRevision": 4,
   "roomTransfer": {
     "snapshotSchemaVersion": 1,
     "authoritativeState": ["state.phase", "state.order", "state.players", "state.game", "state.n", "state.clock", "state.pays"],
