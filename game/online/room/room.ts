@@ -98,10 +98,10 @@ class Duel extends Room<State> {
   }
   private full(id: string): void { if (this.state.game && this.seat(id) >= 0) this.sendToUserJson(id, FULL, this.view(id)); }
 
-  // What one player may know: the other hand and both draw piles stay hidden, only their size shows.
+  // What one player may know: the other hand and draw pile stay hidden, only their size shows. Your own pile comes sorted, so its order stays a secret.
   private view(id: string): any {
     const g = this.state.game as any, me = this.seat(id);
-    return { n: this.state.n, me, ids: this.state.order, s: { ...g, P: g.P.map((p: any, i: number) => ({ ...p, hand: i === me ? p.hand : p.hand.map(() => ""), deck: p.deck.map(() => "") })) } };
+    return { n: this.state.n, me, ids: this.state.order, s: { ...g, P: g.P.map((p: any, i: number) => ({ ...p, hand: i === me ? p.hand : p.hand.map(() => ""), deck: i === me ? p.deck.slice().sort() : p.deck.map(() => "") })) } };
   }
 
   private finish(win: number, why: string): void {

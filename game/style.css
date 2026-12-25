@@ -165,7 +165,12 @@ dialog.haul { width: min(720px, 95vw); text-align: center; } .haul .row { justif
 .flip .big { overflow: hidden; }
 #time { display: block; margin-top: 3px; text-align: center; font-variant-numeric: tabular-nums; } #time[hidden] { display: none; } #time.low { color: #ff6a5a; animation: gain 1s infinite; }
 @media (max-aspect-ratio: 1/1) { .who .crew { display: flex; width: max-content; margin: 4px 0 0; } .w1 .crew { margin-left: auto; } }
-#hand .more { align-self: center; padding: 4px 9px; border-radius: 9px; background: #1b1330cc; color: #ffe9b8; font-size: 13px; white-space: nowrap }
+#hand { touch-action: none; }
+#hand .more { align-self: center; min-height: 44px; padding: 4px 10px 7px; border: 3px solid var(--ink); border-radius: 9px; background: #4a3b52; box-shadow: inset 0 -4px 0 rgba(0,0,0,.3); color: #ffe9b8; font: 800 14px/1 var(--title); white-space: nowrap; pointer-events: auto; }
+/* Upright: the four cards fill the width, so the button sits beside End turn. */
+@media (max-aspect-ratio: 1/1) { #hand .more { position: absolute; left: calc(50% + 108px); bottom: -58px; font-size: 15px; } #hand .card:nth-last-child(2) { margin-right: 0 !important; } }
+@media (max-width: 379px) and (max-aspect-ratio: 1/1) { #end { min-width: 156px; padding-left: 12px; padding-right: 12px; } #hand .more { left: calc(50% + 84px); padding-left: 7px; padding-right: 7px; } }
+.rest { display: grid; grid-template-columns: repeat(4, minmax(0, 118px)); gap: 9px; justify-content: center; margin-top: 14px; } .rest .card { width: 100%; min-width: 0; } .rest .card .nm { font-size: 13px; } .rest .card .tier b { display: none; } dialog.coming { text-align: center; } .coming h2 { font-size: 34px; } .coming .row { justify-content: center; }
 /* how rare a card is, in words */
 .tier b { margin-left: 3px; font: 900 12px/1 var(--title); letter-spacing: .02em; vertical-align: 1px; }
 .card .tier { white-space: nowrap; } #hand .card .tier b { font-size: 11px; }
@@ -195,7 +200,7 @@ dialog.haul { width: min(720px, 95vw); text-align: center; } .haul .row { justif
 @media (min-width: 1001px) { #info.right { bottom: calc(96px + var(--sb)); } }
 @media (max-width: 1000px) and (min-aspect-ratio: 1/1) { #undo { right: calc(122px + var(--sr)); padding: 8px 12px 13px; } }
 @media (max-aspect-ratio: 1/1) { #undo { right: auto; left: 10px; bottom: calc(14px + var(--sb)); padding: 9px 12px 14px; } }
-#match.undoable .more { visibility: hidden; }
+@media (min-aspect-ratio: 1/1) { #match.undoable .more { visibility: hidden; } }
 #info strong { color: #a9e4ff; font-weight: 800; } #info .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; pointer-events: auto; }
 #info .pick button { min-height: 40px; padding: 4px 6px 7px; font: 900 19px/1 var(--title); color: #fff; background: #4a3b52; border: 3px solid var(--ink); border-radius: 8px; } #info .pick button[aria-pressed=true] { background: #d8322a; outline: 3px solid #ffe45c; }
 #info.tight { font-size: 13px; line-height: 1.16; padding: 6px 10px 7px; width: 236px; } #info.tight h3 { font-size: 18px; margin-bottom: 2px; } #info.tight .stats { margin-bottom: 2px; } #info.tiny { font-size: 11.5px; line-height: 1.12; width: 262px; } #info.tiny .tier { margin: 0 0 2px; }
@@ -445,3 +450,8 @@ html[lang='ja'] #lights .small b { font-size: 11.5px; white-space: nowrap; }
 @media (max-aspect-ratio: 1/1) and (max-height: 700px) { #mail .bar p { display: none; } #letters > p { margin-top: 0; font-size: 16px; } }
 #mail .bar .x { margin-left: auto; } @media (max-aspect-ratio: 1/1) { #letters > p { margin-top: 0; font-size: 17px; line-height: 1.25; } #letters .free button { min-height: 60px; } }
 @media (min-aspect-ratio: 1/1) and (max-width: 600px) { #letters > p ~ li { min-height: 118px; } #letters li > .sign b { font-size: 13px; } #letters li strong { font-size: 14px; } #letters li .stamp { width: 36px; height: 41px; } #letters .free .stamp::after { line-height: 32px; font-size: 32px; } }
+/* On its side: the button stays in the visible half of the hand, clear of End turn. */
+@media (min-aspect-ratio: 1/1) and (max-height: 520px) { #hand .more { align-self: flex-start; margin-top: 5px; } .rest { grid-template-columns: repeat(4, minmax(0, 92px)); margin-top: 8px; } dialog.coming { padding: 10px 18px 16px; } .coming h2 { font-size: 28px; margin-bottom: 2px; } .coming .row { margin-top: 10px; } }
+@media (max-width: 700px) and (min-aspect-ratio: 1/1) { #hand { left: calc(50% - 28px); } }
+@media (min-aspect-ratio: 1/1) and (max-height: 370px) { .rest { grid-template-columns: repeat(4, minmax(0, 74px)); } .rest .card .nm { font-size: 11px; } }
+@media (max-width: 379px) and (max-aspect-ratio: 1/1) { #hand .card .nm { font-size: 12px; } .rest { grid-template-columns: repeat(2, 96px); } }

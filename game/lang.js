@@ -440,6 +440,8 @@ Every card is used. End your turn.|卡片已用完，结束回合吧。|Все �
 Nothing left to do. End your turn.|没有可做的了，结束回合吧。|Больше нечего делать. Завершите ход.|できることがない。ターンを終了しよう。
 Pick a card to summon, or tap a creature to move|选卡召唤，或点怪物移动|Выберите карту или нажмите на монстра|カードで召喚、またはモンスターをタップ
 Tap a creature with a pulsing ring|点有光圈闪动的怪物|Нажмите на монстра с мигающим кольцом|光る輪のモンスターをタップ
+Your next cards|接下来的卡牌|Следующие карты|次のカード
+When you summon a creature, one of these takes its place.|召唤怪物后，会有一张补上它的位置。|Призовёте монстра — одна из этих карт займёт его место.|モンスターを出すと、この中の1枚が代わりに入る。
 {n} more|还有{0}张|ещё {0}|あと{0}枚
 Actions left: {n} of 2|剩余行动：{0}/2|Действий: {0} из 2|残り行動：{0}/2
 {s} is resting: ready in {n} turn|{0}休息中：{1}回合后可用|{0}: отдых, ходов {1}|{0}は休み中：あと{1}ターン
