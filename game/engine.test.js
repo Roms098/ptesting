@@ -280,13 +280,6 @@ test('Peekabox brings one puzzle piece every second turn, on top of the usual on
   assert.deepEqual(extra, [0, 1, 0, 0, 1]); // frozen on the fourth turn: the piece comes a turn later
 });
 
-test('Future Tense wins back half of what he lost since his last turn', () => {
-  const s = E.create({ players: [0, 1].map(() => ({ name: 'a', team: all.slice(0, 8) })) }), u = { id: 901, k: 'tense', p: 0, at: 40, hp: 520, max: 520, atk: 180, lv: 1, frozen: 0, poison: 0 }; s.units.push(u);
-  const round = lost => { E.endTurn(s); u.hp -= lost; return E.endTurn(s).filter(e => e.t === 'heal'); };
-  assert.deepEqual(round(200), [{ t: 'heal', id: 901, n: 100, hp: 420 }]); assert.deepEqual(round(0), [], 'old wounds stay'); assert.equal(round(100)[0].hp, 370);
-  u.frozen = 1; assert.deepEqual(round(100), [], 'not while frozen'); assert.equal(u.hp, 270);
-});
-
 test('Rusty v2 electrifies what runs on power, and only then rests', () => {
   for (const [k, on] of [['tin', true], ['hoover', true], ['molar', false], ['plug', false]]) {
     const s = E.create({ players: [0, 1].map(() => ({ name: 'a', team: all.slice(0, 8) })) }), a = E.NB[40].find(j => j >= 0), mk = (id, k, p, at) => { const st = E.stat(k, 1); s.units.push({ id, k, p, at, hp: 5000, max: 5000, atk: st.atk, lv: 1, frozen: 0, poison: 0 }); return s.units[s.units.length - 1]; };

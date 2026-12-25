@@ -43,7 +43,7 @@
       const im = new Image(); im.onload = () => { const c = cv(px, px); c.getContext('2d').drawImage(im, 0, 0, px, px); tex[name] = texture(c); ok(); }; im.onerror = no; im.src = src;
     });
   }
-  // A creature's sixteen poses on one sheet. The canvas is there at once and the picture lands a moment later.
+  // A creature's twenty-four poses on one sheet. The canvas is there at once and the picture lands a moment later.
   const SHEET = 1.179; // the sheet leaves this much more room around a creature than its card picture
   // One picture is unpacked at a time, with a frame in between, so a match never freezes while its creatures arrive.
   // A creature on the board goes to the front: online, nobody knows a rival's card before it is played.
@@ -65,6 +65,18 @@
   // Nobody walks on stage before their picture is there, but a match never hangs on one either.
   async function drawn(k) { sheet(k, true); for (let n = 0; n < 100 && tex[k] && !tex[k].userData.drawn; n++) await new Promise(r => setTimeout(r, 40)); }
   function softDot() { const c = cv(64, 64), g = c.getContext('2d'), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, '#fff'); r.addColorStop(0.35, 'rgba(255,255,255,.55)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return texture(c); }
+  // A picture on a coarse grid of `n` squares across. bands: see-through in dithered steps; shade: lit from the top left; line: an ink edge; col: keeps its own colours. Anything else is plain white or clear.
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  function pixels(t, n, o = {}) {
+    const im = t.image, m = Math.round(n * im.height / im.width), c = cv(n, m), g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; const e = o.line ? 1 : 0; g.drawImage(im, e, e, n - 2 * e, m - 2 * e);
+    const d = g.getImageData(0, 0, n, m), a = d.data, on = Array.from({ length: n * m }, (_, i) => a[i * 4 + 3] / 255 > (o.cut || 0.42)), at = (x, y) => x >= 0 && y >= 0 && x < n && y < m && on[y * n + x];
+    for (let y = 0; y < m; y++) for (let x = 0; x < n; x++) { const i = y * n + x, j = i * 4;
+      if (o.bands) { a[j] = a[j + 1] = a[j + 2] = 255; a[j + 3] = Math.floor(a[j + 3] / 255 * 5 + (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16) * 51; continue; }
+      if (!on[i]) { const edge = o.line && (at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1)); a[j] = 19; a[j + 1] = 14; a[j + 2] = 23; a[j + 3] = edge ? 255 : 0; continue; }
+      a[j + 3] = 255; if (o.col) { for (let q = 0; q < 3; q++) a[j + q] = Math.min(255, Math.round(a[j + q] / 36) * 36); continue; }
+      if (o.shade) { const v = (x + y * 1.4) / (n * 2.4); a[j] = v < 0.42 ? 255 : v < 0.62 ? 214 : 160; a[j + 1] = v < 0.42 ? 255 : v < 0.62 ? 206 : 146; a[j + 2] = v < 0.42 ? 255 : v < 0.62 ? 226 : 190; } }
+    g.putImageData(d, 0, 0); const r = texture(c); r.magFilter = T.NearestFilter; return r;
+  }
   function puffTex() { const c = cv(64, 64), g = c.getContext('2d'); g.fillStyle = '#fff'; for (const [x, y, r] of [[24, 34, 17], [40, 30, 17], [33, 44, 15]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } return texture(c); }
   function starTex() { const c = cv(64, 64), g = c.getContext('2d'); g.fillStyle = '#fff'; g.beginPath(); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, r = i & 1 ? 9 : 31; g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); } g.fill(); return texture(c); }
 
@@ -231,7 +243,7 @@
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, un);
       s.vertexShader = s.vertexShader.replace('void main() {', 'uniform float uB, uW, uP, uL, uS, uT, uN; uniform vec2 uZ; varying vec2 vC;\nvoid main() { vC = uv;').replace('#include <uv_vertex>', `#include <uv_vertex>
-        if (uZ.y > 1.) vMapUv = vec2((mod(uN, 4.) + uv.x) / 4., (3. - floor(uN / 4.) + uv.y) / 4.);`).replace('#include <begin_vertex>', `#include <begin_vertex>
+        if (uZ.y > 1.) vMapUv = vec2((mod(uN, 6.) + uv.x) / 6., (3. - floor((uN + .5) / 6.) + uv.y) / 4.);`).replace('#include <begin_vertex>', `#include <begin_vertex>
         float sz = uZ.x, h = uv.y * uZ.y, ux = (uv.x - .5) * uZ.y + .5, leg = 1. - smoothstep(.06, .34, h), sd = mix(-1., 1., smoothstep(.42, .58, ux)), a = uP * 6.283 + uT;
         transformed.y += leg * uW * sz * .05 * max(0., sin(uP + (sd > 0. ? 0. : 3.1416))) * abs(sd);
         transformed.x += leg * uW * sz * .04 * cos(uP) * sd;
@@ -239,7 +251,7 @@
         transformed.x *= 1. + uS * .025 * sin(uT * 2.4) * sin(h * 3.1416);
         float out1 = abs(ux - .5) * 2.; transformed.y += uL * sz * .16 * out1 * out1 * sin(uT * 11.);`);
       s.fragmentShader = s.fragmentShader.replace('void main() {', `uniform float uF, uE, uK, uT, uX, uPt; uniform vec2 uZ; uniform vec3 uC, uEC, uD; varying vec2 vC;
-        float solid(vec2 o) { vec2 c = vC + o; return c.x < .015 || c.y < .015 || c.x > .985 || c.y > .985 ? 0. : texture2D(map, vMapUv + o * (uZ.y > 1. ? .25 : 1.)).a; }
+        float solid(vec2 o) { vec2 c = vC + o; return c.x < .015 || c.y < .015 || c.x > .985 || c.y > .985 ? 0. : texture2D(map, vMapUv + o * (uZ.y > 1. ? vec2(1. / 6., .25) : vec2(1.))).a; }
         void main() { if (min(min(vC.x, 1. - vC.x), min(vC.y, 1. - vC.y)) < .014) discard;`).replace('#include <opaque_fragment>', `#include <opaque_fragment>
         vec3 q = gl_FragColor.rgb; float ink = smoothstep(.34, .1, dot(q, vec3(.33)));
         // Rounds the picture off: how near is the edge on the lit side, and on the far side?
@@ -272,7 +284,7 @@
   }
   const blob = r => { const m = new T.Mesh(new T.CircleGeometry(r, 24), new T.MeshBasicMaterial({ color: '#0c0a10', transparent: true, opacity: 0.42, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.scale.y = 0.72; m.position.y = 0.05; return m; };
   // What a creature is doing, and the frames that lead in and out of it: [frame, ms] pairs, the last one holds.
-  const ACT = { wind: [[10, 70], [11, 0]], hit: [[13, 35], [12, 0]], ouch: [[4, 30], [14, 0]], fall: [[14, 0]], show: [[4, 70], [10, 70], [15, 0]] }, AFTER = { hit: [[13, 90], [4, 60]], ouch: [[5, 90], [4, 70]], wind: [[10, 60]], show: [[13, 80], [5, 80], [4, 70]] };
+  const ACT = { wind: [[16, 35], [10, 35], [17, 40], [11, 0]], hit: [[18, 28], [19, 60], [12, 0]], ouch: [[23, 25], [14, 0]], fall: [[14, 0]], show: [[16, 60], [10, 70], [15, 0]] }, AFTER = { hit: [[13, 75], [20, 65], [22, 45]], ouch: [[15, 70], [23, 70]], wind: [[10, 40], [16, 40]], show: [[13, 70], [20, 60], [4, 60]] };
   function posed(v, dt) {
     if (v.act !== v.was) { v.run = v.act ? ACT[v.act] : AFTER[v.was] || []; v.at = 0; v.over = !v.act; v.was = v.act; }
     v.at += dt * api.speed; let t = v.at; for (const [f, ms] of v.run) { if (!ms && !v.over) return f; if (t < ms) return f; t -= ms; } return -1;
@@ -317,7 +329,7 @@
   // The things creatures throw are solid: the drawing is blown up like a balloon, front and back, and lit as it tumbles.
   const toys = {};
   function toyShape(k) {
-    if (toys[k]) return toys[k]; const c = tex['_p:' + k].image, w = c.width, d = c.getContext('2d').getImageData(0, 0, w, w).data, D = new Float32Array(w * w), R = w * 0.2, N = 30, P = [], U = [], I = [];
+    if (toys[k]) return toys[k]; const c = tex['_p:' + k].userData.big, w = c.width, d = c.getContext('2d').getImageData(0, 0, w, w).data, D = new Float32Array(w * w), R = w * 0.2, N = 30, P = [], U = [], I = [];
     const near = (i, j, q) => { if (D[j] + q < D[i]) D[i] = D[j] + q; };
     for (let i = 0; i < D.length; i++) D[i] = d[i * 4 + 3] > 90 ? 999 : 0;
     for (let y = 1; y < w - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; near(i, i - 1, 1); near(i, i - w, 1); near(i, i - w - 1, 1.41); near(i, i - w + 1, 1.41); }
@@ -363,7 +375,7 @@
   async function sprite(kind, at, ms, fn, c = '#fff', add = true) { const m = bit(kind, at, { c, add, life: 9e9, s: 0.01 }); m.userData.held = true; m.renderOrder = 14; m.material.depthTest = false; await tween(ms, t => fn(m, t), ease.lin); m.userData.t = 9e9; m.userData.held = false; }
   const blast = (at, r, c = '#fff', ms = 260) => { const a = Math.random() * 6; return sprite('blast', at, ms, (m, t) => { m.scale.setScalar(r * (0.55 + 0.6 * ease.out(t))); m.material.rotation = a + t * 0.25; m.material.opacity = 1 - t ** 3; }, c); };
   const ring = (at, r, c = '#fff', ms = 340) => sprite('ring', at, ms, (m, t) => { m.scale.setScalar(r * ease.out(t)); m.material.opacity = 1 - t; }, c);
-  const glow = (at, r, c, ms = 500) => sprite('dot', at, ms, (m, t) => { m.scale.setScalar(r * (0.8 + 0.3 * t)); m.material.opacity = 1 - t; }, c);
+  const glow = (at, r, c, ms = 500) => sprite('glow', at, ms, (m, t) => { m.scale.setScalar(r * (0.8 + 0.3 * t)); m.material.opacity = 1 - t; }, c);
   // White pencil scratches that jump about for a moment after a blow.
   const scratch = (at, r, c = '#fff', ms = 420) => { let n = 9; return sprite('scr', at, ms, (m, t) => { const k = t * 7 | 0; if (k !== n) { n = k; m.material.rotation = Math.random() * 6.3; m.scale.setScalar(r * (0.75 + Math.random() * 0.4)); } m.material.opacity = 1 - t ** 4; }, c, false); };
   const dust = (at, n = 9, sp = 2.6) => { for (let k = 0; k < (calm ? 3 : n); k++) { const a = k / n * 6.28; bit('puff', at.clone().add(new T.Vector3(Math.cos(a) * 0.5, 0.14, Math.sin(a) * 0.4)), { v: new T.Vector3(Math.cos(a) * sp, 0.5, Math.sin(a) * sp * 0.8), s: 0.42, e: 0.04, life: 420, o: 0.95 }); } };
@@ -371,16 +383,19 @@
   const scraps = (at, n, c, dir) => { for (let k = 0; k < (calm ? n / 4 : n); k++) { const a = Math.random() * 6.3, sp = 1.4 + Math.random() * 3, q = Math.random() * 3.5; bit('scrap', at, { c: c[k % c.length], s: 0.34 + Math.random() * 0.34, e: 0.24, g: 13, w: (Math.random() - 0.5) * 26, life: 700 + Math.random() * 600, v: new T.Vector3(Math.cos(a) * sp + (dir ? dir.x * q : 0), 3 + Math.random() * 4.5, Math.sin(a) * sp + (dir ? dir.z * q : 0)) }); } };
   // A tall column of coloured light with a pool at its foot.
   async function column(p, c, r = 0.8, ms = 700, h = 6) {
-    const m = new T.Mesh(new T.CylinderGeometry(r * 1.15, r, h, 20, 1, true), new T.MeshBasicMaterial({ map: tex._fade, color: c, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending })), f = new T.Mesh(new T.PlaneGeometry(r * 5, r * 5), new T.MeshBasicMaterial({ map: tex._dot, color: c, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
+    const m = new T.Mesh(new T.CylinderGeometry(r * 1.15, r, h, 20, 1, true), new T.MeshBasicMaterial({ map: tex._fade, color: c, transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending })), f = new T.Mesh(new T.PlaneGeometry(r * 5, r * 5), new T.MeshBasicMaterial({ map: tex._soft, color: c, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
     m.position.copy(p).setY(h / 2); f.position.copy(p).setY(0.06); f.rotation.x = -Math.PI / 2; m.renderOrder = 13; f.renderOrder = 3; world.add(m, f);
     if (!calm) for (let k = 0; k < 12; k++) wait(k * ms / 20).then(() => { const a = Math.random() * 6.3; bit('dot', p.clone().add(new T.Vector3(Math.cos(a) * r, 0.1, Math.sin(a) * r)), { c: k % 3 ? c : '#fff', add: 1, s: 0.2, e: 0.03, life: 620, v: new T.Vector3(0, 3 + Math.random() * 3, 0) }); });
     await tween(ms, t => { const k = Math.min(1, t * 7); m.scale.set(k * (1 - t * 0.55), 1, k * (1 - t * 0.55)); m.material.opacity = 0.85 * (1 - t ** 2); f.material.opacity = 1 - t ** 2; f.scale.setScalar(0.4 + 0.6 * k); }, ease.lin); drop(m); drop(f);
   }
   // A straight bar of light between two points; `r` is its thickness.
-  function rod(a, b, c, r) { const d = b.clone().sub(a), m = new T.Mesh(new T.CylinderGeometry(r, r, d.length() || 0.01, 6, 1, true), new T.MeshBasicMaterial({ color: c, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize()); m.renderOrder = 13; world.add(m); return m; }
+  // It is built from loose squares; the edges flicker because some are missing.
+  const SQ = 0.085, squares = (P, c) => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); return new T.Points(g, new T.PointsMaterial({ color: c, size: SQ * 1.1 / Math.tan(cam.fov * Math.PI / 360), transparent: true, depthWrite: false, blending: T.AdditiveBlending })); };
+  function rod(a, b, c, r) { const d = b.clone().sub(a), L = d.length() || 0.01, P = [], n = Math.max(0, Math.round(r / SQ)); for (let y = -L / 2; y <= L / 2; y += SQ) for (let i = -n; i <= n; i++) if (Math.abs(i) < n || !n || Math.random() < 0.6) { P.push(i * SQ, y, 0); if (i) P.push(0, y, i * SQ); }
+    const m = squares(P, c); m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize()); m.renderOrder = 13; world.add(m); return m; }
   const drop = m => { world.remove(m); m.geometry.dispose(); m.material.dispose(); };
   async function beam(a, b, c, ms = 700) { const m = [rod(a, b, '#ffffff', 0.05), rod(a, b, c, 0.15)]; const L = a.distanceTo(b), pts = []; for (let i = 0; i <= 60; i++) { const k = i / 60; pts.push(new T.Vector3(Math.cos(k * L * 3.4) * 0.34 * Math.sin(k * Math.PI) ** 0.5, (k - 0.5) * L, Math.sin(k * L * 3.4) * 0.34 * Math.sin(k * Math.PI) ** 0.5)); }
-    const coil = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 90, 0.03, 4), new T.MeshBasicMaterial({ color: c, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); coil.position.copy(m[0].position); coil.quaternion.copy(m[0].quaternion); coil.renderOrder = 13; world.add(coil); m.push(coil); let was = 0;
+    const coil = squares(pts.flatMap(p => p.toArray().map(q => Math.round(q / SQ) * SQ)), c); coil.position.copy(m[0].position); coil.quaternion.copy(m[0].quaternion); coil.renderOrder = 13; world.add(coil); m.push(coil); let was = 0;
     await tween(ms, t => { coil.rotateY((t - was) * 12); was = t; coil.scale.x = coil.scale.z = 0.7 + t * 0.4; coil.material.opacity = (1 - t) ** 1.5; m[0].material.opacity = 1 - t; m[1].material.opacity = 0.75 * (1 - t); m[1].scale.x = m[1].scale.z = 1 + 1.6 * (1 - t) ** 6; }, ease.lin); m.forEach(drop); }
   async function bolt(a, b, c, w = 1) {
     for (let k = 0; k < 4; k++) { const m = [], n = 6; let p = a; for (let i = 1; i <= n; i++) { const q = a.clone().lerp(b, i / n); if (i < n) q.add(new T.Vector3((Math.random() - 0.5) * 0.7 * w, (Math.random() - 0.5) * 0.8 * w, (Math.random() - 0.5) * 0.5 * w)); m.push(rod(p, q, '#ffffff', 0.05 * w), rod(p, q, c, 0.13 * w)); p = q; } await wait(60); m.forEach(drop); }
@@ -408,7 +423,7 @@
     bin: ['leap', 'rain', 'can', '#b8d0a0'], piano: ['drop', 'spray', 'note', '#ffffff'], dust: ['roll', 'spray', 'fluff', '#c9c4d4'], fish: ['leap', 'grow', 'bubble', '#7fd8ff'], coat: ['burrow', 'stab', 'hook', '#a08ae0'],
     tin: ['lunge', 'spray', 'spark', '#9fe4ff'], gloop: ['stretch', 'grow', 'drop', '#8bd450', 'drop', 1], fang: ['leap', 'close', 'tooth', '#ff4a6e'], cat: ['leap', 'chop', 'claw', '#b6ff6a'], scrap: ['roll', 'rain', 'can', '#7fe8dc'], slime: ['leap', 'grow', 'bubble', '#5ac8ff'],
     kite: ['swoop', 'grow', 'flame', '#ff7a1c', 'flame', 1], pilot: ['hop', 'grow', 'flame', '#ff8a2c', 'flame', 1], icicle: ['stretch', 'rain', 'ice', '#a7efff', 'ice', 3], rattle: ['leap', 'spray', 'bone', '#c9a0ff'], penny: ['swoop', 'rain', 'button', '#ffc23d'], spork: ['lunge', 'stab', 'sabre', '#dfe6f0'], check: ['leap', 'stab', 'lance', '#ffc23d'], queen: ['spin', 'close', 'card', '#ff4a6e', 'card', 5], joker: ['leap', 'close', 'card', '#e07aff', 'card', 4], hush: ['stretch', 'close', 'star', '#ffe45c', 'star', 4], witch: ['swoop', 'rain', 'bubble', '#8bd450'], wick: ['lunge', 'grow', 'flame', '#ff8a2c', 'flame', 2], block: ['drop', 'stamp', 'can', '#ffc23d'], mo: ['leap', 'stamp', 'paw', '#ffb04a'], bull: ['lunge', 'stamp', 'shoe', '#ffc23d'], owl: ['swoop', 'chop', 'claw', '#d8b0ff'], sphinx: ['lunge', 'chop', 'claw', '#ffd35c'], scarab: ['roll', 'spray', 'spike', '#3fb8b0'], squid: ['stretch', 'grow', 'bubble', '#ff9ab8', 'bubble', 3], shark: ['burrow', 'chop', 'tooth', '#a9ecff'], mimic: ['leap', 'close', 'tooth', '#ff7f9c'], gourd: ['spin', 'spray', 'leaf', '#ff9a34'], reaper: ['ghost', 'chop', 'feather', '#7dffb0'], imp: ['dash', 'stab', 'spike', '#ff5a3c'], gutter: ['drop', 'stamp', 'can', '#b9c4d8'], rex: ['stretch', 'close', 'eye', '#7dffb0'], ninja: ['dash', 'chop', 'star', '#dfe6f0'], ash: ['swoop', 'spray', 'feather', '#ff8a2c'], spore: ['hop', 'rain', 'fluff', '#b6ff6a'], moon: ['stretch', 'rain', 'star', '#ffe9a0', 'star', 6],
-    fetch: ['hop', 'spray', 'bone', '#f4ecd6'], whelp: ['hop', 'spray', 'bone', '#c9a0ff'], gift: ['lunge', 'spray', 'star', '#ffd35c'], bolt: ['lunge', 'spray', 'spark', '#ffe45c'], tense: ['stretch', 'spray', 'pixel', '#6ff5e4'], egg: ['hop', 'spray', 'bone', '#c9a0ff'], hop: ['leap', 'stamp', 'charm', '#ffe45c'], tut: ['spin', 'close', 'roll', '#ffffff'], grub: ['lunge', 'rain', 'zed', '#9fd07a'], nod: ['dash', 'stab', 'lance', '#9fe4ff'], nag: ['leap', 'stamp', 'shoe', '#9fe4ff'], rider: ['lunge', 'chop', 'sabre', '#9fe4ff'],
+    fetch: ['hop', 'spray', 'bone', '#f4ecd6'], whelp: ['hop', 'spray', 'bone', '#c9a0ff'], gift: ['lunge', 'spray', 'star', '#ffd35c'], bolt: ['lunge', 'spray', 'spark', '#ffe45c'], egg: ['hop', 'spray', 'bone', '#c9a0ff'], hop: ['leap', 'stamp', 'charm', '#ffe45c'], tut: ['spin', 'close', 'roll', '#ffffff'], grub: ['lunge', 'rain', 'zed', '#9fd07a'], nod: ['dash', 'stab', 'lance', '#9fe4ff'], nag: ['leap', 'stamp', 'shoe', '#9fe4ff'], rider: ['lunge', 'chop', 'sabre', '#9fe4ff'],
     sheep: ['swoop', 'close', 'bat', '#ff4a6e'], closet: ['burrow', 'grow', 'hand', '#f4ecd6'], tome: ['stretch', 'rain', 'book', '#8fe0a0', 'book', 3],
     snow: ['stretch', 'rain', 'flake', '#dff4ff'], washer: ['spin', 'close', 'bubble', '#dff6ff'],
     jack: ['lunge', 'spray', 'star', '#ff9a3c', 'bomb', 1], waxy: ['lunge', 'grow', 'flame', '#ffa02e', 'flame', 1], chill: ['hop', 'grow', 'ice', '#a7efff', 'ice', 3], pins: ['spin', 'stab', 'pin', '#ff9ad0', 'pin', 5], web: ['drop', 'stamp', 'web', '#ffffff', 'web', 1],
@@ -503,7 +518,7 @@
     // On wheels: pops back on its heels to start, then tips forward to brake.
     roll: { ms: 175, go(v, t, w, all) { v.lean = (all < 0.3 ? -0.26 * Math.sin(all / 0.3 * PI) : 0.16) * w; v.tilt = 0.03 * Math.sin(t * PI * 8) * w; v.hop = 0.03 * Math.abs(Math.sin(t * PI * 6)) * w; v.sx = 1 + 0.08 * w; v.sy = 1 - 0.05 * w; } },
     fly: { ms: 165, go(v, t, w, all) { v.lean = 0.34 * w; v.hop = 0.55 * Math.sin(all * PI) + 0.08 * Math.sin(t * PI * 2) * w; v.tilt = 0.12 * Math.sin(all * PI * 2) * w; v.sy = 1 + 0.08 * Math.sin(t * PI * 2) * w; v.sx = 1; }, soft: 1 }
-  }, WAY = {}; for (const [g, l] of Object.entries({ hop: 'egg whelp gift sock sprout kettle pins hop toast fish waxy chill gloop fang slime pilot joker wick owl mimic ash spore', stomp: 'bed ted closet piano washer tub manor bin snow molar tin penny spork block mo gutter rex moon bolt tense', gallop: 'nag nod fetch cat check bull rat icicle rattle', scuttle: 'web ticktock dust crumb plug sphinx scarab squid imp ninja', glide: 'sheet doll hat coat peeper nell kite queen hush witch shark reaper', shamble: 'grub tut tome gourd', roll: 'hoover jack ringer tv scrap' })) for (const k of l.split(' ')) WAY[k] = GAIT[g];
+  }, WAY = {}; for (const [g, l] of Object.entries({ hop: 'egg whelp gift sock sprout kettle pins hop toast fish waxy chill gloop fang slime pilot joker wick owl mimic ash spore', stomp: 'bed ted closet piano washer tub manor bin snow molar tin penny spork block mo gutter rex moon bolt', gallop: 'nag nod fetch cat check bull rat icicle rattle', scuttle: 'web ticktock dust crumb plug sphinx scarab squid imp ninja', glide: 'sheet doll hat coat peeper nell kite queen hush witch shark reaper', shamble: 'grub tut tome gourd', roll: 'hoover jack ringer tv scrap' })) for (const k of l.split(' ')) WAY[k] = GAIT[g];
   // White dust from a footfall. It stays behind on the ground, lifts a little and shrinks to nothing.
   const kick = (p, dir) => { for (const [x, z, s] of [[-0.1, 0.12, 0.42], [0.14, 0.2, 0.3], [-0.38, 0.16, 0.32], [-0.6, 0.22, 0.2], [0.02, 0, 0.24]]) bit('puff', p.clone().add(new T.Vector3((x - 0.2) * dir, 0.12 + s * 0.25, z)), { c: '#f6f3ea', s, e: 0.02, o: 0.97, life: 480 + s * 700, v: new T.Vector3(-0.35 * dir * s, 0.42, 0) }); };
   // A hexagon of light that closes round a creature before its ability goes off.
@@ -517,7 +532,7 @@
     await tween(470, t => { const q = Math.sin(t * PI); v.sy = 1 + 0.18 * q; v.sx = 1 - 0.07 * q; v.hop = 0.22 * q; un.uF.value = 0.35 * t * t; }, ease.lin); un.uF.value = v.hop = 0; v.sx = v.sy = 1; v.act = '';
   }
   // Ranged attacks: colour, height of the arc, and how it travels.
-  const SHOT = { tense: ['#6ff5e4', 0, 'beam'], bolt: ['#ffe45c', 0, 'bolt'], kite: ['#ff7a1c', 0, 'fire'], pilot: ['#ff8a2c', 0.8], icicle: ['#a7efff', 0.5], queen: ['#ff4a6e', 0.3], joker: ['#e07aff', 0.4], hush: ['#ffe45c', 0, 'bolt'], wick: ['#ff8a2c', 0.8], squid: ['#ff9ab8', 0.7], rex: ['#7dffb0', 0, 'beam'], moon: ['#ffe9a0', 1.6], gloop: ['#8bd450', 0.9], peeper: ['#ff3b2a', 0, 'beam'], jack: ['#2a2430', 3.2], gift: ['#ffd35c', 0, 'gift'], waxy: ['#ffa02e', 0.8], chill: ['#a7efff', 0.5], pins: ['#ff9ad0', 0.35], web: ['#ffffff', 0.9], ringer: ['#5ff0d0', 0, 'beam'], plug: ['#ffe45c', 0, 'bolt'], cuckoo: ['#ffd23f', 0.15], toast: ['#ff7a1c', 1.3], kettle: ['#ffffff', 0, 'jet'], tv: ['#7fe8dc', 0, 'beam'], hat: ['#e07aff', 1], tome: ['#8fe0a0', 0.9] };
+  const SHOT = { bolt: ['#ffe45c', 0, 'bolt'], kite: ['#ff7a1c', 0, 'fire'], pilot: ['#ff8a2c', 0.8], icicle: ['#a7efff', 0.5], queen: ['#ff4a6e', 0.3], joker: ['#e07aff', 0.4], hush: ['#ffe45c', 0, 'bolt'], wick: ['#ff8a2c', 0.8], squid: ['#ff9ab8', 0.7], rex: ['#7dffb0', 0, 'beam'], moon: ['#ffe9a0', 1.6], gloop: ['#8bd450', 0.9], peeper: ['#ff3b2a', 0, 'beam'], jack: ['#2a2430', 3.2], gift: ['#ffd35c', 0, 'gift'], waxy: ['#ffa02e', 0.8], chill: ['#a7efff', 0.5], pins: ['#ff9ad0', 0.35], web: ['#ffffff', 0.9], ringer: ['#5ff0d0', 0, 'beam'], plug: ['#ffe45c', 0, 'bolt'], cuckoo: ['#ffd23f', 0.15], toast: ['#ff7a1c', 1.3], kettle: ['#ffffff', 0, 'jet'], tv: ['#7fe8dc', 0, 'beam'], hat: ['#e07aff', 1], tome: ['#8fe0a0', 0.9] };
   const face = (v, to) => { const r = new T.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), q = to.clone().sub(v.g.position), d = q.dot(r); if (Math.abs(d) > 0.2) v.dir = Math.sign(d); };
   // Turning left or right is a quick spin on the heel: narrow, then wide the other way.
   function turning(v, dt) { v.look += Math.sign(v.dir - v.look) * Math.min(Math.abs(v.dir - v.look), dt / 70); return Math.abs(v.look) < 0.1 ? 0.1 * v.dir : v.look; }
@@ -705,11 +720,7 @@
       mood();
     },
     async fire(e) { setFire(e.at, e.n > 0); if (e.n > 0) { ring(pos(e.at).setY(0.3), 2.6, '#ff8a1f'); await wait(180); } },
-    async heal(e) { const v = units.get(e.id), kind = E.CREATURES[v.u.k].ab; if (!calm && blow && (kind === 'drain' || kind === 'vamp' || kind === 'gobble')) { const from = mid(v).addScaledVector(blow, 1.9); await Promise.all(Array.from({ length: 6 }, (_, i) => wait(i * 35).then(() => sprite('dot', from.clone(), 300, (m, t) => { m.position.lerpVectors(from, mid(v), t); m.position.y += Math.sin(t * PI) * (0.3 + i % 3 * 0.35); m.scale.setScalar(0.42 * (1 - t * 0.4)); }, '#ff5a7a')))); v.act = 'hit'; wait(260).then(() => v.act === 'hit' && (v.act = '')); } if (!calm && kind === 'rewind') { // time runs backwards: the squares he lost fly home and he flickers until they fit
-        const un = v.body.userData.un, C = ['#6ff5e4', '#e052c8', '#b9c6ea']; Sfx.play('charge'); say(headOf(v), 'Rewind', 'heal'); v.act = 'ouch';
-        await Promise.all([tween(460, t => { v.off.x = (t * 14 | 0) % 2 ? 0.07 * (1 - t) : -0.07 * (1 - t); un.uF.value = (t * 9 | 0) % 2 ? 0.35 : 0; if (t > 0.5) v.act = 'hit'; }, ease.lin), ...Array.from({ length: 14 }, (_, i) => wait(i * 14).then(() => { const q = i * 2.4, from = mid(v).add(new T.Vector3(Math.cos(q) * 1.7, Math.sin(q) * 1.3, 0.2)); return sprite('p:pixel', from.clone(), 270, (m, t) => { m.position.lerpVectors(from, mid(v), t * t); m.scale.setScalar(0.34 * (1 - t * 0.5)); }, C[i % 3], false); }))]);
-        v.off.x = un.uF.value = 0; wait(200).then(() => v.act === 'hit' && (v.act = '')); }
-      v.u.hp = e.hp; paint(v); say(headOf(v), '+' + e.n, 'heal'); Sfx.play('heal'); glow(mid(v), 4, '#6dffa0', 600); column(v.g.position.clone(), '#6dffa0'); ring(v.g.position.clone().setY(0.4), 3, '#8dffa8'); burst(v.g.position.clone().setY(0.6), 10, 'star', '#8dffa8', { add: 1, sp: 1.2, up: 4, g: -1 }); tween(320, t => { v.sy = 1 + 0.16 * Math.sin(t * Math.PI); v.sx = 1 - 0.08 * Math.sin(t * Math.PI); }, ease.lin); await wait(260); },
+    async heal(e) { const v = units.get(e.id), kind = E.CREATURES[v.u.k].ab; if (!calm && blow && (kind === 'drain' || kind === 'vamp' || kind === 'gobble')) { const from = mid(v).addScaledVector(blow, 1.9); await Promise.all(Array.from({ length: 6 }, (_, i) => wait(i * 35).then(() => sprite('dot', from.clone(), 300, (m, t) => { m.position.lerpVectors(from, mid(v), t); m.position.y += Math.sin(t * PI) * (0.3 + i % 3 * 0.35); m.scale.setScalar(0.42 * (1 - t * 0.4)); }, '#ff5a7a')))); v.act = 'hit'; wait(260).then(() => v.act === 'hit' && (v.act = '')); } v.u.hp = e.hp; paint(v); say(headOf(v), '+' + e.n, 'heal'); Sfx.play('heal'); glow(mid(v), 4, '#6dffa0', 600); column(v.g.position.clone(), '#6dffa0'); ring(v.g.position.clone().setY(0.4), 3, '#8dffa8'); burst(v.g.position.clone().setY(0.6), 10, 'star', '#8dffa8', { add: 1, sp: 1.2, up: 4, g: -1 }); tween(320, t => { v.sy = 1 + 0.16 * Math.sin(t * Math.PI); v.sx = 1 - 0.08 * Math.sin(t * Math.PI); }, ease.lin); await wait(260); },
     async status(e) {
       const v = units.get(e.id), [word, cls, c, n] = { frozen: ['Frozen', 'ice', '#c9f6ff', 1], shocked: ['Electrified', 'ice', '#ffe45c', 1], snared: ['Snared', 'ice', '#ffffff', 1], poison: ['Poisoned', 'green', '#8bd450', 3], burn: ['On fire', 'red', '#ff8a1f', 3] }[e.s]; v.u[e.s === 'burn' ? 'poison' : e.s === 'shocked' ? 'frozen' : e.s] = n; if (e.s === 'shocked' || e.s === 'frozen') v.u.zap = e.s === 'shocked'; v.u.burn = e.s === 'burn'; Sfx.play(e.s === 'poison' || e.s === 'burn' ? 'poison' : 'freeze'); say(headOf(v), word, cls);
       column(v.g.position.clone(), c, 0.8, 760); ring(mid(v), 3.4, c); if (e.s === 'snared') { scratch(mid(v), 3, '#fff', 700); scratch(v.g.position.clone().setY(0.4), 2.6, '#fff', 700); } else burst(mid(v), 8, 'star', c, { sp: 2.4, add: 1 }); paint(v); if (!calm) await STRUCK[e.s](v); await wait(120);
@@ -778,7 +789,7 @@
       if (alive && !v.act && v.u.hp > 0 && v.u.hp < v.u.max * 0.3 && Math.random() < dt / 900) bit('dot', headOf(v).add(new T.Vector3((Math.random() - 0.5) * 0.7, -0.25, 0.15)), { c: '#9fe0ff', s: 0.2, e: 0.08, g: 6, life: 480, v: new T.Vector3((Math.random() - 0.5) * 2.4, 1.8, 0) });
       let fid = 0; if (alive && !v.walk) { v.fid -= dt / 1000; if (v.fid < 0) { fid = Math.sin(v.fid * -9) * (1 + v.fid); if (v.fid < -1) v.fid = 3 + Math.random() * 6; } }
       v.blink -= dt / 1000; if (v.blink < -v.nap) { v.blink = Math.random() < 0.25 ? 0.14 : 1.4 + Math.random() * 2.6; v.nap = Math.random() < 0.18 ? 1.1 : 0.24; }
-      const f = posed(v, dt); un.uN.value = f >= 0 ? f : !alive ? 0 : v.walk > 0.2 ? level(Math.cos(v.step), [9, 8, 0, 7, 6]) : fid ? 10 : v.blink < 0 ? 1 : level(Math.sin(clock * 2.6 + v.ph), [2, 3, 0, 4, 5]); const thin = turning(v, dt);
+      const f = posed(v, dt); un.uN.value = f >= 0 ? f : !alive ? 0 : v.walk > 0.2 ? level(Math.cos(v.step), [9, 8, 0, 7, 6]) : fid ? 10 : v.blink < 0 ? 1 : level(Math.sin(clock * 2.6 + v.ph), [2, 3, 21, 0, 22, 4, 5]); const thin = turning(v, dt);
       // Every so often it puts on a little show: rears up, roars and lets off steam.
       if (alive && !v.act && !v.walk && !v.hop && (v.idle -= dt / 1000) < 0) { v.idle = 7 + Math.random() * 11; showOff(v); }
       un.uB.value = v.lean + fid * 0.09; un.uW.value = v.walk; un.uP.value = v.step; un.uS.value = alive; un.uL.value = v.lift ? alive : 0;
@@ -835,7 +846,7 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
   let lit = {};
   // Is there ink at this spot of the picture, give or take a fingertip?
   function inked(name, uv) {
-    const m = masks[name] || (masks[name] = (() => { const c = cv(24, 24), g = c.getContext('2d'); const im = tex[name].image, n = name[0] !== '_'; g.drawImage(im, 0, 0, im.width / (n ? 4 : 1), im.height / (n ? Art.SHEET.rows : 1), 0, 0, 24, 24); return g.getImageData(0, 0, 24, 24).data; })());
+    const m = masks[name] || (masks[name] = (() => { const c = cv(24, 24), g = c.getContext('2d'); const im = tex[name].image, n = name[0] !== '_'; g.drawImage(im, 0, 0, im.width / (n ? Art.SHEET.n : 1), im.height / (n ? Art.SHEET.rows : 1), 0, 0, 24, 24); return g.getImageData(0, 0, 24, 24).data; })());
     return m[(Math.min(23, (1 - uv.y) * 24 | 0) * 24 + Math.min(23, uv.x * 24 | 0)) * 4 + 3] > 40;
   }
   function pick(x, y) {
@@ -855,8 +866,11 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
     speed: 1, onTap: null, TEAM, seat,
     async init(c, o) {
       canvas = c; over = o; renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); renderer.outputColorSpace = T.LinearSRGBColorSpace; renderer.debug.checkShaderErrors = false;
-      scene = new T.Scene(); cam = new T.PerspectiveCamera(27, 1, 1, 200); world = new T.Group(); scene.add(world); tex._dot = softDot(); tex._puff = puffTex(); tex._star = starTex(); tex._go = stepTex(); tex._hit = stepTex(1); const blank = cv(2, 2), bg = blank.getContext('2d'); bg.fillStyle = '#fff'; bg.fillRect(0, 0, 2, 2); tex._blank = texture(blank); tex._ring = ringTex(); tex._blast = blastTex(); tex._scr = scrTex(); tex._claw1 = clawTex(); tex._scrap = scrapTex(); tex._fade = fadeTex(); tex._sigil = sigilTex(); tex._chip = chipTex();
+      scene = new T.Scene(); cam = new T.PerspectiveCamera(27, 1, 1, 200); world = new T.Group(); scene.add(world); tex._soft = softDot(); tex._puff = puffTex(); tex._star = starTex(); tex._go = stepTex(); tex._hit = stepTex(1); const blank = cv(2, 2), bg = blank.getContext('2d'); bg.fillStyle = '#fff'; bg.fillRect(0, 0, 2, 2); tex._blank = texture(blank); tex._ring = ringTex(); tex._blast = blastTex(); tex._scr = scrTex(); tex._claw1 = clawTex(); tex._scrap = scrapTex(); tex._fade = fadeTex(); tex._sigil = sigilTex(); tex._chip = chipTex();
+      // Effects are pixels, the creatures ink: every flying picture is drawn again on a coarse grid.
+      tex._dot = pixels(tex._soft, 8, { cut: 0.3 }); tex._glow = pixels(tex._soft, 40, { bands: 1 }); for (const [k, n, o] of [['puff', 14, { shade: 1, line: 1 }], ['star', 11], ['ring', 44], ['blast', 40], ['scr', 56], ['claw1', 30], ['scrap', 12], ['chip', 12], ['fade', 16, { bands: 1 }]]) tex['_' + k] = pixels(tex['_' + k], n, o);
       await Promise.all([loadImg('_grave', Art.grave()), ...Art.props.map(k => loadImg('_p:' + k, Art.prop(k), 128))]);
+      for (const k of Art.props) { const t = tex['_p:' + k]; tex['_p:' + k] = pixels(t, 24, { col: 1 }); tex['_p:' + k].userData.big = t.image; }
       listen(); new ResizeObserver(resize).observe(canvas); requestAnimationFrame(frame);
     },
     // Gets creatures ready ahead of a match.
@@ -878,8 +892,8 @@ un.uN.value = h.act === 14 ? 15 : h.act === 12 || h.act === 13 ? 14 : calm ? 0 :
       for (const i in s.fires || {}) setFire(+i, true);
       for (const p of [0, 1]) {
         for (const i of E.holes(map, p)) { const b = mouseHole(p); b.at = i; b.position.copy(pos(i)); world.add(b); beams.push(b); }
-        const g = new T.Group(), stone = gem(p, s.P[p].face), { core, av } = stone, lb = label(1.9), glow = new T.Sprite(new T.SpriteMaterial({ map: tex._dot, color: TEAM[p], transparent: true, depthWrite: false, blending: T.AdditiveBlending })), at = E.heartTile(s, p);
-        const sigil = new T.Mesh(new T.PlaneGeometry(2.9, 2.9), new T.MeshBasicMaterial({ map: tex._sigil, color: new T.Color(foe(p) ? '#ffb0a6' : '#a9dcff').lerp(new T.Color('#fff8e8'), 0.35), transparent: true, depthWrite: false })), light = new T.Mesh(new T.PlaneGeometry(4.6, 4), new T.MeshBasicMaterial({ map: tex._dot, color: TEAM[p], transparent: true, depthWrite: false, blending: T.AdditiveBlending })), chips = [0, 1, 2, 3, 4, 5].map(i => { const m = new T.Sprite(new T.SpriteMaterial({ map: tex._chip, color: foe(p) ? '#ff5c4c' : '#74d8ff', transparent: true, alphaTest: 0.3 })); m.scale.set(0.13 + i % 3 * 0.03, 0.21 + i % 3 * 0.05, 1); return m; });
+        const g = new T.Group(), stone = gem(p, s.P[p].face), { core, av } = stone, lb = label(1.9), glow = new T.Sprite(new T.SpriteMaterial({ map: tex._soft, color: TEAM[p], transparent: true, depthWrite: false, blending: T.AdditiveBlending })), at = E.heartTile(s, p);
+        const sigil = new T.Mesh(new T.PlaneGeometry(2.9, 2.9), new T.MeshBasicMaterial({ map: tex._sigil, color: new T.Color(foe(p) ? '#ffb0a6' : '#a9dcff').lerp(new T.Color('#fff8e8'), 0.35), transparent: true, depthWrite: false })), light = new T.Mesh(new T.PlaneGeometry(4.6, 4), new T.MeshBasicMaterial({ map: tex._soft, color: TEAM[p], transparent: true, depthWrite: false, blending: T.AdditiveBlending })), chips = [0, 1, 2, 3, 4, 5].map(i => { const m = new T.Sprite(new T.SpriteMaterial({ map: tex._chip, color: foe(p) ? '#ff5c4c' : '#74d8ff', transparent: true, alphaTest: 0.3 })); m.scale.set(0.13 + i % 3 * 0.03, 0.21 + i % 3 * 0.05, 1); return m; });
         sigil.rotation.x = light.rotation.x = -Math.PI / 2; sigil.position.y = 0.05; light.position.set(0, 0.045, 0.2);
         glow.scale.setScalar(3.8); glow.position.set(0, 1.3, -0.6); lb.position.y = 3.3; g.add(blob(0.84), light, sigil, glow, core, ...chips, lb); g.position.copy(pos(at)); g.scale.setScalar(SHARD); lb.scale.divideScalar(SHARD); world.add(g); lb.userData.draw(s.P[p].heart, E.HEART, p); hearts.push({ ...stone, p, at, g, body: av, sigil, light, thread: sigil.material.color.clone(), chips, lb, glow, hp: s.P[p].heart, sx: 1, sy: 1, big: 1, tilt: 0, dark: 0, act: 0, till: 0, tick: 0, turn: p }); setMood(hearts[p]);
       }

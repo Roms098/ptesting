@@ -100,7 +100,6 @@
   // The Christmas event's own card: its last reward, never in a pack.
   CREATURES.gift = { name: 'Peekabox', cost: 3, hp: 580, atk: 180, mv: 2, rng: 2, ab: 'present', trick: 'Little present', fear: 'What is in the box', text: 'Gives you 1 extra puzzle piece every 2 turns.' };
   CREATURES.bolt = { name: 'Rusty v2', cost: 4, hp: 540, atk: 180, mv: 2, rng: 2, ab: 'zap', cd: 2, fam: 'machine', trick: 'Short circuit', fear: 'Sockets that spark', text: 'Electrifies machines and anything with a plug: 100 extra damage, and they lose their next turn.' };
-  CREATURES.tense = { name: 'Future Tense', cost: 4, hp: 520, atk: 180, mv: 2, rng: 2, ab: 'rewind', fear: 'What comes next', text: 'Each turn, turns back time: he gets back half the health he lost since your last turn.' };
   // Everything Rusty v2 can electrify: the machines, and the ghosts that live in something with a plug.
   const PLUGGED = ['hoover', 'chill', 'ringer', 'toast', 'tv', 'washer'], powered = k => CREATURES[k].fam === 'machine' || PLUGGED.includes(k), SURGE = 100;
   // cd: how many turns an ability rests once used. The plain attack always works.
@@ -110,7 +109,7 @@
   const aims = u => !!CREATURES[u.k].cd && !['storm', 'dash'].includes(CREATURES[u.k].ab);
   const rest = (u, ev) => { if (CREATURES[u.k].cd) { u.cool = CREATURES[u.k].cd + 1; ev.push({ t: 'cool', id: u.id, n: u.cool - 1 }); } };
   // The first set: the fifty creatures that have a card. The others wait for a later set and cannot be owned or played.
-  const CARDS = Object.keys(CREATURES).slice(0, 50).concat('nag', 'rider', 'gift', 'bolt', 'tense'); // the first fifty, the two halves of the Dullahan, the Christmas card, Rusty v2 and Future Tense
+  const CARDS = Object.keys(CREATURES).slice(0, 50).concat('nag', 'rider', 'gift', 'bolt'); // the first fifty, the two halves of the Dullahan, the Christmas card and Rusty v2
   const PAIR = { nag: 'rider', rider: 'nag' };
 
   // . floor   # toys   o spill   x socket   A/B dream shards   a/b mouse holes
@@ -409,7 +408,6 @@
       if (u.snared === 1) u.snared = 2;
       if (CREATURES[u.k].ab === 'grow' && (u.grown || 0) < 5) { u.grown = (u.grown || 0) + 1; u.atk += 20; ev.push({ t: 'grow', id: u.id, n: 20 }); }
       if (ready(u) === 'storm' && !u.frozen) { const l = s.units.filter(o => o.p !== u.p && dist(o.at, u.at) <= 2); if (l.length) { ev.push({ t: 'storm', id: u.id }); rest(u, ev); for (const o of l) hurt(s, o, 60, ev, 'storm'); } }
-      if (CREATURES[u.k].ab === 'rewind') { const h = Math.floor(((u.past || u.max) - u.hp) / 10) * 5; if (h > 0 && !u.frozen) { u.hp += h; ev.push({ t: 'heal', id: u.id, n: h, hp: u.hp }); } u.past = u.hp; }
       if (CREATURES[u.k].ab === 'heal' && !u.frozen) for (const j of NB[u.at]) {
         const o = j >= 0 && unitAt(s, j);
         if (o && o.p === u.p && o.hp < o.max) { const h = Math.min(110, o.max - o.hp); o.hp += h; ev.push({ t: 'heal', id: o.id, n: h, hp: o.hp }); }
