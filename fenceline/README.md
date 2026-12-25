@@ -12,7 +12,18 @@ The user asked for a game like one in a screenshot they sent. The name, story, m
 - **Noise:** a rifle is heard 38 m away, a pistol 24 m, a bat 6 m.
 - **Body:** health, breath, food, water, sleep, warmth, bleeding and load (18 kg before you slow down).
 - **Searching:** places fill up again after about two to three days. A supply drop lands on days 2, 5, 8 and so on at 09:00.
-- **Not in this version:** building, driving, going inside houses, online play, languages other than English.
+- **Not in the survivor game:** building, driving, going inside houses, online play, languages other than English.
+
+## Command mode
+
+`command.html` is a second game on a bigger map around the same yard: a real-time strategy game against zombie waves, inspired by Defilade, with its own names and art. Design: `docs/superpowers/specs/2026-12-25-fenceline-command-design.md`.
+
+- **Orders come first.** Soldiers pick cover within about four metres of where they are sent.
+- **Supply** comes from trucks that must reach the headquarters. **Men** come from the three flags.
+- **Waves** come every couple of minutes from one or two sides, `9 + 8w + 0.8w²` strong. Losing the headquarters ends the battle.
+- **Not in this version:** an enemy army, tanks, helicopters, online play.
+
+Files: `cmd-map.js` the land, `cmd.js` every rule (squads in `ROLES`, guns in `GUNS`, zombies in `FOES`, buildings in `BUILDS`), `cmd-models.js`, `cmd-scene.js` drawing, `cmd-main.js` screens and controls, `command.css`.
 
 ## Files
 
@@ -25,6 +36,6 @@ The user asked for a game like one in a screenshot they sent. The name, story, m
 - `three.min.js` three.js r160 (MIT)
 - `pack.sh` makes `fenceline-web.zip` and runs Builda's bundle check if it is installed
 
-Tests: `node --test fenceline/sim.test.js`
+Tests: `node --test fenceline/sim.test.js fenceline/cmd.test.js`
 
 Font: Barlow Condensed (OFL, licence in `fonts/`).
