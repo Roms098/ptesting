@@ -333,7 +333,7 @@ dialog .waiting { color: #ffc93c; } dialog .waiting::before { background: #ffc93
 @media (max-aspect-ratio: 1/1) and (max-height: 700px) { #home header p { display: none; } #home h1 { margin-bottom: 22px; } #home header { white-space: nowrap; } #online, #soon { vertical-align: middle; } #soon { display: inline-flex; margin-top: 8px; } }
 @media (max-aspect-ratio: 1/1) and (max-height: 880px) { #soon.tight { display: none; } }
 @media (max-aspect-ratio: 1/1) and (max-height: 700px) and (max-width: 370px) { #soon img { display: none; } #soon { margin-left: 2px; padding: 3px 9px 4px; } #online { font-size: 16px; } }
-/* ---------- Night Mail ---------- */
+/* ---------- Pillow Post ---------- */
 #mail { background: var(--night); display: flex; flex-direction: column; }
 #letters { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 18px max(4vw, 14px) 24px; background: linear-gradient(#141a35, #24304f 70%, #1a2138); }
 #letters > p { max-width: 560px; margin: 6vh auto 0; text-align: center; font-size: 19px; line-height: 1.35; }
@@ -346,10 +346,11 @@ dialog .waiting { color: #ffc93c; } dialog .waiting::before { background: #ffc93
 #mail .tabs { margin: 0; padding: 12px 14px calc(12px + var(--sb)); background: #10152b; justify-content: center; } #mail #new-letter { flex: none; padding: 10px 30px 16px; background: #42692f; box-shadow: inset 0 -8px 0 #243f1a; } #new-letter[disabled] { opacity: .5; } #new-letter[hidden] { display: none; }
 .sign .dot.letters { background: #ff3524; } 
 /* On the home screen it is a letter somebody left on the bed. */
-#home nav .sign.post { --tilt: rotate(-4deg); min-height: 0; padding: 9px 20px 13px 18px; color: #2a1c16; text-shadow: none; border-radius: 4px 6px 5px 7px; box-shadow: 0 6px 0 rgba(21,16,15,.55); background: repeating-linear-gradient(115deg, #a8382c 0 12px, transparent 12px 20px, #2f5d8f 20px 32px, transparent 32px 40px) 0 100% / 100% 6px no-repeat, linear-gradient(to bottom right, transparent 49%, #b79f72 49% 51%, transparent 51%) 0 0 / 50% 62% no-repeat, linear-gradient(to bottom left, transparent 49%, #b79f72 49% 51%, transparent 51%) 100% 0 / 50% 62% no-repeat, #e9d9b4; }
-#home nav .sign.post b { color: #2a1c16; font-size: 22px; text-shadow: none; -webkit-text-stroke: 5px #e9d9b4; paint-order: stroke fill; }
+#home nav .sign.post { --tilt: rotate(-4deg); min-height: 0; padding: 7px 18px 12px 16px; text-align: center; color: #2a1c16; text-shadow: none; border-radius: 4px 6px 5px 7px; box-shadow: 0 6px 0 rgba(21,16,15,.55); background: repeating-linear-gradient(115deg, #a8382c 0 12px, transparent 12px 20px, #2f5d8f 20px 32px, transparent 32px 40px) 0 100% / 100% 6px no-repeat, linear-gradient(to bottom right, transparent 49%, #b79f72 49% 51%, transparent 51%) 0 0 / 50% 62% no-repeat, linear-gradient(to bottom left, transparent 49%, #b79f72 49% 51%, transparent 51%) 100% 0 / 50% 62% no-repeat, #e9d9b4; }
+#home nav .sign.post small { display: block; margin-top: 1px; font: 800 15px/1 'Alegreya Sans', sans-serif; -webkit-text-stroke: 4px #e9d9b4; paint-order: stroke fill; }
+#home nav .sign.post b { display: block; line-height: 1; color: #2a1c16; font-size: 22px; text-shadow: none; -webkit-text-stroke: 5px #e9d9b4; paint-order: stroke fill; }
 @media (max-aspect-ratio: 1/1) { #home nav .sign.post { position: absolute; left: auto !important; right: 10px; bottom: calc(100% + 10px); } }
-@media (max-aspect-ratio: 1/1) and (max-height: 700px) { #home nav .sign.post { position: relative; right: auto; bottom: auto; } #home nav .tongue { grid-column: auto; } }
+@media (max-aspect-ratio: 1/1) and (max-height: 700px) { #home nav .sign.post { position: relative; right: auto; bottom: auto; } #home nav .sign.post small { display: none; } #home nav .tongue { grid-column: auto; } }
 #film { position: absolute; left: calc(10px + var(--sl)); top: calc(68px + var(--st)); width: 46px; height: 46px; display: grid; place-items: center; background: rgba(21,16,15,.7); border-radius: 10px; } #film svg { width: 26px; height: 26px; } #film[hidden] { display: none; }
 #skip { display: none; position: absolute; z-index: 3; right: calc(14px + var(--sr)); bottom: calc(14px + var(--sb)); padding: 12px 30px 18px; } .rerun #skip { display: block; } .rerun #end { visibility: hidden; }
 @media (max-width: 480px) { #letters li { grid-template-columns: 62px minmax(0, 1fr) auto; padding: 11px 10px 14px; } #letters .stamp { width: 52px; height: 60px; } #letters .sign { padding: 9px 12px 14px; } #letters small { font-size: 14px; } }
