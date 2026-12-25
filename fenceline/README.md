@@ -16,12 +16,13 @@ The user asked for a game like one in a screenshot they sent. The name, story, m
 
 ## Command mode
 
-`command.html` is a second game on a bigger map around the same yard: a real-time strategy game against zombie waves, inspired by Defilade, with its own names and art. Design: `docs/superpowers/specs/2026-12-25-fenceline-command-design.md`.
+`command.html` is a second game on a bigger map around the same yard: a real-time strategy game against zombie waves or an enemy army, inspired by Defilade, with its own names and art. Design: `docs/superpowers/specs/2026-12-25-fenceline-command-design.md`.
 
 - **Orders come first.** Soldiers pick cover within about four metres of where they are sent.
 - **Supply** comes from trucks that must reach the headquarters. **Men** come from the three flags.
 - **Waves** come every couple of minutes from one or two sides, `9 + 8w + 0.8w²` strong. Losing the headquarters ends the battle.
-- **Not in this version:** an enemy army, tanks, helicopters, online play.
+- **Enemy army:** raiders from a camp in the east fight for the flags. Each side has 150 strength, lost by deaths and by holding fewer flags. Design: `docs/superpowers/specs/2026-12-25-fenceline-army-design.md`.
+- **Not in this version:** tanks, helicopters, online play.
 
 Files: `cmd-map.js` the land, `cmd.js` every rule (squads in `ROLES`, guns in `GUNS`, zombies in `FOES`, buildings in `BUILDS`), `cmd-models.js`, `cmd-scene.js` drawing, `cmd-main.js` screens and controls, `command.css`.
 
@@ -36,6 +37,6 @@ Files: `cmd-map.js` the land, `cmd.js` every rule (squads in `ROLES`, guns in `G
 - `three.min.js` three.js r160 (MIT)
 - `pack.sh` makes `fenceline-web.zip` and runs Builda's bundle check if it is installed
 
-Tests: `node --test fenceline/sim.test.js fenceline/cmd.test.js`
+Tests: `node --test fenceline/sim.test.js fenceline/cmd.test.js fenceline/army.test.js`
 
 Font: Barlow Condensed (OFL, licence in `fonts/`).
