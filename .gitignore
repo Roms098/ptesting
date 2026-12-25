@@ -34,3 +34,5 @@ reference/security-check.png
 # Patch backups and update zips dropped into the repo folder — never commit these
 *.bak_*
 *.zip
+fenceline/dist/
+fenceline/fenceline-web.zip
