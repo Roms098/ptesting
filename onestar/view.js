@@ -4,7 +4,7 @@
   const T = THREE, S = Sim, { sin, cos, min, max, abs, hypot, random, PI } = Math, lerp = (a, b, k) => a + (b - a) * k;
   T.ColorManagement.enabled = false;
   let R, scene, cam, sun, world, W = 1, H = 1, clock = 0, shake = 0, flashT = 0; const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const view = { yaw: PI, zoom: 1, fx: 0, fz: 95, fy: 0 }, dead = [], labels = [], marks = [], chunks = [], fires = [], v3 = new T.Vector3();
+  const view = { pixel: true, yaw: PI, zoom: 1, fx: 0, fz: 95, fy: 0 }, dead = [], labels = [], marks = [], chunks = [], fires = [], v3 = new T.Vector3();
   const time = { value: 0 }, focus = { value: new T.Vector3() };
   const ramp = (() => { const t = new T.DataTexture(new Uint8Array([105, 105, 105, 255, 105, 105, 105, 255, 190, 190, 190, 255, 255, 255, 255, 255]), 4, 1); t.minFilter = t.magFilter = T.NearestFilter; t.needsUpdate = true; return t; })();
   const toon = () => new T.MeshToonMaterial({ vertexColors: true, gradientMap: ramp });
@@ -70,7 +70,7 @@
       s.vertexShader = 'attribute float snow;varying float vS;varying vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvS=snow;vW=position;');
       s.fragmentShader = 'uniform sampler2D scars;uniform vec2 at;varying float vS;varying vec3 vW;float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}\n' + s.fragmentShader.replace('#include <color_fragment>', `
         float a=ns(vW.xz*.09)*.6+ns(vW.xz*.37)*.4,b=ns(vW.xz*2.3),c=ns(vW.xz*7.);
-        vec3 grass=mix(vec3(.50,.40,.20),vec3(.38,.37,.19),smoothstep(.35,.65,a));grass=mix(grass,vec3(.62,.46,.24),smoothstep(.6,.8,ns(vW.xz*.05+9.)))*(.86+.2*b+.1*c);
+        vec3 grass=mix(vec3(.66,.50,.28),vec3(.47,.42,.22),smoothstep(.35,.65,a));grass=mix(grass,vec3(.80,.58,.33),smoothstep(.6,.8,ns(vW.xz*.05+9.)))*(.86+.2*b+.1*c);
         vec3 snowc=mix(vec3(.80,.84,.93),vec3(.97,.97,1.),smoothstep(.3,.6,a))*(.95+.05*c);
         float e=smoothstep(.35,.62,vS+(b-.5)*.3);vec3 g=mix(grass,snowc,e);
         g=mix(g,vec3(.34,.33,.38),smoothstep(3.5,8.,vW.y-3.)*(1.-e*.6));
@@ -83,8 +83,8 @@
   function buildGrass() {
     const b = [], n = []; for (const [x, z, h, l] of [[-.1, 0, .55, -.14], [.05, .06, .75, .05], [.13, -.04, .48, .2]]) b.push(x - .035, 0, z, x + .035, 0, z, x + l, h, z + .05); for (let i = 0; i < 9; i++) n.push(0, 1, 0);
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(n, 3));
-    const m = new T.MeshLambertMaterial({ side: T.DoubleSide }); m.onBeforeCompile = s => { s.uniforms.time = time; s.vertexShader = 'uniform float time;varying float vH;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvH=position.y;vec2 w=instanceMatrix[3].xz;transformed.xz+=position.y*vec2(sin(time*1.6+w.x*.35+w.y*.2),cos(time*1.2+w.x*.2))*.16;'); s.fragmentShader = 'varying float vH;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb*=.5+vH*.95;'); };
-    grass = new T.InstancedMesh(g, m, GN()); grass.frustumCulled = false; grass.receiveShadow = true; grass.pos = new Float32Array(GN() * 2); const c = new T.Color(); for (let i = 0; i < GN(); i++) { grass.pos[i * 2] = random() * GR * 2; grass.pos[i * 2 + 1] = random() * GR * 2; grass.setColorAt(i, c.setHSL(.11 + random() * .05, .42, .3 + random() * .14)); } grass.last = new Float32Array(GN() * 2).fill(1e9); scene.add(grass);
+    const m = new T.MeshLambertMaterial({ side: T.DoubleSide }); m.onBeforeCompile = s => { s.uniforms.time = time; s.vertexShader = 'uniform float time;varying float vH;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvH=position.y;vec2 w=instanceMatrix[3].xz;transformed.xz+=position.y*vec2(sin(time*1.6+w.x*.35+w.y*.2),cos(time*1.2+w.x*.2))*.16;'); s.fragmentShader = 'varying float vH;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb*=.75+vH*.8;').replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal=normalize(vNormal);'); };
+    grass = new T.InstancedMesh(g, m, GN()); grass.frustumCulled = false; grass.receiveShadow = true; grass.pos = new Float32Array(GN() * 2); const c = new T.Color(); for (let i = 0; i < GN(); i++) { grass.pos[i * 2] = random() * GR * 2; grass.pos[i * 2 + 1] = random() * GR * 2; grass.setColorAt(i, c.setHSL(.105 + random() * .045, .46, .36 + random() * .14)); } grass.last = new Float32Array(GN() * 2).fill(1e9); scene.add(grass);
   }
   const mat = new T.Matrix4(), mat2 = new T.Matrix4(), qt = new T.Quaternion(), eu = new T.Euler(), sc = new T.Vector3(), ZERO = new T.Matrix4().makeScale(0, 0, 0);
   function placeGrass() {
@@ -217,10 +217,12 @@
     if (t === 'chip') throwLumps(ev.p.x, ev.p.z, 3, 5, ['#8d8378', '#5b3630']); if (t === 'stick') { arrows.stuck.push({ x, z, a: random() * 7 }); dust(x, z, .4, 1); }
     if (t === 'ward') { ring(x, z, 2.4, '#ff5140', .3); label('WARDED', x, y + 4, z, { size: 18, col: '#ff8a78' }); } if (t === 'open') { const e = ev.e; ring(e.x, e.z, 5, '#ffcf6a', .8); }
     if (t === 'roar') { const e = ev.e; for (let i = 0; i < 3; i++) setTimeout(() => ring(e.x, e.z, 12 + i * 5, '#ff5140', .7), i * 180); label('GRAAAAH', e.x, S.height(e.x, e.z) + 7, e.z, { size: 62, col: '#ff4a38', life: 1.5, sfx: 1 }); shake = 1; }
+    if (t === 'dry') label('NO MANA', world.you.x, world.you.y + 2.4, world.you.z, { size: 22, col: '#8fb0ff' });
     if (t === 'trample') { dust(x, z, 1.8, 3); if (random() < .3) scar(3, x, z, 2.4, '#3a332f', .6); }
     if (t === 'chest') { const p = ev.p, h = S.height(p.x, p.z); spark(p.x, h + 1, p.z, 5, '#ffe08a', 18); glow(p.x, h + 1, p.z, 3, '#ffd15a', .4); label('+' + ev.g + ' gold', p.x, h + 2, p.z, { size: 26, col: '#ffd15a', life: 1.4 }); placeProps(); }
     if (t === 'summon' || t === 'unmake') { const b = S.site('base'), c = t === 'unmake' ? '#7ff0ff' : ev.hero.stars > 3 ? '#ffd15a' : ev.hero.stars > 1 ? '#a67bff' : '#b8c4d8', px = t === 'unmake' ? x : b.x, pz = t === 'unmake' ? z : b.z - 6, h = S.height(px, pz); flashLight(px, h + 2, pz, 26, 1.1, c); ring(px, pz, 6, c, .8); for (let i = 0; i < 40; i++) puff({ x: px + (random() - .5) * 2.4, y: h + random() * 3, z: pz + (random() - .5) * 2.4, vx: 0, vy: 3 + random() * 6, vz: 0, life: .7 + random() * .8, s0: .35, s1: .05, c0: c, a: .9, cell: 2, glow: 1 }); }
     if (t === 'level') { const u = world.you; ring(u.x, u.z, 5, '#ffe08a', .7); spark(u.x, u.y + 1, u.z, 7, '#ffe08a', 24); label('LEVEL ' + ev.lv, u.x, u.y + 3, u.z, { size: 34, col: '#ffe08a', life: 1.5 }); }
+    if (t === 'burst') { const e = ev.e; if (!near(e.x, e.z)) return; ring(e.x, e.z, 2.2, '#8fb8ff', .35); glow(e.x, (e.y || 0) + 1.3, e.z, 1.8, '#a8c8ff', .22); slash(e, 0, '#a8c8ff', 3); }
     if (t === 'awake') { const u = world.you, i = dead.indexOf(u); if (i >= 0) dead.splice(i, 1); u.dieT = undefined; printScars(true); }
     if (t === 'fear') label('FEAR', ev.e.x, (ev.e.y || 0) + 2.3, ev.e.z, { size: 24, col: '#c79bff', life: 1.3 });
   }
@@ -238,7 +240,7 @@
   // ---- set up, resize, frame ----
   let sky, tower, hemi, gateMark;
   function init(canvas, overlay, w) {
-    world = w; over = overlay; g2 = over.getContext('2d'); R = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); R.outputColorSpace = T.LinearSRGBColorSpace; R.shadowMap.enabled = true; R.shadowMap.type = T.PCFShadowMap;
+    world = w; over = overlay; g2 = over.getContext('2d'); R = new T.WebGLRenderer({ canvas, antialias: !view.pixel, powerPreference: 'high-performance' }); R.outputColorSpace = T.LinearSRGBColorSpace; R.shadowMap.enabled = true; R.shadowMap.type = T.PCFShadowMap;
     view.low = matchMedia('(pointer: coarse)').matches; view.ratio = min(devicePixelRatio || 1, view.low ? 1.6 : 2);
     scene = new T.Scene(); scene.fog = new T.Fog(FOG.clone(), 34, 150); cam = new T.PerspectiveCamera(46, 1, .3, 700); bodyMat = toon();
     hemi = new T.HemisphereLight('#ffe2c4', '#5a5470', 1.75); scene.add(hemi); sun = new T.DirectionalLight('#ffd2a0', 2.7); sun.castShadow = true; const sh = view.low ? 1024 : 2048; sun.shadow.mapSize.set(sh, sh); const c = sun.shadow.camera; c.left = c.bottom = -34; c.right = c.top = 34; c.near = 1; c.far = 140; sun.shadow.bias = -.0012; sun.shadow.normalBias = .04; scene.add(sun, sun.target);
@@ -248,21 +250,21 @@
     for (const p of w.props) if (p.k === 'fire') fires.push({ x: p.x, z: p.z, s: .8, t: 1e9 }); for (const s of S.SITES) if (s.camp) for (let i = 0; i < 3; i++) fires.push({ x: s.x + cos(i * 2.1) * s.r * .7, z: s.z + sin(i * 2.1) * s.r * .7, s: .8, t: 1e9, wild: 1 }); { const r = S.seeded(5), s = S.site('war'); for (let i = 0; i < 9; i++) fires.push({ x: s.x + (r() - .5) * 80, z: s.z + (r() - .5) * 44, s: 1.4, t: 1e9, wild: 1 }); }
     resize(); view.fx = w.you.x; view.fz = w.you.z; printScars(true);
   }
-  function resize() { W = innerWidth; H = innerHeight; R.setPixelRatio(view.ratio); R.setSize(W, H, false); const d = min(2, devicePixelRatio || 1); over.width = W * d; over.height = H * d; cam.aspect = W / H; cam.updateProjectionMatrix(); }
+  function resize() { W = innerWidth; H = innerHeight; const lines = min(H, W * .9) > 460 ? 330 : 290; R.setPixelRatio(view.pixel ? min(1, lines / min(H, W * .9)) : view.ratio); R.domElement.style.imageRendering = view.pixel ? 'pixelated' : 'auto'; R.setSize(W, H, false); const d = min(2, devicePixelRatio || 1); over.width = W * d; over.height = H * d; cam.aspect = W / H; cam.updateProjectionMatrix(); }
   let slow = 0, frames = 0;
   function frame(dt, real) {
     clock += dt; time.value = clock; const u = world.you; const f = 1 - Math.exp(-9 * dt); view.fx = lerp(view.fx, u.x + sin(u.face) * .6, f); view.fz = lerp(view.fz, u.z + cos(u.face) * .6, f); if (hypot(view.fx - u.x, view.fz - u.z) > 20) { view.fx = u.x; view.fz = u.z; } view.fy = lerp(view.fy, S.height(view.fx, view.fz), f);
     for (const e of world.events) react(e);
-    const fight = world.ents.some(e => e.K.boss && e.awake) ? 1.5 : world.live.war && hypot(u.x - 14, u.z + 48) < 46 ? 1.55 : 1, zt = view.zoom * fight; view.z = lerp(view.z || zt, zt, 1 - Math.exp(-3 * dt)); const wide = cam.aspect < 1 ? 1.35 : 1, D = 13.5 * view.z * wide, P = S.clamp(.36 + (view.z - 1) * .42, .2, 1.05); shake = max(0, shake - dt * 1.8); const q = calm ? 0 : shake * shake * .7;
-    const cx = view.fx - sin(view.yaw) * cos(P) * D, cz = view.fz - cos(view.yaw) * cos(P) * D; cam.position.set(cx + (random() - .5) * q, max(view.fy + sin(P) * D + 1.2, S.height(cx, cz) + 1.2) + (random() - .5) * q, cz + (random() - .5) * q); cam.lookAt(view.fx, view.fy + 1.7 + (view.z < 1.3 ? .7 : 0), view.fz);
-    const sn = S.snowAt(view.fx, view.fz); scene.fog.color.lerpColors(FOG, FOG_SNOW, sn); hemi.color.setRGB(lerp(1, .84, sn), lerp(.87, .9, sn), lerp(.75, 1, sn)); sun.color.setRGB(1, lerp(.8, .93, sn), lerp(.6, .86, sn)); sun.position.set(view.fx + 34, view.fy + 34, view.fz - 22); sun.target.position.set(view.fx, view.fy, view.fz); sky.position.copy(cam.position);
+    const foe = world.ents.find(e => e.K.boss && e.awake && e.alive), fight = foe ? 1.85 : world.live.war && hypot(u.x - 14, u.z + 48) < 46 ? 1.55 : 1, zt = view.zoom * fight; view.z = lerp(view.z || zt, zt, 1 - Math.exp(-3 * dt)); const wide = cam.aspect < 1 ? 1.35 : 1, D = 9 * view.z * wide, P = foe ? .4 : S.clamp(.44 + (view.z - 1) * .4, .2, 1.05); shake = max(0, shake - dt * 1.8); const q = calm ? 0 : shake * shake * .7;
+    const cx = view.fx - sin(view.yaw) * cos(P) * D, cz = view.fz - cos(view.yaw) * cos(P) * D; cam.position.set(cx + (random() - .5) * q, max(view.fy + sin(P) * D + 1.2, S.height(cx, cz) + 1.2) + (random() - .5) * q, cz + (random() - .5) * q); cam.lookAt(view.fx, view.fy + (cam.aspect < 1 ? -.5 : 1) + (view.high = lerp(view.high || 0, foe ? 2.2 : .25, 1 - Math.exp(-3 * dt))), view.fz);
+    const sn = S.snowAt(view.fx, view.fz); scene.fog.color.lerpColors(FOG, FOG_SNOW, sn); hemi.intensity = lerp(2.25, 1.7, sn); sun.intensity = lerp(3.1, 2.6, sn); hemi.color.setRGB(lerp(1, .84, sn), lerp(.87, .9, sn), lerp(.75, 1, sn)); sun.color.setRGB(1, lerp(.8, .93, sn), lerp(.6, .86, sn)); sun.position.set(view.fx + 38, view.fy + 25, view.fz - 18); sun.target.position.set(view.fx, view.fy, view.fz); sky.position.copy(cam.position);
     // drifting ash or snow, and standing fires
     if (random() < dt * 40) { const a = random() * 7, d = random() * 16, x = view.fx + cos(a) * d, z = view.fz + sin(a) * d; if (sn > .4) puff({ x, y: view.fy + 7 + random() * 3, z, vx: 1.2, vy: -1.6, vz: .4, life: 5, s0: .05, s1: .05, c0: '#ffffff', a: .9, cell: 2, glow: .3 }); else puff({ x, y: view.fy + random() * 3, z, vx: 1 + random(), vy: .8 + random(), vz: random() - .5, life: 3, s0: .055, s1: .02, c0: '#ffb03a', c1: '#ff4a1a', a: 1, cell: 2, glow: 1 }); }
     for (let i = fires.length; i--;) { const o = fires[i]; o.t -= dt; if (o.t < 0) { fires.splice(i, 1); continue; } if (abs(o.x - view.fx) > 60 || abs(o.z - view.fz) > 60) continue; const y = S.height(o.x, o.z); if (random() < dt * 14) flame(o.x + (random() - .5) * o.s, y + .3, o.z + (random() - .5) * o.s, o.s * .75); if (random() < dt * (o.wild ? 2.6 : .8)) smoke(o.x, y + 1.4, o.z, o.s * (o.wild ? 1.1 : .4), 1, 3, o.wild ? 5 : 2); }
     for (const e of world.ents) if (e.run > 2 && near(e.x, e.z, 40) && !e.K.still) { e.step = (e.step || 0) + e.run * dt; if (e.step > (e.K.boss ? 3 : 1.5)) { e.step = 0; const s = S.snowAt(e.x, e.z) > .5; scar(4, e.x, e.z, (e.K.boss ? 1.5 : .42), s ? '#8d93a5' : '#5d4a35', s ? .6 : .35, -e.face); if (e.run > 7 && random() < .5) dust(e.x, e.z, .4, 1); } }
     crowds(dt); clearView(real); drawBits(dt); drawPuffs(dt); placeGrass(); printScars(); R.render(scene, cam); drawOver(dt);
     // Trade sharpness for speed if this device cannot keep up.
-    if (real > .026 && real < .2) slow++; if (++frames >= 90) { if (slow > 55 && view.ratio > .8) { view.ratio *= .82; resize(); } slow = frames = 0; }
+    if (real > .026 && real < .2) slow++; if (++frames >= 90) { if (slow > 55 && !view.pixel && view.ratio > .8) { view.ratio *= .82; resize(); } slow = frames = 0; }
   }
   window.View = { init, frame, resize, view, project, get info() { return R.info.render; }, placeProps };
 })();

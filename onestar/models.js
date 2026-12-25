@@ -32,18 +32,22 @@
     if (kind === 'club') b.add(log, '#4a3323', 0, y, .55, 1.57, 0, 0, .3, 1.2, .3).add(cone, '#d8d0bd', 0, y + .16, .95, 0, 0, 0, .1, .2, .1).add(cone, '#d8d0bd', .16, y, .8, 0, 0, -1.5, .1, .2, .1);
     if (kind === 'knife') b.add(box, '#a9a38f', 0, y, .3, 0, 0, 0, .04, .13, .5).add(rod, '#3a2a1c', 0, y, 0, 1.57, 0, 0, .05, .18, .05);
   }
+  // What a hero wears on the head; the portrait asks the same question.
+  const gear = (cls, look) => cls === 'staff' ? 'point' : { bow: ['brim', 'brim', ''], blade: ['hood', '', ''], guard: ['band', '', ''] }[cls] ? { bow: ['brim', 'brim', ''], blade: ['hood', '', ''], guard: ['band', '', ''] }[cls][(look >>> 3) % 3] : '';
   function human(cls, look, stars, name) {
+    const wear = gear(cls, look | 0);
     const R = Sim.seeded(look | 0), you = cls === 'you', skin = you ? SKIN[0] : SKIN[R() * 4 | 0], hair = you ? '#0f0e14' : HAIR[R() * 8 | 0], [top, low] = CLOTH[cls] || CLOTH.sold, sol = cls === 'sold' || cls === 'solb', trim = stars > 4 ? '#ffd36a' : stars > 2 ? '#d7dde6' : '#6d543b';
     const P = {}, B = k => P[k] = new Build();
     let b = B('body'); b.add(taper, top, 0, .28, 0, 3.1416, 0, 0, .52, .58, .34).add(box, '#2a1d14', 0, .03, 0, 0, 0, 0, .42, .09, .3).add(taper, low, 0, -.09, 0, 0, 0, 0, .46, .24, .34);
     if (you) b.add(box, '#4a3526', 0, .3, .02, 0, 0, .75, .07, .7, .36, 0); if (cls === 'guard' || stars > 2 || sol) b.add(box, trim, 0, .36, .05, 0, 0, 0, .4, .34, .3); if (cls === 'bow') b.add(rod, '#5a3b22', .1, .4, -.24, .1, 0, .4, .15, .6, .15).add(cone, '#e8e0cf', -.03, .74, -.24, 0, 0, .4, .1, .14, .1);
     b = B('head'); b.add(ball, skin, 0, .17, .01, 0, 0, 0, .3, .36, .31).add(box, '#17131a', -.06, .17, .155, 0, 0, 0, .05, .045, .03, 0).add(box, you ? '#ff5a4a' : '#17131a', .06, .17, .155, 0, 0, 0, .05, .045, .03, 0);
     if (sol) b.add(ball, '#8d99a8', 0, .23, -.01, 0, 0, 0, .37, .34, .38).add(box, '#8d99a8', 0, .18, .17, 0, 0, 0, .05, .2, .03);
-    else { b.add(ball, hair, 0, .25, -.04, 0, 0, 0, .36, .32, .36); spikes(b, hair, you ? 11 : 6 + (R() * 5 | 0), .17, .27, you ? .3 : .2 + R() * .12, look | 0, .5); if (!you && R() < .5) b.add(taper, hair, 0, 0, -.17, .25, 0, 0, .24, .55, .12); if (cls === 'staff') b.add(cone, low, 0, .56, -.05, -.2, 0, 0, .34, .6, .34).add(rod, low, 0, .33, -.02, 0, 0, 0, .66, .04, .66); }
+    else { b.add(ball, hair, 0, .25, -.04, 0, 0, 0, .36, .32, .36); spikes(b, hair, you ? 11 : 6 + (R() * 5 | 0), .17, .27, you ? .3 : .2 + R() * .12, look | 0, .5); if (!you && R() < .5) b.add(taper, hair, 0, 0, -.17, .25, 0, 0, .24, .55, .12); if (wear === 'brim') b.add(rod, '#6a3a26', 0, .36, -.02, -.08, 0, 0, .74, .05, .74).add(taper, '#6a3a26', 0, .47, -.03, -.08, 0, 0, .4, .22, .4).add(rod, '#2a1a14', 0, .4, -.02, -.08, 0, 0, .42, .06, .42, 0).add(wedge, '#d8cfc0', .2, .6, -.1, -.4, 0, -.4, .08, .42, .04); if (wear === 'hood') b.add(ball, low, 0, .23, -.07, 0, 0, 0, .45, .46, .42).add(cone, low, 0, .3, -.3, -1.9, 0, 0, .3, .34, .24).add(taper, low, 0, -.04, -.02, 0, 0, 0, .52, .2, .44); if (wear === 'band') b.add(rod, trim, 0, .27, -.02, 0, 0, 0, .39, .06, .39); if (cls === 'staff') b.add(cone, low, 0, .56, -.05, -.2, 0, 0, .34, .6, .34).add(rod, low, 0, .33, -.02, 0, 0, 0, .66, .04, .66); }
     for (const [k, s] of [['armL', -1], ['armR', 1]]) { b = B(k); b.add(taper, you ? top : low, 0, -.15, 0, 0, 0, 0, .17, .36, .17).add(rod, you ? skin : top, 0, -.4, .01, 0, 0, 0, .12, .28, .12).add(ball, skin, 0, -.56, .01, 0, 0, 0, .14, .14, .14); if (cls === 'guard' || stars > 2 || sol) b.add(ball, trim, s * .02, -.02, 0, 0, 0, 0, .27, .22, .27); }
     weapon(P.armR, { you: 'sword', blade: 'big', guard: 'spear', staff: 'staff', sold: 'spear' }[cls], -.56, stars); if (cls === 'bow' || cls === 'solb') weapon(P.armL, 'bow'); if (cls === 'guard' || cls === 'sold') P.armL.add(rod, cls === 'guard' ? '#7b3030' : '#48617f', -.1, -.36, .16, 0, 0, 1.57, .72, .06, .6).add(ball, trim, -.14, -.36, .16, 0, 0, 0, .18, .2, .18);
     for (const k of ['legL', 'legR']) B(k).add(taper, low, 0, -.24, 0, 3.1416, 0, 0, .2, .5, .2).add(rod, '#241a14', 0, -.62, 0, 0, 0, 0, .15, .42, .15).add(box, '#241a14', 0, -.81, .05, 0, 0, 0, .15, .1, .28);
-    b = B('cape'); if (you) b.add(box, '#a51d25', 0, .02, .1, 0, 0, 0, .3, .13, .3).add(box, '#a51d25', .08, -.32, -.02, 0, 0, .1, .15, .66, .03).add(box, '#7d141b', -.06, -.26, -.03, 0, 0, -.12, .13, .52, .03); else if (stars > 1 || cls === 'staff') b.add(taper, stars > 3 ? '#8c1f2b' : low, 0, -.4, -.02, 0, 0, 0, .62, .86, .07);
+    b = B('cape'); if (you) b.add(box, '#a51d25', 0, .02, .1, 0, 0, 0, .3, .13, .3).add(box, '#a51d25', .08, -.32, -.02, 0, 0, .1, .15, .66, .03).add(box, '#7d141b', -.06, -.26, -.03, 0, 0, -.12, .13, .52, .03); else if (stars > 1 || cls !== 'guard') b.add(taper, stars > 3 ? '#8c1f2b' : cls === 'blade' ? '#3a1a26' : low, 0, -.4, -.02, 0, 0, 0, .62, .86, .07);
+    if (P.head) for (let i = 0; i < P.head.p.length; i += 3) { P.head.p[i] *= .84; P.head.p[i + 1] = P.head.p[i + 1] * .84 + .02; P.head.p[i + 2] *= .84; } // taller, leaner figures
     return finish(P);
   }
   function goblin(kind) {
@@ -91,5 +95,5 @@
     for (let i = 0; i < 46; i++) { const a = -1.3 + (i * 1.37 % 2.6), h = 20 + i * 4.3, r = 16.2 - (h - 14) / 19 * 1.05; b.add(box, '#ffb75a', Math.sin(a) * r, h, Math.cos(a) * r, 0, a, 0, .9, 2.4, .7, 0); }
     b.add(box, '#23232f', 0, 6.500, 20, 0, 0, 0, 12, 13, 3, .3).add(box, '#8f5cff', 0, 5, 21.300, 0, 0, 0, 6, 9, .6, 0); return b.done();
   }
-  window.Models = { human, goblin, cata, cataArm, totem, PROP, tower, JOINT, HAIR, SKIN, CLOTH };
+  window.Models = { human, goblin, cata, cataArm, totem, PROP, tower, JOINT, gear, HAIR, SKIN, CLOTH };
 })();

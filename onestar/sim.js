@@ -82,6 +82,7 @@
     staff: { hp: 64, atk: 22, spd: 6, r: .42, reach: 11, wind: .7, cd: 2.4, name: 'Staff', shoots: 1 },
     you: { hp: 120, atk: 15, spd: 6.6, r: .42, reach: 2.5, wind: 0, cd: 0, name: 'You' }
   };
+  const COST = { spin: 22, gift: 34, rally: 20 };
   const ODDS = [58, 27, 10, 4, .8, .15, .05]; // chance in percent of 1 to 7 stars
   const NAMES = 'Bram,Odile,Tamsin,Garrick,Wren,Isolde,Pell,Hobb,Marta,Cass,Edric,Linnet,Jory,Sable,Orrin,Petra,Fenn,Greta,Lorcan,Ysolt,Dunstan,Mab,Corin,Hesper,Tobin,Agnes,Rurik,Vesna,Kit,Alder'.split(',');
   const GIFTS = {
@@ -99,7 +100,7 @@
       this.props = buildProps(); this.ents = []; this.shots = []; this.lobs = []; this.events = []; this.time = 0; this.nid = 1;
       this.s = Object.assign({ lv: 1, xp: 0, gold: 1000, stars: 1, soul: 0, gift: null, blade: 0, cleared: {}, opened: {}, warKills: 0, party: [], fallen: [], summons: 0 }, save);
       for (const p of this.props) if (p.k === 'chest' && this.s.opened[p.id]) p.open = true;
-      this.live = {}; this.quiet = 9; this.packT = 14; this.warT = 0; this.rallyT = 0; this.cd = { dodge: 0, spin: 0, rally: 0, gift: 0 };
+      this.live = {}; this.mp = 100; this.dread = 0; this.quiet = 9; this.packT = 14; this.warT = 0; this.rallyT = 0; this.cd = { dodge: 0, spin: 0, rally: 0, gift: 0 };
       const b = site('base'); this.you = this.spawn('you', b.x, b.z + 1, 0, 1); this.you.face = Math.PI; this.fit(true);
       for (const h of this.s.party) this.join(h);
     }
@@ -109,7 +110,7 @@
     fit(full) { const y = this.you, s = this.s, m = 1 + .22 * (s.stars - 1), k = y.hp / y.max; y.max = Math.round((104 + s.lv * 16) * m); y.atk = (13 + s.lv * 2 + s.blade * 4) * m; y.hp = full ? y.max : y.max * k; y.stars = s.stars; y.lv = s.lv; }
     spawn(kind, x, z, side, lv, o) {
       const K = KIND[kind], hm = side ? 1 + .16 * (lv - 1) : 1, am = side ? 1 + .1 * (lv - 1) : 1;
-      const e = Object.assign({ id: this.nid++, kind, K, side, lv, x, z, vx: 0, vz: 0, kx: 0, kz: 0, face: random() * TAU, hp: K.hp * hm, max: K.hp * hm, atk: K.atk * am, r: K.r, st: 'idle', t: 0, cd: random(), think: random() * .3, tgt: null, fear: 0, run: 0, flash: 0, hx: x, hz: z, alive: true, n: 0 }, o);
+      const e = Object.assign({ id: this.nid++, kind, K, side, lv, x, z, vx: 0, vz: 0, kx: 0, kz: 0, face: random() * TAU, hp: K.hp * hm, max: K.hp * hm, atk: K.atk * am, r: K.r, st: 'idle', t: 0, cd: random(), think: random() * .3, mp: random() * 40, tgt: null, fear: 0, run: 0, flash: 0, hx: x, hz: z, alive: true, n: 0 }, o);
       this.ents.push(e); return e;
     }
     join(h) {
@@ -139,7 +140,7 @@
       if (!e.alive || e.gone) return; const y = this.you;
       if (e === y && (y.st === 'roll' || y.safe > 0)) { if (y.st === 'roll' && !y.near) { y.near = 1; this.ev('dodge', { x: y.x, z: y.z }); } return; }
       if (e.kind === 'totem' && e.shield) { this.ev('ward', { x: e.x, z: e.z }); return; }
-      dmg *= .9 + random() * .2; if (e.kind === 'guard') dmg *= .7; e.hp -= dmg; e.flash = .12;
+      if (this.dread > 0 && from && (from === y || from.party)) dmg *= .7; dmg *= .9 + random() * .2; if (e.kind === 'guard') dmg *= .7; e.hp -= dmg; e.flash = .12;
       const a = from ? atan2(e.x - from.x, e.z - from.z) : random() * TAU, p = (push || 0) * (e.K.heavy ? e.K.boss || e.K.still ? 0 : .25 : 1);
       e.kx += sin(a) * p; e.kz += cos(a) * p; if (!e.K.heavy && p > 3 && e.st === 'wind') { e.st = 'idle'; e.cd = .5; }
       this.ev('hit', { x: e.x, z: e.z, e, dmg: Math.round(dmg), a, crit: o.crit, mine: from === y || o.mine });
@@ -184,28 +185,30 @@
     }
     nearest(e, R, f) { let b = null, bd = R; for (const q of this.ents) { if (q.side === e.side || !q.alive || q.rout || (f && !f(q))) continue; const d = hypot(q.x - e.x, q.z - e.z) - q.r; if (d < bd) { bd = d; b = q; } } return b; }
 
-    // ---- the player's own body ----
+    // Skills cost mana. It comes back slowly, and faster with every blow you land.
+  pay(n) { if (this.mp < n) { this.ev('dry', {}); return false; } this.mp -= n; return true; }
+  // ---- the player's own body ----
     player(dt, inp) {
-      const y = this.you, c = this.cd; for (const k in c) c[k] = max(0, c[k] - dt); y.safe = max(0, (y.safe || 0) - dt); y.t += dt; this.quiet += dt;
+      const y = this.you, c = this.cd; for (const k in c) c[k] = max(0, c[k] - dt); y.safe = max(0, (y.safe || 0) - dt); y.t += dt; this.quiet += dt; this.mp = min(100, this.mp + dt * (this.quiet > 4 ? 16 : 4));
       if (this.quiet > 5) y.hp = min(y.max, y.hp + y.max * .07 * dt);
       const m = min(1, hypot(inp.mx, inp.mz)), dir = m > .1 ? atan2(inp.mx, inp.mz) : y.face;
       if (inp.dodge && !c.dodge && y.st !== 'roll') { y.st = 'roll'; y.t = 0; y.near = 0; y.face = dir; c.dodge = .75; this.ev('roll', { x: y.x, z: y.z }); }
       if (inp.attack) y.want = .25; else y.want = max(0, (y.want || 0) - dt);
       const ready = y.st === 'idle' || (y.st === 'swing' && y.t > y.T * .72);
-      if (ready && inp.spin && !c.spin) { y.st = 'spin'; y.t = 0; y.done = 0; c.spin = 6; this.ev('spin', { e: y }); }
-      else if (ready && inp.gift && !c.gift && this.s.gift) this.useGift(y);
+      if (ready && inp.spin && !c.spin && this.pay(COST.spin)) { y.st = 'spin'; y.t = 0; y.done = 0; c.spin = 6; this.ev('spin', { e: y }); }
+      else if (ready && inp.gift && !c.gift && this.s.gift && this.pay(COST.gift)) this.useGift(y);
       else if (ready && y.want > 0) {
         const t = this.nearest(y, 5, q => m < .1 || cos(atan2(q.x - y.x, q.z - y.z) - dir) > -.2); y.combo = y.st === 'swing' || y.last < .5 ? ((y.combo || 0) + 1) % 3 : 0;
         y.face = t ? atan2(t.x - y.x, t.z - y.z) : dir; const d = t ? hypot(t.x - y.x, t.z - y.z) - t.r : 3; y.dash = clamp((d - 1.1) / .16, 0, 17);
         y.st = 'swing'; y.t = 0; y.T = y.combo === 2 ? .52 : .36; y.done = 0; y.want = 0; this.ev('swing', { e: y, n: y.combo });
       }
-      if (inp.rally && !c.rally) { c.rally = 14; this.rallyT = 7; for (const e of this.party) { e.fear = 0; e.hp = min(e.max, e.hp + e.max * .25); e.tgt = null; } this.ev('rally', { x: y.x, z: y.z }); }
+      if (inp.rally && !c.rally && this.pay(COST.rally)) { c.rally = 14; this.dread = 0; this.rallyT = 7; for (const e of this.party) { e.fear = 0; e.hp = min(e.max, e.hp + e.max * .25); e.tgt = null; } this.ev('rally', { x: y.x, z: y.z }); }
       let sp = 0, a = dir; y.last = (y.last || 0) + dt;
       if (y.st === 'idle') { sp = m * y.K.spd * (this.quiet > 4 ? 1.45 : 1); if (m > .1) y.face = turn(y.face, dir, 1 - Math.exp(-14 * dt)); }
       else if (y.st === 'roll') { a = y.face; sp = 15 * (1 - y.t / .5); if (y.t > .4) y.st = 'idle'; }
       else if (y.st === 'swing') {
         a = y.face; sp = y.t < .16 ? y.dash : 0; const last = y.combo === 2;
-        if (!y.done && y.t > (last ? .2 : .12)) { y.done = 1; const n = this.arc(y, last ? 3.1 : 2.5, last ? 1.5 : 1.15, y.atk * (last ? 1.8 : 1), last ? 10 : 4.5, { crit: last }); if (n) this.ev('bite', { big: last }); if (last) this.ev('slam', { x: y.x + sin(y.face) * 1.8, z: y.z + cos(y.face) * 1.8, r: 1.4 }); }
+        if (!y.done && y.t > (last ? .2 : .12)) { y.done = 1; const n = this.arc(y, last ? 3.1 : 2.5, last ? 1.5 : 1.15, y.atk * (last ? 1.8 : 1), last ? 10 : 4.5, { crit: last }); if (n) { this.mp = min(100, this.mp + 3 + n); this.ev('bite', { big: last }); } if (last) this.ev('slam', { x: y.x + sin(y.face) * 1.8, z: y.z + cos(y.face) * 1.8, r: 1.4 }); }
         if (y.t > y.T) { y.st = 'idle'; y.last = 0; }
       } else if (y.st === 'spin') { sp = m * 5; const n = y.t / .16 | 0; if (n > y.done - 1 && y.done < 4) { y.done++; if (this.arc(y, 3.5, 4, y.atk * .85, 7)) this.ev('bite', { big: y.done === 4 }); } if (y.t > .66) y.st = 'idle'; }
       else if (y.st === 'cast') { if (y.t > .4) y.st = 'idle'; }
@@ -264,17 +267,17 @@
       e.vx += (sin(a) * sp - e.vx) * min(1, 9 * dt); e.vz += (cos(a) * sp - e.vz) * min(1, 9 * dt);
     }
     strike(e, t) {
-      const K = e.K, s = sin(e.face), c = cos(e.face); this.ev('swing', { e, n: 0 });
+      const K = e.K, s = sin(e.face), c = cos(e.face); this.ev('swing', { e, n: 0 }); let atk = e.atk; if (e.party) { e.mp += 13; if (e.mp >= 100) { e.mp = 0; atk *= 2.6; this.ev('burst', { e }); } }
       if (e.kind === 'bomb') { this.kill(e, 0); return; }
       if (e.kind === 'brute') { const x = e.x + s * 2, z = e.z + c * 2; this.ev('slam', { x, z, r: 2.7 }); for (const q of this.ents.slice()) if (q.side !== e.side && hypot(q.x - x, q.z - z) < 2.7 + q.r) this.hurt(q, e.atk, e, 10); for (const p of this.props) if (p.hp && p.alive && hypot(p.x - x, p.z - z) < 2.7 + p.r) this.smash(p, 60); return; }
       if (!t) return; const d = hypot(t.x - e.x, t.z - e.z);
-      if (e.kind === 'staff') { this.lob(e.x, e.z, t.x, t.z, .5, 2.6, e.atk, e, 'fire'); return; }
-      if (K.shoots) { const v = 24, l = d / v, a = atan2(t.x + t.vx * l * .5 - e.x, t.z + t.vz * l * .5 - e.z) + (random() - .5) * .08; this.shots.push({ k: 'arrow', x: e.x + sin(a) * .5, z: e.z + cos(a) * .5, vx: sin(a) * v, vz: cos(a) * v, life: 1, side: e.side, dmg: e.atk, by: e }); this.ev('shoot', { x: e.x, z: e.z }); return; }
-      if (d - t.r < K.reach + .5) this.hurt(t, e.atk, e, 3);
+      if (e.kind === 'staff') { this.lob(e.x, e.z, t.x, t.z, .5, 2.6, atk, e, 'fire'); return; }
+      if (K.shoots) { const v = 24, l = d / v, a = atan2(t.x + t.vx * l * .5 - e.x, t.z + t.vz * l * .5 - e.z) + (random() - .5) * .08; this.shots.push({ k: 'arrow', x: e.x + sin(a) * .5, z: e.z + cos(a) * .5, vx: sin(a) * v, vz: cos(a) * v, life: 1, side: e.side, dmg: atk, by: e }); this.ev('shoot', { x: e.x, z: e.z }); return; }
+      if (d - t.r < K.reach + .5) this.hurt(t, atk, e, 3);
     }
     boss(e, dt, t) {
       const half = e.hp < e.max * .5, rate = half ? 1.35 : 1; e.vx = e.vz = 0; if (!t) return; const y = this.you, to = atan2(t.x - e.x, t.z - e.z), d = hypot(t.x - e.x, t.z - e.z) - t.r - e.r;
-      if (!e.roared || (half && !e.rage)) { if (e.roared) e.rage = true; e.roared = true; e.st = 'roar'; e.t = 0; this.ev('roar', { e }); for (const q of this.party) this.scare(q, 55 / (1 + .25 * (q.stars - 1))); for (let i = 0; i < (half ? 9 : 5); i++) { const a = random() * TAU; this.spawn('gob', e.x + cos(a) * 14, e.z + sin(a) * 14, 1, 6, { pack: 'gate', awake: true }); } return; }
+      if (!e.roared || (half && !e.rage)) { if (e.roared) e.rage = true; e.roared = true; e.st = 'roar'; e.t = 0; this.dread = 16; this.ev('roar', { e, party: this.party.map(p => p.hero) }); for (const q of this.party) this.scare(q, 55 / (1 + .25 * (q.stars - 1))); for (let i = 0; i < (half ? 9 : 5); i++) { const a = random() * TAU; this.spawn('gob', e.x + cos(a) * 14, e.z + sin(a) * 14, 1, 6, { pack: 'gate', awake: true }); } return; }
       if (e.st === 'roar') { if (e.t > 1.7) e.st = 'idle'; return; }
       if (e.st === 'wind') { if (e.t > 1 / rate) { e.st = 'hit'; e.t = 0; const r = 5, x = e.x + sin(e.face) * 4, z = e.z + cos(e.face) * 4; this.ev('slam', { x, z, r, big: 1 }); for (const q of this.ents.slice()) if (q.side !== e.side && hypot(q.x - x, q.z - z) < r) this.hurt(q, e.atk, e, 13); } return; }
       if (e.st === 'throw') { if (e.t > .7 && !e.done) { e.done = 1; for (let i = 0; i < (half ? 5 : 3); i++) this.lob(e.x, e.z, t.x + (random() - .5) * i * 5, t.z + (random() - .5) * i * 5, 1.1 + i * .2, 3, e.atk * .8, e, 'rock'); } if (e.t > 1.3) { e.st = 'idle'; e.cd = 1.2 / rate; } return; }
@@ -316,7 +319,7 @@
     horde(first) { const q = random(), x = WAR.x + (random() * 2 - 1) * 40, z = WAR.z - (first ? 5 + random() * 16 : 38); this.spawn(q < .66 ? 'gob' : q < .82 ? 'arch' : q < .94 ? 'bomb' : 'brute', x, z, 1, 3 + (random() * 3 | 0), { war: 1, face: 0 }); }
 
     step(dt, inp) {
-      this.time += dt; this.rallyT = max(0, this.rallyT - dt); const y = this.you;
+      this.time += dt; this.dread = max(0, this.dread - dt); this.rallyT = max(0, this.rallyT - dt); const y = this.you;
       if (this.later) { const L = this.later; this.later = null; const keep = []; for (const q of L) (q.t -= dt) <= 0 ? q.f() : keep.push(q); this.later = (this.later || []).concat(keep); if (!this.later.length) this.later = null; }
       if (y.alive) this.player(dt, inp); else { y.vx = y.vz = 0; this.down -= dt; if (this.down <= 0) this.wakeUp(); }
       this.populate(dt); this.busy = 0; for (const e of this.ents) if (e.side && e.st === 'wind' && e.tgt === y && !e.K.shoots) this.busy++;
@@ -334,7 +337,9 @@
       this.shots = this.shots.filter(s => s.life > 0);
       const L = this.lobs; this.lobs = []; for (const l of L) { l.t += dt; if (l.t < l.T) { this.lobs.push(l); continue; } if (l.kind === 'arrow') { this.ev('stick', { x: l.x1, z: l.z1 }); for (const e of E) if (e.side !== l.by.side && hypot(e.x - l.x1, e.z - l.z1) < l.r + e.r) this.hurt(e, l.dmg, l.by, 1); } else this.boom(l.x1, l.z1, l.r, l.dmg, l.by); }
     }
-    wakeUp() { const y = this.you, b = site('base'); this.s.gold = Math.floor(this.s.gold * .8); y.alive = true; y.x = b.x; y.z = b.z + 1; y.hp = y.max; y.st = 'idle'; y.kx = y.kz = 0; this.quiet = 9; for (const e of this.party) { e.x = b.x + random() * 4 - 2; e.z = b.z + 3; e.hp = e.max; e.fear = 0; } for (const e of this.ents) if (e.side) e.gone = true; this.live = {}; this.shots = []; this.lobs = []; this.ev('awake', {}); }
+    // Leaving on your own feet costs nothing, but the boss heals.
+  retreat() { const g = this.s.gold; this.wakeUp(); this.s.gold = g; }
+  wakeUp() { const y = this.you, b = site('base'); this.s.gold = Math.floor(this.s.gold * .8); y.alive = true; y.x = b.x; y.z = b.z + 1; y.hp = y.max; y.st = 'idle'; y.kx = y.kz = 0; this.quiet = 9; this.mp = 100; this.dread = 0; for (const e of this.party) { e.x = b.x + random() * 4 - 2; e.z = b.z + 3; e.hp = e.max; e.fear = 0; } for (const e of this.ents) if (e.side) e.gone = true; this.live = {}; this.shots = []; this.lobs = []; this.ev('awake', {}); }
     goal() {
       const s = this.s, c = s.cleared; if (!s.party.length && !s.summons) return { text: 'Go to the summoning stone', x: 0, z: 89 };
       for (const id of ['grass', 'wood', 'village']) if (!c[id]) { const S = site(id), t = this.live[id] && this.ents.find(e => e.kind === 'totem' && e.pack === id); return { text: t && !t.shield ? 'Break the war totem' : 'Clear ' + S.name, x: S.x, z: S.z, lv: S.camp.lv }; }
@@ -342,6 +347,6 @@
       if (!c.gate) return { text: 'Defeat the Gatekeeper', x: 10, z: -122, lv: 7 }; return { text: 'The first floor is open', x: 10, z: -140 };
     }
   }
-  const api = { World, SITES, ROADS, KIND, GIFTS, ODDS, TOWER, HALF, WAR_GOAL, height, snowAt, roadAt, trenchZ, site, seeded, smooth, clamp, turn, pull };
+  const api = { World, SITES, ROADS, KIND, GIFTS, COST, ODDS, TOWER, HALF, WAR_GOAL, height, snowAt, roadAt, trenchZ, site, seeded, smooth, clamp, turn, pull };
   if (typeof module !== 'undefined') module.exports = api; else root.Sim = api;
 })(this);
