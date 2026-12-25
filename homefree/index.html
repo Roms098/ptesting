@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home Free</title>
+<meta name="claude:search" content="Home Free, a first-person horror game of hide and seek. Something counts at the grandfather clock with its hands over its face. By candlelight, find five lost children hidden in an old house, hide when it comes looking, hold your breath while it listens, and run back to the clock. Plays with touch or keyboard.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<!-- Supplied by the Builda app when the game runs there; harmless anywhere else. -->
+<script src="builda-sdk.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="cover"></div><div id="shade"></div><div id="flash"></div>
+
+<div id="hud" hidden>
+  <div id="tl"><svg id="tally" viewBox="0 0 92 56" aria-hidden="true"><path d="M12 8 10 48"/><path d="M30 6 29 49"/><path d="M48 8 47 47"/><path d="M66 6 65 49"/><path d="M4 42 78 12"/></svg><div id="matches"></div></div>
+  <div id="state"><b></b><span></span></div>
+  <button id="pause" aria-label="Pause"><i></i><i></i></button>
+  <div id="say"><b></b><span></span></div>
+  <div id="wind"><i></i></div>
+  <div id="breath" hidden><span>Breath</span><div><i></i></div></div>
+  <button id="act" hidden></button>
+  <div id="touch"><div id="stick"><i></i></div><button id="b-run">Run</button><button id="b-candle">Snuff</button><button id="b-hold" hidden>Hold breath</button></div>
+</div>
+
+<div id="title" class="page">
+  <div class="sheet">
+    <h1>Home Free</h1>
+    <p class="lead">It counts. You hide. Five children are still waiting to be found.</p>
+    <div class="go"><button id="play" class="main">Start night 1</button><button id="how">How to play</button><button id="opts">Settings</button></div>
+    <p class="note">Loud sounds and sudden scares. Best with headphones.</p>
+  </div>
+</div>
+
+<div id="help" class="page" hidden><div class="sheet">
+  <h2>How to play</h2>
+  <ol>
+    <li><b>While it counts, search.</b> Your flame turns blue near a lost child. Find all five.</li>
+    <li><b>When it stops, hide.</b> Running is loud. A lit candle can be seen across a room.</li>
+    <li><b>When it leans in to listen, hold your breath.</b> Not too soon, or you will gasp.</li>
+    <li><b>It never forgets a hiding place.</b> Use each one in one round only. Chalk marks show the ones it knows.</li>
+    <li><b>With all five found, touch the clock.</b> Then you are home free.</li>
+  </ol>
+  <p class="keys">Walk <kbd>W A S D</kbd> Look <kbd>Mouse</kbd> Run <kbd>Shift</kbd> Sneak <kbd>C</kbd> Look or hide <kbd>E</kbd> Hold breath <kbd>Space</kbd> Candle <kbd>F</kbd> Pause <kbd>Esc</kbd></p>
+  <p class="thumb">Left thumb walks: push a little to sneak. Right thumb looks around.</p>
+  <button class="main back">Got it</button>
+</div></div>
+
+<div id="settings" class="page" hidden><div class="sheet">
+  <h2>Settings</h2>
+  <label>Sound <input id="s-vol" type="range" min="0" max="1" step=".05"></label>
+  <label>Look speed <input id="s-look" type="range" min=".4" max="2" step=".1"></label>
+  <label>Brightness <input id="s-bright" type="range" min=".8" max="1.8" step=".05"></label>
+  <label class="tick"><input id="s-gentle" type="checkbox"> Softer scares: quieter, no flash</label>
+  <button class="main back">Done</button>
+</div></div>
+
+<div id="paused" class="page" hidden><div class="sheet">
+  <h2>Paused</h2>
+  <div class="go"><button id="resume" class="main">Keep playing</button><button id="p-how">How to play</button><button id="p-opts">Settings</button><button id="quit">Leave the house</button></div>
+</div></div>
+
+<div id="end" class="page" hidden><div class="sheet">
+  <h2></h2><p class="lead"></p><ul id="names"></ul><p class="stats"></p>
+  <div class="go"><button id="again" class="main"></button><button id="home">Back to title</button></div>
+</div></div>
+
+<script src="three.min.js"></script>
+<script src="sim.js"></script>
+<script src="view.js"></script>
+<script src="sound.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
