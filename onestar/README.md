@@ -4,6 +4,7 @@ A sample of an open-world action game: you are a one-star hero in somebody else'
 
 - `sim.js` is the map, fighting and rules, with no drawing. `node sim.test.js` plays the whole map with a bot and checks the rules.
 - `models.js`, `portrait.js`, `view.js` draw everything in code. There are no image or model files.
+- The scene is drawn at about 300 lines and enlarged for a pixel-art look (Pause, Pixel look turns it off). Menus stay sharp.
 - `main.js` is input, menus and saving (on the device). `sound.js` makes every sound.
 - `./pack.sh` makes `onestar-web.zip` for Builda and `dist/one-file.html`, the same game in one page.
 
