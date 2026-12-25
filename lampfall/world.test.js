@@ -152,7 +152,7 @@ test('a Quillback ignores soft steps, but a run draws poison; an antidote clears
 // Walks across a giant's floor. how(w, c) gives the buttons.
 function meet(n, how, seconds) {
   const w = quiet(5), i = n * 3 + 2, R = w.cave.rooms[i], real = Object.assign({ id: 0, vx: 0, vy: 0, face: 1, mode: 'idle', t: 0, cool: 0, tx: 0, hold: null, seed: 1 }, w.cave.creatures.find(c => c.kind === 'giant' && c.n === n));
-  w.creatures = [real]; let x = Math.floor(real.x) - 5; while (!C.solid(w.cave, x, R.floor[x])) x--; w.p.x = x + 0.5; w.p.y = w.p.apex = w.p.refY = R.floor[x] - 0.01; real.tx = real.x; let hit = 0, modes = new Set();
+  w.cave.weeds = []; w.creatures = [real]; let x = Math.floor(real.x) - 5; while (!C.solid(w.cave, x, R.floor[x])) x--; w.p.x = x + 0.5; w.p.y = w.p.apex = w.p.refY = R.floor[x] - 0.01; real.tx = real.x; let hit = 0, modes = new Set();
   for (let k = 0; k < seconds * 60; k++) { well(w); const inp = how(w, real, k); if (inp.mx === 1 || inp.mx === -1) inp.jump = k % 40 === 0 && Math.abs(w.p.vx) < 0.1; W.step(w, inp, DT); modes.add(real.mode); hit += w.events.filter(e => e.t === 'hurt').length; }
   return { hit, modes, w, c: real };
 }
@@ -184,4 +184,65 @@ test('the health screen numbers follow the injuries', () => {
   B.hurt(b, 'shinL', 20, { broken: true }); b.rush = 0;
   const ache = B.ache(b, 'shinL'), works = B.works(b, 'shinL'); assert.ok(ache > 40 && works < 40 && B.whole(b) < 100); assert.equal(B.ache(b, 'shinR'), 0);
   B.treat(b, 'splint', 'shinL'); assert.ok(B.ache(b, 'shinL') < ache && B.works(b, 'shinL') > works);
+});
+
+// Puts the explorer on floor i, on plain ground, with nothing else about.
+function stand(seed, i) { const w = quiet(seed), R = w.cave.rooms[i]; let x = R.up + 3; while (!C.solid(w.cave, x, R.floor[x]) || C.solid(w.cave, x, R.floor[x] - 1)) x++; w.p.x = x + 0.5; w.p.y = w.p.apex = w.p.refY = R.floor[x]; w.p.ground = true; return w; }
+const run = (w, secs, how) => { const seen = []; for (let k = 0; k < secs * 60; k++) { W.step(w, how ? how(w, k) : {}, DT); seen.push(...w.events.map(e => e.t)); } return seen; };
+test('Gardens: grabweed holds you, pulling frees you, and a pebble shuts it', () => {
+  const at = () => { const w = quiet(5); const q = w.cave.weeds[0]; w.cave.weeds = [q]; w.p.x = q.x; w.p.y = w.p.apex = w.p.refY = q.y; w.p.ground = true; return [w, q]; };
+  const [a] = at(); run(a, 0.1); assert.ok(a.p.snare); const x = a.p.x; run(a, 0.5); assert.ok(Math.abs(a.p.x - x) < 0.05);
+  const quick = run(a, 1, (w, k) => ({ jump: k % 6 === 0 })); assert.ok(quick.includes('free') && !a.p.snare);
+  const [c] = at(); const slow = run(c, 5); assert.equal(slow.filter(t => t === 'hurt').length, 2, 'it bites twice and lets go');
+  const [d, q] = at(); d.p.x += 9; d.pebbles.push({ x: q.x, y: q.y - 1, vx: 0, vy: 1, hops: 0 }); run(d, 0.6); assert.ok(q.shut > 0);
+});
+test('Halls: the tide warns, rises, can be swum, and drains', () => {
+  const w = stand(5, 4), low = w.p.y, seen = run(w, 40, w => { well(w); return { my: w.p.water ? -1 : 0, jumpHeld: true }; });
+  assert.ok(seen.indexOf('omen') >= 0 && seen.indexOf('omen') < seen.indexOf('weather'));
+  const d = stand(5, 4); let deep = 0, up = 0; run(d, 24, w => { d.body.warmth = 100; deep = Math.max(deep, w.weather.k); up = Math.max(up, low - w.p.y); return { my: w.p.water ? -1 : 0, jumpHeld: true }; });
+  assert.ok(deep === 1 && up > 0.5 && !d.over && d.body.air > 80, 'a swimmer keeps breathing');
+  const s = stand(5, 4); run(s, 24); assert.ok(s.body.air < 60 || s.over, 'standing still under it does not');
+  run(w, 20, w => { well(w); return {}; }); assert.equal(W.tide(w, 4), null);
+});
+test('Stair: the white wind freezes you in the open and not behind rock', () => {
+  const blow = hide => { const w = stand(5, 7); w.weather = { n: 2, phase: 'on', t: 6, k: 0, dir: 1 }; if (hide) w.cave.cells[Math.floor(w.p.y - 1) * C.W + Math.floor(w.p.x) - 1] = C.ROCK; else for (let k = 1; k < 4; k++) assert.ok(!C.solid(w.cave, Math.floor(w.p.x) - k, Math.floor(w.p.y - 1))); run(w, 6); return w.body.warmth; };
+  assert.ok(blow(false) < 88); assert.ok(blow(true) > 96);
+});
+test('Orchard: running brings the glass down, soft steps do not', () => {
+  const under = mx => { const w = stand(5, 10); w.cave.thorns = []; w.cave.rocks = [{ x: w.p.x + 2, y: w.p.y - 4, state: 0, t: 0, vy: 0, glass: true }]; return run(w, 0.7, () => ({ mx })).includes('chime'); };
+  assert.equal(under(1), true); assert.equal(under(0.35), false);
+});
+test('Quiet: the Hush puts out a bright lamp, spares a dimmed one, and the lamp can be relit', () => {
+  const hush = lamp => { const w = stand(5, 13); w.p.lamp = lamp; w.weather = { n: 4, phase: 'on', t: 4.5, k: 0, dir: 1 }; run(w, 5); return w; };
+  const w = hush('bright'); assert.equal(W.lampLevel(w), 'off'); W.step(w, { lamp: true }, DT); assert.equal(W.lampLevel(w), 'bright');
+  assert.equal(W.lampLevel(hush('dim')), 'dim');
+});
+test('a safe room: warm, out of reach of the weather, and Pym trades fairly', () => {
+  const w = quiet(5), n = w.cave.nooks[0]; w.p.x = n.x; w.p.y = w.p.apex = w.p.refY = n.y; w.p.ground = true; w.body.warmth = 50; run(w, 2);
+  assert.ok(w.body.warmth > 60); assert.equal(w.action.kind, 'trade');
+  const q = { id: 900, value: 3, kind: 9 }; w.carried = [q, { id: 901, final: true, value: 10, kind: 0 }];
+  assert.equal(W.buy(w, n, 'bandage'), false, 'nothing for nothing'); assert.equal(W.sell(w, n, w.carried[1]), false, 'not the old lamp');
+  assert.ok(W.sell(w, n, q)); assert.equal(n.credit, 4); assert.equal(W.sell(w, n, q), false);
+  const had = w.bag.bandage; assert.ok(W.buy(w, n, 'bandage')); assert.equal(w.bag.bandage, had + 1); assert.equal(n.credit, 3);
+  n.stock.bandage = 0; assert.equal(W.buy(w, n, 'bandage'), false, 'sold out');
+});
+test('plants become bandages, and moving stops the work', () => {
+  const w = quiet(5); w.bag.fibre = 3; w.bag.bandage = 0; run(w, 0.2);
+  run(w, 1, (w, k) => (k ? {} : { make: 'bandage' })); assert.ok(w.p.treat); run(w, 0.2, () => ({ mx: 1 })); assert.equal(w.bag.fibre, 3);
+  run(w, 4, (w, k) => (k === 30 ? { make: 'bandage' } : {})); assert.equal(w.bag.bandage, 1); assert.equal(w.bag.fibre, 1);
+  run(w, 4, (w, k) => (k ? {} : { make: 'bandage' })); assert.equal(w.bag.bandage, 1, 'not enough fibre');
+});
+test('skills grow by doing and make you better', () => {
+  const b = B.create(); b.tough = 0.75; B.hurt(b, 'shinL', 40); assert.equal(b.parts.shinL.muscle, 70);
+  const climb = xp => { const w = W.create(3, {}, { climb: xp }); w.creatures = []; const v = w.cave.vines[0]; w.p.vine = v; w.p.x = v.x; w.p.y = w.p.apex = w.p.refY = v.y1; const y = w.p.y; run(w, 1, () => ({ my: -1 })); assert.ok(w.skills.climb > xp); return y - w.p.y; };
+  assert.ok(climb(200) > climb(0) * 1.2);
+  const w = quiet(5, {}); w.skills.heal = 11; w.bag.fibre = 2; const seen = run(w, 4, (w, k) => (k === 10 ? { make: 'bandage' } : {})); assert.ok(seen.includes('skill')); assert.equal(W.level(w.skills.heal), 1);
+});
+
+test('worlds of every shape can be walked from top to bottom and back, and harder ones pay more', () => {
+  for (const shape of [-1, 1]) for (let s = 1; s <= 4; s++) {
+    const w = W.create(s, {}, {}, { shape, dangers: 1 }); w.creatures = []; w.cave.rocks = []; w.cave.thorns = []; w.cave.planks.forEach(p => { p.weak = false; });
+    assert.ok(walk(w, final(w), well, 500) !== null, `shape ${shape} cave ${s} down`); assert.ok(walk(w, home(w), well, 600) !== null, `shape ${shape} cave ${s} up`);
+  }
+  assert.equal(W.share({}), 1); assert.ok(W.share({ creatures: 1 }) > 1 && W.share({ relics: 1 }) < 1);
 });

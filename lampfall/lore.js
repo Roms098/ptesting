@@ -46,14 +46,28 @@
   // Rank comes from the deepest floor you returned from. Each one adds to your starting pack.
   const RANKS = [[0, 'Ember', ''], [4, 'Candle', '1 more bandage'], [7, 'Lantern', 'an antidote'], [10, 'Beacon', '1 more needle'], [13, 'Star', 'a painkiller']];
   const rank = floor => RANKS.reduce((n, q, i) => (floor >= q[0] ? i : n), 0);
+  // What each layer does to you, and the way round it.
+  const DANGERS = [
+    'Grabweed grows here. Jump over it, or throw a pebble in its mouth.',
+    'The tide comes up through these floors. When you hear it gurgle, get high or swim.',
+    'The white wind blows here. When it howls, stand behind rock until it passes.',
+    'Hanging glass falls at loud steps. Walk softly under it.',
+    'The Hush puts out bright lamps. When you hear whispers, dim yours.',
+  ];
+  const OMEN = { 1: 'The walls are gurgling. The tide is coming!', 2: 'The wind is rising. Get behind rock!', 4: 'Whispers. Dim your lamp!' };
+  const PYM = ['Pym. Trader. Sit, warm up. I take relics, I give things that work.', 'You again! How did I get down here before you? Slowly, and long ago.', 'Third time. Odd Marrow sat right there, you know. Paid me in jokes. Take what you need.'];
+  const SKILLS = { climb: ['Climbing', 'You climb faster'], tough: ['Toughness', 'Blows hurt you less'], heal: ['Healing', 'You treat and make things faster'] };
+  const NAMES = [['Old', 'Quiet', 'Crooked', 'Lantern', 'Hollow', 'Drowned', 'Pale', 'Hungry', 'Sleeping', 'Broken', 'Humming', 'Velvet', 'Salt', 'Winter', 'Lost', 'Amber'], ['Well', 'Stair', 'Garden', 'Throat', 'Chimney', 'Orchard', 'Cellar', 'Mouth', 'Bell', 'Pocket', 'Kettle', 'Ladder', 'Moth', 'Tooth', 'Door', 'Harbour']];
+  const name = () => NAMES.map(l => l[Math.floor(Math.random() * l.length)]).join(' ') + ' ' + (1 + Math.floor(Math.random() * 99));
   // What the explorer says out loud.
   const SAY = {
     start: ['Down we go, then.', 'Right. Lamp, scarf, bad idea.'], bone: ['Something snapped. That was me.', 'Oh no. Legs do not bend there.'], cut: ['That is meant to stay inside.', 'Ow, ow, ow.', 'I am leaking.'], thud: ['Oof!', 'My poor knees.'],
     bleed: ['I feel light. Not the good kind.', 'Too much red.'], pain: ['It hurts to think.', 'Breathe. Just breathe.'], cold: ['I cannot feel my fingers.', 'So... cold...'], food: ['I would eat my own bootlace.', 'My belly is talking.'], thirst: ['My tongue is a sock.', 'Is that pool clean? Do I care?'],
     sleep: ['Five minutes. Just five.', 'My eyes keep shutting.'], mind: ['Two lamps? I had one lamp.', 'Which way is up again?'], venom: ['My arm is... fizzing?', 'It is spreading. I can feel it.'], air: ['Cannot... breathe...'], drag: ['The Fall does not like me leaving.', 'My ears are ringing.'], germ: ['That does not smell right.'],
     giant: ['Oh. Oh, that is BIG.', 'That hill has legs.', 'Nobody told me about that.'], slam: ['The ground jumped!', 'Too close!'],
-    wake: ['Good... morning?', 'I was having a nice dream.'], alarm: ['Something is here!'], relic: ['What IS this?', 'It is humming at me.', 'Nobody at home will believe this.', 'Into the bag, strange thing.'], page: ['Odd Marrow wrote this!', 'I know this handwriting.'], heard: ['It heard me.'], dark: ['The lamp! No, no, no.'], drink: ['Tastes like coins.'], calm: ['Sew. Do not look. Sew.'], final: ['It is still burning.', 'You left it on for me.'],
+    wake: ['Good... morning?', 'I was having a nice dream.'], alarm: ['Something is here!'], relic: ['What IS this?', 'It is humming at me.', 'Nobody at home will believe this.', 'Into the bag, strange thing.'], page: ['Odd Marrow wrote this!', 'I know this handwriting.'], heard: ['It heard me.'], dark: ['The lamp! No, no, no.'], drink: ['Tastes like coins.'], calm: ['Sew. Do not look. Sew.'], snare: ['It has my foot!', 'Let GO.'], snuff: ['Who blew that out?', 'It just... went.'], trade: ['A person! A real person!', 'Is that soup?'],
+    final: ['It is still burning.', 'You left it on for me.'],
   };
   const line = k => { const l = SAY[k]; return l && l[Math.floor(Math.random() * l.length)]; };
-  root.Lore = { GRADES, RELICS, LAST, PAGES, GIANTS, RANKS, rank, say: line, of: q => (q.final ? LAST : RELICS[q.kind - 1]), grade: kind => GRADES[Math.min(4, (kind - 1) >> 2)] };
+  root.Lore = { DANGERS, OMEN, PYM, SKILLS, name, GRADES, RELICS, LAST, PAGES, GIANTS, RANKS, rank, say: line, of: q => (q.final ? LAST : RELICS[q.kind - 1]), grade: kind => GRADES[Math.min(4, (kind - 1) >> 2)] };
 })(this);

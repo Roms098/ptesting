@@ -12,6 +12,11 @@ Inspired by the fragile body of *Casualties: Unknown* and the layered pit of *Ma
 - **Body:** 15 parts, each with skin, muscle, cuts, breaks and infection. A live monitor shows pulse, blood, pressure, breath, heat and mind. Poison spreads until it is cured. The cave does not pause while you treat yourself.
 - **The look:** drawn at 16 pixels a tile, lit pixel by pixel with grain, then enlarged. Badly hurt explorers see blur, split colours and a closing dark edge.
 - **The Drag:** climbing fast in the middle floors makes you sick; in the lowest five or so it makes you bleed and faint. Rest on the way.
+- **A danger for each layer:** grabweed (jump it, or feed it a pebble), the tide (get high or swim), the white wind (stand behind rock), hanging glass (walk softly), the Hush (dim the lamp). Three of them come and go with a warning first: see `ZONE` in `world.js`.
+- **Pym:** a trader in up to three warm, safe rooms. Relics buy medicine. Prices are in `PRICE` in `world.js`.
+- **Making:** plant fibre, wood and glowcaps become bandages, splints and cleaner. Recipes are in `MAKE` in `body.js`.
+- **Skills:** climbing, toughness and healing grow with use and are kept between trips.
+- **World maker:** a world is a name plus four choices (shape, relics, creatures, dangers). The same name and choices always give the same world. Harder worlds pay more.
 - **One rule for danger:** walk softly and Listeners, Quillbacks, loose rocks and glass thorns leave you alone.
 - **You can always get home:** every cave is checked by tests, even with four broken limbs.
 - **Not in this version:** online play, languages other than English, saving halfway through a trip.
@@ -20,9 +25,9 @@ Inspired by the fragile body of *Casualties: Unknown* and the layered pit of *Ma
 
 - `body.js` injuries and treatment
 - `cave.js` builds a cave from a number
-- `world.js` movement, creatures, hazards
+- `world.js` movement, creatures, hazards, trading, skills
 - `lore.js` relics, journal, ranks and what the explorer says
-- `sprites.js` the giants and the delver, as pictures. Made by `node art/build.js`; change the art in `art/`, not here. Drawn with the [Codixel](https://github.com/mankidev/codixel) skill (MIT)
+- `sprites.js` the giants, the delver and Pym, as pictures. Made by `node art/build.js`; change the art in `art/`, not here. Drawn with the [Codixel](https://github.com/mankidev/codixel) skill (MIT)
 - `draw.js` the rest of the art and the light, `sound.js` all sound, both made in code
 - `main.js` screens and controls
 - `pack.sh` makes `lampfall-web.zip` and runs Builda's bundle check
