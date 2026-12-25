@@ -27,8 +27,8 @@
   // Drawn facing you, so the left arm is on the right of the picture.
   // Arms out, like a chart on a wall. Only the right half is written down; the left is its mirror.
   const HALF = { upArm: '78,66 78,80 70,81 56,79 52,74 54,68 66,64', foreArm: '50,68 52,74 50,80 38,81 28,79 27,69 38,67', hand: '25,66 25,80 18,84 9,83 3,78 4,73 1,69 5,66 10,68 12,61 17,62 20,66', thigh: '82,115 90,121 99,122 99,132 93,143 78,143 73,134 75,122', shin: '76,146 92,146 92,156 89,163 78,163 74,154', foot: '79,166 89,166 90,173 88,179 72,180 71,175 76,171' };
-  const SHAPES = { head: '80,24 74,6 77,0 82,1 84,5 88,8 92,21 108,21 112,8 115,2 121,0 126,6 122,12 120,24 123,36 118,50 108,57 92,57 82,50 77,36', chest: '88,60 112,60 120,68 121,80 114,92 86,92 79,80 80,68', belly: '87,94 113,94 118,101 118,112 112,119 88,119 82,112 82,101' };
-  const AT = { head: [100, 39], chest: [100, 76], belly: [100, 107] };
+  const SHAPES = { head: '80,22 83,9 91,2 100,0 109,2 117,9 120,22 122,27 120,34 118,36 115,48 107,56 93,56 85,48 82,36 80,34 78,27', chest: '88,60 112,60 120,68 121,80 114,92 86,92 79,80 80,68', belly: '87,94 113,94 118,101 118,112 112,119 88,119 82,112 82,101' };
+  const AT = { head: [100, 30], chest: [100, 76], belly: [100, 107] };
   for (const k in HALF) {
     const pts = HALF[k].split(' ').map(q => q.split(',').map(Number)), mid = i => pts.reduce((a, q) => a + q[i], 0) / pts.length;
     SHAPES[k + 'R'] = HALF[k]; AT[k + 'R'] = [mid(0), mid(1)];
@@ -41,10 +41,10 @@
       const p = b.parts[k], [x, y] = AT[k].map(Math.round), on = k === part;
       s += `<g data-part="${k}" role="button" tabindex="0" aria-label="${Body.NAMES[k]}: ${Body.describe(b, k).join(', ')}"><polygon points="${SHAPES[k]}" fill="${colour(b, k)}" stroke="${on ? '#ffe27a' : Body.severity(b, k) > 0.12 ? '#ffb4b4' : '#fff'}" stroke-width="${on ? 3 : 1.7}" stroke-linejoin="round"/>`;
       if (b.stung === k && b.venom > 0) s += `<path d="M${x - 4} ${y - 6}h3v3h-3zM${x + 2} ${y - 2}h3v3h-3zM${x - 3} ${y + 3}h3v3h-3z" fill="#e67bff"/>`;
-      if (p.infection > 25) s += `<path d="M${x - 5} ${y + 5}h2v2h-2zM${x + 4} ${y - 6}h2v2h-2z" fill="#b8e04a"/>`;
+      if (p.infection > 12) for (const [a, c, r] of [[-5, -3, 3], [-1, -6, 3.4], [4, -4, 3], [6, 1, 2.6], [2, 5, 3]].slice(0, p.infection > 50 ? 5 : 3)) s += `<circle cx="${x + a}" cy="${y + c}" r="${r}" fill="${p.infection > 50 ? '#c9c04a' : '#f2646a'}" stroke="#2a0508" stroke-width="1"/>`;
       if (p.broken) s += `<path d="M${x - 6} ${y - 1}l4-4 3 6 5-5" fill="none" stroke="#fff" stroke-width="2.2"/>`;
       if (p.splinted) s += `<path d="M${x - 6} ${y - 9}v18M${x + 6} ${y - 9}v18" stroke="#e0ad68" stroke-width="2.6"/>`;
-      if (p.bandaged) s += `<path d="M${x - 7} ${y + 4}h14" stroke="#fff" stroke-width="4"/>`; else if (p.cut) s += `<path d="M${x - 1} ${y - 6}h2v2h1v3h1v4h-1v1h-4v-1h-1v-4h1v-3h1z" fill="#ff4b55" stroke="#fff" stroke-width=".8"/>`;
+      if (p.bandaged) s += `<path d="M${x - 7} ${y + 4}h14" stroke="#fff" stroke-width="4"/>`; else if (p.cut) s += `<path transform="translate(${x} ${y}) scale(${0.75 + p.cut * 0.25})" d="M0-8Q1-4 3.6 0A4.3 4.3 0 1 1-3.6 0Q-1-4 0-8z" fill="#12030a" stroke="${['', '#fff', '#f0d24a', '#e08a2a'][p.cut]}" stroke-width="1.3"/>`;
       s += '</g>';
     }
     // What is on your back, along the bottom

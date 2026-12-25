@@ -196,7 +196,7 @@
       else if (q.cut) { dot(v, '#c4262e', 2, 2); if (q.cut > 1) dot(v, '#8f1220', 1, 2, 0, 2); }
     }
     const e = at.eye, hurt = Body.pain(b) > 38, blink = (time * 0.31) % 1 < 0.035 || (p.dizzy > 0 && Math.sin(time * 9) > 0);
-    if (blink) { dot([e[0] + 1, e[1] + 1], '#6b6e80', 4, 3); dot([e[0] + 1, e[1] + 2], INK, 4, 1); } else if (hurt) dot([e[0] + 1, e[1]], INK, 5, 1);
+    if (blink) { dot([e[0] + 1, e[1] + 1], '#d99a72', 2, 2); dot([e[0] + 1, e[1] + 1.5], INK, 2, 1); } else if (hurt) dot([e[0] + 1, e[1] - 0.5], INK, 3, 1);
     if (P.head.bandaged) { dot([at.head[0], at.head[1] - 3], '#f7f0df', 9, 2); dot([at.head[0], at.head[1] - 2], '#c9bfa6', 9, 1); } else if (P.head.cut) { dot([at.head[0] - 1, at.head[1]], '#c4262e', 2, 2); dot([at.head[0] - 1, at.head[1] + 2], '#8f1220', 1, 2); }
     if (b.helmet) { const h = [at.head[0], at.head[1] - 3]; dot(h, INK, 12, 2, 1); dot(h, INK, 10, 5, 0, -2); dot(h, '#b98a2c', 10, 1, 1); dot(h, '#e8c25a', 8, 3, 0, -2); dot(h, '#fff3b8', 2, 2, 2, -2); }
     const lev = World.lampLevel(w), L = climb ? [at.back[0] + 1, at.back[1] + 4] : at.handR, lx0 = Math.round((wx(L[0]) + (climb ? 0 : f * 2 * u)) * T) / T, ly0 = Math.round((y + L[1] * u) * T) / T;
