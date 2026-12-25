@@ -52,4 +52,4 @@ const all = Object.values(seq).flat();
 const lying = coat => delver({ ...base, hip: [-4, -3], lean: 8, rise: .6, hx: 3.6, hy: 5.8, footN: [-14.5, 0], footF: [-12.5, 0], handN: [10, -1], handF: [12, -1.4], toe: 3, shut: 1, coat }).buf;
 // The lamp in the hand: off, dim, bright
 function lamp(k) { const b = new P.Buf(9, 11), G = [['#2c2d36', '#3a3b46', '#2c2d36'], ['#a8541c', '#ffa63c', '#c9701f'], ['#ffb347', '#fff6d0', '#ffd873']][k]; b.rect(1, 1, 8, 11, INK); b.rect(3, 0, 6, 2, INK); b.rect(4, 0, 5, 1, '#8b93a0'); b.rect(2, 2, 7, 3, '#8b93a0'); b.rect(3, 2, 6, 3, '#b4bcc6'); b.rect(2, 9, 7, 10, '#6d7580'); b.rect(2, 3, 7, 9, G[0]); b.rect(3, 4, 6, 8, G[2]); b.rect(4, 4, 5, 8, G[1]); b.pset(2, 3, '#e6edf5'); return b; }
-module.exports = { delver, seq, all, lying, lamp, W, H, OX, OY };
+module.exports = { part, flat, buf, INK, delver, seq, all, lying, lamp, W, H, OX, OY };

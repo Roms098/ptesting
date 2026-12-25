@@ -23,6 +23,11 @@
     oil: { name: 'Lamp oil', time: 1.2, does: 'Refills the lamp' },
   };
 
+  // Found lying about, and what they can become.
+  const MATS = { fibre: 'Plant fibre', wood: 'Wood', cap: 'Glowcap' };
+  const MAKE = { bandage: { fibre: 2 }, splint: { wood: 2, fibre: 1 }, cleaner: { cap: 1, fibre: 1 } };
+  const canMake = (bag, k) => Object.entries(MAKE[k]).every(([m, n]) => bag[m] >= n);
+
   function create(gear) {
     gear = gear || {};
     const parts = {};
@@ -31,7 +36,7 @@
       parts, blood: 100, warmth: 100, food: 100, water: 100, energy: 100, mind: 100, air: 100,
       oil: gear.flask ? 140 : 100, oilMax: gear.flask ? 140 : 100,
       numb: 0, sting: 0, wet: 0, strain: 0, faint: 0, faintClock: 8, rush: 0, sick: 0, venom: 0, stung: null, dead: null, lastHit: null,
-      pulse: 68, effort: 0, asleep: false,
+      pulse: 68, effort: 0, asleep: false, tough: 1,
       coat: !!gear.coat, helmet: !!gear.helmet, gloves: !!gear.gloves,
     };
   }
@@ -40,6 +45,7 @@
   function hurt(b, part, amount, o) {
     o = o || {};
     const p = b.parts[part];
+    amount *= b.tough;
     if (part === 'head' && b.helmet) amount *= 0.45;
     p.skin = clamp(p.skin - amount * (o.cut ? 1.3 : 0.6), 0, 100);
     p.muscle = clamp(p.muscle - amount, 0, 100);
@@ -235,6 +241,6 @@
   function works(b, k) { const p = b.parts[k]; return Math.round(p.muscle * (p.broken ? (p.splinted ? 0.7 : 0.3) : 1)); }
   const whole = b => Math.round(PARTS.reduce((s, k) => s + 100 - hurtOf(b.parts[k]), 0) / PARTS.length);
 
-  const api = { PARTS, NAMES, LIMBS, ITEMS, create, hurt, sting, fall, legs, arms, hands, pain, bleeding, leak, infected, tick, vitals, moods, refuse, treat, severity, describe, ache, works, whole };
+  const api = { PARTS, NAMES, LIMBS, ITEMS, MATS, MAKE, canMake, create, hurt, sting, fall, legs, arms, hands, pain, bleeding, leak, infected, tick, vitals, moods, refuse, treat, severity, describe, ache, works, whole };
   if (typeof module !== 'undefined') module.exports = api; else root.Body = api;
 })(this);

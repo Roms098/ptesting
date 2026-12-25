@@ -1,6 +1,6 @@
 // Draws every sprite and writes ../sprites.js. Needs the Codixel skill: git clone https://github.com/mankidev/codixel ~/.claude/skills/codixel
 // Run: node art/build.js
-const fs = require('fs'), path = require('path'), G = require('./giants.js'), D = require('./delver.js'), P = G.P;
+const fs = require('fs'), path = require('path'), G = require('./giants.js'), D = require('./delver.js'), M = require('./trader.js'), P = G.P;
 const url = b => 'data:image/png;base64,' + Buffer.from(P.png(b)).toString('base64');
 function sheet(frames, ox, oy, cols) {
   let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1; const W = frames[0].w, H = frames[0].h;
@@ -20,9 +20,10 @@ const giants = G.GIANTS.map((g, n) => {
 const r1 = v => Math.round(v * 10) / 10, sets = [false, true].map(coat => { const f = D.all.map(q => D.delver({ ...q, coat })); return { f: [...f.map(q => q.buf), D.lying(coat)], at: f.map(q => Object.fromEntries(Object.entries(q.at).map(([k, v]) => [k, v.map(r1)]))) }; });
 const both = sheet([...sets[0].f, ...sets[1].f], D.OX, D.OY, 10), lamps = [0, 1, 2].map(D.lamp), lb = new P.Buf(27, 11); lamps.forEach((l, i) => lb.sprite(l, i * 9, 0));
 const delver = { img: url(both.buf), lamp: url(lb), w: both.w, h: both.h, cols: 10, ox: both.ox, oy: both.oy, n: sets[0].f.length, seq: { ...starts(D.seq), out: [D.all.length, 1] }, at: sets[0].at };
-fs.writeFileSync(path.join(__dirname, '../sprites.js'), '// Made by art/build.js. Do not edit by hand.\nwindow.Sprites = ' + JSON.stringify({ giants, delver }) + ';\n');
+const ts = sheet(M.frames, D.OX, D.OY, 3), trader = { img: url(ts.buf), w: ts.w, h: ts.h, cols: 3, ox: ts.ox, oy: ts.oy };
+fs.writeFileSync(path.join(__dirname, '../sprites.js'), '// Made by art/build.js. Do not edit by hand.\nwindow.Sprites = ' + JSON.stringify({ giants, delver, trader }) + ';\n');
 console.log('sprites.js', Math.round(fs.statSync(path.join(__dirname, '../sprites.js')).size / 1024) + ' KB');
 if (process.argv[2]) { // a contact sheet to look at
-  const it = [...sets[0].f.map((b, i) => ({ buf: b, label: 'D' + i })), { buf: sets[1].f[0], label: 'COAT' }, { buf: sets[1].f[8], label: 'COAT' }, { buf: lb, label: 'LAMP' }]; P.save(P.sheet(it, { cols: 8, scale: 4 }), path.join(process.argv[2], 'delver.png'));
+  const it = [...sets[0].f.map((b, i) => ({ buf: b, label: 'D' + i })), { buf: sets[1].f[0], label: 'COAT' }, { buf: sets[1].f[8], label: 'COAT' }, { buf: lb, label: 'LAMP' }, ...M.frames.map(b => ({ buf: b, label: 'PYM' }))]; P.save(P.sheet(it, { cols: 8, scale: 4 }), path.join(process.argv[2], 'delver.png'));
   P.save(P.sheet(G.GIANTS.flatMap((g, n) => { const pick = { 0: ['stand', 'blow', 'sleep', 'rise'], 1: ['stand', 'blow'], 2: ['stand', 'blow', 'charge'], 3: ['blow', 'standHalf', 'standShut'], 4: ['walk', 'blow'] }[n]; return pick.flatMap(k => (k === 'blow' ? [0, 1] : k === 'charge' ? [0, 3] : [0]).map(i => ({ buf: g.draw(g.seq[k][i]), label: k + i }))); }), { cols: 5, scale: 2 }), path.join(process.argv[2], 'poses.png'));
 }

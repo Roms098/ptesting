@@ -166,13 +166,17 @@
     if (kind === 'pills') { shape(g, '#e8b43c', () => box(g, -0.17, -0.42, 0.34, 0.42, 0.06)); shape(g, '#fff6df', () => box(g, -0.2, -0.54, 0.4, 0.15, 0.04)); shape(g, '#fff6df', () => g.ellipse(0.3, -0.06, 0.1, 0.06, 0.3, 0, TAU), 0.035); }
     if (kind === 'tin') { shape(g, '#a9b6bd', () => { g.moveTo(-0.24, -0.45); g.lineTo(-0.24, -0.06); g.quadraticCurveTo(0, 0.05, 0.24, -0.06); g.lineTo(0.24, -0.45); g.closePath(); }); shape(g, '#d5653b', () => g.rect(-0.24, -0.36, 0.48, 0.2), 0.035); shape(g, '#d9e2e6', () => g.ellipse(0, -0.45, 0.24, 0.08, 0, 0, TAU), 0.045); }
     if (kind === 'oil') { shape(g, '#d98a2b', () => { g.moveTo(-0.22, 0); g.lineTo(-0.22, -0.36); g.lineTo(-0.06, -0.48); g.lineTo(-0.06, -0.6); g.lineTo(0.08, -0.6); g.lineTo(0.08, -0.48); g.lineTo(0.22, -0.36); g.lineTo(0.22, 0); g.closePath(); }); shape(g, '#ffd36b', () => { g.moveTo(0, -0.34); g.quadraticCurveTo(0.14, -0.16, 0, -0.08); g.quadraticCurveTo(-0.14, -0.16, 0, -0.34); }, 0.03); }
+    if (kind === 'fibre') for (const [x, c] of [[-0.16, '#7fae4a'], [0, '#a5cf62'], [0.16, '#8fbf55']]) limb(g, [[x * 0.5, 0], [x, -0.3], [x * 2, -0.56]], 0.07, c);
+    if (kind === 'fibre') limb(g, [[-0.12, -0.14], [0.12, -0.14]], 0.07, '#e0c98a');
+    if (kind === 'wood') { limb(g, [[-0.3, -0.08], [0.28, -0.12]], 0.13, '#8a5f3a'); limb(g, [[-0.22, -0.24], [0.3, -0.26]], 0.13, '#a8743f'); limb(g, [[0.06, -0.28], [0.18, -0.44]], 0.07, '#8a5f3a'); }
+    if (kind === 'cap') { limb(g, [[0, 0], [0.02, -0.26]], 0.1, '#e9e0cc'); shape(g, '#7dfbe0', () => { g.arc(0.02, -0.28, 0.24, Math.PI, 0); g.closePath(); }); g.fillStyle = '#e6fffa'; g.fillRect(-0.1, -0.42, 0.07, 0.06); g.fillRect(0.08, -0.38, 0.06, 0.05); }
     if (kind === 'pebble') { shape(g, '#9aa3a8', () => g.ellipse(-0.05, -0.14, 0.2, 0.14, -0.2, 0, TAU)); shape(g, '#c3cacd', () => g.ellipse(0.14, -0.09, 0.12, 0.09, 0.2, 0, TAU), 0.045); }
   }
 
   // ---- The explorer ----
   // Sprites are drawn ahead of time by art/build.js. x and y are where the feet stand.
   const SPR = root.Sprites, pic = src => { const i = new Image(); i.src = src; return i; };
-  for (const q of [...SPR.giants, SPR.delver]) { q.pic = pic(q.img); if (q.glow) q.shine = pic(q.glow); if (q.lamp) q.lampPic = pic(q.lamp); }
+  for (const q of [...SPR.giants, SPR.delver, SPR.trader]) { q.pic = pic(q.img); if (q.glow) q.shine = pic(q.glow); if (q.lamp) q.lampPic = pic(q.lamp); }
   function sprite(g, q, sheet, n, x, y, face) {
     g.save(); g.translate(Math.round(x * T) / T, Math.round(y * T) / T); g.scale(face / T, 1 / T); g.imageSmoothingEnabled = false;
     g.drawImage(sheet, (n % q.cols) * q.w, Math.floor(n / q.cols) * q.h, q.w, q.h, q.ox, q.oy, q.w, q.h); g.restore();
@@ -276,6 +280,34 @@
     g.globalAlpha = 1;
   }
 
+  // Two toothed leaves, wide open until something steps between them.
+  function weed(g, q, w, time) {
+    const held = w.p.snare && w.p.snare.weed === q, open = held || q.shut ? 0.12 : 0.95 + Math.sin(time * 2 + q.x) * 0.06, sh = held ? Math.sin(time * 40) * 0.03 : 0;
+    g.save(); g.translate(q.x + sh, q.y); for (const s of [-1, 1]) limb(g, [[0, 0], [s * 0.4, -0.12], [s * 0.62, 0]], 0.07, '#4f7a35');
+    for (const s of [-1, 1]) { g.save(); g.scale(s, 1); g.rotate(open); shape(g, '#6fa544', () => { g.moveTo(0, 0); g.quadraticCurveTo(0.34, -0.2, 0.16, -0.72); g.quadraticCurveTo(-0.02, -0.4, 0, 0); }); shape(g, '#e2587a', () => { g.moveTo(0.02, -0.1); g.quadraticCurveTo(0.17, -0.3, 0.13, -0.6); g.quadraticCurveTo(0.02, -0.4, 0.02, -0.1); }, 0); g.fillStyle = '#fff3d0'; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(0.03, -0.2 - i * 0.13); g.lineTo(-0.09, -0.27 - i * 0.13); g.lineTo(0.06, -0.3 - i * 0.12); g.fill(); } g.restore(); }
+    g.restore();
+  }
+  // A dug-out room: rug, shelf of jars, a hanging lantern, and Pym.
+  function nook(g, q, w, time) {
+    const y = q.y, d = q.dir, lx0 = q.x - d * 2.6; shape(g, '#5a3040', () => g.rect(Math.min(q.x - d * 4.4, q.x - d * 1.2), y - 0.05, 3.2, 0.1), 0.04); g.fillStyle = '#c98f4a'; for (let i = 0; i < 6; i++) g.fillRect(Math.min(q.x - d * 4.4, q.x - d * 1.2) + 0.2 + i * 0.5, y - 0.04, 0.2, 0.06);
+    shape(g, '#6d4329', () => g.rect(lx0 - 1, y - 2.15, 2, 0.12), 0.04); ['#8fdc6a', '#6fc3e8', '#e8b43c', '#d2546a'].forEach((c, i) => shape(g, c, () => g.rect(lx0 - 0.85 + i * 0.47, y - 2.15 - 0.26 - (i % 2) * 0.1, 0.26, 0.26 + (i % 2) * 0.1), 0.04));
+    g.strokeStyle = INK; g.lineWidth = 0.05; const X = q.x - d * 1.2; g.beginPath(); g.moveTo(X, y - 4); g.lineTo(X, y - 2.7); g.stroke(); shape(g, '#ffd873', () => g.rect(X - 0.15, y - 2.7, 0.3, 0.38), 0.06);
+    const n = (time * 0.23) % 1 < 0.03 ? 2 : Math.sin(time * 1.8) > 0 ? 1 : 0; sprite(g, SPR.trader, SPR.trader.pic, n, q.x, y, -d);
+  }
+  // The tide: a flat sheet over the whole floor, pouring away down the shaft.
+  function flood(g, w, time) {
+    for (const i of [3, 4]) { const top = World.tide(w, i); if (top === null) continue; const R = cave.rooms[i]; g.fillStyle = tone('glow', R.base);
+      for (let x = R.a; x <= R.b; x++) { const sh = x === R.down || x === R.down + 1; for (let y = Math.floor(top); y < R.base + 3; y++) { if (Cave.at(cave, x, y) !== Cave.AIR || (sh && y >= R.floor[x])) continue; const cut = Math.max(0, top - y); if (cut >= 1) continue; g.globalAlpha = 0.3; g.fillRect(x, y + cut, 1, 1 - cut); }
+        if (!Cave.solid(cave, x, Math.floor(top))) { g.globalAlpha = 0.95; for (let k = 0; k < T; k++) g.fillRect(x + k / T, Math.round((top + Math.sin((x + k / T) * 2.2 + time * 2.4) * 0.05) * T) / T, 1 / T, 1 / T); }
+        if (sh) for (let k = 0; k < T; k += 2) { g.globalAlpha = 0.16 + hash(k, x) * 0.3; const o = (time * 9 + hash(x, k) * 5) % 2; for (let y = R.floor[x] - 0.4 + o; y < R.floor[x] + 7; y += 2) g.fillRect(x + k / T, y, 1 / T, 1.2); } } }
+    g.globalAlpha = 1;
+  }
+  function gale(g, w, time, ox, oy, vw, vh) {
+    const q = w.weather; if (q.n !== 2 || q.phase === 'calm' || World.zoneAt(w.p.y) !== 2) return; const k = q.phase === 'warn' ? 0.25 : q.k; g.fillStyle = '#eef6ff';
+    for (let i = 0; i < 90 * k; i++) { const h = hash(i, 31), x = ox + (((h * 91 + time * (14 + h * 12) * q.dir - ox) % vw) + vw) % vw, y = oy + (((hash(i, 8) * 53 + Math.sin(time * 2 + i) * 0.4 - oy) % vh) + vh) % vh; if (Cave.solid(cave, Math.floor(x), Math.floor(y))) continue; g.globalAlpha = 0.35 + h * 0.55; g.fillRect(x, y, 0.35 + h * 0.9, 1 / T); }
+    g.globalAlpha = 1;
+  }
+
   // ---- Light ----
   // Walks a line through the grid and says how far light gets.
   function ray(x, y, a, max) {
@@ -345,10 +377,13 @@
       if (f.lit > 0) for (const [s, c] of [[1, '#e2552d'], [0.7, '#ffa836'], [0.38, '#fff0a8']]) { const k = s * Math.min(1, 0.4 + f.lit / 15); g.fillStyle = c; g.beginPath(); g.moveTo(f.x - 0.34 * k, f.y - 0.1); g.quadraticCurveTo(f.x - 0.4 * k, f.y - 0.5 * k, f.x + Math.sin(time * 9 + s * 4) * 0.1, f.y - (0.95 + Math.sin(time * 13 + s) * 0.1) * k); g.quadraticCurveTo(f.x + 0.42 * k, f.y - 0.45 * k, f.x + 0.34 * k, f.y - 0.1); g.fill(); }
     }
     for (const q of cave.thorns) if (on(q.x, q.y, 1)) for (const [dx, h, a] of [[-0.28, 0.42, -0.3], [0, 0.6, 0.05], [0.26, 0.38, 0.35]]) shape(g, h > 0.5 ? '#ff9db0' : '#d85f84', () => { g.moveTo(q.x + dx - 0.12, q.y + 0.04); g.lineTo(q.x + dx + a * 0.5, q.y - h); g.lineTo(q.x + dx + 0.12, q.y + 0.04); g.closePath(); }, 0.045);
+    for (const q of cave.weeds) if (on(q.x, q.y, 1)) weed(g, q, w, time);
+    for (const q of cave.nooks) if (on(q.x, q.y, 6)) nook(g, q, w, time);
     for (const q of cave.items) if (on(q.x, q.y, 1)) { g.save(); g.translate(q.x, q.y); g.scale(0.85, 0.85); icon(g, q.kind); g.restore(); }
     for (const q of cave.relics) if (on(q.x, q.y, 1)) relic(g, q.x, q.y, q, 1);
     for (const q of cave.pages) if (on(q.x, q.y, 1)) { g.save(); g.translate(q.x, q.y - 0.12 + Math.sin(time * 2) * 0.05); g.rotate(-0.12); shape(g, '#f3e6c4', () => g.rect(-0.2, -0.5, 0.4, 0.5), 0.05); g.fillStyle = '#7a5a3a'; for (let i = 0; i < 4; i++) g.fillRect(-0.13, -0.41 + i * 0.1, i === 3 ? 0.14 : 0.26, 0.04); g.restore(); }
-    for (const q of cave.rocks) if (on(q.x, q.y, 2)) { const j = q.state === 1 ? Math.sin(time * 70) * 0.06 : 0; shape(g, tone('rock', q.y), () => { g.moveTo(q.x - 0.38 + j, q.y - 0.08); g.lineTo(q.x + 0.38 + j, q.y - 0.08); g.lineTo(q.x + 0.18 + j, q.y + 0.5); g.lineTo(q.x + 0.02 + j, q.y + 0.95); g.lineTo(q.x - 0.2 + j, q.y + 0.45); g.closePath(); }, 0.07); g.strokeStyle = INK; g.lineWidth = 0.035; g.beginPath(); g.moveTo(q.x - 0.1 + j, q.y); g.lineTo(q.x + 0.02 + j, q.y + 0.25); g.lineTo(q.x - 0.06 + j, q.y + 0.45); g.stroke(); }
+    for (const q of cave.rocks) if (q.glass && on(q.x, q.y, 2)) { const j = q.state === 1 ? Math.sin(time * 70) * 0.05 : Math.sin(time + q.x) * 0.01; for (const [dx, l, c] of [[-0.2, 0.5, '#c77bd0'], [0.18, 0.62, '#e79bff'], [0, 0.95, '#ffd0f4']]) shape(g, c, () => { g.moveTo(q.x + dx - 0.11, q.y - 0.05); g.lineTo(q.x + dx + 0.11, q.y - 0.05); g.lineTo(q.x + dx + j, q.y + l); g.closePath(); }, 0.045); }
+    for (const q of cave.rocks) if (!q.glass && on(q.x, q.y, 2)) { const j = q.state === 1 ? Math.sin(time * 70) * 0.06 : 0; shape(g, tone('rock', q.y), () => { g.moveTo(q.x - 0.38 + j, q.y - 0.08); g.lineTo(q.x + 0.38 + j, q.y - 0.08); g.lineTo(q.x + 0.18 + j, q.y + 0.5); g.lineTo(q.x + 0.02 + j, q.y + 0.95); g.lineTo(q.x - 0.2 + j, q.y + 0.45); g.closePath(); }, 0.07); g.strokeStyle = INK; g.lineWidth = 0.035; g.beginPath(); g.moveTo(q.x - 0.1 + j, q.y); g.lineTo(q.x + 0.02 + j, q.y + 0.25); g.lineTo(q.x - 0.06 + j, q.y + 0.45); g.stroke(); }
     for (const q of w.pebbles) shape(g, '#c3cacd', () => g.arc(q.x, q.y - 0.08, 0.1, 0, TAU), 0.04);
     for (const c of w.creatures) if (on(c.x, c.y, c.kind === 'giant' ? 7 : 2)) ({ giant, listener, thief, gloom, quill: quillback })[c.kind](g, c, time);
     explorer(g, w, time);
@@ -358,18 +393,20 @@
       for (let i = 0; i < T; i++) { const wx = x + i / T, s = top ? 2 + Math.round(Math.sin(wx * 2.2 + time * 1.8) * 0.9) : 0; g.globalAlpha = 0.3; g.fillRect(wx, y + s / T, 1 / T, 1 - s / T); if (top) { g.globalAlpha = 0.95; g.fillRect(wx, y + s / T, 1 / T, 1 / T); } }
       g.globalAlpha = 1;
     }
-    motes(g, time, ox, oy, vw, vh);
+    flood(g, w, time); motes(g, time, ox, oy, vw, vh); gale(g, w, time, ox, oy, vw, vh);
     for (const q of sparks) { g.globalAlpha = Math.max(0, q.t / q.life); g.fillStyle = q.c; g.fillRect(q.x, q.y, q.s, q.s); } g.globalAlpha = 1;
 
     // Light: black everywhere, then each source adds its colour.
-    const L = lx, k = T / 2, lev = World.lampLevel(w), amb = view.title ? 16 : 7;
+    const L = lx, k = T / 2, lev = World.lampLevel(w), hush = w.weather.n === 4 && World.zoneAt(p.y) === 4 ? w.weather.k : 0, amb = view.title ? 16 : 7 - hush * 5;
     L.setTransform(1, 0, 0, 1, 0, 0); L.globalCompositeOperation = 'source-over'; L.fillStyle = `rgb(${amb},${amb},${amb + 4})`; L.fillRect(0, 0, li.width, li.height);
     L.setTransform(k, 0, 0, k, -ox * k, -oy * k); L.globalCompositeOperation = 'lighter';
     const at = p.lampAt && !Cave.solid(cave, Math.floor(p.lampAt[0]), Math.floor(p.lampAt[1])) ? p.lampAt : [p.x, p.y - 0.8];
     const low = b.oil < 15 && lev !== 'off' ? 0.8 + Math.sin(time * 17) * Math.sin(time * 5.3) * 0.18 : 1;
     if (lev === 'off') light(p.x, p.y - 0.8, 1.7, '110,115,135', 0.3); else light(at[0], at[1], World.LIGHT[lev] * 1.2 * low, '255,196,120', (lev === 'bright' ? 0.95 : 0.6) * low);
     for (const f of cave.camps) if (f.lit > 0 && on(f.x, f.y, 7)) light(f.x, f.y - 0.6, 6.5 * Math.min(1, 0.5 + f.lit / 20) * (1 + Math.sin(time * 11) * 0.03), '255,138,60', 1);
-    for (const q of cave.glows) if (on(q.x, q.y, 4)) light(q.x, q.y - 0.5, 3.1 * q.s, rgb('glow', q.y).map(Math.round), 0.62 + Math.sin(time * 1.3 + q.x) * 0.08, 1);
+    for (const q of cave.glows) if (on(q.x, q.y, 4)) light(q.x, q.y - 0.5, 3.1 * q.s, rgb('glow', q.y).map(Math.round), (0.62 + Math.sin(time * 1.3 + q.x) * 0.08) * (1 - hush * 0.85), 1);
+    for (const q of cave.nooks) if (on(q.x, q.y, 9)) { light(q.x - q.dir * 1.2, q.y - 2.4, 6.5, '255,190,110', 0.95); light(q.x, q.y - 1, 2.4, '255,200,140', 0.4, 1); }
+    for (const q of cave.rocks) if (q.glass && on(q.x, q.y, 3)) light(q.x, q.y + 0.4, 1.5, '231,155,255', q.state ? 0.7 : 0.3, 1);
     for (const q of holes) if (on(q.x, q.y, 8)) { const c = rgb('void', q.y).map(Math.round); light(q.x, q.y, q.r * 1.7, c, 0.5, 1); light(q.x, q.y, q.r + 4, c, 0.3); }
     for (const q of cave.relics) if (on(q.x, q.y, 4)) light(q.x, q.y - 0.3, q.final ? 5 : 1.1 + q.value * 0.4, q.final ? '255,200,120' : parse(SHINE[q.kind]), q.final ? 1 : 0.3 + q.value * 0.1, 1);
     for (const c of w.creatures) if (c.kind === 'giant' && on(c.x, c.y, 8)) { light(c.x, c.y - 2.2, 5.2, GLOW[c.n], 0.4, 1); if (c.n === 3 && c.eye > 0.2) light(c.x + c.face, c.y - 4, 7, '255,170,255', 0.45 * c.eye, 1); }
@@ -432,7 +469,16 @@
   function particles(dt) { for (const q of sparks) { q.t -= dt; q.vy += 9 * dt; q.x += q.vx * dt; q.y += q.vy * dt; } sparks = sparks.filter(q => q.t > 0); }
   function itemImage(kind) { const c = document.createElement('canvas'); c.width = c.height = 24; const g = c.getContext('2d'); g.translate(11.5, 21); g.scale(27, 27); icon(g, kind); return c.toDataURL(); }
   function relicImage(n) { const c = document.createElement('canvas'); c.width = c.height = 24; const g = c.getContext('2d'); g.translate(12, 21); g.scale(27, 27); relic(g, 0, 0, { kind: n, final: !n }); return c.toDataURL(); }
+  // The whole world on one small picture, for the world maker.
+  const MARK = { lift: '#e8c25a', fire: '#ff9a3c', nook: '#8fdc6a' };
+  function map(cv2, c) {
+    const g = cv2.getContext('2d'), k = 3; cv2.width = Cave.W * k; cv2.height = Cave.H * k; g.fillStyle = '#07080c'; g.fillRect(0, 0, cv2.width, cv2.height);
+    for (let y = 0; y < Cave.H; y++) { const L = PAL[Cave.layerAt(y)]; for (let x = 0; x < Cave.W; x++) { const v = Cave.at(c, x, y); if (v === Cave.ROCK) { if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => Cave.at(c, x + a, y + b) !== Cave.ROCK)) continue; g.fillStyle = Cave.at(c, x, y - 1) !== Cave.ROCK ? L.rim : L.deep; } else g.fillStyle = v === Cave.WATER ? L.glow : L.wall; g.fillRect(x * k, y * k, k, k); } }
+    g.fillStyle = '#a8743f'; for (const v of c.vines) g.fillRect(v.x * k - 1, v.y0 * k, 1, (v.y1 - v.y0) * k);
+    const dot = (q, col) => { g.fillStyle = '#000'; g.fillRect(q.x * k - 4, q.y * k - 8, 8, 8); g.fillStyle = col; g.fillRect(q.x * k - 3, q.y * k - 7, 6, 6); };
+    dot(c.lift, MARK.lift); for (const q of c.camps) dot(q, MARK.fire); for (const q of c.nooks) dot(q, MARK.nook);
+  }
   const toScreen = (x, y) => [(x - view0.ox) * T * scale / dpr, (y - view0.oy) * T * scale / dpr];
 
-  root.Draw = { init, resize, setCave, frame, burst, particles, itemImage, relicImage, giantImage, toScreen, shake: v => { cam.shake = Math.max(cam.shake, v); }, isWide: () => W > H };
+  root.Draw = { map, MARK, init, resize, setCave, frame, burst, particles, itemImage, relicImage, giantImage, toScreen, shake: v => { cam.shake = Math.max(cam.shake, v); }, isWide: () => W > H };
 })(this);
