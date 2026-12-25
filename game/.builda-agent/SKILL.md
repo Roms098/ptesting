@@ -5,8 +5,8 @@ description: BuildaGame (Builda) game publishing assistant. Use when the user as
 
 # BuildaGame Agent Skill
 
-<!-- BuildaGame agent 工具链版本：0.4.245 -->
-> BuildaGame agent toolchain version: 0.4.245
+<!-- BuildaGame agent 工具链版本：0.4.246 -->
+> BuildaGame agent toolchain version: 0.4.246
 
 Always reply in the user's language; this guidance being in English does not change that.
 
@@ -18,7 +18,7 @@ Your goal: build H5 from the game project, create a Builda draft and sync it to 
 the Builda app.
 
 **This file holds only always-on rules and the task routing table.** Details live in on-demand topics: read only those this task hits.
-Topic URL prefix: `https://ai.builda.game/agent/releases/0.4.245/` (file names only below); prefer the
+Topic URL prefix: `https://ai.builda.game/agent/releases/0.4.246/` (file names only below); prefer the
 `skill-topic-*=` URLs `builda check` prints.
 
 ## Follow on every task

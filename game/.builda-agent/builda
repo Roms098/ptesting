@@ -24,7 +24,7 @@ _builda_explicit_issue_base="${BUILDA_ISSUE_BASE:-}"
 _builda_explicit_early_access_url="${BUILDA_EARLY_ACCESS_URL:-}"
 PROJECT_FILE="${BUILDA_PROJECT_FILE:-$PROJECT_STATE_DIR/game.json}"
 LEGACY_PROJECT_FILE="${BUILDA_LEGACY_PROJECT_FILE:-builda.game.json}"
-VERSION="0.4.245"
+VERSION="0.4.246"
 RUNTIME_VERSION_FILE="$ROOT/VERSION"
 SDK_VERSION_FILE="$PROJECT_STATE_DIR/sdk-version"
 # Auth-store selectors come only from the process environment: publish.env must not change them

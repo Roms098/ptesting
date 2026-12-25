@@ -352,7 +352,7 @@ $ExplicitIssueBase = [string]$env:BUILDA_ISSUE_BASE
 $ExplicitEarlyAccessUrl = [string]$env:BUILDA_EARLY_ACCESS_URL
 $ProjectFile = if ($ExplicitProjectFile) { $ExplicitProjectFile } else { Join-Path $ProjectStateDir "game.json" }
 $LegacyProjectFile = if ($env:BUILDA_LEGACY_PROJECT_FILE) { $env:BUILDA_LEGACY_PROJECT_FILE } else { "builda.game.json" }
-$Version = "0.4.245"
+$Version = "0.4.246"
 $RuntimeVersionFile = Join-Path $Root "VERSION"
 $SdkVersionFile = Join-Path $ProjectStateDir "sdk-version"
 $DefaultBase = "https://builda-godot-api.poni.fun"
@@ -10678,7 +10678,7 @@ function Assert-LogicLayout {
 function Assert-LogicToolchain {
   if (!(Get-Command cargo -ErrorAction SilentlyContinue)) { Stop-Logic "logic_toolchain_missing" "cargo not found on PATH" }
   if (Get-Command rustup -ErrorAction SilentlyContinue) {
-    $Installed = (& rustup target list --installed) -join "`n"
+    $Installed = (Invoke-LogicNative { & rustup target list --installed }) -join "`n"
     if ($Installed -notmatch 'wasm32-unknown-unknown') { Stop-Logic "logic_toolchain_missing" "target wasm32-unknown-unknown is not installed" }
   }
 }
@@ -10704,9 +10704,31 @@ function Get-LogicPackageFiles {
   return ,$Sorted
 }
 
+# Windows PowerShell 5.1 turns a native command's first stderr line into a terminating error when stderr is redirected
+# and $ErrorActionPreference is Stop, and cargo always reports progress there. Judge the command by $LASTEXITCODE.
+# Its output is UTF-8, but the console may use another code page: 936 (Chinese Windows) swallows the backslash after
+# some characters, which breaks cargo's JSON and hides the author's compile error.
+function Invoke-LogicNative {
+  param([scriptblock]$Command)
+  $ErrorActionPreference = "Continue"
+  $Encoding = $null
+  try { $Encoding = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
+  try { & $Command } finally { if ($Encoding) { try { [Console]::OutputEncoding = $Encoding } catch { } } }
+}
+
+# Windows' own tar first: Git's GNU tar, when it comes first in PATH, takes "C:\..." for a remote host.
+# A 32-bit process sees the real System32 only as Sysnative.
+$LogicSystemTar = if ($env:SystemRoot) { @("Sysnative", "System32") | ForEach-Object { Join-Path (Join-Path $env:SystemRoot $_) "tar.exe" } } else { @() }
+function Get-LogicTar {
+  foreach ($T in $LogicSystemTar) { if (Test-Path -LiteralPath $T -PathType Leaf) { return $T } }
+  $Found = Get-Command tar -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($Found) { return $Found.Source }
+  return ""
+}
+
 function Assert-LogicTar {
   param([string]$Code, [string]$Use)
-  if (Get-Command tar -CommandType Application -ErrorAction SilentlyContinue) { return }
+  if (Get-LogicTar) { return }
   Write-LogicGuided -Code $Code -Message "This computer has no ``tar`` command, which $Use" -Hint "Windows 10 (version 1803) and later include it as C:\Windows\System32\tar.exe: check that C:\Windows\System32 is in PATH, open a new terminal and run the same command again."
   exit $LogicExitGuided
 }
@@ -10721,7 +10743,7 @@ function New-LogicPackage {
   # macOS bsdtar would add AppleDouble ._ entries for extended attributes; the Unix CLI never uploads them.
   $env:COPYFILE_DISABLE = "1"
   try {
-    & tar -czf $Out -C ([System.IO.Path]::GetFullPath($Dir)) -T $List
+    & (Get-LogicTar) -czf $Out -C ([System.IO.Path]::GetFullPath($Dir)) -T $List
     if ($LASTEXITCODE -ne 0) { throw "tar failed" }
   } finally { Remove-Item -LiteralPath $List -Force -ErrorAction SilentlyContinue }
   return $Out
@@ -11188,7 +11210,7 @@ function Invoke-LogicLocalCheck {
   param([string]$Dir, [string[]]$Rest)
   $Issues = @(Get-LogicConfigIssues $Dir) + @(Get-LogicStdFindings $Dir)
   Push-Location $Dir
-  try { $Lines = @(& cargo build --release --target wasm32-unknown-unknown --message-format=json 2>$null); $Rc = $LASTEXITCODE } finally { Pop-Location }
+  try { $Lines = @(Invoke-LogicNative { & cargo build --release --target wasm32-unknown-unknown --message-format=json 2>$null }); $Rc = $LASTEXITCODE } finally { Pop-Location }
   $Errs = @(); $Warns = @(); $Seen = @{}
   foreach ($L in $Lines) {
     try { $Msg = $L | ConvertFrom-Json } catch { continue }
@@ -11364,12 +11386,13 @@ function Get-LogicSdkRoot {
   try {
     New-Item -ItemType Directory -Force -Path $Tmp -ErrorAction Stop | Out-Null
     [System.IO.File]::WriteAllBytes([System.IO.Path]::GetFullPath($Tar), $Bytes)
-    $Names = @(& tar -tf $Tar)
+    $TarExe = Get-LogicTar
+    $Names = @(& $TarExe -tf $Tar)
     if ($LASTEXITCODE -ne 0) { throw "tar cannot list the archive" }
     foreach ($N in $Names) {
       if (!$N.StartsWith("cysj-logic-sdk-$Ver/") -or $N.StartsWith("/") -or ($N -split "/") -contains ".." -or $N.Contains("\")) { $BadEntry = "unexpected archive entry: $N"; throw $BadEntry }
     }
-    & tar -xf $Tar -C $Tmp
+    & $TarExe -xf $Tar -C $Tmp
     if ($LASTEXITCODE -ne 0) { throw "tar cannot extract the archive" }
     Write-Utf8TextNoBom (Join-Path $Tmp ".verified") "$Sha`n"
     if (!(Test-LogicSdkCache $Marker $Root $Sha)) { # another run may have saved it meanwhile
@@ -11489,7 +11512,7 @@ function Sync-LogicLock {
     }
     Push-Location $Crate
     try {
-      & cargo update -p "$($P.Name)@$($P.Version)" --precise $Target 2>$null | Out-Null
+      Invoke-LogicNative { & cargo update -p "$($P.Name)@$($P.Version)" --precise $Target 2>$null } | Out-Null
       if ($LASTEXITCODE -eq 0) { Write-LogicOut "logic lock: $($P.Name) $($P.Version) -> $Target (the version the online build has)" }
       else { Write-LogicOut "logic lock: could not move $($P.Name) $($P.Version) to $Target"; $Skipped["$($P.Name)@$($P.Version)"] = $true }
     } finally { Pop-Location }
@@ -11768,7 +11791,7 @@ function Invoke-Logic {
       if (!(Get-Command cargo -ErrorAction SilentlyContinue)) { Stop-Logic "logic_toolchain_missing" "cargo not found on PATH" }
       Initialize-LogicSdk $Dir | Out-Null
       Push-Location $Dir
-      try { & cargo test; $Rc = $LASTEXITCODE } finally { Pop-Location }
+      try { Invoke-LogicNative { & cargo test }; $Rc = $LASTEXITCODE } finally { Pop-Location }
       exit $Rc
     }
     "check" {
