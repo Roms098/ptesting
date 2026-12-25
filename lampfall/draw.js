@@ -170,82 +170,38 @@
   }
 
   // ---- The explorer ----
+  // Sprites are drawn ahead of time by art/build.js. x and y are where the feet stand.
+  const SPR = root.Sprites, pic = src => { const i = new Image(); i.src = src; return i; };
+  for (const q of [...SPR.giants, SPR.delver]) { q.pic = pic(q.img); if (q.glow) q.shine = pic(q.glow); if (q.lamp) q.lampPic = pic(q.lamp); }
+  function sprite(g, q, sheet, n, x, y, face) {
+    g.save(); g.translate(Math.round(x * T) / T, Math.round(y * T) / T); g.scale(face / T, 1 / T); g.imageSmoothingEnabled = false;
+    g.drawImage(sheet, (n % q.cols) * q.w, Math.floor(n / q.cols) * q.h, q.w, q.h, q.ox, q.oy, q.w, q.h); g.restore();
+  }
   function explorer(g, w, time) {
-    const p = w.p, b = w.body, P = b.parts, f = p.face, sp = Math.abs(p.vx), lame = ['shin', 'thigh', 'foot'].some(k => P[k + 'L'].broken || P[k + 'R'].broken), limbOf = (names, s) => { const q = names.map(n => P[n + s]); return { broken: q.some(a => a.broken), splinted: q.some(a => a.splinted), bandaged: q.some(a => a.bandaged), cut: Math.max(...q.map(a => (a.bandaged ? 0 : a.cut))) }; }, LG = ['thigh', 'shin', 'foot'], AR = ['upArm', 'foreArm', 'hand'];
-    const out = b.faint > 0 || (w.over && !w.over.home) || p.stun > 0.25 || b.asleep;
-    g.save(); g.translate(p.x, p.y);
-    if (out) { g.translate(0, -0.18); g.rotate(-f * 1.45); g.translate(0, 0.1); }
-    g.scale(f, 1);
-    const climb = !!p.vine, air = !p.ground && !climb && !p.mantle, ph = climb ? p.step * 3.4 : p.step * 2.9;
-    const walk = p.ground && sp > 0.25, bob = walk ? Math.abs(Math.sin(ph)) * 0.05 * (lame ? 2 : 1) : Math.sin(time * 2.2) * 0.012;
-    const busy = p.treat ? 0.14 : 0, hip = -0.42 + busy - bob, lean = walk ? 0.05 * Math.min(1, sp / 4) : 0;
-    const coat = b.coat ? '#8c5a3c' : '#3f5f86', dark = b.coat ? '#6d4329' : '#2f4868', skin = '#f3cda6';
-
+    const p = w.p, b = w.body, P = b.parts, f = p.face, sp = Math.abs(p.vx), D = SPR.delver, u = 1 / T;
+    const out = b.faint > 0 || (w.over && !w.over.home) || p.stun > 0.25 || b.asleep, climb = !!p.vine || !!p.mantle, air = !p.ground && !climb;
+    const lame = ['shin', 'thigh', 'foot'].some(k => P[k + 'L'].broken || P[k + 'R'].broken), px = p.step * T, walk = p.ground && sp > 0.25;
+    const of = (k, t) => D.seq[k][0] + (((Math.floor(t) % D.seq[k][1]) + D.seq[k][1]) % D.seq[k][1]);
+    const n = out ? D.seq.out[0] : p.treat ? of('treat', time * 4) : climb ? of('climb', px / 5) : air ? of('air', p.vy > 2 ? 1 : 0) : walk ? (sp > 3 && !lame ? of('run', px / 42.5 * 8) : of('walk', px / 15 * 8)) : of('stand', time * 2.4);
+    const at = D.at[n], x = p.x - (p.vine && !out ? f * 0.24 : 0), y = p.y + (walk && lame ? Math.max(0, Math.sin(px / 7)) * 0.09 : 0), wx = v => x + v * f * u, dot = (v, c, a, h, dx, dy) => { g.fillStyle = c; g.fillRect(Math.round((wx(v[0]) + (dx || 0) * f * u) * T) / T - a * u / 2, Math.round((y + v[1] * u) * T) / T + ((dy || 0) - h / 2) * u, a * u, h * u); };
     // Relics ride on the back, so you can see what you stand to lose.
-    let sy = hip - 0.12; const pile = w.carried.filter(q => !q.final);
-    for (let i = 0; i < pile.length; i++) { relic(g, -0.34 - (i % 2) * 0.05, sy + 0.12, pile[i], 0.62); sy -= 0.23; }
-
-    const leg = (k, off, front) => {
-      const q = limbOf(LG, k); let s = walk ? Math.sin(ph + off) : 0, x = front ? 0.09 : -0.09, fx = x + s * 0.24, fy = walk ? -Math.max(0, Math.cos(ph + off)) * 0.16 : 0;
-      if (q.broken && walk) { fx = x + 0.04; fy = 0; }
-      if (air) { fx = x + (front ? 0.14 : -0.1); fy = p.vy < 0 ? -0.1 : 0.02; }
-      if (climb) { fx = x + 0.05; fy = -0.12 + Math.sin(ph + off) * 0.12; }
-      const kx = (x + fx) / 2 + 0.05 + busy, ky = (hip + fy) / 2 + 0.02;
-      limb(g, [[x, hip], [kx, ky], [fx, fy - 0.07]], 0.13, front ? '#4b4a5e' : '#3a3a4c');
-      shape(g, front ? '#7a4a2a' : '#5f3820', () => { g.moveTo(fx - 0.09, fy - 0.12); g.lineTo(fx + 0.07, fy - 0.12); g.quadraticCurveTo(fx + 0.2, fy - 0.08, fx + 0.17, fy); g.lineTo(fx - 0.09, fy); g.closePath(); }, 0.045);
-      wrap(q, kx, ky, (fx - x) * 0.6);
-    };
-    const wrap = (q, x, y, slant) => {
-      if (q.splinted) { limb(g, [[x - 0.09, y - 0.14], [x - 0.07, y + 0.15]], 0.04, '#d9a565'); limb(g, [[x + 0.09, y - 0.14], [x + 0.1, y + 0.15]], 0.04, '#d9a565'); }
-      if (q.bandaged || q.splinted) limb(g, [[x - 0.07, y - 0.02], [x + 0.08, y + 0.02 + slant * 0.1]], 0.08, '#f7f0df');
-      else if (q.cut) { g.fillStyle = '#c4342e'; g.beginPath(); g.ellipse(x, y, 0.07, 0.05 + q.cut * 0.02, 0.4, 0, TAU); g.fill(); }
-    };
-    leg('L', Math.PI, false);
-    // Far arm
-    const armY = hip - 0.36; let hx, hy;
-    const arm = (k, x, tx, ty, col) => { const ex = (x + tx) / 2 - 0.02, ey = Math.max(armY, ty) - Math.abs(armY - ty) * 0.35 + 0.08; limb(g, [[x, armY], [ex, ey], [tx, ty]], 0.12, col); shape(g, '#c8963f', () => g.arc(tx, ty, 0.07, 0, TAU), 0.04); wrap(limbOf(AR, k), ex, ey, 0); };
-    if (climb) arm('L', -0.02, 0.1, armY - 0.18 - Math.sin(ph) * 0.16, dark); else if (air && p.vy > 4) arm('L', -0.05, -0.32, armY - 0.25, dark); else arm('L', -0.05, -0.12 - Math.sin(ph) * (walk ? 0.16 : 0), armY + 0.28, dark);
-    // Coat
-    g.save(); g.translate(0, hip); g.rotate(lean);
-    shape(g, coat, () => { g.moveTo(-0.15, -0.45); g.quadraticCurveTo(-0.24, -0.1, -0.25, 0.1); g.quadraticCurveTo(0, 0.17, 0.25, 0.09); g.quadraticCurveTo(0.2, -0.2, 0.15, -0.45); g.closePath(); });
-    g.strokeStyle = dark; g.lineWidth = 0.04; g.beginPath(); g.moveTo(0.06, -0.38); g.lineTo(0.09, 0.1); g.stroke();
-    g.fillStyle = '#e8c25a'; for (const y of [-0.28, -0.13, 0.01]) { g.beginPath(); g.arc(0.14, y, 0.025, 0, TAU); g.fill(); }
-    if (P.chest.cut || P.belly.cut || P.chest.muscle < 50) { g.fillStyle = '#c4342e'; g.globalAlpha = 0.8; g.beginPath(); g.ellipse(-0.05, -0.2, 0.08, 0.06, 0, 0, TAU); g.fill(); g.globalAlpha = 1; }
-    limb(g, [[-0.13, -0.42], [0.2, 0.02]], 0.05, '#8a5a34');
-    g.restore();
-    leg('R', 0, true);
-    // Head
-    const hy0 = hip - 0.72, tilt = p.treat ? 0.25 : b.faint > 0 ? 0.2 : lean * 0.6 - (p.vy > 6 ? 0.2 : 0);
-    g.save(); g.translate(0.03 + lean, hy0 + 0.1); g.rotate(tilt); g.scale(0.86, 0.88);
-    shape(g, '#5a3626', () => { g.ellipse(-0.07, 0, 0.32, 0.3, 0, 0, TAU); });
-    shape(g, skin, () => { g.ellipse(0.04, 0.03, 0.27, 0.25, 0, 0, TAU); });
-    g.fillStyle = 'rgba(224,110,84,.45)'; g.beginPath(); g.ellipse(0.17, 0.12, 0.06, 0.035, 0, 0, TAU); g.ellipse(-0.06, 0.12, 0.05, 0.035, 0, 0, TAU); g.fill();
-    const hurt = Body.pain(b) > 38, blink = (time * 0.31) % 1 < 0.035;
-    g.strokeStyle = g.fillStyle = INK; g.lineWidth = 0.04; g.lineCap = 'round';
-    for (const ex of [0.0, 0.18]) { g.beginPath(); if (out) { g.moveTo(ex - 0.04, 0); g.lineTo(ex + 0.04, 0.06); g.moveTo(ex + 0.04, 0); g.lineTo(ex - 0.04, 0.06); g.stroke(); } else if (blink || p.dizzy > 0 && Math.sin(time * 9) > 0) { g.moveTo(ex - 0.035, 0.03); g.lineTo(ex + 0.035, 0.03); g.stroke(); } else { g.ellipse(ex, 0.03, 0.034, 0.055, 0, 0, TAU); g.fill(); } }
-    if (hurt) { g.beginPath(); g.moveTo(-0.05, -0.07); g.lineTo(0.04, -0.045); g.moveTo(0.23, -0.07); g.lineTo(0.15, -0.045); g.stroke(); }
-    g.beginPath(); if (hurt) { g.moveTo(0.06, 0.17); g.quadraticCurveTo(0.1, 0.13, 0.14, 0.17); } else { g.moveTo(0.06, 0.14); g.quadraticCurveTo(0.1, 0.17, 0.14, 0.14); } g.stroke();
-    if (P.head.cut && !P.head.bandaged) { g.strokeStyle = '#c4342e'; g.lineWidth = 0.045; g.beginPath(); g.moveTo(0.1, 0.1); g.lineTo(0.1, 0.16 + P.head.cut * 0.03); g.stroke(); }
-    if (P.head.bandaged) limb(g, [[-0.22, -0.08], [0.28, -0.06]], 0.08, '#f7f0df');
-    if (b.helmet) { shape(g, '#d9b13b', () => { g.arc(-0.01, -0.09, 0.32, Math.PI, 0); g.lineTo(0.42, -0.06); g.lineTo(-0.36, -0.06); g.closePath(); }); shape(g, '#fff3b8', () => g.arc(0.2, -0.24, 0.07, 0, TAU), 0.04); }
-    else { shape(g, '#7a5233', () => { g.moveTo(-0.34, 0.06); g.quadraticCurveTo(-0.44, -0.42, -0.02, -0.42); g.quadraticCurveTo(0.34, -0.4, 0.3, -0.1); g.lineTo(-0.16, -0.08); g.closePath(); }); limb(g, [[-0.34, -0.17], [0.3, -0.17]], 0.05, '#3d2a1c'); shape(g, '#8fe3f0', () => g.arc(0.16, -0.19, 0.1, 0, TAU), 0.05); }
-    g.restore();
-    // Scarf, trailing behind
-    const flap = Math.sin(time * 7) * 0.05 + Math.min(0.25, sp * 0.05), rise = Math.max(-0.2, Math.min(0.3, -p.vy * 0.03));
-    limb(g, [[-0.08, hip - 0.45], [-0.28 - flap, hip - 0.4 + rise * -1], [-0.45 - flap, hip - 0.3 - rise - flap]], 0.09, '#eed9a0');
-    limb(g, [[-0.13, hip - 0.46], [0.15, hip - 0.45]], 0.12, '#f4e3b2');
-    // Near arm with the lamp
-    if (climb) { hx = 0.12; hy = armY - 0.18 + Math.sin(ph) * 0.16; } else if (p.treat) { hx = 0.2; hy = armY + 0.22 + Math.sin(time * 14) * 0.03; } else { hx = 0.3; hy = armY + 0.02 + (walk ? Math.sin(ph) * 0.03 : 0); }
-    const lp = [hx + (climb ? 0.02 : 0.16), hy - (climb ? 0.02 : 0.06)];
-    if (!climb) limb(g, [[hx - 0.03, hy + 0.06], [hx + 0.17, hy - 0.16]], 0.045, '#8a5a34');
-    arm('R', 0.06, hx, hy, coat);
-    const L = climb ? [-0.22, hip + 0.02] : [lp[0], lp[1] - 0.03], on = World.lampLevel(w);
-    g.save(); g.translate(L[0], L[1]); g.rotate(Math.sin(time * 3) * 0.08 + (walk ? Math.sin(ph) * 0.12 : 0));
-    shape(g, on === 'off' ? '#4a4a50' : on === 'dim' ? '#d98a2b' : '#ffe28a', () => box(g, -0.09, 0.05, 0.18, 0.2, 0.04), 0.045);
-    if (on !== 'off') { g.fillStyle = '#fff8dd'; g.beginPath(); g.ellipse(0, 0.16, 0.035, 0.06, 0, 0, TAU); g.fill(); }
-    shape(g, '#59616b', () => { g.moveTo(-0.11, 0.06); g.lineTo(0, -0.05); g.lineTo(0.11, 0.06); g.closePath(); }, 0.04); shape(g, '#59616b', () => g.rect(-0.11, 0.24, 0.22, 0.05), 0.04);
-    g.restore(); g.restore();
-    p.lampAt = [p.x + f * L[0], p.y + L[1] + 0.15];
+    if (at) { const pile = w.carried.filter(q => !q.final); for (let i = 0; i < pile.length; i++) relic(g, wx(at.back[0] - 2 - (i % 2)), y + (at.back[1] + 3 - i * 3.6) * u, pile[i], 0.6); }
+    sprite(g, D, D.pic, n + (b.coat ? D.n : 0), x, y, f);
+    if (!at) { p.lampAt = [x + f * 0.8, y - 0.3]; return; }
+    // What the body has been through shows on the body.
+    for (const k of Body.PARTS) {
+      const q = P[k], v = at[k]; if (!v || k === 'head') continue;
+      if (q.splinted) { dot(v, '#d9a565', 1, 6, -2); dot(v, '#d9a565', 1, 6, 2); }
+      if (q.bandaged || q.splinted) { dot(v, '#f7f0df', 4, 2); dot(v, '#c9bfa6', 4, 1, 0, 1); }
+      else if (q.cut) { dot(v, '#c4262e', 2, 2); if (q.cut > 1) dot(v, '#8f1220', 1, 2, 0, 2); }
+    }
+    const e = at.eye, hurt = Body.pain(b) > 38, blink = (time * 0.31) % 1 < 0.035 || (p.dizzy > 0 && Math.sin(time * 9) > 0);
+    if (blink) { dot([e[0] + 1, e[1] + 1], '#6b6e80', 4, 3); dot([e[0] + 1, e[1] + 2], INK, 4, 1); } else if (hurt) dot([e[0] + 1, e[1]], INK, 5, 1);
+    if (P.head.bandaged) { dot([at.head[0], at.head[1] - 3], '#f7f0df', 9, 2); dot([at.head[0], at.head[1] - 2], '#c9bfa6', 9, 1); } else if (P.head.cut) { dot([at.head[0] - 1, at.head[1]], '#c4262e', 2, 2); dot([at.head[0] - 1, at.head[1] + 2], '#8f1220', 1, 2); }
+    if (b.helmet) { const h = [at.head[0], at.head[1] - 3]; dot(h, INK, 12, 2, 1); dot(h, INK, 10, 5, 0, -2); dot(h, '#b98a2c', 10, 1, 1); dot(h, '#e8c25a', 8, 3, 0, -2); dot(h, '#fff3b8', 2, 2, 2, -2); }
+    const lev = World.lampLevel(w), L = climb ? [at.back[0] + 1, at.back[1] + 4] : at.handR, lx0 = Math.round((wx(L[0]) + (climb ? 0 : f * 2 * u)) * T) / T, ly0 = Math.round((y + L[1] * u) * T) / T;
+    g.imageSmoothingEnabled = false; g.drawImage(D.lampPic, (lev === 'off' ? 0 : lev === 'dim' ? 1 : 2) * 9, 0, 9, 11, lx0 - 4 * u, ly0 - u, 9 * u, 11 * u);
+    p.lampAt = [lx0, ly0 + 5 * u];
   }
 
   // ---- Creatures ----
@@ -288,84 +244,21 @@
     g.restore();
   }
   // ---- The giants ----
-  // h: how high the hips are. legs: where each one hangs. glow: the light they give off.
-  const GIANT = [
-    { h: 1.5, legs: [-1.7, -0.7, 0.9, 1.8], leg: '#6d6a4c', w: 0.52, glow: '150,230,120', reach: 0.35 },
-    { h: 1.7, legs: [-2.3, -1.6, -0.9, 0.9, 1.6, 2.3], leg: '#b56a4e', w: 0.24, glow: '255,190,110', reach: 0.4, bend: 0.8 },
-    { h: 2.5, legs: [-1.1, -0.8, 0.8, 1.1], leg: '#cfdcf0', w: 0.2, glow: '150,205,255', reach: 0.8 },
-    { h: 2.7, legs: [-0.3, 0.35], leg: '#c08bd0', w: 0.16, glow: '235,140,255', reach: 0.7 },
-    { h: 2.7, legs: [], glow: '190,160,255' },
-  ];
+  // The light each one gives off.
+  const GLOW = ['150,230,120', '255,190,110', '150,205,255', '235,140,255', '190,160,255'];
   // glowing = true draws only the parts that shine in the dark, in the same place.
-  function giant(g, c, time, glowing, flat) {
-    const G = GIANT[c.n], up = c.up ?? 1, gait = c.gait || 0, go = Math.min(1, Math.abs(c.vx || 0) / 1.2), wind = c.mode === 'wind', hit = c.mode === 'strike', shut = c.n === 0 && c.mode === 'idle';
-    const ground = x => { if (flat) return c.y; let y = Math.floor(c.y - 3); while (y < c.y + 4 && Cave.at(cave, Math.floor(x), y) === 0) y++; return y > c.y + 2.6 ? c.y : y; };
-    const by = c.y - G.h * (0.42 + 0.58 * up) + Math.sin(gait * 2) * 0.07 * go + Math.sin(time * 1.4) * 0.05 + (wind ? -0.35 : hit ? 0.45 : 0), bx = c.x + (wind ? Math.sin(time * 50) * 0.04 : 0);
-    const leg = (o, i, col) => { const ph = gait + i * 2.1, fx = c.x + o * c.face + Math.cos(ph) * G.reach * go, fy = ground(fx) - Math.max(0, Math.sin(ph)) * 0.5 * go, hx = bx + o * c.face * 0.72; limb(g, [[hx, by], [(hx + fx) / 2 + Math.sign(o) * c.face * (G.bend || 0.22), (by + fy) / 2 - (G.bend ? 0.9 : 0.05)], [fx, fy - 0.06]], G.w, col); if (c.n === 0) shape(g, col, () => g.ellipse(fx, fy - 0.12, 0.4, 0.18, 0, 0, TAU)); };
-    g.lineCap = g.lineJoin = 'round';
-    if (!glowing) G.legs.forEach((o, i) => { if (i % 2) leg(o, i, G.leg); });
-    g.save(); g.translate(bx, by); g.scale(c.face, 1); g.rotate((wind ? -0.09 : hit ? 0.13 : 0));
-    const eye = (x, y, r, col) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }, angry = wind || hit || c.mode === 'charge';
-    if (c.n === 0) {
-      const hx = 2.9 + (hit ? 0.4 : 0), hy = shut ? 0.42 : -0.35;
-      if (!glowing) {
-        limb(g, [[1.8, 0], [2.4, hy * 0.6 + 0.1], [hx, hy]], 0.5, '#7c7857');
-        shape(g, '#7c7857', () => g.ellipse(hx + 0.2, hy, 0.62, 0.42, 0.1, 0, TAU)); g.strokeStyle = INK; g.lineWidth = 0.05; g.beginPath(); g.moveTo(hx + 0.3, hy + 0.14); g.lineTo(hx + 0.76, hy + 0.1); g.stroke();
-        shape(g, '#5c6350', () => { g.moveTo(-2.5, 0.35); g.quadraticCurveTo(-2.3, -2, 0, -2.2); g.quadraticCurveTo(2.1, -2, 2.3, 0.35); g.quadraticCurveTo(0, 0.75, -2.5, 0.35); }, 0.08);
-        for (const [x, y, r] of [[-1.3, -0.6, 0.55], [0, -0.95, 0.65], [1.25, -0.6, 0.5], [-0.6, 0, 0.42], [0.75, 0.02, 0.42]]) shape(g, '#717a60', () => { for (let i = 0; i < 6; i++) g.lineTo(x + Math.cos(i * TAU / 6) * r, y + Math.sin(i * TAU / 6) * r * 0.8); g.closePath(); }, 0.05);
-        shape(g, '#7ba24e', () => { g.moveTo(-2.1, -1); g.quadraticCurveTo(-1.4, -2.35, 0, -2.4); g.quadraticCurveTo(1.4, -2.3, 1.95, -1); g.quadraticCurveTo(1.3, -1.5, 0.9, -1.25); g.quadraticCurveTo(0.3, -1.75, -0.3, -1.4); g.quadraticCurveTo(-1.1, -1.7, -2.1, -1); });
-        limb(g, [[-0.8, -2.2], [-0.9, -3.1]], 0.12, '#7a5233'); shape(g, '#8fb65c', () => { g.arc(-0.9, -3.3, 0.5, 0, TAU); }); limb(g, [[0.7, -2.2], [0.75, -2.8]], 0.09, '#7a5233'); shape(g, '#a3c96c', () => { g.arc(0.78, -2.95, 0.32, 0, TAU); });
-        if (shut) { g.strokeStyle = INK; g.lineWidth = 0.06; g.beginPath(); g.arc(hx + 0.32, hy - 0.12, 0.1, 0.2, Math.PI - 0.2); g.stroke(); }
-      } else { if (!shut) eye(hx + 0.34, hy - 0.12, 0.11, angry ? '#ff6a4a' : '#ffe27a'); for (const [x, y] of [[-1.7, -1.35], [0.1, -2.35], [1.5, -1.5]]) eye(x, y, 0.07, '#7dfbe0'); }
-    }
-    if (c.n === 1) {
-      if (!glowing) {
-        shape(g, '#8f9aa2', () => { g.moveTo(-1.5, 0); g.lineTo(-1.4, -1.8); g.lineTo(-0.6, -1.9); g.lineTo(-0.6, -2.7); g.lineTo(0.5, -2.7); g.lineTo(0.5, -1.7); g.lineTo(1.2, -1.5); g.lineTo(1.4, 0); g.closePath(); }, 0.08);
-        shape(g, '#6b4a4a', () => { g.moveTo(-0.85, -2.65); g.lineTo(-0.05, -3.4); g.lineTo(0.75, -2.65); g.closePath(); });
-        g.strokeStyle = '#67727a'; g.lineWidth = 0.05; g.beginPath(); for (const y of [-0.5, -1, -1.5]) { g.moveTo(-1.42, y); g.lineTo(1.3, y); } g.stroke();
-        for (const [x, y] of [[-1.05, -0.75], [0.1, -0.75], [0.85, -0.7], [-0.05, -2]]) shape(g, '#1b1d28', () => { g.arc(x, y - 0.2, 0.2, Math.PI, 0); g.lineTo(x + 0.2, y + 0.25); g.lineTo(x - 0.2, y + 0.25); g.closePath(); }, 0.05);
-        shape(g, '#c9785a', () => { g.moveTo(-2.1, 0.1); g.quadraticCurveTo(-1.6, -0.5, 0, -0.45); g.quadraticCurveTo(1.7, -0.5, 2.2, 0.1); g.quadraticCurveTo(0, 0.95, -2.1, 0.1); }, 0.08);
-        for (const [y, l] of [[-0.1, 1], [0.12, 0.8]]) { g.strokeStyle = '#e8a583'; g.lineWidth = 0.06; g.beginPath(); g.moveTo(2, y); g.quadraticCurveTo(2.7, y - 0.8, 2.6 + l, y - 0.5 + Math.sin(time * 3 + y * 9) * 0.2); g.stroke(); }
-        const cy = hit ? 0.7 : wind ? -1.5 : -0.2; limb(g, [[1.8, 0.1], [2.6, cy * 0.4 + 0.2], [2.9, cy]], 0.3, '#b56a4e'); shape(g, '#d98a66', () => { g.moveTo(2.6, cy + 0.2); g.quadraticCurveTo(2.5, cy - 0.7, 3.3, cy - 0.9); g.quadraticCurveTo(3.1, cy - 0.5, 3.2, cy - 0.25); g.quadraticCurveTo(3.4, cy - 0.5, 3.75, cy - 0.5); g.quadraticCurveTo(3.6, cy + 0.3, 2.6, cy + 0.2); }, 0.07);
-      } else { g.fillStyle = angry ? '#ff7a4a' : '#ffcf7a'; for (const [x, y] of [[-1.05, -0.75], [0.85, -0.7], [-0.05, -2]]) g.fillRect(x - 0.11, y - 0.18, 0.22, 0.34); }
-    }
-    if (c.n === 2) {
-      const hy = hit || c.mode === 'charge' ? -0.5 : -1.5, hx = hit || c.mode === 'charge' ? 2.3 : 1.9, ant = [[[0, 0], [-0.3, -0.7], [0.1, -1.3], [-0.1, -1.8]], [[-0.2, -0.6], [-0.9, -1], [-1, -1.5]], [[0, -1.1], [0.6, -1.5]], [[-0.7, -0.9], [-1.3, -1]]];
-      if (!glowing) {
-        shape(g, '#dfe9f8', () => { g.moveTo(-1.6, -0.2); g.quadraticCurveTo(-1.5, -0.9, -0.4, -0.75); g.quadraticCurveTo(0.7, -1, 1.2, -0.8); g.lineTo(hx - 0.3, hy - 0.1); g.lineTo(hx + 0.1, hy + 0.3); g.lineTo(1.4, 0); g.quadraticCurveTo(0.9, 0.5, 0, 0.32); g.quadraticCurveTo(-1.2, 0.5, -1.6, -0.2); }, 0.08);
-        for (let i = 0; i < 5; i++) shape(g, '#b7c9e6', () => { const x = 0.75 + i * 0.16, y = 0.1 - i * 0.1; g.moveTo(x, y - 0.3); g.lineTo(x + 0.2, y + 0.6 + (i % 2) * 0.2); g.lineTo(x + 0.3, y - 0.3); }, 0.03);
-        shape(g, '#eef4ff', () => { g.moveTo(hx - 0.35, hy - 0.25); g.lineTo(hx + 0.2, hy - 0.3); g.lineTo(hx + 0.85, hy + 0.12); g.lineTo(hx + 0.7, hy + 0.32); g.lineTo(hx - 0.1, hy + 0.28); g.closePath(); }, 0.07);
-        limb(g, [[-1.6, -0.3], [-1.95, 0.1]], 0.16, '#dfe9f8');
-      }
-      g.save(); g.translate(hx - 0.1, hy - 0.25); for (const b of ant) { if (!glowing) limb(g, b, 0.13, '#a5dcff'); else { g.strokeStyle = angry ? '#ffb0a0' : '#c9efff'; g.lineWidth = 0.07; g.beginPath(); b.forEach(q => g.lineTo(...q)); g.stroke(); } } g.restore();
-      if (glowing) eye(hx + 0.22, hy - 0.06, 0.08, angry ? '#ff5a5a' : '#8fdcff');
-    }
-    if (c.n === 3) {
-      const hx = hit ? 2.3 : 1.05, hy = hit ? 0.6 : wind ? -2.3 : -1.7, o = c.eye ?? 1;
-      if (!glowing) {
-        for (let i = 0; i < 4; i++) shape(g, i % 2 ? '#8b5fa0' : '#a878bd', () => { g.moveTo(-0.5, -0.2 + i * 0.1); g.lineTo(-2.3 + i * 0.25, 0.25 + i * 0.28); g.lineTo(-0.3, 0.3 + i * 0.06); g.closePath(); }, 0.05);
-        shape(g, '#b98bcd', () => { g.moveTo(-1, 0); g.quadraticCurveTo(-0.8, -0.95, 0.2, -0.8); g.quadraticCurveTo(1, -0.6, 0.85, 0); g.quadraticCurveTo(0.2, 0.7, -1, 0); }, 0.08);
-        for (const [x, y] of [[-0.5, -0.3], [0, -0.5], [0, 0], [0.4, -0.2]]) shape(g, '#d8b2e6', () => { g.moveTo(x, y - 0.17); g.lineTo(x + 0.16, y); g.lineTo(x, y + 0.17); g.lineTo(x - 0.16, y); g.closePath(); }, 0.03);
-        limb(g, [[0.6, -0.4], [1.3, -0.8], [0.6, -1.4], [hx, hy]], 0.24, '#c79ada');
-        for (const a of [-2.3, -1.8, -1.3, -0.8]) limb(g, [[hx, hy], [hx + Math.cos(a) * 1.05, hy + Math.sin(a) * 1.05]], 0.07, '#e79bff');
-        shape(g, '#d8b2e6', () => g.arc(hx, hy, 0.62, 0, TAU), 0.08); shape(g, '#8b5fa0', () => { g.moveTo(hx + 0.5, hy + 0.1); g.lineTo(hx + 1.35, hy + 0.32); g.lineTo(hx + 0.4, hy + 0.45); g.closePath(); }, 0.05);
-        g.strokeStyle = INK; g.lineWidth = 0.07; g.beginPath(); g.moveTo(hx - 0.4, hy); g.quadraticCurveTo(hx, hy + 0.2, hx + 0.42, hy); g.stroke();
-      } else if (o > 0.05) { shape(g, '#fff6ff', () => g.ellipse(hx, hy, 0.48, 0.44 * o, 0, 0, TAU), 0); shape(g, angry ? '#ff3f5f' : '#c13fe0', () => g.ellipse(hx + 0.08, hy, 0.24, 0.3 * o, 0, 0, TAU), 0); shape(g, INK, () => g.ellipse(hx + 0.1, hy, 0.08, 0.26 * o, 0, 0, TAU), 0); }
-    }
-    if (c.n === 4) {
-      const f = Math.sin(time * (angry ? 9 : 3.2)), wing = (s, len, drop, col) => shape(g, col, () => { g.moveTo(0, -0.3); g.quadraticCurveTo(s * len * 0.5, -1.7 - f * 0.7, s * len, -1.3 - f * 0.9); g.quadraticCurveTo(s * len * 1.05, -0.2, s * len * 0.7, drop * 0.5); g.lineTo(s * len * 0.62, drop); g.lineTo(s * len * 0.4, drop * 0.6); g.lineTo(s * len * 0.25, drop * 0.9); g.closePath(); }, 0.08);
-      if (!glowing) {
-        for (const s of [-1, 1]) { wing(s, 2, 1.7, '#3a2d58'); wing(s, 3.1, 0.7, '#54437c'); }
-        for (const s of [-1, 1]) for (let i = 1; i < 4; i++) { g.strokeStyle = '#7d6aac'; g.lineWidth = 0.05; g.beginPath(); g.moveTo(0, -0.3); g.lineTo(s * i * 0.85, -1.2 - f * 0.25 * i + i * 0.2); g.stroke(); }
-        shape(g, '#d9d2f2', () => g.ellipse(0, 0.35, 0.4, 1.1, 0, 0, TAU), 0.08); for (let i = 0; i < 4; i++) { g.strokeStyle = '#9a8fc0'; g.lineWidth = 0.06; g.beginPath(); g.moveTo(-0.34, 0.2 + i * 0.28); g.lineTo(0.34, 0.2 + i * 0.28); g.stroke(); }
-        shape(g, '#f1ecff', () => g.ellipse(0, -0.65, 0.62, 0.4, 0, 0, TAU), 0.07); shape(g, '#d9d2f2', () => g.arc(0, -1.05, 0.36, 0, TAU), 0.07);
-        for (const s of [-1, 1]) for (let i = 0; i < 4; i++) limb(g, [[s * 0.14, -1.35], [s * (0.35 + i * 0.16), -1.75 - i * 0.12 + (i % 2) * 0.12]], 0.05, '#d9d2f2');
-      } else { for (const s of [-1, 1]) { eye(s * 0.16, -1.08, 0.12, angry ? '#ff5a7a' : '#fff'); eye(s * 1.9, -0.65 - f * 0.45, 0.3, angry ? '#ff5a7a' : '#ffb7ec'); eye(s * 1.9, -0.65 - f * 0.45, 0.14, '#201833'); } }
-    }
-    g.restore();
-    if (!glowing) G.legs.forEach((o, i) => { if (!(i % 2)) leg(o, i, G.leg); });
+  function giant(g, c, time, glowing) {
+    const q = SPR.giants[c.n], s = q.seq, moving = Math.abs(c.vx || 0) > 0.15, run = (c.gait || 0) / 1.7 * T * c.face, of = (k, t) => s[k][0] + (((Math.floor(t) % s[k][1]) + s[k][1]) % s[k][1]);
+    const lid = c.n === 3 && (c.eye ?? 1) < 0.85 && c.mode !== 'charge' ? (c.eye > 0.25 ? 'Half' : 'Shut') : '';
+    const n = c.mode === 'wind' ? s.blow[0] : c.mode === 'strike' ? s.blow[0] + 1 : c.n === 0 && c.up < 0.2 ? of('sleep', time * 1.3) : c.n === 0 && c.up < 0.95 ? s.rise[0] + (c.up > 0.55 ? 1 : 0)
+      : c.n === 4 ? of('walk', time * (c.mode === 'charge' ? 16 : 6)) : moving ? (s.charge && c.mode === 'charge' ? of('charge', run / q.charge * 8) : of('walk' + lid, run / q.stride * 8)) : of('stand' + lid, time * 2.2);
+    // It stands on the lowest ground under it, and anything higher hides its feet.
+    const R = cave.rooms[c.room], fl = x => R.floor[Math.max(R.a, Math.min(R.b, Math.floor(x)))] ?? c.y; let low = -1e9; for (let k = -2; k <= 2; k++) low = Math.max(low, fl(c.x + k)); if (c.n === 4) low = c.y + 0.2;
+    c.stand = c.stand === undefined ? low : c.stand + (low - c.stand) * 0.12;
+    g.save(); g.beginPath(); for (let x = Math.floor(c.x) - 6; x <= c.x + 6; x++) if (x >= R.a && x <= R.b) g.rect(x, c.y - 12, 1, fl(x) - c.y + 12.06); else g.rect(x, c.y - 12, 1, 16); g.clip();
+    sprite(g, q, glowing ? q.shine : q.pic, n, c.x + (c.mode === 'wind' ? Math.round(Math.sin(time * 50)) / T : 0), c.stand + (c.n === 4 ? Math.sin(time * 1.4) * 0.12 : 0.06), c.face || 1); g.restore();
   }
-  function giantImage(n) { const c = document.createElement('canvas'); c.width = c.height = 72; const g = c.getContext('2d'); g.translate(34, 66); g.scale(9.4, 9.4); const q = { n, x: 0, y: 0, face: 1, up: 1, eye: 1, mode: '' }; giant(g, q, 0.4, false, true); giant(g, q, 0.4, true, true); return c.toDataURL(); }
+  function giantImage(n) { const q = SPR.giants[n], c = document.createElement('canvas'), k = Math.max(q.w, q.h); c.width = c.height = k; const g = c.getContext('2d'), i = (q.seq.stand || q.seq.walk)[0]; g.drawImage(q.pic, (i % q.cols) * q.w, Math.floor(i / q.cols) * q.h, q.w, q.h, (k - q.w) / 2, k - q.h, q.w, q.h); return c.toDataURL(); }
   function gloom(g, c, time) {
     g.save(); g.translate(c.x, c.y); const q = c.seed;
     for (const [s, a] of [[1.25, 0.25], [1, 0.9]]) { g.globalAlpha = a; g.fillStyle = '#0a0812'; g.beginPath(); g.moveTo(-0.5 * s, 0); g.bezierCurveTo(-0.55 * s, -0.85 * s, 0.55 * s, -0.85 * s, 0.5 * s, 0); for (let i = 5; i >= -5; i--) g.lineTo(i * 0.1 * s, (i % 2 ? 0.75 : 0.42) * s + Math.sin(time * 3 + i + q) * 0.1); g.closePath(); g.fill(); }
@@ -479,7 +372,7 @@
     for (const q of cave.glows) if (on(q.x, q.y, 4)) light(q.x, q.y - 0.5, 3.1 * q.s, rgb('glow', q.y).map(Math.round), 0.62 + Math.sin(time * 1.3 + q.x) * 0.08, 1);
     for (const q of holes) if (on(q.x, q.y, 8)) { const c = rgb('void', q.y).map(Math.round); light(q.x, q.y, q.r * 1.7, c, 0.5, 1); light(q.x, q.y, q.r + 4, c, 0.3); }
     for (const q of cave.relics) if (on(q.x, q.y, 4)) light(q.x, q.y - 0.3, q.final ? 5 : 1.1 + q.value * 0.4, q.final ? '255,200,120' : parse(SHINE[q.kind]), q.final ? 1 : 0.3 + q.value * 0.1, 1);
-    for (const c of w.creatures) if (c.kind === 'giant' && on(c.x, c.y, 8)) { light(c.x, c.y - 2.2, 5.2, GIANT[c.n].glow, 0.4, 1); if (c.n === 3 && c.eye > 0.2) light(c.x + c.face, c.y - 4, 7, '255,170,255', 0.45 * c.eye, 1); }
+    for (const c of w.creatures) if (c.kind === 'giant' && on(c.x, c.y, 8)) { light(c.x, c.y - 2.2, 5.2, GLOW[c.n], 0.4, 1); if (c.n === 3 && c.eye > 0.2) light(c.x + c.face, c.y - 4, 7, '255,170,255', 0.45 * c.eye, 1); }
     for (const q of cave.pages) if (on(q.x, q.y, 4)) light(q.x, q.y - 0.4, 2, '255,235,190', 0.6, 1);
     light(wick.x, wick.y, 1.6, wick.red > 0.5 ? '255,90,90' : '130,215,255', 0.42, 1);
     if (on(lf.x, lf.y, 9)) { light(lf.x, lf.y - 4.4, 7.5, '150,168,255', 1); light(lf.x, lf.y - 4.4, 1.4, '220,230,255', 0.9, 1); }

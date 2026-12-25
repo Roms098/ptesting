@@ -22,7 +22,8 @@ Inspired by the fragile body of *Casualties: Unknown* and the layered pit of *Ma
 - `cave.js` builds a cave from a number
 - `world.js` movement, creatures, hazards
 - `lore.js` relics, journal, ranks and what the explorer says
-- `draw.js` all art and light, `sound.js` all sound, both made in code
+- `sprites.js` the giants and the delver, as pictures. Made by `node art/build.js`; change the art in `art/`, not here. Drawn with the [Codixel](https://github.com/mankidev/codixel) skill (MIT)
+- `draw.js` the rest of the art and the light, `sound.js` all sound, both made in code
 - `main.js` screens and controls
 - `pack.sh` makes `lampfall-web.zip` and runs Builda's bundle check
 
