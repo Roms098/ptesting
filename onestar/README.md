@@ -9,3 +9,7 @@ A sample of an open-world action game: you are a one-star hero in somebody else'
 - `./pack.sh` makes `onestar-web.zip` for Builda and `dist/one-file.html`, the same game in one page.
 
 The story, names and characters are original. `three.min.js` is three.js r160 (MIT); Teko and Barlow Condensed are under the SIL Open Font License.
+
+## Pixel art sample
+
+`pixel/` is a separate style test: fighters painted pixel by pixel in code, no 3D. Open `pixel/index.html`, or run `python3 pack-pixel.py` for a single page at `dist/pixel.html`. The game does not use it yet.
