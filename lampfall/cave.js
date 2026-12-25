@@ -3,7 +3,7 @@
   'use strict';
   const W = 56, STOREYS = 15, GAP = 10, TOP = 9, H = TOP + STOREYS * GAP + 3;
   const AIR = 0, ROCK = 1, WATER = 2;
-  const DEPTHS = ['The Sorting Halls', 'The Cold Stair', 'The Dead Letter Deep'];
+  const LAYERS = ['The Root Gardens', 'The Drowned Halls', 'The Cold Stair', 'The Glass Orchard', 'The Quiet'];
 
   function rng(seed) {
     let a = seed >>> 0;
@@ -15,6 +15,8 @@
     };
   }
   const depthOf = storey => Math.min(2, Math.floor(storey / 5));
+  // Danger comes in three steps. The scenery comes in five layers, three floors each.
+  const layerAt = y => Math.min(4, Math.floor(Math.max(0, Math.floor((y - TOP + GAP - 1) / GAP)) / 3));
   const depthAt = y => depthOf(Math.max(0, Math.floor((y - TOP + GAP - 1) / GAP)));
 
   function build(seed) {
@@ -93,12 +95,12 @@
     cave.lift = { x: 27, y: start.floor[26] };
     start.used.delete(31);
     let uid = 0;
-    const parcel = (x, y, value, final) => cave.parcels.push({ id: uid++, x, y, value, final: !!final, letter: int(0, 999) });
+    const parcel = (x, y, value, final) => cave.parcels.push({ id: uid++, x, y, value, final: !!final, relic: !final && value > 1 && r() < 0.55 ? int(1, 6) : 0, letter: int(0, 999) });
     const item = (x, y, kind) => cave.items.push({ id: uid++, x, y, kind });
     const LOOT = [
-      ['bandage', 'bandage', 'tin', 'oil', 'pebble', 'splint'],
-      ['bandage', 'bandage', 'splint', 'cleaner', 'oil', 'oil', 'tin', 'pebble', 'pills'],
-      ['bandage', 'bandage', 'splint', 'cleaner', 'pills', 'oil', 'oil', 'tin', 'pebble'],
+      ['bandage', 'bandage', 'tin', 'water', 'oil', 'pebble', 'splint', 'needle'],
+      ['bandage', 'bandage', 'needle', 'splint', 'cleaner', 'oil', 'oil', 'tin', 'water', 'pebble', 'pills', 'antidote'],
+      ['bandage', 'bandage', 'needle', 'splint', 'cleaner', 'pills', 'oil', 'oil', 'tin', 'water', 'pebble', 'antidote'],
     ];
 
     for (const R of cave.rooms) {
@@ -163,8 +165,8 @@
       if (i >= 2 && i % 5 !== 0) {
         const n = r();
         if (d === 0) { if (i === 3 || n < 0.35) put('listener'); else if (n < 0.75) put('thief'); }
-        else if (d === 1) { if (n < 0.35) put('listener'); else if (n < 0.65) put('gloom'); else if (n < 0.88) put('thief'); }
-        else { if (n < 0.45) put('listener'); else put('gloom'); if (r() < 0.25) put('thief'); }
+        else if (d === 1) { if (n < 0.3) put('listener'); else if (n < 0.5) put('gloom'); else if (n < 0.75) put('quill'); else if (n < 0.92) put('thief'); }
+        else { if (n < 0.35) put('listener'); else if (n < 0.68) put('gloom'); else put('quill'); if (r() < 0.25) put('thief'); }
       }
       for (let n = int(1, 3); n > 0; n--) { const x = int(R.a + 1, R.b - 1); if (cells[R.floor[x] * W + x] === ROCK && cells[(R.floor[x] - 1) * W + x] === AIR) cave.glows.push({ x: x + 0.5, y: R.floor[x], s: 0.6 + r() * 0.7 }); }
     }
@@ -198,6 +200,6 @@
     return { node, next };
   }
 
-  const api = { W, H, STOREYS, GAP, TOP, AIR, ROCK, WATER, DEPTHS, rng, build, at, solid, depthAt, graph };
+  const api = { W, H, STOREYS, GAP, TOP, AIR, ROCK, WATER, LAYERS, layerAt, rng, build, at, solid, depthAt, graph };
   if (typeof module !== 'undefined') module.exports = api; else root.Cave = api;
 })(this);

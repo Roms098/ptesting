@@ -29,6 +29,21 @@
     ['The Chess Club', 'Knight to E5. Take your time.'],
     ['Basil', 'I forgive you for the soup.'],
   ];
-  const LAST = ['Every courier who came after me', 'They told you the bottom was the end of the line. It was the first post office. We wrote to the surface every day. If you are reading this in daylight, then at last one of us got through. Thank you for carrying it.'];
-  root.Letters = { of: q => (q.final ? LAST : LETTERS[q.letter % LETTERS.length]) };
+  const RELICS = [
+    ['The Warm Stone', 'It has a heartbeat. It speeds up when you are sad.'],
+    ['The Ever-Drip', 'A tap with no pipe. It has never stopped, and never made a puddle.'],
+    ['The Second Shadow', 'Folded in a tin. It waves back.'],
+    ['The Up-Feather', 'Drop it and it falls at the sky.'],
+    ['The Quiet Bell', 'Ring it and the whole room forgets how to make noise.'],
+    ['The Eye of Glass Orchard', 'It is always looking at the same spot, straight down.'],
+  ];
+  const LAST = ['You, my best student', 'I reached the bottom of the Fall. It is not a bottom. There is a door, and a light under it, and someone on the other side sorting letters. I waited to knock until I was sure you would come. Bring a bigger lamp. Your teacher, Odd Marrow'];
+  // What the courier says out loud.
+  const SAY = {
+    start: ['Down we go, then.', 'Right. Lamp, hat, bad idea.'], bone: ['Something snapped. That was me.', 'Oh no. Legs do not bend there.'], cut: ['That is meant to stay inside.', 'Ow, ow, ow.', 'I am leaking.'], thud: ['Oof!', 'My poor knees.'],
+    bleed: ['I feel light. Not the good kind.', 'Too much red.'], pain: ['It hurts to think.', 'Breathe. Just breathe.'], cold: ['I cannot feel my fingers.', 'So... cold...'], food: ['I would eat the parcel string.', 'My belly is talking.'], thirst: ['My tongue is a sock.', 'Is that pool clean? Do I care?'],
+    sleep: ['Five minutes. Just five.', 'My eyes keep shutting.'], mind: ['Two lamps? I had one lamp.', 'Which way is up again?'], venom: ['My arm is... fizzing?', 'It is spreading. I can feel it.'], air: ['Cannot... breathe...'], drag: ['The Fall does not like me leaving.', 'My ears are ringing.'], germ: ['That does not smell right.'],
+    wake: ['Good... morning?', 'I was having a nice dream.'], alarm: ['Something is here!'], relic: ['What IS this?', 'It is humming at me.'], parcel: ['Somebody is still waiting for this.'], heard: ['It heard me.'], dark: ['The lamp! No, no, no.'], drink: ['Tastes like coins.'], calm: ['Sew. Do not look. Sew.'], final: ['That is my name on it.', 'Odd Marrow. You are alive?'],
+  };
+  root.Letters = { of: q => (q.final ? LAST : q.relic ? RELICS[q.relic - 1] : LETTERS[q.letter % LETTERS.length]), say: k => { const l = SAY[k]; return l && l[Math.floor(Math.random() * l.length)]; } };
 })(this);

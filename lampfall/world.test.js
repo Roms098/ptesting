@@ -45,7 +45,7 @@ function walk(w, target, keep, limit) {
   }
   return null;
 }
-const well = w => { const b = w.body; b.blood = b.warmth = b.food = 100; b.strain = 0; b.faint = 0; b.parts.head.hurt = b.parts.chest.hurt = 0; };
+const well = w => { const b = w.body; b.blood = b.warmth = b.food = b.water = b.energy = b.mind = b.air = 100; b.strain = 0; b.faint = 0; b.parts.belly.muscle = b.parts.chest.muscle = 100; };
 const home = w => [27, w.cave.lift.y - 1];
 const final = w => { const p = w.cave.parcels.find(q => q.final); return [Math.floor(p.x), p.y - 1]; };
 
@@ -65,9 +65,9 @@ test('a healthy courier can reach the last letter and ride home, in 25 caves', (
   console.log('fastest there and back, seconds:', Math.round(Math.min(...times)), 'to', Math.round(Math.max(...times)));
 });
 
-test('two broken legs and two broken arms still leave a way home, in 12 caves', () => {
+test('every bone in both arms and legs broken still leaves a way home, in 12 caves', () => {
   for (let s = 1; s <= 12; s++) {
-    const w = quiet(s), wreck = q => { well(q); for (const k of B.LIMBS) { q.body.parts[k].broken = true; q.body.parts[k].splinted = false; q.body.parts[k].hurt = 60; } };
+    const w = quiet(s), wreck = q => { well(q); for (const k of B.LIMBS) { q.body.parts[k].broken = true; q.body.parts[k].splinted = false; q.body.parts[k].muscle = 40; } };
     const g = final(w); w.p.x = g[0] + 0.5; w.p.y = w.p.refY = w.p.apex = g[1] + 1; wreck(w);
     assert.ok(walk(w, home(w), wreck, 3000) !== null, `cave ${s}: stuck at ${w.p.x.toFixed(1)},${w.p.y.toFixed(1)}`);
   }
@@ -76,23 +76,23 @@ test('two broken legs and two broken arms still leave a way home, in 12 caves', 
 test('falls: short is safe, long breaks a leg, very long kills', () => {
   const f = h => { const b = B.create(); B.fall(b, h, () => 0.1); return b; };
   assert.equal(B.pain(f(4)), 0);
-  assert.equal(f(7).parts.legL.broken, true);
-  assert.equal(f(7).parts.legR.broken, false);
+  assert.equal(f(7).parts.shinL.broken, true);
+  assert.equal(f(7).parts.shinR.broken, false);
   assert.ok(f(16).dead);
 });
 
 test('a bandage stops bleeding, and an untreated bad cut kills', () => {
-  const b = B.create(); B.hurt(b, 'armL', 20, { cut: 3 });
-  const c = B.create(); B.hurt(c, 'armL', 20, { cut: 3 }); assert.ok(B.treat(c, 'bandage', 'armL'));
-  B.hurt(b, 'legL', 20, { cut: 3 });
+  const b = B.create(); B.hurt(b, 'foreArmL', 20, { cut: 3 });
+  const c = B.create(); B.hurt(c, 'foreArmL', 20, { cut: 3 }); assert.ok(B.treat(c, 'bandage', 'foreArmL'));
+  B.hurt(b, 'shinL', 20, { cut: 3 });
   for (let i = 0; i < 60 * 200; i++) { const env = { cold: 0, light: 'bright' }; B.tick(b, DT, env, () => 0.5); B.tick(c, DT, env, () => 0.5); }
   assert.ok(b.dead); assert.ok(!c.dead && c.blood > 99);
-  assert.equal(B.treat(c, 'splint', 'armL'), false, 'nothing broken, nothing to splint');
+  assert.equal(B.treat(c, 'splint', 'foreArmL'), false, 'nothing broken, nothing to splint');
 });
 
 test('injuries slow you down and splints help', () => {
-  const b = B.create(), whole = B.legs(b); B.hurt(b, 'legL', 30, { broken: true });
-  const lame = B.legs(b); B.treat(b, 'splint', 'legL');
+  const b = B.create(), whole = B.legs(b); B.hurt(b, 'shinL', 30, { broken: true });
+  const lame = B.legs(b); B.treat(b, 'splint', 'shinL');
   assert.ok(lame < B.legs(b) && B.legs(b) < whole);
 });
 
@@ -128,7 +128,33 @@ test('the Drag: climbing fast in the deep makes you bleed, climbing in stages do
     for (let t = 0; t < 40; t += DT) { W.step(w, { my: rest && w.body.strain > 60 ? 0 : -1 }, DT); hit = hit || w.events.some(e => e.t === 'drag'); } return hit; };
   assert.equal(climb(false), true); assert.equal(climb(true), false);
 });
+test('vital signs follow the body', () => {
+  const calm = B.vitals(B.create()), b = B.create(); assert.ok(calm.sys > 110 && calm.temp > 36.9 && calm.litres === 5);
+  B.hurt(b, 'chest', 60); b.blood = 50; b.warmth = 30;
+  for (let i = 0; i < 600; i++) B.tick(b, DT, { cold: 0, light: 'off' }, () => 0.5);
+  const v = B.vitals(b); assert.ok(v.pulse > 90 && v.sys < 90 && v.temp < 33 && v.oxygen < 98, JSON.stringify(v));
+  const ids = B.moods(b).map(m => m.id); for (const k of ['pale', 'cold']) assert.ok(ids.includes(k), k);
+});
+test('bare hands slow a cut, a needle closes it, a bandage on a deep cut still seeps', () => {
+  const b = B.create(); B.hurt(b, 'thighL', 10, { cut: 3 }); const full = B.bleeding(b);
+  B.treat(b, 'press', 'thighL'); assert.ok(B.bleeding(b) < full);
+  B.hurt(b, 'thighL', 1, { cut: 1 }); B.treat(b, 'bandage', 'thighL'); assert.ok(B.bleeding(b) > 0 && B.bleeding(b) < full / 3);
+  B.treat(b, 'needle', 'thighL'); assert.equal(B.bleeding(b), 0);
+});
+test('a Quillback ignores soft steps, but a run draws poison; an antidote clears it', () => {
+  const soft = arena('quill', 4); for (let i = 0; i < 60; i++) W.step(soft, { mx: 0.3 }, DT);
+  assert.equal(soft.creatures[0].mode, 'idle'); assert.equal(soft.quills.length, 0);
+  const run = arena('quill', 4); for (let i = 0; i < 150; i++) W.step(run, { mx: i < 30 ? 1 : 0 }, DT);
+  assert.ok(run.body.venom > 20); B.treat(run.body, 'antidote'); assert.equal(run.body.venom, 0);
+  const b = B.create(); B.sting(b, 'shinL', 90); for (let i = 0; i < 60 * 120; i++) B.tick(b, DT, { cold: 0, light: 'off' }, () => 0.5);
+  assert.equal(b.dead, 'Quillback poison');
+});
+test('sleep restores you, and moving wakes you', () => {
+  const w = quiet(5); w.body.energy = 30; W.step(w, { sleep: true }, DT); assert.ok(w.body.asleep);
+  for (let i = 0; i < 600; i++) W.step(w, {}, DT); assert.ok(w.body.energy > 45);
+  W.step(w, { mx: 1 }, DT); assert.equal(w.body.asleep, false);
+});
 test('dying delivers nothing', () => {
-  const w = quiet(5); w.carried = [{ value: 5 }]; w.body.blood = 0.001; w.body.parts.legL.cut = 3; W.step(w, {}, DT);
+  const w = quiet(5); w.carried = [{ value: 5 }]; w.body.blood = 0.001; w.body.parts.shinL.cut = 3; W.step(w, {}, DT);
   assert.ok(w.over && !w.over.home); assert.equal(W.stamps(w), 0);
 });

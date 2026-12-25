@@ -10,7 +10,7 @@
     const g = ac.createGain(), f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 320; g.gain.value = 0.055; f.connect(g); g.connect(out);
     pad = [0, 1, 2].map(i => { const o = ac.createOscillator(); o.type = i === 2 ? 'sine' : 'sawtooth'; o.detune.value = i * 7; o.connect(f); o.start(); return o; }); tune(0);
   }
-  function tune(depth) { if (!pad) return; const r = [73.4, 65.4, 49][depth]; [r, r * 1.5, r * (depth === 2 ? 2.38 : 3)].forEach((v, i) => pad[i].frequency.setTargetAtTime(v, ac.currentTime, 2)); }
+  function tune(depth) { if (!pad) return; const r = [73.4, 69.3, 65.4, 55, 41.2][depth]; [r, r * 1.5, r * (depth > 2 ? 2.38 : 3)].forEach((v, i) => pad[i].frequency.setTargetAtTime(v, ac.currentTime, 2)); }
   function tone(f0, f1, len, vol, type, when, wet) {
     if (!ac || muted) return; const t = ac.currentTime + (when || 0), o = ac.createOscillator(), g = ac.createGain();
     o.type = type || 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
@@ -31,7 +31,7 @@
     lamp: e => { hiss(e.on ? 3000 : 1500, 0.06, 0.18, 4); tone(e.on ? 500 : 300, e.on ? 800 : 200, 0.08, 0.06); }, fire: () => { hiss(1200, 0.7, 0.3, 0.6); hiss(400, 1, 0.2, 0.6, 0.1); }, throw: () => hiss(1600, 0.12, 0.09, 2), tick: () => { hiss(3200, 0.04, 0.35, 5, 0, 1); tone(1300, 900, 0.05, 0.1, 'triangle', 0, 1); }, bonk: () => tone(600, 200, 0.14, 0.25, 'square'),
     crack: () => { hiss(2200, 0.06, 0.35, 3); hiss(1800, 0.06, 0.3, 3, 0.16); hiss(2500, 0.06, 0.3, 3, 0.31); }, smash: () => { hiss(500, 0.4, 0.6, 0.7, 0, 1); tone(110, 35, 0.35, 0.45); }, creak: () => tone(210, 330, 0.5, 0.1, 'sawtooth'), snap: () => { hiss(1500, 0.12, 0.6, 1.5); tone(240, 70, 0.2, 0.3, 'square'); }, slip: () => hiss(2000, 0.35, 0.16, 2),
     click: () => { for (let i = 0; i < 4; i++) hiss(3800, 0.025, 0.12, 9, i * 0.07, 1); }, heard: () => { tone(190, 420, 0.4, 0.17, 'sawtooth', 0, 1); }, rear: () => tone(260, 700, 0.32, 0.2, 'sawtooth'), snapjaw: () => { hiss(1300, 0.08, 0.5, 2); tone(150, 60, 0.12, 0.3, 'square'); }, chill: () => { tone(900, 420, 1.1, 0.06, 'sine', 0, 1); tone(930, 400, 1.1, 0.06, 'sine', 0, 1); },
-    stolen: () => [900, 1150, 1000, 1350].forEach((f, i) => tone(f, f * 1.2, 0.08, 0.13, 'square', i * 0.08)), caught: () => tone(1200, 500, 0.25, 0.16, 'square'), drag: () => { tone(220, 55, 1.6, 0.3, 'sine', 0, 1); tone(233, 58, 1.6, 0.25, 'sine', 0, 1); }, quake: () => { tone(48, 30, 1.6, 0.6); hiss(140, 1.4, 0.7, 0.6); },
+    stolen: () => [900, 1150, 1000, 1350].forEach((f, i) => tone(f, f * 1.2, 0.08, 0.13, 'square', i * 0.08)), bristle: () => { for (let i = 0; i < 7; i++) hiss(4200, 0.03, 0.2, 6, i * 0.09); }, shoot: () => { hiss(2600, 0.1, 0.5, 3); tone(900, 300, 0.12, 0.15, 'sawtooth'); }, venom: () => tone(180, 90, 0.7, 0.25, 'sawtooth', 0, 1), drink: () => { for (let i = 0; i < 3; i++) tone(240, 420, 0.09, 0.14, 'sine', i * 0.16); }, sleep: () => tone(300, 180, 0.8, 0.09, 'sine', 0, 1), caught: () => tone(1200, 500, 0.25, 0.16, 'square'), drag: () => { tone(220, 55, 1.6, 0.3, 'sine', 0, 1); tone(233, 58, 1.6, 0.25, 'sine', 0, 1); }, quake: () => { tone(48, 30, 1.6, 0.6); hiss(140, 1.4, 0.7, 0.6); },
     home: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.5, 0.15, 'triangle', i * 0.12, 1)), dead: () => [330, 277, 220, 165].forEach((f, i) => tone(f, f * 0.97, 0.7, 0.16, 'triangle', i * 0.28, 1)), tap: () => tone(600, 480, 0.05, 0.08, 'triangle'),
   };
   function ambient(dt, blood, depth) {
