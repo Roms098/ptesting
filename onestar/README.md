@@ -1,0 +1,10 @@
+# One Star
+
+A sample of an open-world action game: you are a one-star hero in somebody else's summoning game. Plain static files, no build step: open `index.html`.
+
+- `sim.js` is the map, fighting and rules, with no drawing. `node sim.test.js` plays the whole map with a bot and checks the rules.
+- `models.js`, `portrait.js`, `view.js` draw everything in code. There are no image or model files.
+- `main.js` is input, menus and saving (on the device). `sound.js` makes every sound.
+- `./pack.sh` makes `onestar-web.zip` for Builda and `dist/one-file.html`, the same game in one page.
+
+The story, names and characters are original. `three.min.js` is three.js r160 (MIT); Teko and Barlow Condensed are under the SIL Open Font License.
