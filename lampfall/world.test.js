@@ -149,6 +149,26 @@ test('a Quillback ignores soft steps, but a run draws poison; an antidote clears
   const b = B.create(); B.sting(b, 'shinL', 90); for (let i = 0; i < 60 * 120; i++) B.tick(b, DT, { cold: 0, light: 'off' }, () => 0.5);
   assert.equal(b.dead, 'Quillback poison');
 });
+// Walks across a giant's floor. how(w, c) gives the buttons.
+function meet(n, how, seconds) {
+  const w = quiet(5), i = n * 3 + 2, R = w.cave.rooms[i], real = Object.assign({ id: 0, vx: 0, vy: 0, face: 1, mode: 'idle', t: 0, cool: 0, tx: 0, hold: null, seed: 1 }, w.cave.creatures.find(c => c.kind === 'giant' && c.n === n));
+  w.creatures = [real]; let x = Math.floor(real.x) - 5; while (!C.solid(w.cave, x, R.floor[x])) x--; w.p.x = x + 0.5; w.p.y = w.p.apex = w.p.refY = R.floor[x] - 0.01; real.tx = real.x; let hit = 0, modes = new Set();
+  for (let k = 0; k < seconds * 60; k++) { well(w); const inp = how(w, real, k); if (inp.mx === 1 || inp.mx === -1) inp.jump = k % 40 === 0 && Math.abs(w.p.vx) < 0.1; W.step(w, inp, DT); modes.add(real.mode); hit += w.events.filter(e => e.t === 'hurt').length; }
+  return { hit, modes, w, c: real };
+}
+test('each giant can be passed with its trick, and is dangerous without it', () => {
+  const to = (w, c) => Math.sign(c.x - w.p.x) || 1;
+  assert.deepEqual([...meet(0, (w, c) => ({ mx: to(w, c) * 0.35 }), 20).modes], ['idle'], 'tiptoe past the Mossback');
+  assert.ok(meet(0, (w, c) => ({ mx: to(w, c) }), 25).hit > 0, 'running wakes the Mossback');
+  assert.ok(meet(1, (w, c) => ({ mx: to(w, c) }), 25).hit > 0, 'the Keeper finds a runner');
+  const lure = meet(1, (w, c, k) => { if (k === 90) w.noises.push({ x: c.x + 4, y: c.y, r: 11, t: -DT }); return {}; }, 4); assert.ok(lure.modes.has('charge') && lure.c.x > lure.w.p.x + 5 && !lure.hit, 'the Keeper goes to the noise');
+  assert.deepEqual([...meet(2, (w, c, k) => (w.p.lamp = 'dim', { mx: to(w, c) }), 15).modes], ['idle'], 'the Stag ignores a dim lamp');
+  assert.ok(meet(2, (w, c) => ({ mx: to(w, c) }), 25).hit > 0, 'the Stag charges a bright lamp');
+  assert.deepEqual([...meet(3, (w, c) => ({ mx: c.eye > 0 || (w.t + c.id) % 5 > 2.4 ? 0 : to(w, c) }), 25).modes], ['idle'], 'freeze for the Watcher');
+  assert.ok(meet(3, (w, c) => ({ mx: to(w, c) }), 25).hit > 0, 'the Watcher sees a runner');
+  assert.deepEqual([...meet(4, (w, c) => ({ mx: to(w, c) }), 15).modes], ['idle'], 'a bright lamp keeps the Night Mother off');
+  assert.ok(meet(4, (w, c) => (w.p.lamp = 'dim', { mx: to(w, c) }), 25).hit > 0, 'the Night Mother hunts in the dark');
+});
 test('sleep restores you, and moving wakes you', () => {
   const w = quiet(5); w.body.energy = 30; W.step(w, { sleep: true }, DT); assert.ok(w.body.asleep);
   for (let i = 0; i < 600; i++) W.step(w, {}, DT); assert.ok(w.body.energy > 45);

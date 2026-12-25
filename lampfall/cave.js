@@ -15,9 +15,10 @@
     };
   }
   const depthOf = storey => Math.min(2, Math.floor(storey / 5));
+  // Floors dip one tile below their base line, so a storey ends a little lower than that.
   // Danger comes in three steps. The scenery comes in five layers, three floors each.
-  const layerAt = y => Math.min(4, Math.floor(Math.max(0, Math.floor((y - TOP + GAP - 1) / GAP)) / 3));
-  const depthAt = y => depthOf(Math.max(0, Math.floor((y - TOP + GAP - 1) / GAP)));
+  const layerAt = y => Math.min(4, Math.floor(Math.max(0, Math.floor((y - TOP + GAP - 2.5) / GAP)) / 3));
+  const depthAt = y => depthOf(Math.max(0, Math.floor((y - TOP + GAP - 2.5) / GAP)));
 
   function build(seed) {
     const r = rng(seed), int = (a, b) => a + Math.floor(r() * (b - a + 1)), pick = a => a[Math.floor(r() * a.length)];
@@ -163,7 +164,11 @@
       let fx = far, dir = far > mid ? -1 : 1;
       while (at(cave, fx, R.floor[fx]) !== ROCK || at(cave, fx, R.floor[fx] - 1) !== AIR) fx += dir;
       const put = kind => cave.creatures.push({ kind, x: fx + 0.5, y: R.floor[fx], room: i });
-      if (i >= 2 && i % 5 !== 0) {
+      if (i % 3 === 2) {
+        // The last floor of a layer belongs to its giant, and the giant keeps something good.
+        const n = (i - 2) / 3; cave.creatures.push({ kind: 'giant', n, x: Math.max(R.a + 3, Math.min(R.b - 2, mid)), y: R.floor[mid], room: i });
+        cave.relics.push({ id: uid++, x: fx + 0.5, y: R.floor[fx], value: 5, final: false, kind: 17 + n });
+      } else if (i >= 2 && i % 5 !== 0) {
         const n = r();
         if (d === 0) { if (i === 3 || n < 0.35) put('listener'); else if (n < 0.75) put('thief'); }
         else if (d === 1) { if (n < 0.3) put('listener'); else if (n < 0.5) put('gloom'); else if (n < 0.75) put('quill'); else if (n < 0.92) put('thief'); }

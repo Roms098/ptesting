@@ -24,7 +24,7 @@
 
   const emit = (w, t, o) => w.events.push(Object.assign({ t }, o));
   function noise(w, x, y, r, quiet) { w.noises.push({ x, y, r, t: 0, quiet: !!quiet }); emit(w, 'noise', { x, y, r }); }
-  const storeyAt = y => clamp(Math.floor((y - Cave.TOP + Cave.GAP - 1) / Cave.GAP), 0, Cave.STOREYS - 1);
+  const storeyAt = y => clamp(Math.floor((y - Cave.TOP + Cave.GAP - 2.5) / Cave.GAP), 0, Cave.STOREYS - 1);
   const isSolid = (w, x, y) => Cave.solid(w.cave, Math.floor(x), Math.floor(y));
   const isWater = (w, x, y) => Cave.at(w.cave, Math.floor(x), Math.floor(y)) === Cave.WATER;
 
@@ -239,7 +239,7 @@
       const q = w.pebbles[i]; q.vy += GRAV * 0.8 * dt;
       const vx = q.vx, vy = q.vy, r = move(w, q, 0.16, 0.16, dt);
       let hit = false;
-      for (const c of w.creatures) if (c.kind !== 'gloom' && !q.spent && Math.hypot(c.x - q.x, c.y - 0.6 - q.y) < 0.8) { hit = true; q.spent = true; if (c.kind === 'thief') { release(w, c); c.mode = 'stunned'; c.t = 3; } else if (c.kind === 'listener') { c.mode = 'hunt'; c.t = 3; c.tx = w.p.x; } emit(w, 'bonk', { x: q.x, y: q.y }); }
+      for (const c of w.creatures) if (c.kind !== 'gloom' && c.kind !== 'giant' && !q.spent && Math.hypot(c.x - q.x, c.y - 0.6 - q.y) < 0.8) { hit = true; q.spent = true; if (c.kind === 'thief') { release(w, c); c.mode = 'stunned'; c.t = 3; } else if (c.kind === 'listener') { c.mode = 'hunt'; c.t = 3; c.tx = w.p.x; } emit(w, 'bonk', { x: q.x, y: q.y }); }
       if (r.wall) q.vx = -vx * 0.4;
       if (r.land || r.wall || hit) {
         if (q.hops++ < 3) { noise(w, q.x, q.y, q.hops === 1 ? 11 : 4); emit(w, 'tick', { x: q.x, y: q.y }); }
@@ -292,7 +292,54 @@
   }
   function release(w, c) { if (c.hold) { c.hold.x = c.x; c.hold.y = c.y; c.hold.wait = 0.4; w.cave.relics.push(c.hold); c.hold = null; emit(w, 'dropped', { x: c.x, y: c.y }); } }
 
+  // ---- The giants ----
+  // Nothing hurts them. Each knows the world by one sense, so each has one trick.
+  // Small steps and small hops do not count as loud.
+  const heard = w => (c, reach) => { let b = null; for (const n of w.noises) if (n.t === 0 && n.r > 4 && Math.abs(n.x - c.x) < Math.min(n.r, reach) && inRoom(w, c, n.y) && (!b || n.r > b.r)) b = n; return b && b.x; };
+  const inRoom = (w, c, y) => { const b = w.cave.rooms[c.room].base; return y > b - 7 && y < b + 3.2; };
+  const GIANTS = [
+    // Mossback: asleep until something is loud.
+    { speed: 2.7, wind: 1.4, cool: 6, hit: 12, sense: (w, c) => heard(w)(c, 9) },
+    // Hall Keeper: blind, walks to noise.
+    { speed: 4, wind: 0.8, cool: 2.5, hit: 15, sense: (w, c) => heard(w)(c, 12) },
+    // Pale Stag: charges bright light.
+    { speed: 6.6, wind: 1, cool: 4, hit: 17, sense: (w, c, d) => (lampLevel(w) === 'bright' && d < 10 && sees(w, c.x, c.y - 2, w.p.x, w.p.y - 0.8) ? w.p.x : null) },
+    // The Watcher: sees only what moves, and only while its eye is open.
+    { speed: 5.6, wind: 0.7, cool: 3.5, hit: 18, sense: (w, c, d) => (c.eye > 0.9 && d < 10 && (Math.abs(w.p.vx) > 0.6 || Math.abs(w.p.vy) > 1.2) ? w.p.x : null) },
+    // Night Mother: comes for whoever stands in the dark.
+    { speed: 5, wind: 1, cool: 5, hit: 20, sense: (w, c, d) => (lampLevel(w) !== 'bright' && d < 11 ? w.p.x : null) },
+  ];
+  function giant(w, c, dt, hurry) {
+    const G = GIANTS[c.n], p = w.p, R = w.cave.rooms[c.room], here = inRoom(w, c, p.y), d = Math.abs(p.x - c.x);
+    if (c.gait === undefined) Object.assign(c, { gait: 0, up: c.n ? 1 : 0, eye: 0, t: 2 });
+    if (!c.met && here && d < 9) { c.met = true; c.cool = c.n === 1 ? 1.2 : 3.5; emit(w, 'meet', { n: c.n }); }
+    // The eye: shut for 2.8 seconds, open for 2.2, with half a second of warning.
+    const look = (w.t + c.id) % 5 > 2.8; c.eye = clamp(c.eye + (look ? dt * 2 : -dt * 5), 0, 1);
+    const at = here && c.cool <= 0 && c.mode !== 'rest' ? G.sense(w, c, d) : null;
+    if (at !== null && c.mode !== 'strike') c.tx = at;
+    c.t -= dt; let go = 0;
+    if (c.mode === 'wind') { if (c.t <= 0) { c.mode = 'charge'; c.t = 3.2; } }
+    else if (c.mode === 'charge') { go = G.speed * hurry; if (Math.abs(c.tx - c.x) < 0.9 || c.t <= 0) { c.mode = 'strike'; c.t = 0.45; emit(w, 'loom', { x: c.x, y: c.y }); } }
+    else if (c.mode === 'strike') {
+      if (c.t <= 0) {
+        c.mode = 'rest'; c.t = 2.4; c.cool = G.cool + 2.4; w.quake = Math.max(w.quake, 0.35); emit(w, 'slam', { x: c.x, y: c.y });
+        if (here && d < 1.9 && p.y > R.base - 4.5 && !p.invuln) {
+          p.invuln = 1; wound(w, w.rnd() < 0.15 ? 'chest' : pick(w, w.rnd() < 0.4 ? ARMS : LOWER), G.hit, { cut: c.n > 1 ? 1 : 0, broken: w.rnd() < 0.3, why: 'a giant' });
+          p.vine = null; p.off = 0.4; p.mantle = null; p.vx = (Math.sign(p.x - c.x) || 1) * 7; p.vy = -6; p.apex = p.y;
+        }
+      }
+    } else if (c.mode === 'rest') { if (c.t <= 0) { c.mode = 'idle'; c.t = 2; c.tx = c.x; } }
+    else if (at !== null) { c.mode = 'wind'; c.t = G.wind; emit(w, 'roar', { n: c.n, x: c.x, y: c.y }); }
+    else if (c.n) { if (c.t <= 0) { c.t = 4 + w.rnd() * 4; c.tx = R.a + 3 + w.rnd() * Math.max(1, R.b - R.a - 6); } go = 0.8; }
+    c.up = clamp(c.up + (c.n || c.mode !== 'idle' ? dt : -dt * 0.6), 0, 1);
+    const dx = c.tx - c.x, want = go && Math.abs(dx) > 0.2 ? Math.sign(dx) * go : 0;
+    c.vx += clamp(want - c.vx, -14 * dt, 14 * dt); if (Math.abs(dx) > 0.4 && c.mode !== 'rest') c.face = Math.sign(dx);
+    c.x = clamp(c.x + c.vx * dt, R.a + 2, R.b - 1); c.gait += c.vx * dt * 1.7;
+    let f = 0; for (let k = -2; k <= 2; k++) f += R.floor[clamp(Math.floor(c.x) + k, R.a, R.b)] / 5; c.y += (f - c.y) * Math.min(1, dt * 3);
+  }
+
   const BRAIN = {
+    giant,
     // Blind. Goes to the last thing it heard.
     listener(w, c, dt, hurry) {
       const p = w.p, dx = p.x - c.x, close = Math.abs(dx) < 1.15 && Math.abs(p.y - c.y) < 1.3;
@@ -381,7 +428,7 @@
     const hurry = w.carried.some(q => q.final) ? 1.18 : 1;
     w.near = false;
     for (const c of w.creatures) {
-      if (c.mode !== 'idle' && c.mode !== 'stunned' && Math.hypot(c.x - p.x, c.y - p.y) < 5) w.near = true;
+      if (c.mode !== 'idle' && c.mode !== 'stunned' && c.mode !== 'rest' && Math.hypot(c.x - p.x, c.y - p.y) < (c.kind === 'giant' ? 8 : 5)) w.near = true;
       c.cool = Math.max(0, c.cool - dt);
       if (Math.abs(c.y - p.y) < 16) BRAIN[c.kind](w, c, dt, hurry);
     }
