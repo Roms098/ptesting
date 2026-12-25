@@ -24,6 +24,8 @@ const SHELF: i64 = 7 * DAY;
 const MAIL_CAP: i64 = 5;
 /// Turns before a finished battle pays. Real ones need more.
 const MAIL_MIN: i64 = 6;
+/// Letters one player can have waiting for a rival at the same time.
+const OPEN: usize = 5;
 const STATE: usize = 12_000;
 const MOVES: usize = 24_000;
 
@@ -828,7 +830,7 @@ impl Player {
     }
 }
 
-/// Who waits for a pen friend. One place is enough: the next player to come takes it.
+/// A letter that waits for a rival.
 #[derive(LogicObject, Clone, Default)]
 pub struct Ticket {
     pub id: String,
@@ -836,6 +838,11 @@ pub struct Ticket {
     pub face: String,
     pub team: String,
     pub at: i64,
+}
+/// Every letter that waits, by its id. The next player to come takes the oldest one of somebody else.
+#[derive(LogicObject, Clone, Default)]
+pub struct Line {
+    pub by: Map<String, Ticket>,
 }
 #[derive(Serialize, Deserialize, Debug)]
 pub struct Join {
@@ -869,7 +876,19 @@ fn player(ctx: &Ctx) -> Result<String, Reject> {
 #[actor(entity = "Post")]
 pub struct Post {
     #[key]
+    /// From when only one letter could wait. Emptied into `line`.
     wait: Key<Ticket>,
+    #[key]
+    line: Key<Line>,
+}
+impl Post {
+    fn sort(&mut self) {
+        let w = (*self.wait).clone();
+        if !w.id.is_empty() {
+            self.line.by.insert(w.id.clone(), w);
+            *self.wait = Ticket::default();
+        }
+    }
 }
 #[handlers]
 impl Post {
@@ -882,22 +901,26 @@ impl Post {
             return Err(Reject::new("bad_team"));
         }
         let (team, now) = (req.team.join(","), ctx.now_ms());
-        let w = (*self.wait).clone();
-        if !w.id.is_empty() && w.role == role {
-            self.wait.at = now;
-            return Ok(Joined { id: w.id, paired: false });
+        self.sort();
+        // Whoever waited this long is probably gone.
+        let old: Vec<Ticket> = self.line.by.iter().filter(|(_, w)| now - w.at >= SILENCE).map(|(_, w)| w.clone()).collect();
+        for w in old {
+            self.line.by.remove(&w.id);
+            tell(ctx, &w.role, waiting(&w.id, 2, 3))?;
         }
-        if !w.id.is_empty() && now - w.at >= SILENCE {
-            tell(ctx, &w.role, waiting(&w.id, 2, 3))?; // waited so long that they are probably gone
-        } else if !w.id.is_empty() {
+        let first = self.line.by.iter().filter(|(_, w)| w.role != role).min_by_key(|(id, w)| (w.at, (*id).clone())).map(|(_, w)| w.clone());
+        if let Some(w) = first {
             // The one who comes second starts, because the first may be asleep.
             let open = OpenLetter { roles: [role, w.role], faces: [req.face, w.face], teams: [team, w.team] };
             ctx.send::<Night>(&w.id, "open", open).fire().map_err(|e| Reject::new("send").message(format!("{e:?}")))?;
-            *self.wait = Ticket::default();
+            self.line.by.remove(&w.id);
             return Ok(Joined { id: w.id, paired: true });
         }
+        if self.line.by.iter().filter(|(_, w)| w.role == role).count() >= OPEN {
+            return Err(Reject::new("desk_full"));
+        }
         let id = ctx.new_id();
-        *self.wait = Ticket { id: id.clone(), role: role.clone(), face: req.face, team, at: now };
+        self.line.by.insert(id.clone(), Ticket { id: id.clone(), role: role.clone(), face: req.face, team, at: now });
         tell(ctx, &role, waiting(&id, 1, 0))?;
         Ok(Joined { id, paired: false })
     }
@@ -906,10 +929,11 @@ impl Post {
     #[command(callers = [client])]
     fn cancel(&mut self, ctx: &mut Ctx, id: String) -> Result<bool, Reject> {
         let role = player(ctx)?;
-        if self.wait.id != id || self.wait.role != role {
+        self.sort();
+        if self.line.by.get(&id).map_or(true, |w| w.role != role) {
             return Ok(false);
         }
-        *self.wait = Ticket::default();
+        self.line.by.remove(&id);
         tell(ctx, &role, waiting(&id, 2, 3))?;
         Ok(true)
     }

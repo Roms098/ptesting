@@ -345,8 +345,6 @@ fn paired(w: &mut World) -> (cysj_logic_sdk::ActorRef, cysj_logic_sdk::ActorRef,
     let (a, b, post) = (w.player("a"), w.player("b"), w.entity("Post", "post-1"));
     let first: Joined = w.call_entity(&a, &post, "join", eight()).unwrap();
     assert!(!first.paired);
-    let again: Joined = w.call_entity(&a, &post, "join", eight()).unwrap();
-    assert_eq!(first, again); // nobody is paired with themselves
     let second: Joined = w.call_entity(&b, &post, "join", eight()).unwrap();
     assert_eq!((second.paired, &second.id), (true, &first.id));
     w.run_until_idle();
@@ -417,6 +415,42 @@ fn two_silent_days_lose_the_letter() {
     assert_eq!((la[0].win, lb[0].win, lb[0].gain), (-1, 1, 0)); // too short to pay
     w.advance_ms(8 * DAY_MS);
     refused(w.call_entity::<Opened>(&a, &night, "read", json!(null)), "not_ready");
+}
+
+#[test]
+fn five_letters_can_wait_at_once() {
+    let mut w = World::new();
+    let (a, b, post) = (w.player("a"), w.player("b"), w.entity("Post", "post-1"));
+    let mut ids = vec![];
+    for _ in 0..5 {
+        let j: Joined = w.call_entity(&a, &post, "join", eight()).unwrap();
+        assert!(!j.paired && !ids.contains(&j.id)); // nobody is paired with themselves
+        ids.push(j.id);
+        w.advance_ms(1000);
+    }
+    refused(w.call_entity::<Joined>(&a, &post, "join", eight()), "desk_full");
+    w.run_until_idle();
+    assert_eq!(letters(&mut w, &a).len(), 5);
+    assert!(!w.call_entity::<bool>(&b, &post, "cancel", &ids[0]).unwrap()); // only its owner takes a letter back
+    assert!(w.call_entity::<bool>(&a, &post, "cancel", &ids[1]).unwrap());
+    // The oldest goes first, each to one rival only.
+    for (who, id) in [("b", 0), ("c", 2), ("d", 3), ("e", 4)] {
+        let p = w.player(who);
+        assert_eq!(w.call_entity::<Joined>(&p, &post, "join", eight()).unwrap(), Joined { id: ids[id].clone(), paired: true });
+    }
+    let f = w.player("f");
+    assert!(!w.call_entity::<Joined>(&f, &post, "join", eight()).unwrap().paired);
+    w.run_until_idle();
+    let l = letters(&mut w, &a);
+    assert_eq!(l.len(), 4);
+    let mut foes: Vec<_> = l.iter().map(|m| m.foe.as_str()).collect();
+    foes.sort();
+    assert_eq!(foes, ["b", "c", "d", "e"]);
+    // The battles do not touch each other.
+    let night = w.entity("Night", &ids[0]);
+    w.call_entity::<i64>(&b, &night, "turn", sent(0)).unwrap();
+    w.run_until_idle();
+    assert_eq!(letters(&mut w, &a).iter().filter(|m| m.st == 1).map(|m| m.foe.clone()).collect::<Vec<_>>(), ["b"]);
 }
 
 #[test]
