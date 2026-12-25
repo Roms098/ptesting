@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0b0f15">
 <title>Lampfall</title>
-<meta name="claude:search" content="A dark side-view pixel survival game. You are a courier with a lamp who climbs down a giant pit of five layers, gathers parcels and strange relics, treats injuries to fifteen body parts on a live health monitor, hides from creatures and climbs back out. Played with keyboard or touch.">
+<meta name="claude:search" content="A dark side-view pixel survival game. You are an explorer with a lamp and a glowing moth who climbs down a giant pit of five layers, collects strange relics, follows a lost teacher's journal, treats injuries to fifteen body parts on a live health monitor, hides from creatures and climbs back out. Played with keyboard or touch.">
 <meta name="description" content="Climb into the deepest hole in the world. Bring back what you can carry, and yourself.">
 <script src="builda-sdk.js"></script><!-- supplied by Builda; missing and harmless anywhere else -->
 <link rel="stylesheet" href="style.css">
@@ -34,12 +34,13 @@
   <div id="stick" hidden><i></i></div>
 </div>
 <div id="voice" hidden></div>
+<div id="arrive" hidden></div>
 <div id="toast" role="status" hidden></div>
 <div id="veil"></div>
 
 <section id="treat" hidden aria-label="Health">
   <div id="monitor">
-    <h2>Courier health</h2>
+    <h2>Explorer health</h2>
     <canvas id="ecg" width="210" height="40"></canvas>
     <div id="vitals"></div>
     <div id="partBox"></div>
@@ -55,9 +56,9 @@
 <section id="title" class="screen">
   <div class="card">
     <h1>Lampfall</h1>
-    <p class="lead">The town of Brim hangs on the edge of the Fall, the deepest hole in the world. Your teacher went down and never came back. Today, a letter came up.</p>
+    <p class="lead">The town of Brim hangs on the edge of the Fall, the deepest hole in the world. Eleven years ago your teacher, Odd Marrow, went down with a lamp-moth named Wick. This morning Wick came back up. Alone.</p>
     <button id="goBtn" class="main">Go down</button>
-    <div class="row"><button id="gearBtn">Gear <span id="purse"></span></button><button id="howBtn">How to play</button><button class="soundBtn"></button></div>
+    <div class="row"><button id="bookBtn">Relic book <span id="bookCount"></span></button><button id="gearBtn">Gear <span id="purse"></span></button><button id="howBtn">How to play</button><button class="soundBtn"></button></div>
     <p id="best"></p>
   </div>
 </section>
@@ -66,7 +67,9 @@
   <div class="card wide">
     <h2>How to play</h2>
     <ul>
-      <li><b>Climb down, gather parcels and relics, climb back out.</b> They only count once you ride the lift home.</li>
+      <li><b>Climb down, find relics, climb back out.</b> Deeper ones are stranger and worth more. They only count once you ride the lift home.</li>
+      <li><b>Follow Odd Marrow.</b> One journal page is hidden in each layer. Something still burns on the last floor.</li>
+      <li><b>Watch Wick,</b> your moth. It turns red when a creature is close.</li>
       <li><b>Watch your body.</b> Tap the heart. Pick a hurt part, then treat it. Bare hands can slow bleeding if you have nothing else.</li>
       <li><b>Read the small icons.</b> They show what is wrong. Tap one to learn more.</li>
       <li><b>Walk softly.</b> Listeners hear you run, Quillbacks shoot poison when startled, rocks fall, and glass thorns cut.</li>
@@ -82,8 +85,19 @@
 <section id="gear" class="screen" hidden>
   <div class="card wide">
     <h2>Gear <span id="purse2"></span></h2>
-    <p>Parcels earn stamps. Gear is yours for every trip.</p>
+    <p>Relics earn coins. Gear is yours for every trip.</p>
     <div id="shelf"></div>
+    <button class="main back">Back</button>
+  </div>
+</section>
+
+<section id="book" class="screen" hidden>
+  <div class="card wide">
+    <h2>Relic book</h2>
+    <p id="rank"></p>
+    <div id="bookList" class="cards"></div>
+    <h2>Odd Marrow's journal</h2>
+    <div id="pageList"></div>
     <button class="main back">Back</button>
   </div>
 </section>
@@ -100,7 +114,7 @@
   <div class="card wide">
     <h2 id="endHead"></h2>
     <p id="endText"></p>
-    <div id="mail"></div>
+    <div id="found" class="cards"></div>
     <p id="endPay"></p>
     <div class="row"><button id="againBtn" class="main">Go again</button><button id="homeBtn">Title</button></div>
   </div>
@@ -109,7 +123,7 @@
 <script src="body.js"></script>
 <script src="cave.js"></script>
 <script src="world.js"></script>
-<script src="letters.js"></script>
+<script src="lore.js"></script>
 <script src="draw.js"></script>
 <script src="sound.js"></script>
 <script src="main.js"></script>

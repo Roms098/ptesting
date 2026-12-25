@@ -55,7 +55,7 @@
   // Poison starts in one part and spreads.
   function sting(b, part, dose) { b.venom = Math.min(100, b.venom + dose); b.stung = part; }
 
-  // h is how many tiles the courier fell.
+  // h is how many tiles the explorer fell.
   function fall(b, h, rnd) {
     if (h < 4.6) return 0;
     const over = h - 4.6, a = rnd() < 0.5 ? 'L' : 'R', c = a === 'L' ? 'R' : 'L', why = 'a long fall';
