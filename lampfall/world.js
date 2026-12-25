@@ -13,11 +13,11 @@
   function create(seed, gear) {
     gear = gear || {};
     const cave = Cave.build(seed), body = Body.create(gear);
-    const bag = { bandage: 3 + (gear.bandage ? 2 : 0), splint: gear.splint ? 2 : 1, cleaner: 0, pills: gear.pills ? 1 : 0, tin: 1, oil: 0, pebble: 3 };
+    const bag = { bandage: 3 + (gear.bandage ? 2 : 0), needle: 1, splint: gear.splint ? 2 : 1, cleaner: 0, antidote: 0, pills: 0, tin: 1, water: 1, oil: 0, pebble: 3 };
     return {
-      cave, body, bag, gear, rnd: Cave.rng(seed ^ 0x5bd1e995), t: 0, events: [], noises: [], pebbles: [], carried: [],
+      cave, body, bag, gear, rnd: Cave.rng(seed ^ 0x5bd1e995), t: 0, events: [], noises: [], pebbles: [], quills: [], carried: [],
       room: gear.satchel ? 6 : 4, deepest: 0, over: null, quake: 0, quakeIn: 6, action: null,
-      p: { x: cave.lift.x, y: cave.lift.y, vx: 0, vy: 0, face: 1, ground: true, vine: null, off: 0, mantle: null, coyote: 0, lamp: 'bright', step: 0, treat: null, breath: 8, refY: cave.lift.y, apex: cave.lift.y, water: false, invuln: 0, slip: 0, dizzy: 0, stun: 0 },
+      p: { x: cave.lift.x, y: cave.lift.y, vx: 0, vy: 0, face: 1, ground: true, vine: null, off: 0, mantle: null, coyote: 0, lamp: 'bright', step: 0, treat: null, refY: cave.lift.y, apex: cave.lift.y, water: false, invuln: 0, slip: 0, dizzy: 0, stun: 0 },
       creatures: cave.creatures.map((c, i) => Object.assign({ id: i, vx: 0, vy: 0, face: 1, ground: false, mode: 'idle', t: 0, cool: 0, tx: c.x, hold: null, seed: i * 7.3 }, c)),
     };
   }
@@ -56,6 +56,8 @@
   const lampLevel = w => (w.body.oil <= 0 || w.over ? 'off' : w.p.lamp);
   const carriedLoad = w => w.carried.reduce((n, q) => n + (q.final ? 0 : 1), 0);
 
+  const pick = (w, list) => list[Math.floor(w.rnd() * list.length)] + (w.rnd() < 0.5 ? 'L' : 'R');
+  const ARMS = ['upArm', 'foreArm', 'foreArm', 'hand'], LOWER = ['shin', 'shin', 'thigh', 'foot'];
   function wound(w, part, amount, o) {
     Body.hurt(w.body, part, amount, o);
     w.p.treat = null;
@@ -89,16 +91,20 @@
     const down = b.faint > 0 || p.stun > 0;
     if (down) { inp = EMPTY; p.treat = null; if (b.faint > 0 && p.vine) { p.vine = null; p.off = 1; p.apex = p.y; } }
     let mx = clamp(inp.mx || 0, -1, 1), my = clamp(inp.my || 0, -1, 1);
+    // Sleep: only on solid ground, and any press or knock wakes you.
+    if (inp.sleep && p.ground && !p.treat && !down) { b.asleep = !b.asleep; emit(w, b.asleep ? 'sleep' : 'wake'); }
+    if (b.asleep && (Math.abs(mx) > 0.2 || Math.abs(my) > 0.4 || inp.jump || inp.throw || b.energy >= 100 || w.near)) { b.asleep = false; emit(w, 'wake', { alarm: !!w.near }); }
+    if (b.asleep) mx = my = 0;
     if (inp.lamp) { p.lamp = p.lamp === 'bright' ? 'dim' : 'bright'; emit(w, 'lamp', { on: p.lamp === 'bright' }); }
     const load = 1 - 0.035 * w.carried.length, legs = Body.legs(b), arms = Body.arms(b), slow = p.dizzy > 0 ? 0.6 : 1;
 
     // Treating: stand still until it is done.
-    if (inp.treat && !p.treat && p.ground && !Body.refuse(b, inp.treat.item, inp.treat.part) && w.bag[inp.treat.item] > 0) { p.treat = { item: inp.treat.item, part: inp.treat.part, t: 0, time: Body.ITEMS[inp.treat.item].time * (arms < 0.7 ? 1.4 : 1) }; emit(w, 'treating', p.treat); }
+    if (inp.treat && !p.treat && p.ground && !Body.refuse(b, inp.treat.item, inp.treat.part) && (w.bag[inp.treat.item] > 0 || Body.ITEMS[inp.treat.item].free)) { b.asleep = false; p.treat = { item: inp.treat.item, part: inp.treat.part, t: 0, time: Body.ITEMS[inp.treat.item].time * (1.7 - 0.7 * Body.hands(b)) }; emit(w, 'treating', p.treat); }
     if (p.treat) {
       if (Math.abs(mx) > 0.3 || inp.jump || !p.ground) { p.treat = null; emit(w, 'stopped'); }
       else if ((p.treat.t += dt) >= p.treat.time) {
         const k = p.treat; p.treat = null;
-        if (w.bag[k.item] > 0 && Body.treat(b, k.item, k.part)) { w.bag[k.item]--; emit(w, 'treated', k); if (k.item === 'cleaner') noise(w, p.x, p.y, 8); }
+        const free = Body.ITEMS[k.item].free; if ((free || w.bag[k.item] > 0) && Body.treat(b, k.item, k.part)) { if (!free) w.bag[k.item]--; emit(w, 'treated', k); if (k.item === 'cleaner' || k.item === 'needle') noise(w, p.x, p.y, 8); }
       }
     }
 
@@ -116,7 +122,7 @@
     if (!p.vine && !p.off && !down && wantVine) {
       const v = findVine(w, p.x, p.y + (p.ground && my > 0 ? 0.6 : 0));
       if (v && !(p.ground && my > 0 && isSolid(w, v.x - 0.1, p.y + 0.1))) {
-        if (p.vy > 12) wound(w, w.rnd() < 0.5 ? 'armL' : 'armR', (p.vy - 10) * 4, { why: 'a long fall' });
+        if (p.vy > 12) wound(w, pick(w, ['hand', 'upArm']), (p.vy - 10) * 4, { why: 'a long fall' });
         p.vine = v; p.vx = p.vy = 0; p.slip = 0; p.treat = null; emit(w, 'grab');
       }
     }
@@ -159,9 +165,7 @@
       const swim = my < -0.3 || inp.jumpHeld || inp.jump;
       p.vy += (swim ? -22 : 7) * dt; p.vy = clamp(p.vy, -3.6, 2.6); p.apex = p.y;
       if (inp.jump && !isWater(w, p.x, p.y - 1)) p.vy = -7;
-      if (isWater(w, p.x, p.y - 1.05)) { p.breath -= dt; if (p.breath < 0) Body.hurt(b, 'chest', dt * 14, { why: 'drowning' }); } else p.breath = Math.min(8, p.breath + dt * 4);
     } else {
-      p.breath = Math.min(8, p.breath + dt * 4);
       if (inp.jump && p.coyote > 0) { p.vy = -JUMP * (0.45 + 0.55 * legs) * (1 - 0.012 * w.carried.length); p.coyote = 0; p.ground = false; emit(w, 'jump'); noise(w, p.x, p.y, 3.5, true); }
       p.vy = Math.min(28, p.vy + GRAV * (p.vy < 0 && !inp.jumpHeld ? 1.5 : 1) * dt);
     }
@@ -176,7 +180,7 @@
         const over = Body.fall(b, h, w.rnd);
         emit(w, 'land', { h });
         noise(w, p.x, p.y, clamp(2 + h * 1.6, 3, 12), h < 1.5);
-        if (over) { p.treat = null; p.stun = Math.min(1.1, 0.2 + over * 0.15); emit(w, 'hurt', { part: 'legL', amount: over * 13, broken: Body.PARTS.filter(k => b.parts[k].broken).length > before, fall: true }); }
+        if (over) { p.treat = null; p.stun = Math.min(1.1, 0.2 + over * 0.15); emit(w, 'hurt', { part: 'shin' + (b.parts.shinL.muscle < b.parts.shinR.muscle ? 'L' : 'R'), amount: over * 13, broken: Body.PARTS.filter(k => b.parts[k].broken).length > before, fall: true }); }
       }
       p.vy = 0; p.apex = p.y;
       if (r.plank && r.plank.weak && !r.plank.gone) { r.plank.t = (r.plank.t || 0) + dt; if (r.plank.t === dt) emit(w, 'creak'); if (r.plank.t > 0.75) { r.plank.gone = true; p.ground = false; emit(w, 'snap'); noise(w, p.x, p.y, 9); } }
@@ -194,11 +198,11 @@
       p.step += Math.abs(p.vx) * dt;
       if ((p.foot = (p.foot || 0) + Math.abs(p.vx) * dt) > 1.35) { p.foot = 0; const loud = Math.abs(p.vx) > 2.3; emit(w, 'step', { loud }); noise(w, p.x, p.y, loud ? 6.5 : 1.4, true); }
     }
-    for (const q of c.thorns) if (!p.invuln && p.ground && (Math.abs(p.vx) > 2.4 || (wasAir && speed > 5)) && Math.abs(q.x - p.x) < 0.38 && Math.abs(q.y - p.y) < 0.3) { p.invuln = 1.1; wound(w, w.rnd() < 0.5 ? 'legL' : 'legR', 9, { cut: 1, why: 'a cut from glass thorns' }); }
+    for (const q of c.thorns) if (!p.invuln && p.ground && (Math.abs(p.vx) > 2.4 || (wasAir && speed > 5)) && Math.abs(q.x - p.x) < 0.38 && Math.abs(q.y - p.y) < 0.3) { p.invuln = 1.1; wound(w, pick(w, ['foot', 'shin']), 9, { cut: 1, why: 'a cut from glass thorns' }); }
   }
 
   function gather(w, inp) {
-    const p = w.p, c = w.cave; w.action = null;
+    const p = w.p, c = w.cave, b = w.body; w.action = null;
     const near = (o, r) => Math.abs(o.x - p.x) < r && Math.abs(o.y - p.y) < 1.1;
     for (let i = c.items.length - 1; i >= 0; i--) { const o = c.items[i]; if (near(o, 0.7) && w.bag[o.kind] < 9) { w.bag[o.kind]++; c.items.splice(i, 1); emit(w, 'item', { kind: o.kind }); } }
     for (let i = c.parcels.length - 1; i >= 0; i--) {
@@ -211,10 +215,12 @@
       }
     }
     for (const f of c.camps) if (near(f, 1.7) && f.lit <= 0) w.action = { kind: 'fire', label: w.body.oil > 12 ? 'Light fire (12 oil)' : 'Need 12 oil for a fire', o: f, no: w.body.oil <= 12 };
+    if (!w.action && b.water < 85 && p.ground && [-1.2, 0, 1.2].some(d => isWater(w, p.x + d, p.y + 0.3) || isWater(w, p.x + d, p.y - 0.3))) w.action = { kind: 'drink', label: 'Drink from the pool (risky)' };
     if (near(c.lift, 1.7)) w.action = { kind: 'lift', label: w.carried.length ? `Ride home with ${w.carried.length}` : 'Ride home empty-handed' };
     if (inp.action && w.action && !w.action.no && w.body.faint === 0) {
       const a = w.action; w.action = null;
       if (a.kind === 'fire') { a.o.lit = 60; w.body.oil -= 12; emit(w, 'fire'); }
+      if (a.kind === 'drink') { b.water = Math.min(100, b.water + 40); if (w.rnd() < 0.35) b.sick = 40; emit(w, 'drink'); }
       if (a.kind === 'swap') { dropOne(w, p.x, p.y); c.parcels.splice(c.parcels.indexOf(a.o), 1); w.carried.push(a.o); emit(w, 'parcel', { parcel: a.o }); }
       if (a.kind === 'lift') { w.over = { home: true, final: w.carried.some(q => q.final) }; emit(w, 'home'); }
     }
@@ -222,7 +228,7 @@
 
   function throwPebble(w) {
     const p = w.p;
-    if (w.bag.pebble < 1 || p.mantle || w.body.faint > 0) return;
+    if (w.bag.pebble < 1 || p.mantle || w.body.faint > 0 || w.body.asleep) return;
     w.bag.pebble--;
     w.pebbles.push({ x: p.x + p.face * 0.2, y: p.y - 0.9, vx: p.face * 10 + p.vx * 0.4, vy: -5, hops: 0 });
     emit(w, 'throw');
@@ -232,7 +238,7 @@
       const q = w.pebbles[i]; q.vy += GRAV * 0.8 * dt;
       const vx = q.vx, vy = q.vy, r = move(w, q, 0.16, 0.16, dt);
       let hit = false;
-      for (const c of w.creatures) if (c.kind !== 'gloom' && !q.spent && Math.hypot(c.x - q.x, c.y - 0.6 - q.y) < 0.8) { hit = true; q.spent = true; if (c.kind === 'thief') { release(w, c); c.mode = 'stunned'; c.t = 3; } else { c.mode = 'hunt'; c.t = 3; c.tx = w.p.x; } emit(w, 'bonk', { x: q.x, y: q.y }); }
+      for (const c of w.creatures) if (c.kind !== 'gloom' && !q.spent && Math.hypot(c.x - q.x, c.y - 0.6 - q.y) < 0.8) { hit = true; q.spent = true; if (c.kind === 'thief') { release(w, c); c.mode = 'stunned'; c.t = 3; } else if (c.kind === 'listener') { c.mode = 'hunt'; c.t = 3; c.tx = w.p.x; } emit(w, 'bonk', { x: q.x, y: q.y }); }
       if (r.wall) q.vx = -vx * 0.4;
       if (r.land || r.wall || hit) {
         if (q.hops++ < 3) { noise(w, q.x, q.y, q.hops === 1 ? 11 : 4); emit(w, 'tick', { x: q.x, y: q.y }); }
@@ -242,6 +248,15 @@
     }
   }
 
+  function quills(w, dt) {
+    const p = w.p;
+    for (let i = w.quills.length - 1; i >= 0; i--) {
+      const q = w.quills[i]; q.x += q.vx * dt; q.y += q.vy * dt; q.t -= dt;
+      const hit = Math.abs(q.x - p.x) < 0.36 && q.y < p.y && q.y > p.y - PH;
+      if (hit) { const f = (p.y - q.y) / PH, part = f > 0.78 ? 'head' : f > 0.45 ? pick(w, ['upArm', 'foreArm']) : pick(w, ['thigh', 'shin']); wound(w, part, 7, { cut: 1, why: 'Quillback poison' }); Body.sting(w.body, part, 26); emit(w, 'venom', { part }); }
+      if (hit || q.t <= 0 || isSolid(w, q.x, q.y)) w.quills.splice(i, 1);
+    }
+  }
   function rocks(w, dt) {
     const p = w.p;
     for (let i = w.cave.rocks.length - 1; i >= 0; i--) {
@@ -251,7 +266,7 @@
       } else if (q.state === 1) { if ((q.t -= dt) <= 0) q.state = 2; }
       else {
         q.vy += GRAV * dt; q.y += q.vy * dt;
-        if (!q.hit && Math.abs(p.x - q.x) < 0.62 && q.y + 0.7 > p.y - PH && q.y < p.y) { q.hit = true; const head = Math.abs(p.x - q.x) < 0.35; wound(w, head ? 'head' : p.x < q.x ? 'armR' : 'armL', head ? 32 : 28, { cut: 1, broken: !head && w.rnd() < 0.5, why: 'a falling rock' }); }
+        if (!q.hit && Math.abs(p.x - q.x) < 0.62 && q.y + 0.7 > p.y - PH && q.y < p.y) { q.hit = true; const head = Math.abs(p.x - q.x) < 0.35; wound(w, head ? 'head' : (w.rnd() < 0.6 ? 'upArm' : 'foreArm') + (p.x < q.x ? 'R' : 'L'), head ? 32 : 28, { cut: 1, broken: !head && w.rnd() < 0.5, why: 'a falling rock' }); }
         if (isSolid(w, q.x, q.y + 0.8) || q.y > Cave.H) { w.cave.rocks.splice(i, 1); noise(w, q.x, q.y, 10); emit(w, 'smash', { x: q.x, y: q.y + 0.8 }); }
       }
     }
@@ -284,7 +299,7 @@
         c.vx *= 0.8; stride(w, c, c.x, 0, dt);
         if ((c.t -= dt) <= 0) {
           if (Math.abs(dx) < 1.45 && Math.abs(p.y - c.y) < 1.4) {
-            const arm = p.vine || w.rnd() < 0.35, part = (arm ? 'arm' : 'leg') + (w.rnd() < 0.5 ? 'L' : 'R');
+            const part = p.vine ? pick(w, ['foot', 'shin']) : w.rnd() < 0.12 ? 'belly' : pick(w, w.rnd() < 0.35 ? ARMS : LOWER);
             wound(w, part, 18, { cut: Cave.depthAt(c.y) === 2 ? 2 : 1, why: 'a Listener' });
             p.vine = null; p.off = 0.4; p.mantle = null; p.vx = Math.sign(dx || 1) * 6; p.vy = -5; p.apex = p.y;
           }
@@ -321,6 +336,17 @@
       if (dx) c.face = Math.sign(dx);
       if (d < 0.95 && !flee) { w.body.warmth = Math.max(0, w.body.warmth - 11 * dt); w.body.oil = Math.max(0, w.body.oil - 2 * dt); c.mode = 'touch'; if (c.cool <= 0) { c.cool = 1.2; emit(w, 'chill'); } }
     },
+    // Sits still like a thorn bush. Startle it and it throws poisoned quills.
+    quill(w, c, dt) {
+      const p = w.p, dx = p.x - c.x, dy = p.y - 0.7 - (c.y - 0.6), d = Math.hypot(dx, dy) || 1;
+      stride(w, c, c.x, 0, dt); c.t -= dt;
+      if (c.mode === 'bristle') {
+        if (c.t <= 0) { for (const a of [-0.16, 0, 0.16]) { const k = Math.atan2(dy, dx) + a; w.quills.push({ x: c.x + Math.cos(k) * 0.6, y: c.y - 0.6 + Math.sin(k) * 0.6, vx: Math.cos(k) * 11, vy: Math.sin(k) * 11, t: 1.2 }); } c.mode = 'idle'; c.cool = 4.5; emit(w, 'shoot', { x: c.x, y: c.y }); }
+        return;
+      }
+      const loud = w.noises.some(n => n.t === 0 && Math.hypot(n.x - c.x, n.y - c.y) < Math.min(n.r, 6.5));
+      if (c.cool <= 0 && d < 7 && (loud || d < 1.1) && sees(w, c.x, c.y - 0.6, p.x, p.y - 0.7)) { c.mode = 'bristle'; c.t = 0.75; c.face = Math.sign(dx) || 1; emit(w, 'bristle', { x: c.x, y: c.y }); }
+    },
     // Wants your parcels. Runs off to admire them.
     thief(w, c, dt, hurry) {
       const p = w.p, dx = p.x - c.x, d = Math.abs(dx), level = Math.abs(p.y - c.y) < 2.2, touch = d < 0.75 && Math.abs(p.y - c.y) < 1.2;
@@ -350,9 +376,11 @@
     for (let i = w.noises.length - 1; i >= 0; i--) if ((w.noises[i].t += dt) > 0.6) w.noises.splice(i, 1);
     player(w, inp, dt);
     if (inp.throw) throwPebble(w);
-    pebbles(w, dt); rocks(w, dt);
+    pebbles(w, dt); quills(w, dt); rocks(w, dt);
     const hurry = w.carried.some(q => q.final) ? 1.18 : 1;
+    w.near = false;
     for (const c of w.creatures) {
+      if (c.mode !== 'idle' && c.mode !== 'stunned' && Math.hypot(c.x - p.x, c.y - p.y) < 5) w.near = true;
       c.cool = Math.max(0, c.cool - dt);
       if (Math.abs(c.y - p.y) < 16) BRAIN[c.kind](w, c, dt, hurry);
     }
@@ -379,7 +407,7 @@
     w.quake = Math.max(0, w.quake - dt);
     w.deepest = Math.max(w.deepest, storeyAt(p.y));
     w.byFire = w.cave.camps.some(f => f.lit > 0 && Math.hypot(f.x - p.x, f.y - p.y) < 3.4);
-    Body.tick(b, dt, { cold: COLD[depth], fire: w.byFire, light: lampLevel(w), water: p.water }, w.rnd);
+    Body.tick(b, dt, { cold: COLD[depth], fire: w.byFire, light: lampLevel(w), water: p.water, under: p.water && isWater(w, p.x, p.y - 1.05), effort: p.vine ? Math.min(1, Math.abs(inp.my || 0)) : Math.min(1, Math.abs(p.vx) / 5) }, w.rnd);
     if (b.dead) { w.over = { home: false, why: b.dead }; emit(w, 'dead'); }
   }
 
