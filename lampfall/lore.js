@@ -1,0 +1,45 @@
+// The words of the Fall: relics, the teacher's journal, ranks, and what the explorer says.
+(function (root) {
+  'use strict';
+  // Four of each grade. The deeper you go, the higher the grade.
+  const GRADES = ['Trinket', 'Curio', 'Wonder', 'Marvel'];
+  const RELICS = [
+    ['Warm Stone', 'It has a heartbeat. It speeds up when you are sad.'],
+    ['Ever-Drip', 'A tap with no pipe. It has never stopped, and never made a puddle.'],
+    ['Humming Key', 'It hums louder near doors. There are no doors here.'],
+    ['Root Knot', 'Untie it and it ties itself again, a bit more annoyed.'],
+    ['Second Shadow', 'Folded in a tin. It waves back.'],
+    ['Up-Feather', 'Let go and it falls at the sky.'],
+    ['Slow Dice', 'They land tomorrow.'],
+    ['Pocket Tide', 'A shell with a whole sea in it, going in and out.'],
+    ['Quiet Bell', 'Ring it and the whole room forgets how to make noise.'],
+    ['Frost Coal', 'Burns cold. Good for soup you regret.'],
+    ['Compass of Elsewhere', 'Points firmly at a place that is not on any map.'],
+    ['Borrowed Mask', 'Looks like whoever wore it last. Today it looks like you.'],
+    ['Eye of the Orchard', 'It is always looking at the same spot, straight down.'],
+    ['Bottled Dusk', 'The last evening of a town nobody remembers.'],
+    ['The Small Sun', 'Warm, round and asleep. Please do not wake it.'],
+    ['Crown of No One', 'It fits everybody. That is the worrying part.'],
+  ];
+  const LAST = ["Odd Marrow's Lamp", 'Still lit, after eleven years. Scratched into the handle: "This is not the bottom. There is a door. Come and knock."'];
+  // One page is hidden in each layer.
+  const PAGES = [
+    ['Day 1', 'A moth made of light will not leave my lamp alone, so I have named it Wick. The gardens are warm and everything hums. I could stay. I will not.'],
+    ['Day 9', 'People lived in these halls. They carved stairs going down. I cannot find any going up.'],
+    ['Day 20', 'Wick turns red before I hear a thing. Trust the moth. I think it was born far below, and it is homesick.'],
+    ['Day 33', 'The trees are glass. They all lean toward the bottom, the way flowers lean toward the sun.'],
+    ['Day 41', 'There is light under the last floor. My lamp is too heavy to carry on, so I will leave it burning. Go home, Wick. Bring me someone brave.'],
+  ];
+  // Rank comes from the deepest floor you returned from. Each one adds to your starting pack.
+  const RANKS = [[0, 'Ember', ''], [4, 'Candle', '1 more bandage'], [7, 'Lantern', 'an antidote'], [10, 'Beacon', '1 more needle'], [13, 'Star', 'a painkiller']];
+  const rank = floor => RANKS.reduce((n, q, i) => (floor >= q[0] ? i : n), 0);
+  // What the explorer says out loud.
+  const SAY = {
+    start: ['Down we go, then.', 'Right. Lamp, hat, bad idea.'], bone: ['Something snapped. That was me.', 'Oh no. Legs do not bend there.'], cut: ['That is meant to stay inside.', 'Ow, ow, ow.', 'I am leaking.'], thud: ['Oof!', 'My poor knees.'],
+    bleed: ['I feel light. Not the good kind.', 'Too much red.'], pain: ['It hurts to think.', 'Breathe. Just breathe.'], cold: ['I cannot feel my fingers.', 'So... cold...'], food: ['I would eat my own bootlace.', 'My belly is talking.'], thirst: ['My tongue is a sock.', 'Is that pool clean? Do I care?'],
+    sleep: ['Five minutes. Just five.', 'My eyes keep shutting.'], mind: ['Two lamps? I had one lamp.', 'Which way is up again?'], venom: ['My arm is... fizzing?', 'It is spreading. I can feel it.'], air: ['Cannot... breathe...'], drag: ['The Fall does not like me leaving.', 'My ears are ringing.'], germ: ['That does not smell right.'],
+    wake: ['Good... morning?', 'I was having a nice dream.'], alarm: ['Something is here!'], relic: ['What IS this?', 'It is humming at me.', 'Nobody at home will believe this.', 'Into the bag, strange thing.'], page: ['Odd Marrow wrote this!', 'I know this handwriting.'], heard: ['It heard me.'], dark: ['The lamp! No, no, no.'], drink: ['Tastes like coins.'], calm: ['Sew. Do not look. Sew.'], final: ['It is still burning.', 'You left it on for me.'],
+  };
+  const line = k => { const l = SAY[k]; return l && l[Math.floor(Math.random() * l.length)]; };
+  root.Lore = { GRADES, RELICS, LAST, PAGES, RANKS, rank, say: line, of: q => (q.final ? LAST : RELICS[q.kind - 1]), grade: kind => GRADES[(kind - 1) >> 2] };
+})(this);

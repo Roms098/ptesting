@@ -23,7 +23,7 @@
     const r = rng(seed), int = (a, b) => a + Math.floor(r() * (b - a + 1)), pick = a => a[Math.floor(r() * a.length)];
     const cells = new Uint8Array(W * H).fill(ROCK);
     const set = (x, y, v) => { if (x > 0 && x < W - 1 && y > 0 && y < H - 1) cells[y * W + x] = v; };
-    const cave = { seed, W, H, cells, rooms: [], vines: [], planks: [], rocks: [], thorns: [], camps: [], parcels: [], items: [], creatures: [], glows: [], lift: null };
+    const cave = { seed, W, H, cells, rooms: [], vines: [], planks: [], rocks: [], thorns: [], camps: [], relics: [], pages: [], items: [], creatures: [], glows: [], lift: null };
 
     // Where each shaft goes down: far from the last one, so every storey has to be crossed.
     const shafts = [];
@@ -95,7 +95,8 @@
     cave.lift = { x: 27, y: start.floor[26] };
     start.used.delete(31);
     let uid = 0;
-    const parcel = (x, y, value, final) => cave.parcels.push({ id: uid++, x, y, value, final: !!final, relic: !final && value > 1 && r() < 0.55 ? int(1, 6) : 0, letter: int(0, 999) });
+    // Kinds 1 to 16, four for each value.
+    const relic = (x, y, value, final) => cave.relics.push({ id: uid++, x, y, value, final: !!final, kind: final ? 0 : (value - 1) * 4 + int(1, 4) });
     const item = (x, y, kind) => cave.items.push({ id: uid++, x, y, kind });
     const LOOT = [
       ['bandage', 'bandage', 'tin', 'water', 'oil', 'pebble', 'splint', 'needle'],
@@ -108,11 +109,11 @@
 
       if (end) {
         const x = R.up > W / 2 ? 14 : W - 15;
-        parcel(x + 1.5, R.floor[x + 1], 10, true);
+        relic(x + 1.5, R.floor[x + 1], 10, true);
       }
       if (i % 4 === 2 || end) { const x = spot(R, 3, true) ?? spot(R, 2, true); if (x !== null) cave.camps.push({ x: x + 1.5, y: R.floor[x], lit: 0 }); }
 
-      // Dead-end pit with a root down it: a parcel for anyone who bothers.
+      // Dead-end pit with a root down it: a relic for anyone who bothers.
       if (!first && !end && r() < 0.4) {
         const x = spot(R, 6, false);
         if (x !== null) {
@@ -120,7 +121,7 @@
           for (const k of [x + 2, x + 3]) for (let y = R.floor[k]; y < bot; y++) set(k, y, AIR);
           if (bot - lo >= 2) {
             cave.vines.push({ x: x + 3, y0: Math.max(R.roof[x + 2], R.roof[x + 3]), y1: bot - 0.2 });
-            parcel(x + 2.5, bot, d + 2);
+            relic(x + 2.5, bot, d + 2);
           }
         }
       }
@@ -143,7 +144,7 @@
             for (let y = R.floor[x] - 5; y < R.floor[x] - 2; y++) if (y > R.base - 7) set(k, y, AIR);
             if (k > x && k <= x + w) { set(k, R.floor[x] - 1, ROCK); set(k, R.floor[x] - 2, ROCK); }
           }
-          if (!first) parcel(x + 2.5, R.floor[x] - 2, d + 1); else item(x + 2.5, R.floor[x] - 2, 'bandage');
+          if (!first) relic(x + 2.5, R.floor[x] - 2, d + 1); else item(x + 2.5, R.floor[x] - 2, 'bandage');
         }
       }
       if (!first) for (let n = int(0, 1 + d); n > 0; n--) {
@@ -154,7 +155,7 @@
         const x = spot(R, 1, false);
         if (x !== null) cave.rocks.push({ x: x + 0.5, y: R.roof[x], state: 0, t: 0, vy: 0 });
       }
-      for (let n = first ? 0 : 1 + (r() < 0.35 ? 1 : 0); n > 0; n--) { const x = spot(R, 1, false); if (x !== null) parcel(x + 0.5, R.floor[x], d + 1); }
+      for (let n = first ? 0 : 1 + (r() < 0.35 ? 1 : 0); n > 0; n--) { const x = spot(R, 1, false); if (x !== null) relic(x + 0.5, R.floor[x], d + 1); }
       for (let n = first ? 1 : int(1, 2); n > 0; n--) { const x = spot(R, 1, false); if (x !== null) item(x + 0.5, R.floor[x], first ? 'pebble' : pick(LOOT[d])); }
 
       // Who lives here.
@@ -170,6 +171,14 @@
       }
       for (let n = int(1, 3); n > 0; n--) { const x = int(R.a + 1, R.b - 1); if (cells[R.floor[x] * W + x] === ROCK && cells[(R.floor[x] - 1) * W + x] === AIR) cave.glows.push({ x: x + 0.5, y: R.floor[x], s: 0.6 + r() * 0.7 }); }
     }
+    // One page of the teacher's journal somewhere in each layer.
+    for (let n = 0; n < 5; n++) {
+      const rooms = cave.rooms.slice(n * 3 + (n ? 0 : 1), n * 3 + 3), k = int(0, rooms.length - 1);
+      let done = false;
+      for (let j = 0; j < rooms.length && !done; j++) { const R = rooms[(k + j) % rooms.length], x = spot(R, 1, false); if (x !== null) { cave.pages.push({ n, x: x + 0.5, y: R.floor[x] }); done = true; } }
+      // No room left: tuck it beside a relic, which is always somewhere you can reach.
+      if (!done) { const q = cave.relics.find(o => layerAt(o.y - 1) === n); cave.pages.push({ n, x: q.x, y: q.y }); }
+    }
     for (const R of cave.rooms) R.used = null;
     return cave;
   }
@@ -177,7 +186,7 @@
   const at = (c, x, y) => (x < 0 || y < 0 || x >= W || y >= H ? ROCK : c.cells[y * W + x]);
   const solid = (c, x, y) => at(c, x, y) === ROCK;
 
-  // Which places a body can walk, climb, swim or drop to. Used by the tests to prove every parcel can be fetched.
+  // Which places a body can walk, climb, swim or drop to. Used by the tests to prove every relic can be fetched.
   function graph(c) {
     const free = (x, y) => !solid(c, x, y) && !solid(c, x, y - 1);
     const vine = (x, y) => c.vines.some(v => (x === v.x || x === v.x - 1) && y >= v.y0 && y <= v.y1 + 0.5);

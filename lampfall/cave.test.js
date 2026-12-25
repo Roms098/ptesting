@@ -8,25 +8,27 @@ function reach(c, sx, sy) {
 }
 test('same number, same cave', () => assert.deepEqual(C.build(7), C.build(7)));
 
-test('in 300 caves every parcel can be fetched and carried home', () => {
+test('in 300 caves every relic can be fetched and carried home', () => {
   let count = 0;
   for (let s = 1; s <= 300; s++) {
     const c = C.build(s), home = [Math.floor(c.lift.x), c.lift.y - 1], from = reach(c, ...home);
-    assert.equal(c.parcels.filter(p => p.final).length, 1, 'cave ' + s);
-    for (const p of c.parcels) {
+    assert.equal(c.relics.filter(p => p.final).length, 1, 'cave ' + s);
+    for (const p of c.relics) {
       const x = Math.floor(p.x), y = p.y - 1;
-      assert.ok(from.has(x + ',' + y), `cave ${s}: cannot reach parcel ${x},${y} final=${p.final}`);
+      assert.ok(from.has(x + ',' + y), `cave ${s}: cannot reach relic ${x},${y} final=${p.final}`);
       assert.ok(reach(c, x, y).has(home + ''), `cave ${s}: cannot return from ${x},${y}`);
     }
-    count += c.parcels.length;
+    assert.deepEqual(c.pages.map(q => C.layerAt(q.y - 1)), [0, 1, 2, 3, 4], 'one page in each layer, cave ' + s);
+    for (const q of c.pages) assert.ok(from.has(Math.floor(q.x) + ',' + (q.y - 1)), `cave ${s}: cannot reach page ${q.n}`);
+    count += c.relics.length;
   }
-  assert.ok(count / 300 > 14 && count / 300 < 40, 'parcels per cave ' + count / 300);
+  assert.ok(count / 300 > 14 && count / 300 < 40, 'relics per cave ' + count / 300);
 });
 
 test('things stand on solid ground, not inside it', () => {
   for (let s = 1; s <= 100; s++) {
     const c = C.build(s);
-    for (const o of [...c.parcels, ...c.items, ...c.camps, ...c.creatures, c.lift, ...c.thorns]) {
+    for (const o of [...c.relics, ...c.items, ...c.camps, ...c.creatures, c.lift, ...c.thorns]) {
       const x = Math.floor(o.x);
       assert.ok(C.solid(c, x, o.y), `cave ${s}: nothing under ${JSON.stringify(o)}`);
       assert.ok(!C.solid(c, x, o.y - 1), `cave ${s}: buried ${JSON.stringify(o)}`);

@@ -1,14 +1,15 @@
 # Lampfall
 
-A cave survival game, separate from Dreadlings and DualDesk. You carry a lamp down the Fall, the deepest hole in the world, gather lost parcels and strange relics, follow your teacher's trail, and climb back out alive. Plain static files, no build step: open `index.html`.
+A cave survival game, separate from Dreadlings and DualDesk. You carry a lamp down the Fall, the deepest hole in the world, collect strange relics, follow your lost teacher's journal, and climb back out alive. Plain static files, no build step: open `index.html`.
 
 ## Design
 
 Inspired by the fragile body of *Casualties: Unknown* and the layered pit of *Made in Abyss*. The name, story, creatures, art and sounds are original.
 
-- **One trip:** 15 floors in five layers (three steps of danger). Only parcels brought home to the lift count. Stamps buy gear that lasts.
+- **One trip:** 15 floors in five layers (three steps of danger). Only relics brought home to the lift count. Coins buy gear that lasts.
+- **Adventure:** 16 relics in four grades fill a relic book. One journal page hides in each layer and is kept even if you die. Ranks come from the deepest floor you returned from and add starting supplies. Wick the moth turns red when a creature is near.
 - **Body:** 15 parts, each with skin, muscle, cuts, breaks and infection. A live monitor shows pulse, blood, pressure, breath, heat and mind. Poison spreads until it is cured. The cave does not pause while you treat yourself.
-- **The look:** drawn at 16 pixels a tile, lit pixel by pixel with grain, then enlarged. Badly hurt couriers see blur, split colours and a closing dark edge.
+- **The look:** drawn at 16 pixels a tile, lit pixel by pixel with grain, then enlarged. Badly hurt explorers see blur, split colours and a closing dark edge.
 - **The Drag:** climbing fast in the middle floors makes you sick; in the lowest five or so it makes you bleed and faint. Rest on the way.
 - **One rule for danger:** walk softly and Listeners, Quillbacks, loose rocks and glass thorns leave you alone.
 - **You can always get home:** every cave is checked by tests, even with four broken limbs.
@@ -19,7 +20,7 @@ Inspired by the fragile body of *Casualties: Unknown* and the layered pit of *Ma
 - `body.js` injuries and treatment
 - `cave.js` builds a cave from a number
 - `world.js` movement, creatures, hazards
-- `letters.js` what parcels, relics and the courier say
+- `lore.js` relics, journal, ranks and what the explorer says
 - `draw.js` all art and light, `sound.js` all sound, both made in code
 - `main.js` screens and controls
 - `pack.sh` makes `lampfall-web.zip` and runs Builda's bundle check

@@ -47,19 +47,19 @@ function walk(w, target, keep, limit) {
 }
 const well = w => { const b = w.body; b.blood = b.warmth = b.food = b.water = b.energy = b.mind = b.air = 100; b.strain = 0; b.faint = 0; b.parts.belly.muscle = b.parts.chest.muscle = 100; };
 const home = w => [27, w.cave.lift.y - 1];
-const final = w => { const p = w.cave.parcels.find(q => q.final); return [Math.floor(p.x), p.y - 1]; };
+const final = w => { const p = w.cave.relics.find(q => q.final); return [Math.floor(p.x), p.y - 1]; };
 
-test('a healthy courier can reach the last letter and ride home, in 25 caves', () => {
+test('a healthy explorer can reach the old lamp and ride home, in 25 caves', () => {
   const times = [];
   for (let s = 1; s <= 25; s++) {
     const w = quiet(s), goal = final(w), down = walk(w, goal, well, 400);
     assert.ok(down !== null, `cave ${s}: stuck going down at ${w.p.x.toFixed(1)},${w.p.y.toFixed(1)}`);
-    assert.ok(w.carried.some(q => q.final), 'picked up the last letter');
+    assert.ok(w.carried.some(q => q.final), 'picked up the old lamp');
     const up = walk(w, home(w), well, 500);
     assert.ok(up !== null, `cave ${s}: stuck going up at ${w.p.x.toFixed(1)},${w.p.y.toFixed(1)}`);
     W.step(w, { action: true }, DT);
     assert.ok(w.over && w.over.home && w.over.final);
-    assert.ok(W.stamps(w) >= 10);
+    assert.ok(W.pay(w) >= 10);
     times.push(down + up);
   }
   console.log('fastest there and back, seconds:', Math.round(Math.min(...times)), 'to', Math.round(Math.max(...times)));
@@ -116,12 +116,12 @@ test('a Gloom keeps away from a bright lamp and closes in on a dim one', () => {
     for (let i = 0; i < 400; i++) W.step(w, {}, DT); return Math.hypot(w.creatures[0].x - w.p.x, w.creatures[0].y - w.p.y); };
   assert.ok(near('dim') < 3); assert.ok(near('bright') > 3.5);
 });
-test('a thief takes a parcel and a caught thief drops it', () => {
+test('a thief takes a relic and a caught thief drops it', () => {
   const w = arena('thief', -3); w.carried = [{ id: 1, value: 2, x: 0, y: 0 }];
   for (let i = 0; i < 240 && w.carried.length; i++) W.step(w, {}, DT);
   assert.equal(w.carried.length, 0); assert.ok(w.creatures[0].hold);
   const c = w.creatures[0]; c.cool = 1; w.p.x = c.x; w.p.y = c.y; W.step(w, {}, DT);
-  assert.equal(c.hold, null); assert.equal(w.cave.parcels.filter(q => q.id === 1 && q.value === 2).length >= 1, true);
+  assert.equal(c.hold, null); assert.equal(w.cave.relics.filter(q => q.id === 1 && q.value === 2).length >= 1, true);
 });
 test('the Drag: climbing fast in the deep makes you bleed, climbing in stages does not', () => {
   const climb = rest => { const w = quiet(3), v = w.cave.vines.filter(q => q.y0 > 115 && q.y1 - q.y0 > 9)[0]; w.p.y = v.y1; w.p.x = v.x; w.p.refY = w.p.apex = w.p.y; w.p.vine = v; w.body.strain = 55; let hit = false;
@@ -154,7 +154,7 @@ test('sleep restores you, and moving wakes you', () => {
   for (let i = 0; i < 600; i++) W.step(w, {}, DT); assert.ok(w.body.energy > 45);
   W.step(w, { mx: 1 }, DT); assert.equal(w.body.asleep, false);
 });
-test('dying delivers nothing', () => {
+test('dying earns nothing', () => {
   const w = quiet(5); w.carried = [{ value: 5 }]; w.body.blood = 0.001; w.body.parts.shinL.cut = 3; W.step(w, {}, DT);
-  assert.ok(w.over && !w.over.home); assert.equal(W.stamps(w), 0);
+  assert.ok(w.over && !w.over.home); assert.equal(W.pay(w), 0);
 });

@@ -84,9 +84,13 @@ p { margin: 0; }
 #shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin: 12px 0 16px; }
 #shelf button { text-align: left; padding: 10px 12px; min-height: 84px; } #shelf small { display: block; font: 400 19px/1 Mono, monospace; color: var(--dim); margin: 5px 0; } #shelf b { font: 400 21px/1 Mono, monospace; color: var(--lamp); }
 #shelf .own { opacity: 1; background: #12291f; border-color: #2f7a57; } #shelf .own b { color: var(--scan); }
-#mail { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 14px 0; }
-#mail div { font: 400 15px/1.4 Elite, monospace; background: #e9dfc6; color: #1b1710; padding: 10px 12px; } #mail b { display: block; font-weight: 400; color: #a3301f; margin-bottom: 4px; }
-#mail .last { grid-column: 1 / -1; background: #fff3cf; } #mail .relic { background: #1b2140; color: #dfe5ff; border: 1px solid var(--blue); } #mail .relic b { color: var(--lamp); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(206px, 1fr)); gap: 8px; margin: 14px 0; }
+.cards div { position: relative; min-height: 78px; padding: 9px 11px 9px 66px; background: #171b2d; border: 1px solid #3a4266; font-size: 19px; line-height: 1; } .cards img { position: absolute; left: 9px; top: 11px; width: 48px; height: 48px; }
+.cards i { display: block; font-style: normal; color: var(--blue); } .cards b { display: block; font: 400 17px/1.05 Pixel, sans-serif; color: var(--lamp); margin: 3px 0 5px; }
+.cards .last { grid-column: 1 / -1; background: #33230f; border-color: var(--lamp); } .cards .un { background: #0e1019; border-color: #262b40; color: var(--dim); } .cards .un b { color: var(--dim); } .un img { filter: brightness(0) invert(.32); }
+#pageList { display: grid; gap: 8px; margin: 0 0 16px; } #pageList div { font: 400 15px/1.4 Elite, monospace; background: #e9dfc6; color: #1b1710; padding: 10px 12px; } #pageList b { display: block; font-weight: 400; color: #8f2c1c; } #pageList .un { background: #171922; color: var(--dim); } #pageList .un b { color: var(--dim); }
+#arrive { position: fixed; left: 0; right: 0; top: 21%; text-align: center; font: 700 clamp(32px, 6.4vw, 62px)/1 Pixel, sans-serif; color: #dfe5ff; text-shadow: 0 0 30px rgba(120,145,255,.9), 0 3px #000; pointer-events: none; opacity: 0; animation: arrive 4s; } #arrive small { display: block; font: 400 22px/1.4 Mono, monospace; color: var(--lamp); }
+@keyframes arrive { 0% { opacity: 0; letter-spacing: .3em; } 20%, 70% { opacity: 1; letter-spacing: 0; } 100% { opacity: 0; } }
 #endPay { font: 400 21px/1.2 Pixel, sans-serif; }
 
 @media (orientation: portrait) {
@@ -100,6 +104,6 @@ p { margin: 0; }
 @media (orientation: landscape) and (max-height: 460px) {
   #treat { grid-template-columns: 216px minmax(120px, 1fr) minmax(250px, 286px); gap: 8px; } #treat .side { padding-top: 48px; align-self: start; } #monitor { font-size: 17px; padding: 5px 8px; } .v { min-height: 15.5px; } #ecg { height: 34px; } #monitor h2 { display: none; } #monitor h3 { font-size: 16px; margin: 4px 0 2px; padding-top: 4px; }
   #kit button { min-height: 58px; font-size: 16px; } #kit img { width: 30px; height: 30px; } #kit i { line-height: 32px; } #bigFigure { height: 88vh; } #kitNote { margin-top: 4px; font-size: 18px; min-height: 2.2em; } .treating #toast { left: auto; right: 8px; transform: none; max-width: 290px; bottom: 4px; }
-  .lead { font-size: 20px; margin: 6px 0 12px; } #title h1 { font-size: 72px; } .card h2 { font-size: 28px; margin-bottom: 6px; } .screen:not(#title) .card { padding: 12px 16px; } #how ul { gap: 2px; font-size: 18px; } #best { margin-top: 6px; } #toast { bottom: calc(82px + var(--safe-b)); max-width: 46vw; }
+  .lead { font-size: 19px; line-height: 1.1; margin: 4px 0 9px; } #title h1 { font-size: 60px; } #title .card { width: min(560px, 100%); } #title .row { margin-top: 8px; } #title .row button { padding: 11px 12px; font-size: 16px; } #title .main { padding: 10px 24px; } .card h2 { font-size: 28px; margin-bottom: 6px; } .screen:not(#title) .card { padding: 12px 16px; } #how ul { gap: 2px; font-size: 18px; } #best { margin-top: 6px; } #toast { bottom: calc(82px + var(--safe-b)); max-width: 46vw; } #arrive { top: 15%; }
 }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } #arrive { opacity: 1; } }

@@ -81,7 +81,7 @@
     for (const c of w.carried) if (!c.final && (!q || c.value < q.value)) q = c;
     if (!q) return null;
     w.carried.splice(w.carried.indexOf(q), 1);
-    q.x = x; q.y = y; q.wait = 1; w.cave.parcels.push(q);
+    q.x = x; q.y = y; q.wait = 1; w.cave.relics.push(q);
     return q;
   }
 
@@ -205,15 +205,16 @@
     const p = w.p, c = w.cave, b = w.body; w.action = null;
     const near = (o, r) => Math.abs(o.x - p.x) < r && Math.abs(o.y - p.y) < 1.1;
     for (let i = c.items.length - 1; i >= 0; i--) { const o = c.items[i]; if (near(o, 0.7) && w.bag[o.kind] < 9) { w.bag[o.kind]++; c.items.splice(i, 1); emit(w, 'item', { kind: o.kind }); } }
-    for (let i = c.parcels.length - 1; i >= 0; i--) {
-      const o = c.parcels[i];
+    for (let i = c.relics.length - 1; i >= 0; i--) {
+      const o = c.relics[i];
       if (o.wait > 0 || !near(o, 0.75)) continue;
-      if (o.final || carriedLoad(w) < w.room) { c.parcels.splice(i, 1); w.carried.push(o); emit(w, 'parcel', { parcel: o }); if (o.final) { w.quake = 1.5; emit(w, 'final'); } }
+      if (o.final || carriedLoad(w) < w.room) { c.relics.splice(i, 1); w.carried.push(o); emit(w, 'relic', { relic: o }); if (o.final) { w.quake = 1.5; emit(w, 'final'); } }
       else {
         const low = Math.min(...w.carried.filter(q => !q.final).map(q => q.value));
-        if (low < o.value) w.action = { kind: 'swap', label: 'Swap for a better parcel', o }; else emit(w, 'full');
+        if (low < o.value) w.action = { kind: 'swap', label: 'Swap for a better relic', o }; else emit(w, 'full');
       }
     }
+    for (let i = c.pages.length - 1; i >= 0; i--) if (near(c.pages[i], 0.75)) emit(w, 'page', { n: c.pages.splice(i, 1)[0].n });
     for (const f of c.camps) if (near(f, 1.7) && f.lit <= 0) w.action = { kind: 'fire', label: w.body.oil > 12 ? 'Light fire (12 oil)' : 'Need 12 oil for a fire', o: f, no: w.body.oil <= 12 };
     if (!w.action && b.water < 85 && p.ground && [-1.2, 0, 1.2].some(d => isWater(w, p.x + d, p.y + 0.3) || isWater(w, p.x + d, p.y - 0.3))) w.action = { kind: 'drink', label: 'Drink from the pool (risky)' };
     if (near(c.lift, 1.7)) w.action = { kind: 'lift', label: w.carried.length ? `Ride home with ${w.carried.length}` : 'Ride home empty-handed' };
@@ -221,7 +222,7 @@
       const a = w.action; w.action = null;
       if (a.kind === 'fire') { a.o.lit = 60; w.body.oil -= 12; emit(w, 'fire'); }
       if (a.kind === 'drink') { b.water = Math.min(100, b.water + 40); if (w.rnd() < 0.35) b.sick = 40; emit(w, 'drink'); }
-      if (a.kind === 'swap') { dropOne(w, p.x, p.y); c.parcels.splice(c.parcels.indexOf(a.o), 1); w.carried.push(a.o); emit(w, 'parcel', { parcel: a.o }); }
+      if (a.kind === 'swap') { dropOne(w, p.x, p.y); c.relics.splice(c.relics.indexOf(a.o), 1); w.carried.push(a.o); emit(w, 'relic', { relic: a.o }); }
       if (a.kind === 'lift') { w.over = { home: true, final: w.carried.some(q => q.final) }; emit(w, 'home'); }
     }
   }
@@ -289,7 +290,7 @@
     if (!c.ground && r.wall) c.vx = r.wall * 1.5;
     c.room = storeyAt(c.y);
   }
-  function release(w, c) { if (c.hold) { c.hold.x = c.x; c.hold.y = c.y; c.hold.wait = 0.4; w.cave.parcels.push(c.hold); c.hold = null; emit(w, 'dropped', { x: c.x, y: c.y }); } }
+  function release(w, c) { if (c.hold) { c.hold.x = c.x; c.hold.y = c.y; c.hold.wait = 0.4; w.cave.relics.push(c.hold); c.hold = null; emit(w, 'dropped', { x: c.x, y: c.y }); } }
 
   const BRAIN = {
     // Blind. Goes to the last thing it heard.
@@ -347,7 +348,7 @@
       const loud = w.noises.some(n => n.t === 0 && Math.hypot(n.x - c.x, n.y - c.y) < Math.min(n.r, 6.5));
       if (c.cool <= 0 && d < 7 && (loud || d < 1.1) && sees(w, c.x, c.y - 0.6, p.x, p.y - 0.7)) { c.mode = 'bristle'; c.t = 0.75; c.face = Math.sign(dx) || 1; emit(w, 'bristle', { x: c.x, y: c.y }); }
     },
-    // Wants your parcels. Runs off to admire them.
+    // Wants your relics. Runs off to admire them.
     thief(w, c, dt, hurry) {
       const p = w.p, dx = p.x - c.x, d = Math.abs(dx), level = Math.abs(p.y - c.y) < 2.2, touch = d < 0.75 && Math.abs(p.y - c.y) < 1.2;
       const R = w.cave.rooms[c.room]; c.t -= dt;
@@ -384,7 +385,7 @@
       c.cool = Math.max(0, c.cool - dt);
       if (Math.abs(c.y - p.y) < 16) BRAIN[c.kind](w, c, dt, hurry);
     }
-    for (const q of w.cave.parcels) if (q.wait > 0) q.wait -= dt;
+    for (const q of w.cave.relics) if (q.wait > 0) q.wait -= dt;
     for (const f of w.cave.camps) f.lit = Math.max(0, f.lit - dt);
     gather(w, inp);
 
@@ -411,7 +412,7 @@
     if (b.dead) { w.over = { home: false, why: b.dead }; emit(w, 'dead'); }
   }
 
-  const stamps = w => (w.over && w.over.home ? w.carried.reduce((n, q) => n + q.value, 0) : 0) + Math.floor(w.deepest / 5);
-  const api = { create, step, sees, lampLevel, carriedLoad, storeyAt, stamps, LIGHT, PW, PH };
+  const pay = w => (w.over && w.over.home ? w.carried.reduce((n, q) => n + q.value, 0) : 0) + Math.floor(w.deepest / 5);
+  const api = { create, step, sees, lampLevel, carriedLoad, storeyAt, pay, LIGHT, PW, PH };
   if (node) module.exports = api; else root.World = api;
 })(this);

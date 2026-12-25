@@ -1,22 +1,22 @@
 // Screens, buttons and the clock. The rules are in body.js, cave.js and world.js.
 (function () {
   'use strict';
-  const { Body, Cave, World, Draw, Sound, Letters } = window;
+  const { Body, Cave, World, Draw, Sound, Lore } = window;
   const $ = id => document.getElementById(id), STEP = 1 / 60;
 
   const GEAR = [
     ['bandage', 'Spare bandages', 4, 'Start with 2 more bandages'],
     ['splint', 'Spare splint', 5, 'Start with 1 more splint'],
     ['helmet', 'Tin helmet', 8, 'Halves harm to your head'],
-    ['map', 'Parcel compass', 8, 'Points to the nearest parcel'],
+    ['map', 'Relic compass', 8, 'Points to the nearest relic'],
     ['flask', 'Big lamp', 10, 'Holds 40% more oil'],
     ['gloves', 'Grip gloves', 12, 'Climb a quarter faster'],
     ['coat', 'Thick coat', 14, 'Cold bites much less'],
-    ['satchel', 'Huge satchel', 18, 'Carry 6 parcels, not 4'],
+    ['satchel', 'Huge satchel', 18, 'Carry 6 relics, not 4'],
   ];
-  const fresh = () => ({ stamps: 0, gear: {}, best: 0, trips: 0, won: false, seen: {}, muted: false });
+  const fresh = () => ({ coins: 0, book: [], pages: [], home: 0, gear: {}, best: 0, trips: 0, won: false, seen: {}, muted: false });
   let save = fresh();
-  try { save = Object.assign(fresh(), JSON.parse(localStorage.getItem('lampfall') || '{}')); } catch (e) { /* starts new */ }
+  try { save = Object.assign(fresh(), JSON.parse(localStorage.getItem('lampfall') || '{}')); if (save.stamps !== undefined) { save.coins += save.stamps; delete save.stamps; if (save.won) save.home = Cave.STOREYS; } } catch (e) { /* starts new */ }
   const store = () => { try { localStorage.setItem('lampfall', JSON.stringify(save)); } catch (e) { /* storage blocked: this visit only */ } };
 
   let jolt = 0, w, mode = 'title', time = 0, acc = 0, last = 0, part = 'legL', treating = false, endWait = 0, lookT = 0, wasOil = 100;
@@ -101,9 +101,9 @@
   let toastT = 0; const queue = [];
   function say(text, secs) { if (queue.length < 2 && !(queue[0] && queue[0][0] === text) && $('toast').textContent !== text) queue.push([text, secs || 3.2]); }
   function once(key, text, secs) { if (save.seen[key]) return; save.seen[key] = 1; store(); say(text, secs || 5.5); }
-  // The courier talks, right above their own head.
+  // The explorer talks, right above their own head.
   let voiceT = 0, voiceWait = 0; const felt = {};
-  function speak(k, must) { if (!must && voiceWait > 0) return; const t = Letters.say(k); if (!t) return; $('voice').textContent = t; $('voice').hidden = false; voiceT = 2.8; voiceWait = 6; }
+  function speak(k, must) { if (!must && voiceWait > 0) return; const t = Lore.say(k); if (!t) return; $('voice').textContent = t; $('voice').hidden = false; voiceT = 2.8; voiceWait = 6; }
   function voice(dt) {
     voiceWait -= dt; if ((voiceT -= dt) <= 0) { $('voice').hidden = true; return; }
     const [x, y] = Draw.toScreen(w.p.x, w.p.y - 2.1); $('voice').style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-100%)`; $('voice').style.opacity = Math.min(1, voiceT * 2);
@@ -124,15 +124,16 @@
         const n = Body.NAMES[e.part], broke = Body.LIMBS.find(k => w.body.parts[k].broken && !w.body.parts[k].splinted);
         if (e.broken && broke) say(`${Body.NAMES[broke]} is broken. Use a splint.`); else if (e.cut) say(`${n} is bleeding. ${key('Press R', 'Tap Heal')} to stop it.`);
         break; }
-      case 'parcel': speak(e.parcel.relic ? 'relic' : 'parcel'); say(e.parcel.relic ? `A relic! ${Letters.of(e.parcel)[0]}.` : w.carried.length === 1 ? 'Got a parcel. It only counts once you ride home.' : `Parcel. You have ${World.carriedLoad(w)} of ${w.room}.`, 2.4); Draw.burst(p.x, p.y - 0.6, 8, '#ffd86b'); break;
-      case 'final': speak('final', true); say('The Last Letter. The Fall has noticed. Get home!', 5); break;
-      case 'full': once('full', `You can only carry ${w.room} parcels. Ride home, or swap for better ones.`); break;
+      case 'relic': if (!e.relic.final) { const q = Lore.of(e.relic), fresh = !save.book.includes(e.relic.kind); speak('relic'); say(`${fresh ? 'New ' + Lore.grade(e.relic.kind).toLowerCase() : Lore.grade(e.relic.kind)}: ${q[0]}. ${q[1]}`, 3.6); once('carry', 'Relics only count once you ride the lift home.'); } Draw.burst(p.x, p.y - 0.6, 10, '#ffd86b'); break;
+      case 'page': { const q = Lore.PAGES[e.n]; if (!save.pages.includes(e.n)) { save.pages.push(e.n); store(); } speak('page', true); say(`Journal, ${q[0].toLowerCase()}. ${q[1]}`, 9); Draw.burst(p.x, p.y - 0.6, 12, '#fff3c8'); break; }
+      case 'final': speak('final', true); say("Odd Marrow's lamp! The Fall has noticed. Get home!", 5); break;
+      case 'full': once('full', `You can only carry ${w.room} relics. Ride home, or swap for better ones.`); break;
       case 'item': say(e.kind === 'pebble' ? 'Pebble' : `Found: ${Body.ITEMS[e.kind].name.toLowerCase()}. ${Body.ITEMS[e.kind].does}.`, 2.2); break;
       case 'treated': say(`${Body.ITEMS[e.item].name} used.`, 1.6); break;
       case 'stopped': say('You moved, so you had to stop.', 2); break;
       case 'heard': speak('heard'); once('listener', `A Listener! It is blind but hears you run. ${key('Hold Shift', 'Tilt the stick a little')} to walk softly, or throw a pebble.`, 7); break;
       case 'chill': once('gloom', 'A Gloom is stealing your warmth. Keep the lamp bright.', 5); break;
-      case 'stolen': say('A Pocketer took your best parcel! Catch it, or hit it with a pebble.', 4); break;
+      case 'stolen': say('A Pocketer took your best relic! Catch it, or hit it with a pebble.', 4); break;
       case 'caught': say('Got it back!', 2); break;
       case 'crack': once('rock', 'Loose rock! It falls when you run underneath. Walk softly.'); break;
       case 'slip': once('slip', 'Hurt arms lose their grip. Splints help.'); break;
@@ -150,9 +151,12 @@
       case 'home': case 'dead': endWait = e.t === 'home' ? 0.5 : 2.2; openTreat(false); break;
     }
   }
+  // The name of a layer, big, the moment you enter it.
+  function arrive(L) { const q = $('arrive'); q.innerHTML = `<small>Layer ${L + 1}</small>${Cave.LAYERS[L]}`; q.hidden = false; q.style.animation = 'none'; void q.offsetWidth; q.style.animation = ''; clearTimeout(arrive.t); arrive.t = setTimeout(() => { q.hidden = true; }, 4000); }
   function hints() {
     const p = w.p, c = w.cave;
     if (w.t > 0.6) once('move', key('Arrow keys or A and D to walk. Space to jump.', 'Drag on the left side to walk. Jump is on the right.'), 6);
+    if (w.t > 9 && w.creatures.some(q => Math.hypot(q.x - p.x, q.y - p.y) < 7.5)) once('wick', 'Wick turned red. Something is close.', 4);
     if (w.t > 5 && !p.vine && c.vines.some(v => Math.abs(v.x - p.x) < 2.4 && p.y > v.y0 && p.y < v.y1)) once('vine', key('Hold down at a hanging root to climb down through the planks. Up climbs.', 'Pull the stick down at a hanging root to climb down through the planks. Up climbs.'), 6);
     if (w.body.strain > 40) once('dragwarn', 'Feel that? It is the Drag. Rest here before you climb higher.', 6);
     if (w.body.warmth < 45) once('cold', 'You are getting cold. Look for an old campfire to light.');
@@ -190,12 +194,12 @@
     }
     const bad = moodList.some(m => ['bleed', 'bone', 'germ', 'venom'].includes(m.id) && m.level > 0);
     $('bodyBtn').classList.toggle('alarm', bad); $('treatPad').classList.toggle('alarm', bad);
-    $('load').textContent = `Parcels ${World.carriedLoad(w)}/${w.room}${w.carried.some(q => q.final) ? ' + Last Letter' : ''}`;
+    $('load').textContent = `Relics ${World.carriedLoad(w)}/${w.room}${w.carried.some(q => q.final) ? ' + old lamp' : ''}`;
     $('place').textContent = `${Cave.LAYERS[Cave.layerAt(p.y)]}, floor ${World.storeyAt(p.y) + 1}`;
     const a = w.action; $('actBtn').hidden = !a || treating; if (a) $('actBtn').textContent = (touch ? '' : 'F: ') + a.label;
     $('throwPad').querySelector('span').textContent = w.bag.pebble; $('lampPad').classList.toggle('dim', p.lamp !== 'bright');
     if (treating) { drawTreat(); drawVitals(); }
-    const L = Cave.layerAt(p.y); if (L !== layer) { layer = L; if (w.t > 1) say(`Layer ${L + 1}: ${Cave.LAYERS[L]}`, 3); }
+    const L = Cave.layerAt(p.y); if (L !== layer) { layer = L; if (w.t > 1) arrive(L); }
   }
 
   // ---- Controls ----
@@ -246,35 +250,47 @@
   }
 
   // ---- Screens ----
-  const SCREENS = ['title', 'how', 'gear', 'pause', 'end'];
+  const SCREENS = ['title', 'how', 'gear', 'book', 'pause', 'end'];
   function show(id) { for (const s of SCREENS) $(s).hidden = s !== id; $('hud').hidden = mode !== 'play'; if (id === 'title') titleText(); const b = id && $(id).querySelector('.main'); if (b && !touch) b.focus({ preventScroll: true }); }
   function titleText() {
-    $('purse').textContent = save.stamps ? `(${save.stamps} stamps)` : '';
-    $('best').textContent = save.won ? `The Last Letter is home. Trips: ${save.trips}.` : save.best ? `Deepest so far: floor ${save.best} of ${Cave.STOREYS}. Something waits on the last one.` : '';
+    $('purse').textContent = save.coins ? `(${save.coins} coins)` : '';
+    const r = Lore.RANKS[Lore.rank(save.home)];
+    $('bookCount').textContent = save.book.length ? `(${save.book.length}/${Lore.RELICS.length})` : '';
+    $('best').textContent = save.trips ? `Rank: ${r[1]}. Deepest floor: ${save.best} of ${Cave.STOREYS}. ${save.won ? 'The old lamp is home.' : 'Something still burns on the last one.'}` : '';
   }
-  function newWorld(seed) { w = World.create(seed, save.gear); Draw.setCave(w.cave); moodKey = ''; for (const k in felt) delete felt[k]; voiceT = 0; jolt = 0; wasOil = 100; }
+  function newWorld(seed) { w = World.create(seed, save.gear); const r = Lore.rank(save.home); ['bandage', 'antidote', 'needle', 'pills'].forEach((k, i) => { if (r > i) w.bag[k]++; }); w.cave.pages = w.cave.pages.filter(q => !save.pages.includes(q.n)); Draw.setCave(w.cave); moodKey = ''; for (const k in felt) delete felt[k]; voiceT = 0; jolt = 0; wasOil = 100; }
   function title() { mode = 'title'; openTreat(false); newWorld(11); show('title'); }
-  function go() { layer = 0; Sound.start(); mode = 'play'; clear(); queue.length = 0; toastT = 0; newWorld((Math.random() * 1e9) | 0); show(null); speak('start', true); }
+  function go() { layer = 0; Sound.start(); mode = 'play'; $('arrive').hidden = true; clear(); queue.length = 0; toastT = 0; newWorld((Math.random() * 1e9) | 0); show(null); speak('start', true); }
   function pause() { if (mode !== 'play' || w.over) return; mode = 'pause'; clear(); show('pause'); }
   function resume() { mode = 'play'; acc = 0; show(null); }
   function end() {
-    mode = 'end'; const o = w.over, pay = World.stamps(w), floor = w.deepest + 1;
-    save.stamps += pay; save.trips++; save.best = Math.max(save.best, floor); if (o.final) save.won = true; store();
-    $('toast').hidden = true; queue.length = 0;
-    $('endHead').textContent = o.final ? 'The Last Letter is home' : o.home ? (w.carried.length ? 'Special delivery' : 'Home, with empty hands') : 'Lost in the post';
-    const mins = Math.max(1, Math.round(w.t / 60)), lost = World.carriedLoad(w);
-    $('endText').textContent = o.home ? `You reached floor ${floor} and came back after ${mins} ${mins === 1 ? 'minute' : 'minutes'}.` : `It was ${o.why}, on floor ${World.storeyAt(w.p.y) + 1}. ${lost ? `${lost === 1 ? 'One parcel' : lost + ' parcels'} went down with you.` : 'You had no parcels on you.'}`;
-    $('mail').innerHTML = o.home ? w.carried.slice().sort((a, b) => (b.final ? 1 : 0) - (a.final ? 1 : 0)).map(q => { const [to, text] = Letters.of(q); return `<div class="${q.final ? 'last' : q.relic ? 'relic' : ''}"><b>${q.relic ? 'Relic: ' : 'To: '}${to}</b>${text}</div>`; }).join('') : '';
-    $('endPay').textContent = pay ? `${o.home ? 'Stamps earned' : 'Danger pay for going deep'}: ${pay}. You have ${save.stamps}.` : `Stamps: ${save.stamps}.`;
+    mode = 'end'; const o = w.over, pay = World.pay(w), floor = w.deepest + 1;
+    const before = Lore.rank(save.home), fresh = [];
+    save.coins += pay; save.trips++; save.best = Math.max(save.best, floor); if (o.final) save.won = true;
+    if (o.home) { save.home = Math.max(save.home, floor); for (const q of w.carried) if (q.kind && !save.book.includes(q.kind)) { save.book.push(q.kind); fresh.push(q.kind); } }
+    store(); $('toast').hidden = $('arrive').hidden = true; queue.length = 0;
+    $('endHead').textContent = o.final ? "Odd Marrow's lamp is home" : o.home ? (w.carried.length ? 'Back in the daylight' : 'Home, with empty hands') : 'Lost to the Fall';
+    const mins = Math.max(1, Math.round(w.t / 60)), lost = World.carriedLoad(w), now = Lore.rank(save.home), R = Lore.RANKS[now];
+    $('endText').textContent = (o.home ? `You reached floor ${floor} and came back after ${mins} ${mins === 1 ? 'minute' : 'minutes'}.` : `It was ${o.why}, on floor ${World.storeyAt(w.p.y) + 1}. ${lost ? `${lost === 1 ? 'One relic' : lost + ' relics'} went down with you.` : 'You had no relics on you.'}`) + (now > before ? ` You are now a ${R[1]}: every trip starts with ${R[2]}.` : '');
+    $('found').innerHTML = o.home ? w.carried.slice().sort((a, b) => b.value - a.value).map(q => card(q.kind, fresh.includes(q.kind) && fresh.splice(fresh.indexOf(q.kind), 1) ? 'New ' + Lore.grade(q.kind).toLowerCase() : q.final ? 'The last floor' : Lore.grade(q.kind))).join('') : '';
+    $('endPay').textContent = pay ? `${o.home ? 'Coins earned' : 'Danger pay for going deep'}: ${pay}. You have ${save.coins}.` : `Coins: ${save.coins}.`;
     show('end'); $('end').scrollTop = 0;
   }
-  function shelf() {
-    $('purse2').textContent = `(${save.stamps} stamps)`;
-    $('shelf').innerHTML = GEAR.map(([k, n, c, d]) => { const own = save.gear[k]; return `<button data-gear="${k}" class="${own ? 'own' : ''}" ${own || save.stamps < c ? 'disabled' : ''}>${n}<small>${d}</small><b>${own ? 'Yours' : c + ' stamps'}</b></button>`; }).join('');
+  const relicPics = {}, card = (n, tag) => { const q = n ? Lore.RELICS[n - 1] : Lore.LAST; return `<div class="${n ? '' : 'last'}"><img src="${relicPics[n] || (relicPics[n] = Draw.relicImage(n))}" alt=""><i>${tag}</i><b>${q[0]}</b>${q[1]}</div>`; };
+  function book() {
+    const r = Lore.rank(save.home), next = Lore.RANKS[r + 1];
+    $('rank').textContent = `Rank: ${Lore.RANKS[r][1]}.` + (next ? ` Come home from floor ${next[0]} to become a ${next[1]} and start each trip with ${next[2]}.` : ' There is nobody above you. Only below.');
+    $('bookList').innerHTML = (save.won ? card(0, 'The last floor') : '') + Lore.RELICS.map((q, i) => (save.book.includes(i + 1) ? card(i + 1, Lore.grade(i + 1)) : `<div class="un"><img src="${relicPics[i + 1] || (relicPics[i + 1] = Draw.relicImage(i + 1))}" alt=""><i>${Lore.grade(i + 1)}</i><b>Not found yet</b></div>`)).join('');
+    $('pageList').innerHTML = Lore.PAGES.map((q, i) => (save.pages.includes(i) ? `<div><b>${q[0]}, ${Cave.LAYERS[i]}</b>${q[1]}</div>` : `<div class="un"><b>A missing page</b>Somewhere in ${Cave.LAYERS[i]}.</div>`)).join('');
   }
-  $('shelf').addEventListener('click', e => { const b = e.target.closest('[data-gear]'); if (!b || b.disabled) return; const g = GEAR.find(q => q[0] === b.dataset.gear); save.stamps -= g[2]; save.gear[g[0]] = 1; store(); Sound.play({ t: 'parcel' }); shelf(); newWorld(11); });
+  function shelf() {
+    $('purse2').textContent = `(${save.coins} coins)`;
+    $('shelf').innerHTML = GEAR.map(([k, n, c, d]) => { const own = save.gear[k]; return `<button data-gear="${k}" class="${own ? 'own' : ''}" ${own || save.coins < c ? 'disabled' : ''}>${n}<small>${d}</small><b>${own ? 'Yours' : c + ' coins'}</b></button>`; }).join('');
+  }
+  $('shelf').addEventListener('click', e => { const b = e.target.closest('[data-gear]'); if (!b || b.disabled) return; const g = GEAR.find(q => q[0] === b.dataset.gear); save.coins -= g[2]; save.gear[g[0]] = 1; store(); Sound.play({ t: 'relic' }); shelf(); newWorld(11); });
   $('goBtn').onclick = go; $('againBtn').onclick = go; $('homeBtn').onclick = title; $('resumeBtn').onclick = resume;
   $('quitBtn').onclick = () => { w.over = { home: false, why: 'time to give up' }; end(); };
+  $('bookBtn').onclick = () => { book(); show('book'); $('book').scrollTop = 0; };
   $('gearBtn').onclick = () => { shelf(); show('gear'); }; $('howBtn').onclick = () => { $('keys').innerHTML = touch ? 'Drag on the left side to move: a small tilt walks softly. Buttons are on the right.' : '<kbd>A</kbd> <kbd>D</kbd> walk, <kbd>W</kbd> <kbd>S</kbd> climb, <kbd>Space</kbd> jump, <kbd>Shift</kbd> walk softly, <kbd>R</kbd> treat, <kbd>Q</kbd> lamp, <kbd>E</kbd> throw, <kbd>F</kbd> use'; show('how'); };
   for (const b of document.querySelectorAll('.back')) b.onclick = () => show('title');
   const sounds = () => { for (const b of document.querySelectorAll('.soundBtn')) b.textContent = Sound.muted ? 'Sound off' : 'Sound on'; };
@@ -282,7 +298,7 @@
   document.addEventListener('click', e => { if (e.target.closest('button')) { Sound.start(); Sound.tap(); } });
 
   // ---- Clock ----
-  function compass() { if (!save.gear.map || mode !== 'play' || w.over) return null; let best = null, d = 1e9; for (const q of w.cave.parcels) { const k = Math.abs(q.x - w.p.x) + Math.abs(q.y - w.p.y) * 1.5; if (k < d && k > 2) { d = k; best = q; } } return best; }
+  function compass() { if (!save.gear.map || mode !== 'play' || w.over) return null; let best = null, d = 1e9; for (const q of w.cave.relics) { const k = Math.abs(q.x - w.p.x) + Math.abs(q.y - w.p.y) * 1.5; if (k < d && k > 2) { d = k; best = q; } } return best; }
   function loop(now) {
     requestAnimationFrame(loop);
     const dt = Math.min(0.1, (now - last) / 1000 || 0); last = now;
