@@ -24,7 +24,7 @@ _builda_explicit_issue_base="${BUILDA_ISSUE_BASE:-}"
 _builda_explicit_early_access_url="${BUILDA_EARLY_ACCESS_URL:-}"
 PROJECT_FILE="${BUILDA_PROJECT_FILE:-$PROJECT_STATE_DIR/game.json}"
 LEGACY_PROJECT_FILE="${BUILDA_LEGACY_PROJECT_FILE:-builda.game.json}"
-VERSION="0.4.244"
+VERSION="0.4.245"
 RUNTIME_VERSION_FILE="$ROOT/VERSION"
 SDK_VERSION_FILE="$PROJECT_STATE_DIR/sdk-version"
 # Auth-store selectors come only from the process environment: publish.env must not change them
@@ -3308,8 +3308,8 @@ except (OSError, ValueError, AttributeError):
     sys.exit(0)
 units = len(name.encode("utf-16-le", "surrogatepass")) // 2 if isinstance(name, str) else 0
 if units > 16:
-    print(f"store-name-warning=name in {sys.argv[1]} is {units} characters; the limit is 16. "
-          "Publishing continues, but builda submit will refuse it: shorten it now.", file=sys.stderr)
+    print(f"store-name-warning=name in {sys.argv[1]} is {units} UTF-16 characters; new or renamed store names must be 1-16 UTF-16 characters. "
+          "Publishing continues; the server may reuse an already published historical Published.Name unchanged during builda submit.", file=sys.stderr)
 PY
 }
 
@@ -3346,8 +3346,8 @@ title = require_string("title", required=True, max_bytes=limits["titleBytes"])
 # The store name shown after review is limited to 16 UTF-16 characters; the draft title may differ, so only warn here.
 title_units = len(title.encode("utf-16-le")) // 2
 if title_units > 16:
-    print(f"title-warning=title is {title_units} characters but the store name is limited to 16 (builda submit --options). "
-          "Publishing continues; builda submit will require a 1-16 character name in .builda-agent/store.json.", file=sys.stderr)
+    print(f"title-warning=title is {title_units} UTF-16 characters; new or renamed store names must be 1-16 UTF-16 characters (builda submit --options). "
+          "Publishing continues; the server may reuse an already published historical Published.Name unchanged during builda submit.", file=sys.stderr)
 require_string("tagline", max_bytes=limits["taglineBytes"])
 require_string("desc", max_bytes=limits["descriptionBytes"])
 
@@ -18909,8 +18909,8 @@ def refuse_missing(path, missing, store, reason):
     raise CLIError("This submit needs these store fields in %s: %s" % (path, ", ".join(missing)), lines=lines)
 
 
-def load_store(path, root, required):
-    """Validate store.json locally; required lists fields the platform cannot reuse from a listed store page."""
+def load_store(path, root, required, allow_overlong_name=False):
+    """Validate store.json locally; updates may carry forward an unchanged historical long name."""
     if not path.exists():
         if required:
             refuse_missing(path, list(required), {}, "store_required")
@@ -18930,7 +18930,7 @@ def load_store(path, root, required):
             if not isinstance(store[key], str):
                 raise CLIError("store %s must be a string" % key)
             out[key] = store[key]
-    if "name" in out and (not out["name"].strip() or utf16_len(out["name"]) > 16):
+    if "name" in out and (not out["name"].strip() or (utf16_len(out["name"]) > 16 and not allow_overlong_name)):
         raise CLIError("store name must be 1 to 16 characters (got %d); the platform rejects longer names" % utf16_len(out["name"]),
                        lines=["submit=refused", "submit-reason=invalid_store"])
     if "nameTrans" in store:
@@ -19135,7 +19135,11 @@ def submit(opts):
     if not isinstance(required, list):
         required = list(FIRST_PUBLISH_FIELDS) if first else []
     store_path = Path(opts["store"]) if opts["store"] else state_dir / "store.json"
-    store = load_store(store_path, root, [str(k) for k in required if k in STORE_KEYS])
+    required = [str(k) for k in required if k in STORE_KEYS]
+    # The server validates whether a long name is unchanged against Published.Name.
+    # Allow it through local parsing only for an existing reusable store page. First
+    # publish and an explicit missing name keep the normal 1..16 UTF-16 guard.
+    store = load_store(store_path, root, required, allow_overlong_name=not first and "name" not in required)
     if first and not opts["accept"]:
         print("game-id=" + gid)
         print("submit=refused")
@@ -19602,8 +19606,8 @@ def refuse_missing(path, missing, store, reason):
     raise CLIError("This submit needs these store fields in %s: %s" % (path, ", ".join(missing)), lines=lines)
 
 
-def load_store(path, root, required):
-    """Validate store.json locally; required lists fields the platform cannot reuse from a listed store page."""
+def load_store(path, root, required, allow_overlong_name=False):
+    """Validate store.json locally; updates may carry forward an unchanged historical long name."""
     if not path.exists():
         if required:
             refuse_missing(path, list(required), {}, "store_required")
@@ -19623,7 +19627,7 @@ def load_store(path, root, required):
             if not isinstance(store[key], str):
                 raise CLIError("store %s must be a string" % key)
             out[key] = store[key]
-    if "name" in out and (not out["name"].strip() or utf16_len(out["name"]) > 16):
+    if "name" in out and (not out["name"].strip() or (utf16_len(out["name"]) > 16 and not allow_overlong_name)):
         raise CLIError("store name must be 1 to 16 characters (got %d); the platform rejects longer names" % utf16_len(out["name"]),
                        lines=["submit=refused", "submit-reason=invalid_store"])
     if "nameTrans" in store:
@@ -19828,7 +19832,11 @@ def submit(opts):
     if not isinstance(required, list):
         required = list(FIRST_PUBLISH_FIELDS) if first else []
     store_path = Path(opts["store"]) if opts["store"] else state_dir / "store.json"
-    store = load_store(store_path, root, [str(k) for k in required if k in STORE_KEYS])
+    required = [str(k) for k in required if k in STORE_KEYS]
+    # The server validates whether a long name is unchanged against Published.Name.
+    # Allow it through local parsing only for an existing reusable store page. First
+    # publish and an explicit missing name keep the normal 1..16 UTF-16 guard.
+    store = load_store(store_path, root, required, allow_overlong_name=not first and "name" not in required)
     if first and not opts["accept"]:
         print("game-id=" + gid)
         print("submit=refused")
