@@ -352,7 +352,7 @@ $ExplicitIssueBase = [string]$env:BUILDA_ISSUE_BASE
 $ExplicitEarlyAccessUrl = [string]$env:BUILDA_EARLY_ACCESS_URL
 $ProjectFile = if ($ExplicitProjectFile) { $ExplicitProjectFile } else { Join-Path $ProjectStateDir "game.json" }
 $LegacyProjectFile = if ($env:BUILDA_LEGACY_PROJECT_FILE) { $env:BUILDA_LEGACY_PROJECT_FILE } else { "builda.game.json" }
-$Version = "0.4.243"
+$Version = "0.4.244"
 $RuntimeVersionFile = Join-Path $Root "VERSION"
 $SdkVersionFile = Join-Path $ProjectStateDir "sdk-version"
 $DefaultBase = "https://builda-godot-api.poni.fun"
@@ -1584,7 +1584,7 @@ function Show-Usage {
   Write-Host "builda new-manifest             Write builda.publish.json template if missing."
   Write-Host "builda dev --web <dir|zip>      Run a local H5 build (Godot Web / pixi / phaser / Unity WebGL ...) with the Builda mock SDK."
   Write-Host "                               --assets <dir|zip> serves audio/**, res/** as a same-origin fallback (auto-detects ./assets)."
-  Write-Host "builda bundle-pack <dir> <zip>  Create a portable H5 Bundle zip with '/' entry paths."
+  Write-Host "builda bundle-pack <dir> <zip>  Create a portable H5 Bundle zip with '/' entry paths and UTF-8 flags."
   Write-Host "builda bundle-check <zip>       Check that an H5 Bundle zip is uploadable (per-engine rules)."
   Write-Host "builda sdk init                 Create a minimal Godot project skeleton for SDK testing."
   Write-Host "builda sdk install              Install the Builda SDK (Godot: addons/builda; HTML5: .builda-agent/sdk/web; Unity: Assets/Builda)."
@@ -2998,27 +2998,49 @@ function New-BundleZip {
   if (!$OutputZip) { throw "bundle output zip required" }
   $SourceFull = [System.IO.Path]::GetFullPath((Resolve-Path $SourceDir).Path).TrimEnd('\', '/')
   $OutputFull = [System.IO.Path]::GetFullPath($OutputZip)
-  if ($OutputFull.StartsWith($SourceFull + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
+  if ($OutputFull.Equals($SourceFull, [System.StringComparison]::OrdinalIgnoreCase) -or
+      $OutputFull.StartsWith($SourceFull + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
     throw "bundle output zip must be outside the source directory"
+  }
+  $FilesToPack = New-Object System.Collections.Generic.List[object]
+  Get-ChildItem -LiteralPath $SourceFull -Recurse -Force | ForEach-Object {
+    $EntryName = (Get-RelativePathCompat $SourceFull $_.FullName).Replace('\', '/')
+    if ($_.Name -eq ".DS_Store" -or ($EntryName.Split("/") -contains "__MACOSX")) { return }
+    if (($_.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+      throw "Symlink is forbidden: $EntryName"
+    }
+    if (!$_.PSIsContainer) {
+      Assert-SafeZipEntryName $EntryName
+      [void]$FilesToPack.Add([pscustomobject]@{ FullName = $_.FullName; EntryName = $EntryName })
+    }
   }
   $OutputParent = Split-Path -Parent $OutputFull
   if ($OutputParent) { New-Item -ItemType Directory -Force -Path $OutputParent | Out-Null }
-  if (Test-Path $OutputFull) { Remove-Item -Force $OutputFull }
+  $TempDir = if ($OutputParent) { $OutputParent } else { (Get-Location).Path }
+  $TempZip = Join-Path $TempDir (".builda-pack-" + [System.Guid]::NewGuid().ToString("N") + ".zip")
   Add-Type -AssemblyName System.IO.Compression
-  $FileStream = [System.IO.File]::Open($OutputFull, [System.IO.FileMode]::CreateNew)
-  $Archive = New-Object System.IO.Compression.ZipArchive($FileStream, [System.IO.Compression.ZipArchiveMode]::Create, $false)
   try {
-    Get-ChildItem -LiteralPath $SourceFull -Recurse -File | ForEach-Object {
-      $EntryName = (Get-RelativePathCompat $SourceFull $_.FullName).Replace('\', '/')
-      Assert-SafeZipEntryName $EntryName
-      $Entry = $Archive.CreateEntry($EntryName, [System.IO.Compression.CompressionLevel]::Optimal)
-      $Input = [System.IO.File]::OpenRead($_.FullName)
-      $Output = $Entry.Open()
-      try { $Input.CopyTo($Output) } finally { $Output.Dispose(); $Input.Dispose() }
+    $FileStream = [System.IO.File]::Open($TempZip, [System.IO.FileMode]::CreateNew)
+    $Archive = New-Object System.IO.Compression.ZipArchive($FileStream, [System.IO.Compression.ZipArchiveMode]::Create, $false)
+    try {
+      foreach ($Item in $FilesToPack) {
+        $Entry = $Archive.CreateEntry($Item.EntryName, [System.IO.Compression.CompressionLevel]::Optimal)
+        $Input = [System.IO.File]::OpenRead($Item.FullName)
+        $Output = $Entry.Open()
+        try { $Input.CopyTo($Output) } finally { $Output.Dispose(); $Input.Dispose() }
+      }
+    } finally {
+      $Archive.Dispose()
+      $FileStream.Dispose()
     }
-  } finally {
-    $Archive.Dispose()
-    $FileStream.Dispose()
+    if (Test-Path -LiteralPath $OutputFull) {
+      [System.IO.File]::Replace($TempZip, $OutputFull, [NullString]::Value)
+    } else {
+      [System.IO.File]::Move($TempZip, $OutputFull)
+    }
+  } catch {
+    if (Test-Path -LiteralPath $TempZip) { Remove-Item -Force -LiteralPath $TempZip -ErrorAction SilentlyContinue }
+    throw
   }
   Write-Host "bundle-packed=$OutputFull"
 }
@@ -3168,18 +3190,119 @@ function Test-FlashAssetPath {
   return ($Norm.StartsWith("assets/", [System.StringComparison]::Ordinal) -and $Norm.Length -gt 7)
 }
 
+function Assert-ZipUtf8Filenames {
+  param([string]$ZipPath)
+  $Fs = [System.IO.File]::OpenRead($ZipPath)
+  try {
+    [int64]$FileLen = $Fs.Length
+    if ($FileLen -lt 22) { return }
+    [int]$TailLen = [int][Math]::Min($FileLen, [int64]65557)
+    $Tail = New-Object byte[] $TailLen
+    [void]$Fs.Seek($FileLen - $TailLen, [System.IO.SeekOrigin]::Begin)
+    [int]$TailRead = 0
+    while ($TailRead -lt $TailLen) {
+      [int]$N = $Fs.Read($Tail, $TailRead, $TailLen - $TailRead)
+      if ($N -le 0) { break }
+      $TailRead += $N
+    }
+    if ($TailRead -lt 22) { return }
+    [int]$EocdIdx = -1
+    for ($i = $TailRead - 22; $i -ge 0; $i--) {
+      if ($Tail[$i] -eq 0x50 -and $Tail[$i + 1] -eq 0x4b -and $Tail[$i + 2] -eq 0x05 -and $Tail[$i + 3] -eq 0x06) {
+        [int]$CommentLen = [int][System.BitConverter]::ToUInt16($Tail, $i + 20)
+        if ($i + 22 + $CommentLen -eq $TailRead) {
+          $EocdIdx = $i
+          break
+        }
+      }
+    }
+    if ($EocdIdx -lt 0) { return }
+    [int64]$EocdOffset = $FileLen - $TailRead + $EocdIdx
+    [uint64]$EntryCount = [uint64][System.BitConverter]::ToUInt16($Tail, $EocdIdx + 10)
+    [uint64]$CdSize = [uint64][System.BitConverter]::ToUInt32($Tail, $EocdIdx + 12)
+    [int64]$CdOffset = [int64][System.BitConverter]::ToUInt32($Tail, $EocdIdx + 16)
+    if ($EntryCount -eq [uint16]::MaxValue -or $CdSize -eq [uint32]::MaxValue -or $CdOffset -eq [uint32]::MaxValue) {
+      if ($EocdOffset -lt 20) { return }
+      $Loc = New-Object byte[] 20
+      [void]$Fs.Seek($EocdOffset - 20, [System.IO.SeekOrigin]::Begin)
+      if ($Fs.Read($Loc, 0, 20) -ne 20) { return }
+      if ($Loc[0] -ne 0x50 -or $Loc[1] -ne 0x4b -or $Loc[2] -ne 0x06 -or $Loc[3] -ne 0x07) { return }
+      [int64]$Zip64EocdOffset = [System.BitConverter]::ToInt64($Loc, 8)
+      if ($Zip64EocdOffset -lt 0 -or $Zip64EocdOffset + 56 -gt ($EocdOffset - 20)) { return }
+      $Z64 = New-Object byte[] 56
+      [void]$Fs.Seek($Zip64EocdOffset, [System.IO.SeekOrigin]::Begin)
+      if ($Fs.Read($Z64, 0, 56) -ne 56) { return }
+      if ($Z64[0] -ne 0x50 -or $Z64[1] -ne 0x4b -or $Z64[2] -ne 0x06 -or $Z64[3] -ne 0x06) { return }
+      $EntryCount = [System.BitConverter]::ToUInt64($Z64, 32)
+      $CdSize = [System.BitConverter]::ToUInt64($Z64, 40)
+      $CdOffset = [System.BitConverter]::ToInt64($Z64, 48)
+    }
+    if ($EntryCount -gt 20000) { throw "Too many ZIP entries: max 20000 (files and directories)" }
+    if ($CdOffset -lt 0 -or $CdOffset -gt $FileLen) { return }
+    [void]$Fs.Seek($CdOffset, [System.IO.SeekOrigin]::Begin)
+    $StrictUtf8 = New-Object System.Text.UTF8Encoding($false, $true)
+    $BadUtf8Names = New-Object System.Collections.Generic.List[string]
+    $Hdr = New-Object byte[] 46
+    for ([uint64]$idx = 0; $idx -lt $EntryCount; $idx++) {
+      if ($Fs.Read($Hdr, 0, 46) -ne 46) { break }
+      if ($Hdr[0] -ne 0x50 -or $Hdr[1] -ne 0x4b -or $Hdr[2] -ne 0x01 -or $Hdr[3] -ne 0x02) { break }
+      [byte]$CreateSystem = $Hdr[5]
+      [uint16]$Flags = [System.BitConverter]::ToUInt16($Hdr, 8)
+      [int]$NameLen = [int][System.BitConverter]::ToUInt16($Hdr, 28)
+      [int]$ExtraLen = [int][System.BitConverter]::ToUInt16($Hdr, 30)
+      [int]$CommentLen = [int][System.BitConverter]::ToUInt16($Hdr, 32)
+      $NameBytes = New-Object byte[] $NameLen
+      if ($NameLen -gt 0 -and $Fs.Read($NameBytes, 0, $NameLen) -ne $NameLen) { break }
+      if ($ExtraLen + $CommentLen -gt 0) {
+        [void]$Fs.Seek([int64]($ExtraLen + $CommentLen), [System.IO.SeekOrigin]::Current)
+      }
+      $HasNonAscii = $false
+      for ($b = 0; $b -lt $NameBytes.Length; $b++) {
+        if ($NameBytes[$b] -ge 0x80) { $HasNonAscii = $true; break }
+      }
+      if (!$HasNonAscii) { continue }
+      try {
+        $Decoded = $StrictUtf8.GetString($NameBytes)
+        if (($Flags -band 0x800) -eq 0 -and -not ($CreateSystem -eq 3 -or $CreateSystem -eq 19)) {
+          [void]$BadUtf8Names.Add($Decoded)
+        }
+      } catch {
+        $Sb = New-Object System.Text.StringBuilder
+        for ($b = 0; $b -lt $NameBytes.Length; $b++) {
+          if ($NameBytes[$b] -ge 0x20 -and $NameBytes[$b] -lt 0x7f) {
+            [void]$Sb.Append([char]$NameBytes[$b])
+          } else {
+            [void]$Sb.Append(('\x{0:x2}' -f $NameBytes[$b]))
+          }
+        }
+        [void]$BadUtf8Names.Add($Sb.ToString())
+      }
+    }
+    if ($BadUtf8Names.Count -gt 0) {
+      $Sample = ($BadUtf8Names | Select-Object -First 5) -join ", "
+      $More = if ($BadUtf8Names.Count -gt 5) { " (+$($BadUtf8Names.Count - 5) more)" } else { "" }
+      throw "ZIP contains invalid/non-UTF-8 filename(s): ${Sample}${More}. Repack with: .\.builda-agent\builda.cmd bundle-pack <build-dir> <output.zip>"
+    }
+  } finally {
+    $Fs.Dispose()
+  }
+}
+
 function Test-BundleZip {
   param([string]$Zip, [bool]$WebViewCompat = $false, [string]$Engine = "", [string]$AssetsSource = "", [int]$MinChrome = 0, [bool]$SkipPreflight = $false)
   if (!$Zip -or !(Test-Path $Zip)) { throw "zip file required" }
   if (!$Engine) { $Engine = Get-ManifestEngine }
   if ($Engine -notin @("godot", "h5", "unity")) { throw "bundle-check engine must be godot, h5 or unity: $Engine" }
+  $ResolvedZip = (Resolve-Path $Zip).Path
+  Assert-ZipUtf8Filenames $ResolvedZip
   # Validation rules match the backend buildzip (single source of truth: h5_bundle_spec.md Appendix B)
   $GodotExt = @(".html", ".js", ".wasm", ".pck", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".ico", ".json", ".css", ".txt", ".md")
   $Html5Ext = $GodotExt + @(".mjs", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".ogg", ".wav", ".m4a", ".mp4", ".webm", ".avif", ".gif", ".bin", ".dat", ".glsl", ".frag", ".vert", ".atlas", ".skel", ".fnt", ".xml", ".gltf", ".glb", ".ktx2", ".basis")
   $UnityExt = $Html5Ext + @(".unityweb", ".data")
   $AllowedExt = switch ($Engine) { "godot" { $GodotExt } "unity" { $UnityExt } default { $Html5Ext } }
+  Add-Type -AssemblyName System.IO.Compression
   Add-Type -AssemblyName System.IO.Compression.FileSystem
-  $Archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $Zip))
+  $Archive = [System.IO.Compression.ZipFile]::Open($ResolvedZip, [System.IO.Compression.ZipArchiveMode]::Read, [System.Text.Encoding]::UTF8)
   try {
     if ($Archive.Entries.Count -gt 20000) { throw "Too many ZIP entries: max 20000 (files and directories)" }
     $HasIndex = $false
@@ -3199,15 +3322,14 @@ function Test-BundleZip {
     $UnityFound = @{ "loader.js" = $false; "framework.js" = $false; "wasm" = $false; "data" = $false }
     foreach ($Entry in $Archive.Entries) {
       Assert-SafeZipEntryName $Entry.FullName
+      if ($Entry.FullName.EndsWith("/")) { continue }
       $Name = $Entry.FullName.TrimStart("./").TrimEnd("/")
       if (!$Name) { continue }
-      if (!$Entry.FullName.EndsWith("/")) {
-        $FileCount++
-        if ($FileCount -gt 10000) { throw "Too many bundle files: max 10000" }
-        if ([int64]$Entry.Length -gt 805306368) { throw "Bundle file exceeds 768MiB uncompressed: $Name" }
-        $TotalUncompressed += [int64]$Entry.Length
-        if ($TotalUncompressed -gt 1073741824) { throw "Bundle exceeds 1GiB total uncompressed size" }
-      }
+      $FileCount++
+      if ($FileCount -gt 10000) { throw "Too many bundle files: max 10000" }
+      if ([int64]$Entry.Length -gt 805306368) { throw "Bundle file exceeds 768MiB uncompressed: $Name" }
+      $TotalUncompressed += [int64]$Entry.Length
+      if ($TotalUncompressed -gt 1073741824) { throw "Bundle exceeds 1GiB total uncompressed size" }
       if ($Name -eq "index.html") {
         $HasIndex = $true
         $Reader = New-Object System.IO.StreamReader($Entry.Open())
@@ -14101,6 +14223,7 @@ function Invoke-BundlePreflight {
     [int]$MinChromeOverride = 0,
     [string]$ReceiptPath = ""
   )
+  Add-Type -AssemblyName System.IO.Compression
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $AssetsExplicit = [bool]($AssetsSource.Trim())
   $ReceiptExists = [bool]($ReceiptPath -and (Test-Path -LiteralPath $ReceiptPath -PathType Leaf))
@@ -14162,7 +14285,7 @@ function Invoke-BundlePreflight {
       }
     } elseif (Test-Path -LiteralPath $ResolvedAssets -PathType Leaf) {
       $HasExtAssets = $true
-      $ExtZip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $ResolvedAssets).Path)
+      $ExtZip = [System.IO.Compression.ZipFile]::Open((Resolve-Path -LiteralPath $ResolvedAssets).Path, [System.IO.Compression.ZipArchiveMode]::Read, [System.Text.Encoding]::UTF8)
       try {
         foreach ($E in $ExtZip.Entries) {
           if ($E.FullName.EndsWith("/") -or $E.FullName.EndsWith("\")) { continue }
@@ -14197,7 +14320,7 @@ function Invoke-BundlePreflight {
   $HasCoreJs = $false
   $Polyfilled = @{}
 
-  $Archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Zip).Path)
+  $Archive = [System.IO.Compression.ZipFile]::Open((Resolve-Path -LiteralPath $Zip).Path, [System.IO.Compression.ZipArchiveMode]::Read, [System.Text.Encoding]::UTF8)
   try {
     foreach ($Entry in $Archive.Entries) {
       if ($Entry.FullName.EndsWith("/") -or $Entry.FullName.EndsWith("\")) { continue }
@@ -14421,9 +14544,10 @@ function Invoke-BundlePreflight {
 
 function Test-AssetsMediaHealth {
   param([string]$Zip)
+  Add-Type -AssemblyName System.IO.Compression
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $Items = @()
-  $Archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Zip).Path)
+  $Archive = [System.IO.Compression.ZipFile]::Open((Resolve-Path -LiteralPath $Zip).Path, [System.IO.Compression.ZipArchiveMode]::Read, [System.Text.Encoding]::UTF8)
   try {
     foreach ($Entry in $Archive.Entries) {
       if ($Entry.FullName.EndsWith("/") -or $Entry.FullName.EndsWith("\")) { continue }
@@ -14445,9 +14569,10 @@ function Test-AssetsMediaHealth {
 
 function Save-AssetsFilesReceipt {
   param([string]$Zip, [string]$ReceiptPath)
+  Add-Type -AssemblyName System.IO.Compression
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $Files = [ordered]@{}
-  $Archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $Zip).Path)
+  $Archive = [System.IO.Compression.ZipFile]::Open((Resolve-Path -LiteralPath $Zip).Path, [System.IO.Compression.ZipArchiveMode]::Read, [System.Text.Encoding]::UTF8)
   try {
     foreach ($Entry in ($Archive.Entries | Sort-Object FullName)) {
       if ($Entry.FullName.EndsWith("/") -or $Entry.FullName.EndsWith("\")) { continue }

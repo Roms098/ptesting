@@ -14,9 +14,11 @@ Dreadlings|怪物|Монстры|モンスター
 All|全部|Все|すべて
 Packs|卡包|Наборы|パック
 Ladder|天梯|Лестница|ラダー
-Two players|双人对战|Два игрока|2人で対戦
+Multiplayer|多人对战|Мультиплеер|マルチプレイ
+Settings|设置|Настройки|設定
 Missions|任务|Задания|ミッション
-Night Mail|夜间来信|Ночная почта|夜の手紙
+Pillow Post|枕边来信|Почта на подушке|まくら便り
+Play over days|慢慢对战几天|Бой на несколько дней|数日かけて対戦
 Take your turn, send it off, and your rival answers when they wake.|走完一回合就寄出，对手醒来后再回信。|Сделайте ход, отправьте его, и соперник ответит, когда проснётся.|自分の番を終えて送ろう。相手は起きたら返事をくれる。
 New battle|新对战|Новый бой|新しいバトル
 Skip|跳过|Пропустить|スキップ
@@ -25,10 +27,9 @@ While you were away|你不在的时候|Пока вас не было|留守の�
 Last turn|上一回合|Прошлый ход|前のターン
 {s}'s last turn|{0}的上一回合|Прошлый ход: {0}|{0}の前のターン
 Waiting for {s} to answer|等待{0}回信|{0}: ждём ответа|{0}の返事を待っています
-Take turns over days|几天内轮流出招|Ходы в течение дней|数日かけて交代で
 Looking in the post box…|正在查看信箱…|Смотрим в почтовый ящик…|郵便受けを見ています…
 Can't reach the post box. Close this and try again.|无法连接信箱，请关闭后重试。|Почта недоступна. Закройте и попробуйте снова.|郵便受けにつながりません。閉じてもう一度お試しください。
-Night Mail opens in the published game on Builda. It sends your turns to other players there.|夜间来信在Builda的正式版中开放，会把你的回合寄给其他玩家。|Ночная почта работает в опубликованной игре на Builda: там ходы уходят другим игрокам.|夜の手紙はBuildaの公開版で遊べます。あなたの番がほかのプレイヤーに届きます。
+Pillow Post opens in the published game on Builda. It sends your turns to other players there.|枕边来信在Builda的正式版中开放，会把你的回合寄给其他玩家。|«Почта на подушке» работает в опубликованной игре на Builda: там ходы уходят другим игрокам.|まくら便りはBuildaの公開版で遊べます。あなたの番がほかのプレイヤーに届きます。
 {s}, turn {n}|{0}，第{1}回合|{0}, ход {1}|{0}、{1}ターン目
 The battle is over|对战结束|Бой окончен|バトル終了
 Your turn. {s}|轮到你了。{0}|Ваш ход. {0}|あなたの番。{0}
@@ -39,12 +40,12 @@ Closes in {n} min|{0}分钟后关闭|Закроется через {0} мин|�
 Result|结果|Итог|結果
 Look|查看|Смотреть|見る
 Looking for a rival|正在寻找对手|Ищем соперника|相手を探しています
-The next player who opens Night Mail gets your letter. You can close the game.|下一位打开夜间来信的玩家会收到你的信。你可以关闭游戏。|Письмо получит следующий, кто откроет Ночную почту. Игру можно закрыть.|次に夜の手紙を開いたプレイヤーに届きます。ゲームを閉じても大丈夫です。
+The next player who opens Pillow Post gets your letter. You can close the game.|下一位打开枕边来信的玩家会收到你的信。你可以关闭游戏。|Письмо получит следующий, кто откроет «Почту на подушке». Игру можно закрыть.|次にまくら便りを開いたプレイヤーに届きます。ゲームを閉じても大丈夫です。
 No battles yet. Start one: you play a turn, close the game, and come back when your rival has answered. Each player has 2 days for a turn.|还没有对战。开始一场吧：走一回合，关闭游戏，等对手回信后再来。每回合有2天时间。|Боёв пока нет. Начните: сделайте ход, закройте игру и вернитесь, когда соперник ответит. На ход даётся 2 дня.|まだバトルがありません。始めてみよう。自分の番を終えたらゲームを閉じて、返事が来たら戻ってくるだけ。1ターンの期限は2日です。
 Update the game|请更新游戏|Обновите игру|ゲームを更新してください
-Night Mail needs the newest version of Dreadlings.|夜间来信需要最新版本的游戏。|Для Ночной почты нужна последняя версия игры.|夜の手紙には最新バージョンが必要です。
+Pillow Post needs the newest version of Dreadlings.|枕边来信需要最新版本的游戏。|Для «Почты на подушке» нужна последняя версия игры.|まくら便りには最新バージョンが必要です。
 Your letter is in the post box|你的信已投入信箱|Письмо в почтовом ящике|手紙をポストに入れました
-The next player who opens Night Mail gets it and plays first. A red number on Two players tells you when it is your turn.|下一位打开夜间来信的玩家会收到它并先出招。轮到你时，“双人对战”上会出现红色数字。|Его получит следующий, кто откроет Ночную почту, и сделает первый ход. Красная цифра на кнопке «Два игрока» покажет, что ваш черёд.|次に開いたプレイヤーが受け取り、先に動きます。あなたの番になると「2人で対戦」に赤い数字が出ます。
+The next player who opens Pillow Post gets it and plays first. A red number on Pillow Post tells you when it is your turn.|下一位打开枕边来信的玩家会收到它并先出招。轮到你时，“枕边来信”上会出现红色数字。|Его получит следующий, кто откроет «Почту на подушке», и сделает первый ход. Красная цифра на «Почте на подушке» покажет, что ваш черёд.|次に開いたプレイヤーが受け取り、先に動きます。あなたの番になると「まくら便り」に赤い数字が出ます。
 This letter can't be read|无法读取这封信|Письмо не читается|この手紙は読めません
 It was written with another version of the game. Update Dreadlings and open it again.|它来自另一个版本的游戏。请更新后再打开。|Оно написано в другой версии игры. Обновите игру и откройте снова.|別のバージョンで書かれています。更新してから開いてください。
 {s} plays first|{0}先出招|Первый ход: {0}|{0}が先に動きます
@@ -335,7 +336,7 @@ Same device|同一设备|Одно устройство|同じ端末
 {n} players online|{0}名玩家在线|Игроков онлайн: {0}|オンライン：{0}人
 {n} player looking for a battle|{0}名玩家正在寻找对手|Ищут соперника: {0}|対戦相手を探している人：{0}人
 {n} players looking for a battle|{0}名玩家正在寻找对手|Ищут соперника: {0}|対戦相手を探している人：{0}人
-Two players. {s}|双人对战。{0}|Два игрока. {0}|2人対戦。{0}
+Multiplayer. {s}|多人对战。{0}|Мультиплеер. {0}|マルチプレイ。{0}
 Not now|暂时不要|Не сейчас|あとで
 Battle|对战|В бой|対戦する
 Event|活动|Событие|イベント
@@ -369,7 +370,7 @@ Continue my match|继续我的对战|Продолжить мой бой|バト�
 while you wait|边玩边等|пока ждёте|待っている間に
 Opponent found!|找到对手！|Соперник найден!|対戦相手が見つかった！
 Search stopped|已停止寻找|Поиск остановлен|検索を中止しました
-Send this code to your friend. They tap Two players, then Play a friend, and paste it there.|把房间码发给好友。对方点“双人对战”，再点“和好友对战”，粘贴即可。|Отправьте код другу. Ему нужно нажать «Два игрока», затем «Бой с другом» и вставить код.|コードをフレンドに送ろう。「2人で対戦」→「フレンドと対戦」に貼り付けてもらってください。
+Send this code to your friend. They tap Multiplayer, then Play a friend, and paste it there.|把房间码发给好友。对方点“多人对战”，再点“和好友对战”，粘贴即可。|Отправьте код другу. Ему нужно нажать «Мультиплеер», затем «Бой с другом» и вставить код.|コードをフレンドに送ろう。「マルチプレイ」→「フレンドと対戦」に貼り付けてもらってください。
 Copy code|复制|Скопировать|コピー
 Copied|已复制|Скопировано|コピーしました
 That room is already full.|房间已满。|Комната уже занята.|その部屋は満員です。

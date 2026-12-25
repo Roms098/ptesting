@@ -41,7 +41,7 @@
   }
   const clean = v => String(v || '').replace(/[<>&"'`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14);
   // The phone's own language until the player picks one.
-  const speak = () => { Lang.use(prefs.lang || Lang.guess()); $('#go-lang b').textContent = Lang.TONGUES.find(t => t[0] === Lang.now())[1]; }; speak();
+  const speak = () => { Lang.use(prefs.lang || Lang.guess()); }; speak();
   const reheard = () => { if (!prefs.lang && Lang.guess() !== Lang.now()) speak(); }; // the player changed it in the Builda app
   // A finished ladder match is kept until its reward has been paid.
   { const m = Bank.get(KEY + '-match'); if (m && m.s && m.s.v === 1 && ![...m.s.units.map(u => u.k), ...m.s.P.flatMap(p => [...p.hand, ...p.deck])].some(k => k && k !== 'nod' && !E.CARDS.includes(k)) && (!m.s.over || m.mode !== 'duel')) { if (E.MAPS[m.s.map]) match = m; else if (m.s.over) { m.s.map = 'quilt'; m.s.units = []; match = m; } } } // boards from before the redesign are gone
@@ -88,58 +88,11 @@
   const mute = () => { if (prefs.mute) prefs.mute = prefs.quiet = false; else if (prefs.quiet) prefs.mute = true; else prefs.quiet = true; Sfx.set(!prefs.mute, !prefs.quiet); savePrefs(); labels(); Sfx.play('tap'); };
   const labels = () => { $$('[data-candy]').forEach(b => (b.textContent = ready ? me.candy : '\u2026')); $$('[data-mute] b').forEach(b => (b.textContent = heard())); };
 
-  // ---------- home: a bedroom, with something under the bed ----------
-  const SPOTS = { play: [800, 610], album: [258, 580], ladder: [1330, 612], duel: [1330, 706], help: [258, 690], resume: [800, 740], packs: [1096, 740], missions: [500, 740], ranks: [258, 474] };
-  // A Santa hat, `w` wide, its rim centred on (x, y). Pass a negative `w` for a creature that looks left.
-  const HAT = [['M330 440L316 330L300 262L268 262L232 316L186 300L204 226L262 152L350 104L440 104L508 150L560 236L588 330L600 408L470 372Z', '#d8323a', 'M330 440L316 330L300 262L268 262L232 316L186 300L196 262L250 224L300 206L340 240L356 320L372 420Z', '#8f1a2c'],
-    ['M300 470L286 430L306 396L340 392L364 362L404 366L436 338L474 352L516 340L548 366L590 366L614 398L640 414L642 454L618 478L584 470L552 448L512 452L478 448L440 458L406 446L382 466L352 468L332 490Z', '#fbf6ea', 'M300 470L332 490L352 468L382 466L406 446L440 458L478 448L512 452L552 448L584 470L618 478L642 454L640 436L606 450L560 424L516 428L476 406L436 418L398 412L370 440L336 444Z', '#c9bfae'],
-    ['M148 300L150 262L182 244L214 236L246 256L262 288L254 324L260 350L226 370L194 372L166 358L142 340Z', '#fbf6ea', 'M142 340L166 358L194 372L226 370L260 350L256 336L222 346L186 340L158 316Z', '#c9bfae']];
-  const santa = (x, y, w, turn = 0) => `<g transform="translate(${x} ${y}) rotate(${turn}) scale(${w / 500} ${Math.abs(w) / 500}) translate(-465 -420)" stroke-linejoin="round">${HAT.map(([d, c, s, k]) => `<path d="${d}" fill="${c}"/><path d="${s}" fill="${k}"/><path d="${d}" fill="none" stroke="#15100f" stroke-width="30"/>`).join('')}</g>`;
-  // Lights on a wire that sags between the points given.
-  const lights = pts => { let wire = '', bulbs = '', n = 0; for (let i = 0; i + 1 < pts.length; i++) { const [a, b] = pts[i], [c, d] = pts[i + 1], q = [(a + c) / 2, Math.max(b, d) + 46]; wire += `M${a} ${b}Q${q[0]} ${q[1]} ${c} ${d}`; for (const t of [0.12, 0.37, 0.63, 0.88]) { const u = 1 - t, x = u * u * a + 2 * u * t * q[0] + t * t * c, y = u * u * b + 2 * u * t * q[1] + t * t * d, k = ['#ff5a4a', '#ffd23f', '#58d86a', '#4aa8ff'][n % 4]; bulbs += `<g class="bulb b${n++ % 2}"><circle cx="${x}" cy="${y + 13}" r="24" fill="${k}" opacity=".25"/><path d="M${x - 8} ${y + 5}h16q5 14-8 24q-13-10-8-24Z" fill="${k}" stroke="#15100f" stroke-width="5"/><path d="M${x - 6} ${y - 2}h12v8h-12Z" fill="#2c5a3a"/></g>`; } } return `<path d="${wire}" fill="none" stroke="#1c3a28" stroke-width="6"/>${bulbs}`; };
+  // ---------- home: see home.js ----------
   const xmas = Sfx.festive(); document.documentElement.classList.toggle('xmas', xmas);
-  function room() {
-    const { p, f, l, o, b, dot } = Art, im = (k, x, y, w, extra = '') => `<image href="${Art.creature(k)}" x="${x}" y="${y}" width="${w}" height="${w}" ${extra}/>`;
-    const eyes = (x, y, r, c) => `<g class="eyes">${dot(x, y, r, c)}${dot(x + r * 2.7, y - r * 0.3, r, c)}${dot(x + r * 0.3, y, r * 0.4)}${dot(x + r * 3, y - r * 0.3, r * 0.4)}</g>`;
-    const blocks = [[1210, 470, 96, '#7d1f1f', 'D'], [1308, 474, 92, '#2c5560', 'R'], [1402, 468, 98, '#80571a', 'E'], [1256, 376, 94, '#4a5f27', 'A'], [1352, 380, 90, '#4d2f70', 'D'], [1304, 288, 90, '#7d3a26', '!']];
-    $('#room').innerHTML = `<defs>
-      <radialGradient id="g1" cx=".5" cy=".82" r=".62"><stop offset="0" stop-color="#4a1a26"/><stop offset=".5" stop-color="#22121f"/><stop offset="1" stop-color="#09060c"/></radialGradient>
-      <linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd257"/><stop offset=".45" stop-color="#ff7a1c"/><stop offset="1" stop-color="#8f1f1c"/></linearGradient>
-      <radialGradient id="g3"><stop offset="0" stop-color="#ff9a2e" stop-opacity=".75"/><stop offset="1" stop-color="#ff7a1c" stop-opacity="0"/></radialGradient>
-      <linearGradient id="g4" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3a1030"/><stop offset="1" stop-color="#0c0410"/></linearGradient>
-      <linearGradient id="g5" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5a3c" stop-opacity=".3"/><stop offset="1" stop-color="#ff5a3c" stop-opacity="0"/></linearGradient></defs>
-      <g stroke-linejoin="round" stroke-linecap="round"><rect x="-600" y="-500" width="2800" height="1900" fill="url(#g1)"/>
-      ${[...Array(24)].map((_, i) => f(`M${-440 + i * 108} -500l54 0l-6 1090l-42 0Z`, i % 2 ? '#ffffff08' : '#00000018')).join('')}
-      ${f('M-600 588L2200 588V1500H-600Z', '#160c14')}${[...Array(17)].map((_, i) => l(`M${800 + (i - 8) * 110} 588L${800 + (i - 8) * 330} 1100`, '#0a0509', 5)).join('')}${l('M-600 588H2200', '#150b20', 9)}
-      ${p('M930 60L1120 40L1132 262L936 270Z', '#1a0a12', 12)}${dot(1046, 128, 58, '#5a0d12')}${dot(1046, 128, 46, '#d8301f')}${dot(1032, 116, 9, '#a81c16')}${dot(1062, 140, 12, '#a81c16')}${l('M1130 236Q1086 214 1062 166M1092 208L1052 214M1078 190L1090 142M1062 166L1030 150M1062 166L1070 128', '#0a0508', 7)}${dot(970, 108, 3, '#fff')}${dot(992, 190, 4, '#fff')}${dot(1096, 214, 3, '#fff')}${l('M1028 50L1034 266M932 166L1128 152', '#4a2c22', 11)}${l('M930 60L1120 40L1132 262L936 270Z', '#4a2c22', 9)}
-      ${f('M936 270L1132 262L880 800L380 800Z', 'url(#g5)')}
-      ${b('M90 128L400 104L408 610L84 622Z', '#3f252e', '#1c1017', 9, -14, -10)}${p('M122 162L370 142L376 588L116 596Z', 'url(#g4)', 8)}${eyes(188, 300, 15, '#fff27a')}${eyes(272, 396, 11, '#fff')}${eyes(176, 446, 8, '#ff9ad0')}
-      ${b('M120 160L204 118L210 650L112 598Z', '#4a2c33', '#24141c', 8, -10, -8)}${o(190, 392, 9, '#ffc83a')}${b('M372 140L456 108L462 636L378 590Z', '#43282f', '#201219', 8, -10, -8)}
-      <g fill="#05030699">${f('M700 238C690 120 640 60 604 -60C652 -10 676 30 700 74C690 -20 672 -90 676 -190C706 -100 726 -40 740 62C752 -30 764 -110 800 -196C798 -90 790 -20 784 74C814 10 840 -34 892 -84C862 0 830 80 822 150C850 124 880 108 926 104C880 140 846 190 830 240Z', '#050306b0')}</g>
-      ${b('M470 300Q470 236 520 242L1070 236Q1126 232 1126 300L1130 470L468 470Z', '#5a3528', '#2c1814', 10, -10, -10)}${l('M560 262V440M680 258V440M800 256V440M920 256V440M1040 256V440', '#2c1814', 7)}
-      ${l('M850 262L826 318M880 258L852 326M910 256L884 320M938 258L916 308', '#1a0c0a', 7)}
-      ${b('M560 372Q556 326 616 332L760 330Q806 328 802 380Q800 424 756 420L604 422Q562 424 560 372Z', '#a79c92', '#5f5560', 8)}${b('M830 374Q826 328 882 332L1010 330Q1060 330 1054 378Q1052 422 1010 420L872 420Q832 424 830 374Z', '#a79c92', '#5f5560', 8)}
-      <ellipse cx="800" cy="690" rx="640" ry="190" fill="url(#g3)"/>${p('M478 520L1122 520L1136 700L462 700Z', 'url(#g2)', 0)}
-      <g fill="#1c0a14">${f('M520 700Q512 600 566 596Q620 600 612 700ZM548 604l-14-34 28 22ZM590 602l18-30-34 20Z', '#1c0a14')}${f('M990 700Q980 566 1046 562Q1110 570 1100 700ZM1010 588q-30-30-12-44q24 6 26 32ZM1080 584q34-22 22-42q-26 2-32 30Z', '#1c0a14')}${f('M880 700q-8-60 30-62q40 2 34 62Z', '#1c0a14')}</g>
-      ${eyes(552, 634, 9, '#ffe45c')}${eyes(1026, 606, 12, '#fff')}${eyes(898, 664, 6, '#ff5a3a')}
-      ${b('M436 430Q800 384 1164 430L1178 560Q1150 520 1122 556Q1090 516 1052 560Q1010 520 972 560Q930 522 890 562Q850 522 808 560Q766 520 722 562Q684 520 640 560Q604 520 562 560Q520 518 486 560Q452 528 424 562Z', '#6e1a22', '#350a12', 10, -10, -12)}
-      ${[[520, 470], [650, 448], [790, 440], [930, 448], [1070, 468]].map(([x, y]) => f(`M${x} ${y}l9 18 20 3-15 14 4 20-18-10-18 10 4-20-15-14 20-3Z`, '#3d0c13')).join('')}
-      ${b('M452 440L484 436L488 716L450 716ZM1116 436L1148 440L1152 716L1112 716Z', '#5a3528', '#2c1814', 9)}
-      ${blocks.map(([x, y, s, c, t]) => `<g>${b(`M${x} ${y}h${s}v${s}h${-s}Z`, c, '#2a1430', 8, -10, -10)}<text x="${x + s / 2}" y="${y + s * 0.74}" font-family="Londrina Solid, Arial Black" font-weight="900" font-size="66" text-anchor="middle" fill="#f6ecd0" stroke="#15100f" stroke-width="7" paint-order="stroke">${t}</text></g>`).join('')}
-      <g opacity=".55">${l('M400 -260L560 -120M400 -260L470 -60M400 -260L620 -210M452 -110Q462 -160 510 -164Q520 -210 556 -224M428 -178Q438 -206 462 -206Q466 -230 486 -240M1200 -260L1060 -130M1200 -260L1130 -80M1200 -260L1000 -220M1148 -126Q1136 -170 1096 -164Q1090 -206 1054 -232', '#b9b0b8', 3)}</g>
-      ${im('ticktock', 1290, 176, 122)}${im('ted', 1440, 500, 230, 'transform="translate(3110 0) scale(-1 1)"')}${im('peeper', 20, 560, 210)}
-      ${!xmas ? '' : f('M922 268q18-20 40-12q20-22 48-8q26-18 50-2q30-18 52 2q24-8 30 14l-4 12L926 284Z', '#f4f8ff') + l('M922 268q18-20 40-12q20-22 48-8q26-18 50-2q30-18 52 2q24-8 30 14', '#15100f', 5) + lights([[474, 262], [690, 238], [910, 234], [1122, 262]]) + santa(1350, 200, 74, 4) + santa(1532, 566, -96, 8)}</g>`;
-    lay();
-  }
-  function lay() {
-    const w = innerWidth, h = innerHeight, tall = w < h, r = $('#room'), vb = tall ? [400, -260, 800, 1500] : [0, 0, 1600, 800];
-    r.setAttribute('viewBox', vb.join(' ')); r.setAttribute('preserveAspectRatio', 'xMidYMid slice');
-    const s = Math.max(w / vb[2], h / vb[3]);
-    for (const k in SPOTS) { const b = $('.sign.' + k), x = w / 2 + (SPOTS[k][0] - vb[0] - vb[2] / 2) * s, y = h / 2 + (SPOTS[k][1] - vb[1] - vb[3] / 2) * s, m = b.offsetWidth / 2 + 12; b.style.left = Math.max(m, Math.min(w - m, x)) + 'px'; b.style.top = Math.max(40, Math.min(h - 34, y)) + 'px'; }
-  }
+  const into = (id, screen) => async () => { Sfx.play('tap'); await Home.poke(id); if (!$('#home').hidden && !dlg.open) show(screen); };
   const nextFoe = () => Math.min(me.won, FOES.length - 1);
-  $('#soon img').src = Art.creature('gift'); $('#soon').onclick = () => { Sfx.play('tap'); need(() => show('event'))(); };
-  function home() { reheard(); labels(); $('#go-name b').textContent = prefs.name || 'Your name'; $('#next-foe').textContent = ready ? 'vs ' + FOES[nextFoe()].name : ''; const n = ready ? R.MISSIONS.filter((m, i) => m.stat !== 'gifts' && ripe(i)).length : 0, g = ready ? GIFTS.filter(ripe).length : 0; $('#gifts').hidden = !g; $('#gifts').textContent = g; $('#soon').hidden = !R.event() && !(ready && GIFTS.some(due)); $('#todo').hidden = !n; $('#todo').textContent = n; $('#go-resume').hidden = !match; $('#soon').className = match ? 'tight' : ''; $('#go-resume b').textContent = match && match.s.over ? 'Collect your reward' : 'Continue match'; lay(); }
+  function home() { reheard(); labels(); $('#go-name b').textContent = prefs.name || 'Your name'; $('#go-name img').src = Art.creature(ready ? avatar() : 'sock'); Home.team(ready ? me.team : ['sock', 'crumb', 'brolly', 'peeper']); $('#next-foe').textContent = ready ? 'vs ' + FOES[nextFoe()].name : ''; const n = ready ? R.MISSIONS.filter((m, i) => m.stat !== 'gifts' && ripe(i)).length : 0, g = ready ? GIFTS.filter(ripe).length : 0; $('#gifts').hidden = !g; $('#gifts').textContent = g; $('#soon').hidden = !R.event() && !(ready && GIFTS.some(due)); $('#todo').hidden = !n; $('#todo').textContent = n; $('#go-resume').hidden = !match; $('#go-resume b').textContent = match && match.s.over ? 'Collect your reward' : 'Continue match'; Home.lay(); }
 
   // ---------- album ----------
   const ABIL = { scorch: 'Dragon fire', lay: 'Bone call', boom: 'Last alarm', poison: 'Mouldy bite', fly: 'Wings', thorns: 'Thorns', heal: 'Warm glow', lob: 'Bomb toss', shove: 'Shove', drain: 'Blood draw', freeze: 'Deep freeze', sweep: 'Tentacle sweep', tough: 'Padding', snare: 'Sticky web', pull: 'Long cord', chain: 'Short circuit', finish: 'Last cut', reflect: 'Seven years\u2019 bad luck', hatch: 'Something in the coats', gobble: 'Midnight feast', grow: 'Fast roots', dodge: 'Nobody under there', rage: 'Losing patience', twice: 'Two o\u2019clock', burn: 'Dark setting', guard: 'Lid up', quake: 'Final chord', sneak: 'Out of reach', undead: 'Not quite gone', pierce: 'Full steam', ambush: 'By the door', weaken: 'Bad reception', swap: 'Switcheroo', storm: 'Whiteout', fling: 'Spin cycle', curse: 'Curse of the last sheet', turn: 'Join the sleepwalk', charge: 'Full tilt', pair: 'Mount up', vamp: 'Counts you', raise: 'Returned item', grave: 'More bones' }; Scene.names = ABIL;
@@ -221,7 +174,9 @@
     const save = () => { prefs.name = clean($('#myname').value); prefs.named = true; savePrefs(); home(); if (then) then(); };
     ask(`<h2>What is your name?</h2><label class="code">Shown over your side in battles <input id="myname" autocomplete="off" spellcheck="false" maxlength="14" placeholder="You" value="${prefs.name || ''}"></label><div class="row"><button class="sign hot" data-a="ok"><b>${then ? 'Start' : 'Save'}</b></button></div>`, { ok: save });
   }
-  $('#go-lang').onclick = () => ask(`<h2>Language</h2><div class="row">${Lang.TONGUES.map(([c, n]) => `<button class="sign ${c === Lang.now() ? 'hot' : ''}" data-a="${c}"><b data-raw lang="${c}">${n}</b></button>`).join('')}</div>`, Object.fromEntries(Lang.TONGUES.map(([c]) => [c, () => { prefs.lang = c; savePrefs(); speak(); home(); }])));
+  const settings = () => { const b = ask(`<h2>Settings</h2><div class="row"><button class="sign hot" data-a="sound"><b>${heard()}</b></button><button class="sign" data-a="tongue"><b>Language</b></button><button class="sign" data-a="ok"><b>Back</b></button></div>`, { sound: () => { mute(); settings(); }, tongue: tongues }); return b; };
+  $('#go-set').onclick = async () => { Sfx.play('tap'); await Home.poke('go-set'); settings(); };
+  const tongues = () => ask(`<h2>Language</h2><div class="row">${Lang.TONGUES.map(([c, n]) => `<button class="sign ${c === Lang.now() ? 'hot' : ''}" data-a="${c}"><b data-raw lang="${c}">${n}</b></button>`).join('')}</div>`, Object.fromEntries(Lang.TONGUES.map(([c]) => [c, () => { prefs.lang = c; savePrefs(); speak(); home(); }])));
   // The present for opening the game each day, offered in the bedroom.
   function present() {
     const q = me.q; if (!ready || q.login_day === q.day || dlg.open || $('#home').hidden || match && match.s.over) return;
@@ -284,7 +239,7 @@
   function unping() { clearTimeout(away); $('#ping').hidden = true; }
   Bank.onSeek = n => {
     const was = waiting; waiting = Math.max(0, n - (seeking ? 1 : 0)); clearTimeout(stale); if (waiting) stale = setTimeout(() => Bank.onSeek(0), 50000);
-    $('#waiting').hidden = !waiting; $('#waiting').textContent = waiting; $('#go-duel').setAttribute('aria-label', waiting ? `Two players. ${waitText()}` : 'Two players');
+    $('#waiting').hidden = !waiting; $('#waiting').textContent = waiting; $('#go-duel').setAttribute('aria-label', waiting ? `Multiplayer. ${waitText()}` : 'Multiplayer');
     const w = $('#dlg .waiting'); if (w) { w.hidden = !waiting; w.textContent = waitText(); }
     if (!waiting) return unping(); $('#ping p').textContent = waitText();
     // Only news is worth interrupting for, never in a battle between two people over the first tips or an open window, and not again for a while after a "not now".
@@ -302,7 +257,7 @@
     const f = s.P[1 - me0], w = s.over.win; store(LOG, [{ t: Date.now(), m, foe: f.name, face: f.face, r: w < 0 ? 0 : w === me0 ? 1 : -1, why: s.over.why, n: s.turn, h: [s.P[me0].heart, f.heart].map(x => Math.max(0, Math.round(x))), gain, pts }, ...logged()].slice(0, 30));
   }
   const ago = t => { const m = Math.max(0, Math.floor((Date.now() - t) / 60000)), d = Math.floor(m / 1440), n = (x, w) => `${x} ${w}${x === 1 ? '' : 's'} ago`; return m < 1 ? 'just now' : m < 60 ? n(m, 'minute') : m < 1440 ? n(Math.floor(m / 60), 'hour') : d < 7 ? n(d, 'day') : new Date(t).toLocaleDateString(); };
-  const ENDED = { heart: 'Shard shattered', out: 'Out of creatures', lights: 'Lights out', gone: 'Left the battle', away: 'Ran out of time', late: 'No answer for 2 days' }, WHERE = { ladder: 'Ladder', online: 'Online', duel: 'Same device', mail: 'Night Mail' };
+  const ENDED = { heart: 'Shard shattered', out: 'Out of creatures', lights: 'Lights out', gone: 'Left the battle', away: 'Ran out of time', late: 'No answer for 2 days' }, WHERE = { ladder: 'Ladder', online: 'Online', duel: 'Same device', mail: 'Pillow Post' };
   function battles() {
     const l = logged().filter(b => b && b.foe && Array.isArray(b.h)), mine = l.filter(b => b.m !== 'duel'), won = mine.filter(b => b.r > 0).length, lost = mine.filter(b => b.r < 0).length;
     $('#rank-note').textContent = mine.length ? `Last ${l.length === 1 ? 'battle' : l.length + ' battles'}: ${won} won, ${lost} lost.` : 'Your last 30 battles, on this device.';
@@ -335,7 +290,7 @@
       const seat = f => ({ name: f.name, face: f.face, team: f.team, lv: Object.fromEntries(f.team.map(k => [k, f.lv])) });
       const you = { name: myName(), face: avatar(), team: me.team, lv: me.lv };
       if (n === 'duel') { const maps = Object.keys(E.MAPS).filter(k => E.MAPS[k].cap === size); match = { mode: 'duel', s: E.create({ map: maps[(Math.random() * maps.length) | 0], players: [{ name: 'Blue', face: 'sock', team: E.CARDS.slice().sort(() => Math.random() - 0.5).slice(0, 8) }, { name: 'Red', face: 'jack', team: E.CARDS.slice().sort(() => Math.random() - 0.5).slice(0, 8) }] }) }; }
-      else { const id = await bank('startMatch', n); if (typeof id !== 'string') { if (id) show('ladder'); else if (!$('#match').hidden) leave(); return; } match = { mode: n, id, s: E.create({ map: FOES[n].map, players: [you, seat(FOES[n])] }) }; }
+      else { const id = await bank('startMatch', n); if (typeof id !== 'string') { if (id) show('ladder'); else if (!$('#match').hidden) leave(); return; } await Home.dive(); match = { mode: n, id, s: E.create({ map: FOES[n].map, players: [you, seat(FOES[n])] }) }; }
       enter(true);
     };
     if (match && match.s.over) return enter(false); // its reward comes first
@@ -529,7 +484,7 @@
   // ---------- online: the battle server holds the real match, this only shows it ----------
   let held = null, line = Promise.resolve(), pay = null, lag = 0, rival = '';
   function versusWho() {
-    ask(`<h2>Battle a player</h2>${crowd ? `<p class="online">${crowdText()}</p>` : ''}<p class="online waiting" ${waiting ? '' : 'hidden'}>${waitText()}</p><div class="row"><button class="sign hot" data-a="find"><b>Find an opponent</b><br>Online, one on one</button><button class="sign" data-a="friend"><b>Play a friend</b><br>Online, with a code</button><button class="sign night" data-a="mail"><b>Night Mail</b><br>Take turns over days<span class="dot letters" ${turns ? '' : 'hidden'}>${turns}</span></button><button class="sign" data-a="here"><b>Same device</b><br>Take turns</button></div><p>Online you bring your own eight, and every card counts as level 1.</p>`, { find: () => net1({ kind: 'find' }), friend, mail: need(() => show('mail')), here: () => { Online.asked = true; begin('duel'); } });
+    ask(`<h2>Battle a player</h2>${crowd ? `<p class="online">${crowdText()}</p>` : ''}<p class="online waiting" ${waiting ? '' : 'hidden'}>${waitText()}</p><div class="row"><button class="sign hot" data-a="find"><b>Find an opponent</b><br>Online, one on one</button><button class="sign" data-a="friend"><b>Play a friend</b><br>Online, with a code</button><button class="sign" data-a="here"><b>Same device</b><br>Take turns</button></div><p>Online you bring your own eight, and every card counts as level 1.</p>`, { find: () => net1({ kind: 'find' }), friend, here: () => { Online.asked = true; begin('duel'); } });
   }
   const noNet = () => ask('<h2>Online needs Builda</h2><p>Open Dreadlings in the Builda app to battle other players. Two players on one device works everywhere.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
   function friend() {
@@ -557,7 +512,7 @@
     const again = () => setTimeout(() => { if (h === hunt && !net()) go(); }, 1000);
     const go = async () => { const t0 = Date.now(); try {
       await Online.open(how, { team: me.team, face: avatar() }, {
-        code: c => { wait(`<p>Send this code to your friend. They tap Two players, then Play a friend, and paste it there.</p><output class="code">${c.replace(/[^\w:.-]/g, '')}</output><button class="sign hot" id="copy"><b>Copy code</b></button>`); $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(c); } catch { const g = getSelection(); g.selectAllChildren($('output.code')); document.execCommand('copy'); } $('#copy b').textContent = 'Copied'; }; },
+        code: c => { wait(`<p>Send this code to your friend. They tap Multiplayer, then Play a friend, and paste it there.</p><output class="code">${c.replace(/[^\w:.-]/g, '')}</output><button class="sign hot" id="copy"><b>Copy code</b></button>`); $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(c); } catch { const g = getSelection(); g.selectAllChildren($('output.code')); document.execCommand('copy'); } $('#copy b').textContent = 'Copied'; }; },
         start: m => next(async () => { rival = (await Online.nameOf(m.ids[1 - m.me])).replace(/[<>&"']/g, '').trim().slice(0, 14); if (h !== hunt) return; looking(false);
           if (aside) { seek('Opponent found!', true); Sfx.play('slam'); await new Promise(ok => setTimeout(ok, 900)); }
           while (working) await new Promise(ok => setTimeout(ok, 100)); // a reward or a new match is being saved: let it finish
@@ -626,7 +581,7 @@
     ask(`<img src="${Art.creature(got || m.coins ? avatar() : p.face)}" alt=""><h2>Tutorial ${i + 1} done!</h2>${got ? '' : `<p>Your reward: ${m.coins ? `${m.coins} coins` : p.name}</p>`}<div class="row">${got ? (more ? '<button class="sign hot" data-a="next"><b>Next tutorial</b></button>' : '') : `<button class="sign green" data-a="open"><b>${m.coins ? 'Collect' : 'Open pack'}</b></button>`}<button class="sign" data-a="out"><b>${got ? 'Missions' : 'Later'}</b></button></div>`, { next, out: away,
       open: async () => { const x = await bank('claim', nr, packId()); if (r !== run || team && !forming) return; if (!x) return finishLesson(); away(); if (x.refused) return Sfx.play('no'); if (m.coins) return Sfx.play('win'); reveal(p, x.got); } }, 'end');
   }
-  // ---------- Night Mail: battles by letter, a turn now and the answer whenever the rival is back ----------
+  // ---------- Pillow Post: battles by letter, a turn now and the answer whenever the rival is back ----------
   // The server keeps the board after every turn. A turn that is not finished yet stays on this device, so closing the game takes nothing back.
   let turns = 0; const DESK = 5, letters = f => { const l = Bank.get(KEY + '-mail') || {}; f(l); store(KEY + '-mail', l); };
   Bank.onMail = n => { turns = n; $$('.dot.letters').forEach(d => { d.hidden = !n; d.textContent = n; }); if (!$('#mail').hidden) mail(); };
@@ -636,20 +591,20 @@
   async function mail() {
     const box = $('#letters'), me0 = ++mails, here = () => me0 === mails && !$('#mail').hidden, say = t => (box.innerHTML = `<p>${t}</p>`), add = $('#new-letter'); if (!box.children.length) say('Looking in the post box\u2026');
     let l; try { l = count(await Bank.call('mails')); } catch (e) { console.warn('mails', e.code); if (here()) { say('Can\u2019t reach the post box. Close this and try again.'); add.hidden = true; } return; }
-    if (!here()) return; add.hidden = !l; if (!l) return say('Night Mail opens in the published game on Builda. It sends your turns to other players there.');
+    if (!here()) return; add.hidden = !l; if (!l) return say('Pillow Post opens in the published game on Builda. It sends your turns to other players there.');
     letters(o => { for (const id in o) if (!l.some(m => m.id === id && m.st < 2)) delete o[id]; });
     const ids = [...new Set(l.map(m => m.foe).filter(Boolean))]; let who = {}; if (ids.length) try { const r = await Builda.getRoleInfo(ids, { timeoutMs: 5000 }); who = r.ok ? r.data : {}; } catch { /* the letters open without names */ }
     if (!here()) return; const name = m => { const n = esc(clean((who[m.foe] || {}).userName)); return n ? `<span data-raw>${n}</span>` : 'Rival'; }, rank = m => (m.st === 1 ? 0 : m.st === 2 ? 1 : 2); add.disabled = l.filter(m => m.st < 2).length >= DESK;
     box.innerHTML = l.sort((a, b) => rank(a) - rank(b) || a.left - b.left).map(m => m.foe
       ? `<li class="s${m.st}"><span class="stamp">${face(E.CREATURES[m.face] ? m.face : 'sock')}</span><div><strong>${name(m)}</strong><small>${E.MAPS[Mail.map(m.id)].name}, turn ${m.turn}</small><small class="now">${m.st === 2 ? 'The battle is over' : (m.st ? 'Your turn. ' : 'Waiting for their answer. ') + asleep(m.left)}</small></div><button class="sign ${m.st === 1 ? 'hot' : m.st ? 'green' : ''}" data-open="${m.id}"><b>${m.st === 1 ? 'Play' : m.st ? 'Result' : 'Look'}</b></button></li>`
-      : `<li class="s0"><span class="stamp empty"></span><div><strong>Looking for a rival</strong><small>The next player who opens Night Mail gets your letter. You can close the game.</small></div><button class="sign" data-stop="${m.id}"><b>Cancel</b></button></li>`).join('')
+      : `<li class="s0"><span class="stamp empty"></span><div><strong>Looking for a rival</strong><small>The next player who opens Pillow Post gets your letter. You can close the game.</small></div><button class="sign" data-stop="${m.id}"><b>Cancel</b></button></li>`).join('')
       || '<p>No battles yet. Start one: you play a turn, close the game, and come back when your rival has answered. Each player has 2 days for a turn.</p>';
   }
   const shut = () => { const l = letter(); run++; S = null; busy = false; skip = null; $('#match').classList.remove('rerun'); if (l) { match = held; held = null; } show('mail'); };
   async function newLetter() {
-    const r = await bank('mailJoin', { face: avatar(), team: me.team }); if (!r) return; if (r.refused) return ask('<h2>Update the game</h2><p>Night Mail needs the newest version of Dreadlings.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
+    const r = await bank('mailJoin', { face: avatar(), team: me.team }); if (!r) return; if (r.refused) return ask('<h2>Update the game</h2><p>Pillow Post needs the newest version of Dreadlings.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
     if (r.paired) return openLetter(r.id, 6); mail();
-    ask('<h2>Your letter is in the post box</h2><p>The next player who opens Night Mail gets it and plays first. A red number on Two players tells you when it is your turn.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
+    ask('<h2>Your letter is in the post box</h2><p>The next player who opens Pillow Post gets it and plays first. A red number on Pillow Post tells you when it is your turn.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
   }
   async function openLetter(id, tries = 0) {
     let o = await bank('mailRead', id); if (!o) return;
@@ -675,16 +630,16 @@
     if (how === 'lost') return ask('<h2>Your turn was not sent</h2><p>It is kept on this device. Check your connection and try again.</p><div class="row"><button class="sign hot" data-a="again"><b>Try again</b></button><button class="sign" data-a="later"><b>Later</b></button></div>', { again: () => sealed(post()), later: shut }, 'end');
     if (how === 'late') return ask('<h2>Too late</h2><p>This battle was already closed.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>', { ok: shut }, 'end');
     if (S.over) return finish(); Sfx.play('card');
-    ask(`<h2>Your turn is sent</h2><p>${foe} has 2 days to answer. You can close the game now.</p><div class="row"><button class="sign hot" data-a="mail"><b>Night Mail</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { mail: shut, home: () => { shut(); show('home'); } }, 'end');
+    ask(`<h2>Your turn is sent</h2><p>${foe} has 2 days to answer. You can close the game now.</p><div class="row"><button class="sign hot" data-a="mail"><b>Pillow Post</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { mail: shut, home: () => { shut(); show('home'); } }, 'end');
   }
   async function finishLetter() {
     const s = S, { id, me: seat } = match, r = run, { win: w, why } = over(), won = w === seat, foe = s.P[1 - seat], pts = me.points; busy = true; $('#hand').classList.add('away'); $('#hint').textContent = ''; $('#end').disabled = true; Sfx.song(''); Sfx.play(won ? 'win' : 'lose');
     // The reward arrives by itself, a moment after the last turn.
     let gain = 0; try { for (let i = 0; i < 12; i++) { const m = (await Bank.call('mails')).find(x => x.id === id); if (!m || m.st === 2) { gain = m ? m.gain : 0; break; } await new Promise(ok => setTimeout(ok, 400)); } me = (await Bank.call('load')).me; labels(); note({ ...s, over: { win: w, why } }, 'mail', seat, gain, me.points - pts); await Bank.call('mailDrop', id); count(await Bank.call('mails')); letters(l => delete l[id]); } catch (e) { console.warn('letter', e.code); }
     if (r !== run) return; const up = me.points - pts, told = { late: won ? 'They did not answer for 2 days.' : 'You did not answer for 2 days.', gone: won ? 'They left the battle.' : 'You left the battle.', out: w < 0 ? 'Nobody has a creature left, and both shards are just as bright.' : won ? 'They ran out of creatures to defend their shard.' : 'You ran out of creatures to defend your shard.', lights: w < 0 ? 'Lights out, and both shards are glowing just as bright.' : 'Lights out. The brighter shard wins.' }[why] || '';
-    ask(`<img src="${Art.creature(won ? avatar() : foe.face)}" alt=""><h2>${w < 0 ? 'A draw' : won ? 'You beat ' + foe.name : foe.name + ' wins'}</h2>${told ? `<p>${told}</p>` : ''}${gain ? `<div class="loot"><span class="purse">${ic('candy')}<b>+${gain}</b></span></div>` : ''}${up > 0 ? `<p>+${up} ranking points</p>` : ''}<div class="row"><button class="sign hot" data-a="mail"><b>Night Mail</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { mail: shut, home: () => { shut(); show('home'); } }, 'end');
+    ask(`<img src="${Art.creature(won ? avatar() : foe.face)}" alt=""><h2>${w < 0 ? 'A draw' : won ? 'You beat ' + foe.name : foe.name + ' wins'}</h2>${told ? `<p>${told}</p>` : ''}${gain ? `<div class="loot"><span class="purse">${ic('candy')}<b>+${gain}</b></span></div>` : ''}${up > 0 ? `<p>+${up} ranking points</p>` : ''}<div class="row"><button class="sign hot" data-a="mail"><b>Pillow Post</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { mail: shut, home: () => { shut(); show('home'); } }, 'end');
   }
-  const mailMenu = () => ask(`<h2>Night Mail</h2><p>Your moves are kept. You can leave now and finish your turn later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button><button class="sign" data-a="end"><b>Give up</b></button></div>`, { help: () => help(), mute, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave: () => { if (letter()) shut(); },
+  const mailMenu = () => ask(`<h2>Pillow Post</h2><p>Your moves are kept. You can leave now and finish your turn later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button><button class="sign" data-a="end"><b>Give up</b></button></div>`, { help: () => help(), mute, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave: () => { if (letter()) shut(); },
     end: () => ask('<h2>Give up this battle?</h2><p>Your rival wins it.</p><div class="row"><button class="sign" data-a="yes"><b>Give up</b></button><button class="sign hot" data-a="no"><b>Keep playing</b></button></div>', { yes: async () => { if (!letter()) return; const { id } = match; shut(); if (await bank('mailGiveUp', id)) { letters(l => delete l[id]); mail(); } } }) });
   const u0 = () => S.units.find(x => x.id === pickU);
   // Ask the server, then wait for its answer. If none comes, ask what the board looks like now.
@@ -704,9 +659,10 @@
   const leave = () => { run++; S = null; busy = false; show('home'); };
 
   // ---------- wiring ----------
-  $('#go-play').onclick = need(() => { Sfx.play('tap'); const go = () => (!prefs.tutored && !prefs.taught && !me.won && !match ? startLesson(0, true) : begin(nextFoe())); prefs.named ? go() : rename(go); }); $('#go-name').onclick = () => { Sfx.play('tap'); rename(); }; $('#go-resume').onclick = () => (match.mode === 'duel' ? enter(false) : need(() => match ? enter(false) : home())()); $('#go-duel').onclick = () => { Sfx.play('tap'); begin('duel'); }; $('#go-help').onclick = () => help();
-  $('#go-album').onclick = need(() => { Sfx.play('tap'); show('album'); }); $('#go-packs').onclick = need(() => { Sfx.play('tap'); show('packs'); }); $('#go-ladder').onclick = need(() => { Sfx.play('tap'); show('ladder'); });
-  $('#go-missions').onclick = need(() => { Sfx.play('tap'); show('missions'); }); $('#go-ranks').onclick = need(() => { Sfx.play('tap'); show('ranks'); });
+  $('#go-play').onclick = need(() => { Sfx.play('tap'); const go = () => (!prefs.tutored && !prefs.taught && !me.won && !match ? Home.dive().then(() => startLesson(0, true)) : begin(nextFoe())); prefs.named ? go() : rename(go); }); $('#go-name').onclick = () => { Sfx.play('tap'); rename(); }; $('#go-resume').onclick = () => (match.mode === 'duel' ? enter(false) : need(() => match ? enter(false) : home())()); $('#go-duel').onclick = async () => { Sfx.play('tap'); await Home.poke('go-duel'); begin('duel'); }; $('#go-mail').onclick = need(into('go-mail', 'mail')); $('#go-help').onclick = () => help();
+  $('#go-album').onclick = need(into('go-album', 'album')); $('#go-packs').onclick = need(into('go-packs', 'packs')); $('#go-ladder').onclick = need(into('go-ladder', 'ladder'));
+  $('#soon').onclick = need(into('soon', 'event'));
+  $('#go-missions').onclick = need(into('go-missions', 'missions')); $('#go-ranks').onclick = need(into('go-ranks', 'ranks'));
   $('#ranks .tabs').onclick = e => { const b = e.target.closest('[data-page]'); if (b) { Sfx.play('tap'); page = b.dataset.page; ranks(); } };
   $('#rungs').onclick = e => { const b = e.target.closest('[data-foe]'); if (b) { Sfx.play('tap'); begin(+b.dataset.foe); } };
   $$('[data-home]').forEach(b => (b.onclick = () => { swapping = false; Sfx.play('tap'); show('home'); })); $$('[data-mute]').forEach(b => (b.onclick = mute));
@@ -717,10 +673,10 @@
   $('#info').onclick = e => { const b = e.target.closest('[data-m]'); if (b && !busy && (!lesson() || follow('skill', +b.dataset.m))) { plain = +b.dataset.m ? 0 : pickU; Sfx.play('tap'); draw(); } };
   $('#menu').onclick = () => lesson() ? ask('<h2>Tutorial</h2><p>You can play it again any time from Missions.</p><div class="row"><button class="sign hot" data-a="back"><b>Keep playing</b></button><button class="sign" data-a="leave"><b>Leave</b></button></div>', { leave: leaveLesson }) : letter() ? mailMenu() : net() ? ask(`<h2>Online battle</h2><p>The clock keeps running. Leaving now counts as a loss.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="leave"><b>Give up</b></button></div>`, { mute, leave: () => { if (!net() || S.over) return; note({ ...S, over: { win: 1 - match.me, why: 'gone' } }, 'online', match.me); Online.giveUp(); hang(); } }) : ask(`<h2>Paused</h2><p>Your match is saved. You can leave and continue it later.</p><div class="row"><button class="sign hot" data-a="back"><b>Back to match</b></button><button class="sign" data-a="help"><b>How to play</b></button><button class="sign" data-a="mute"><b>${prefs.mute ? 'Turn sound on' : prefs.quiet ? 'Turn sound off' : 'Turn music off'}</b></button><button class="sign" data-a="timer"><b>${prefs.timer ? 'Turn timer off' : 'Turn timer on'}</b></button><button class="sign" data-a="fast"><b>${Scene.speed > 1 ? 'Normal speed' : 'Faster fights'}</b></button><button class="sign" data-a="leave"><b>Leave match</b></button></div>`, { help: () => help(), mute, timer: () => { prefs.timer = !prefs.timer; clock = TURN; savePrefs(); showTime(); }, fast: () => (Scene.speed = Scene.speed > 1 ? 1 : 1.9), leave });
   addEventListener('keydown', e => { if ($('#match').hidden || dlg.open || e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return; if (e.key === 'e' || e.key === 'Enter') askEnd(); else if (e.key === 'z') undo(); else if (/^[1-4]$/.test(e.key)) { const b = $(`#hand [data-h="${e.key - 1}"]`); if (b) b.click(); } else if (e.key === 'Escape') { pickU = peek = 0; pickC = -1; if (S) draw(); } });
-  addEventListener('resize', () => { if (!$('#home').hidden) lay(); if (!$('#match').hidden) inset(); });
-  if (window.Builda) Builda.events.on('safeArea', () => { lay(); if (!$('#match').hidden) inset(); });
+  addEventListener('resize', () => { Home.lay(); if (!$('#match').hidden) inset(); });
+  if (window.Builda) Builda.events.on('safeArea', () => { Home.lay(); if (!$('#match').hidden) inset(); });
   Scene.onTap = tap;
   const title = document.fonts ? Promise.race([document.fonts.load('900 38px "Londrina Solid"'), new Promise(r => setTimeout(r, 1500))]).catch(() => {}) : 0;
-  room(); show('home'); open();
-  (async () => { try { await title; lay(); await Scene.init($('#stage'), $('#over')); if (S) { Scene.load(S); draw(); } else if (me) Scene.warm(me.team); Ink.bake(); } catch (e) { console.error(e); $('#fail').hidden = false; } })();
+  Home.build(xmas); show('home'); open();
+  (async () => { try { await title; Home.lay(); await Scene.init($('#stage'), $('#over')); if (S) { Scene.load(S); draw(); } else if (me) Scene.warm(me.team); Ink.bake(); } catch (e) { console.error(e); $('#fail').hidden = false; } })();
 }

@@ -1,4 +1,4 @@
-// Night Mail: battles by letter. The server only stores the boards, and another player's game wrote them,
+// Pillow Post: battles by letter. The server only stores the boards, and another player's game wrote them,
 // so nothing in a letter is used before it has been checked here.
 (function (root) {
   'use strict';
