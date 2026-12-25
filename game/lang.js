@@ -123,14 +123,19 @@ Tap Put in team.|点“加入队伍”。|Нажмите «В команду».|
 Now tap the teammate it should replace.|现在点要换下的队员。|Теперь нажмите на того, кого заменить.|入れ替える仲間をタップ。
 Your team is ready! Swap creatures any time, or tap Auto team for a good mix.|队伍准备好了！随时可以更换，也可以点“自动组队”。|Команда готова! Меняйте монстров когда угодно или нажмите «Автоподбор».|チーム完成！いつでも入れ替えられます。「おまかせ編成」も使えます。
 Rusty v2|锈锈二号|Ржавый v2|ラスティv2
+Future Tense|未来怪客|Мистер Завтра|みらいさん
 Short circuit|短路|Короткое замыкание|ショート
 Sockets that spark|冒火花的插座|Искрящие розетки|火花の出るコンセント
 Electrifies machines and anything with a plug: 100 extra damage, and they lose their next turn. Rests 2 turns.|让机器和带插头的怪物触电：额外造成100伤害，并使其失去下一回合。冷却2回合。|Бьёт током машины и всё, что с вилкой: ещё 100 урона, и они пропускают следующий ход. Отдых: 2 хода.|機械やプラグつきの相手を感電させる：追加で100ダメージ、次のターンは動けない。2ターン休む。
 Can be electrified.|会触电。|Боится тока.|感電する。
 Electrified|触电|Удар током|感電
 He was thrown away once. He came back charged.|他被扔掉过一次。回来时，他充满了电。|Однажды его выбросили. Он вернулся заряженным.|一度すてられた。充電して帰ってきた。
+He has seen tomorrow. He won't stop grinning about it.|他见过明天，而且一直笑个不停。|Он видел завтра. И всё никак не перестанет улыбаться.|明日を見てきた。ずっとニヤニヤしている。
 Peekabox|咬人礼盒|Коробка-кусака|かみつきギフト
 Little present|小礼物|Маленький подарок|小さなプレゼント
+Rewind|倒带|Перемотка|まきもどし
+What comes next|接下来会发生什么|То, что будет дальше|これから起こること
+Each turn, turns back time: he gets back half the health he lost since your last turn.|每回合倒转时间：恢复自你上回合以来所失生命的一半。|Каждый ход поворачивает время вспять: возвращает половину здоровья, потерянного с вашего прошлого хода.|毎ターン時間をもどし、前の自分のターンから失った体力の半分を取りもどす。
 What is in the box|盒子里的东西|То, что в коробке|箱の中身
 Gives you 1 extra puzzle piece every 2 turns.|每2回合额外给你1块拼图。|Каждые 2 хода даёт вам 1 дополнительный кусочек пазла.|2ターンごとにパズルピースを1つ追加でくれる。
 Gives you 1 extra puzzle piece every 2 turns. Only in this event.|每2回合额外给你1块拼图。仅限本次活动。|Каждые 2 хода даёт вам 1 дополнительный кусочек пазла. Только в этом событии.|2ターンごとにパズルピースを1つ追加でくれる。このイベント限定。

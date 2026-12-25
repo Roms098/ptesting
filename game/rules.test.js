@@ -72,5 +72,5 @@ test('the Christmas event counts points only while it runs, over many days, and 
 });
 
 test('no pack holds the event card', () => {
-  const R = require('./rules.js'), me = R.fresh(); for (let i = 0; i < 1500; i++) { me.candy = 999; R.buyPack(me, i % 3); } assert.ok(!me.own.includes('gift')); assert.equal(me.own.length, 53);
+  const R = require('./rules.js'), me = R.fresh(); for (let i = 0; i < 1500; i++) { me.candy = 999; R.buyPack(me, i % 3); } assert.ok(!me.own.includes('gift')); assert.equal(me.own.length, 54);
 });

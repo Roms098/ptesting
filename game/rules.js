@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const START = ['ticktock', 'sock', 'crumb', 'brolly', 'peeper', 'prickle', 'waxy', 'molar', 'jack'];
-  const RARE = { common: ['ticktock', 'sock', 'crumb', 'brolly', 'molar', 'moth', 'knit', 'web', 'rat', 'sprout', 'dust', 'fish', 'tin', 'gloop'], uncommon: ['peeper', 'prickle', 'waxy', 'jack', 'pins', 'ringer', 'sheet', 'doll', 'kettle', 'coat', 'fang', 'cat', 'scrap', 'slime', 'pilot', 'nag'], rare: ['hoover', 'needle', 'chill', 'plug', 'snip', 'nell', 'manor', 'cuckoo', 'toast', 'bin', 'tv', 'hat', 'snow', 'kite', 'icicle', 'rider', 'bolt'], 'ultra rare': ['tub', 'ted', 'bed', 'piano', 'washer', 'rattle'], event: ['gift'] }; // event: only from an event, so packs have no odds for it
+  const RARE = { common: ['ticktock', 'sock', 'crumb', 'brolly', 'molar', 'moth', 'knit', 'web', 'rat', 'sprout', 'dust', 'fish', 'tin', 'gloop'], uncommon: ['peeper', 'prickle', 'waxy', 'jack', 'pins', 'ringer', 'sheet', 'doll', 'kettle', 'coat', 'fang', 'cat', 'scrap', 'slime', 'pilot', 'nag'], rare: ['hoover', 'needle', 'chill', 'plug', 'snip', 'nell', 'manor', 'cuckoo', 'toast', 'bin', 'tv', 'hat', 'snow', 'kite', 'icicle', 'rider', 'bolt', 'tense'], 'ultra rare': ['tub', 'ted', 'bed', 'piano', 'washer', 'rattle'], event: ['gift'] }; // event: only from an event, so packs have no odds for it
   const ODDS = Object.keys(RARE).slice(0, 4), CARDS = Object.values(RARE);
   // Percent per rarity. sure: the last card is always rare or better.
   // first: in the first one a player buys, the last card is at least this rarity (3 = ultra rare).

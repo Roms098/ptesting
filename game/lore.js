@@ -53,5 +53,6 @@ window.Lore = {
   nag: "You hear hooves stop under your window.",
   rider: "He is looking for his head. He is holding it.",
   gift: "Nobody remembers putting it under the tree.",
-  bolt: "He was thrown away once. He came back charged."
+  bolt: "He was thrown away once. He came back charged.",
+  tense: "He has seen tomorrow. He won't stop grinning about it."
 };
