@@ -24,10 +24,15 @@
     [[0, 95], [-6, 70], [2, 40], [8, 10], [14, -20], [14, -48], [12, -85], [10, -122]],
     [[-6, 70], [-34, 62], [-72, 52]], [[2, 40], [36, 46], [74, 40]], [[8, 10], [-30, 2], [-58, -14], [-84, -24]], [[-72, 52], [-88, 14], [-84, -24]]
   ];
+  // How far inland a place is. Below zero is the sea, which runs along the south and up the west side.
+  const SEA = -1, shore = (x, z) => { const s = 131 + 6 * sin(x * .045 + 1) + 3 * sin(x * .13) - z, w = x + 127 + 5 * sin(z * .05) + 2.5 * sin(z * .14 + 1) + max(0, -30 - z) * 1.2, k = clamp(.5 + (w - s) / 28, 0, 1); return w + (s - w) * k - 14 * k * (1 - k); };
+  // Green country near the sea, scorched further in.
+  const lushAt = (x, z) => smooth(.35, .65, smooth(78, 14, shore(x, z)) + .16 * sin(x * .07 + z * .03) + .1 * sin(z * .11 - x * .05)) * smooth(-2, 12, z) * smooth(24, 44, hypot(x - 74, z - 40));
   function height(x, z) {
     let h = 2.4 * sin(x * 0.031 + 1) * cos(z * 0.027) + 1.3 * sin(x * 0.067 + z * 0.049) + 0.35 * sin(x * 0.17 - z * 0.13);
     for (const s of SITES) { const d = hypot(x - s.x, z - s.z); if (d < s.r * 1.7) h *= 0.15 + 0.85 * smooth(s.r * 0.7, s.r * 1.7, d); }
-    const e = max(abs(x), abs(z)); if (e > 138 && !(z < 0 && abs(x - 10) < 26)) { const k = (e - 138) / 40; h += k * k * 34 + k * 5 * (1 + sin(x * 0.21) * cos(z * 0.19)); }
+    const e = max(abs(x), abs(z)); if (e > 138 && !(z < 0 && abs(x - 10) < 26)) { const k = (e - 138) / 40; h += (k * k * 34 + k * 5 * (1 + sin(x * 0.21) * cos(z * 0.19))) * smooth(4, 60, shore(x, z)); }
+    const d = shore(x, z); if (d < 26) h = SEA + (h - SEA) * smooth(7, 26, d) + (d > 0 ? min(d, 14) * .075 * smooth(26, 14, d) : max(-3, d * .14));
     return h;
   }
   const snowAt = (x, z) => smooth(4, -14, z + 7 * sin(x * 0.05) + 3 * sin(x * 0.16 + z * 0.1));
@@ -54,10 +59,10 @@
     const g = site('gate');
     for (let i = 0; i < 12; i++) { const a = i / 12 * TAU + .26; put('pillar', g.x + cos(a) * 21, g.z + sin(a) * 21, 1.3, { s: .7 + R() * .7 }); }
     for (let i = 0; i < 10; i++) for (let n = 0; n < 20; n++) { const x = (R() * 2 - 1) * 128, z = (R() * 2 - 1) * 128; if (free(x, z, 3) && roadAt(x, z) > 9 && SITES.every(s => hypot(s.x - x, s.z - z) > s.r + 8)) { put('chest', x, z, .7, { gold: 60 }); break; } }
-    for (let i = 0; i < 1500; i++) {
-      const x = (R() * 2 - 1) * 172, z = (R() * 2 - 1) * 172; if (!free(x, z, 1.4) || roadAt(x, z) < 4 || (abs(x - 10) < 28 && z < -140)) continue;
+    for (let i = 0; i < 1900; i++) {
+      const x = (R() * 2 - 1) * 172, z = (R() * 2 - 1) * 172; if (!free(x, z, 1.4) || roadAt(x, z) < 4 || (abs(x - 10) < 28 && z < -140) || shore(x, z) < 9) continue;
       if (SITES.some(s => hypot(s.x - x, s.z - z) < s.r * (s.id === 'war' ? .95 : 1.1))) continue;
-      const wood = hypot(x - 74, z - 40) < 42, thick = wood ? .85 : (sin(x * .06 + 2) * cos(z * .07) > .1 ? .6 : .1), rim = max(abs(x), abs(z)) > 142;
+      const wood = hypot(x - 74, z - 40) < 42, thick = wood ? .85 : (sin(x * .06 + 2) * cos(z * .07) > (lushAt(x, z) > .5 ? -.25 : .1) ? .72 : .1), rim = max(abs(x), abs(z)) > 142;
       if (R() < (rim ? .5 : thick)) put(wood || R() < .1 ? 'dead' : 'pine', x, z, .45, { s: .8 + R() * .8 });
       else if (R() < .1) put('rock', x, z, 1.1, { s: .5 + R() * 1.2 });
     }
@@ -328,7 +333,7 @@
       for (const e of E) { e.flash = max(0, e.flash - dt); if (e.K.still) continue; e.x += (e.vx + e.kx) * dt; e.z += (e.vz + e.kz) * dt; const k = Math.exp(-7 * dt); e.kx *= k; e.kz *= k; e.run = hypot(e.vx, e.vz); }
       for (let i = 0; i < E.length; i++) for (let j = i + 1, a = E[i]; j < E.length; j++) { const b = E[j], dx = b.x - a.x, dz = b.z - a.z, r = a.r + b.r + .1; if (dx > r || dx < -r || dz > r || dz < -r) continue; const d = sqrt(dx * dx + dz * dz) || .01; if (d >= r) continue; const am = a.K.still ? 0 : 1 / (a.r * a.r), bm = b.K.still ? 0 : 1 / (b.r * b.r), q = (r - d) / d * .5 / (am + bm || 1); a.x -= dx * q * am; a.z -= dz * q * am; b.x += dx * q * bm; b.z += dz * q * bm; }
       const near = this.props.filter(p => p.alive && abs(p.x - y.x) < 75 && abs(p.z - y.z) < 75);
-      for (const e of E) { for (const p of near) { const dx = e.x - p.x, dz = e.z - p.z, r = p.r + e.r * .8; if (dx > r || dx < -r || dz > r || dz < -r) continue; const d = hypot(dx, dz) || .01; if (d < r) { if (e.st === 'charge' && p.hp) { this.smash(p, 200); continue; } e.x = p.x + dx / d * r; e.z = p.z + dz / d * r; } } e.x = clamp(e.x, -HALF + 8, HALF - 8); e.z = clamp(e.z, -HALF + 4, HALF - 8); }
+      for (const e of E) { for (const p of near) { const dx = e.x - p.x, dz = e.z - p.z, r = p.r + e.r * .8; if (dx > r || dx < -r || dz > r || dz < -r) continue; const d = hypot(dx, dz) || .01; if (d < r) { if (e.st === 'charge' && p.hp) { this.smash(p, 200); continue; } e.x = p.x + dx / d * r; e.z = p.z + dz / d * r; } } e.x = clamp(e.x, -HALF + 8, HALF - 8); e.z = clamp(e.z, -HALF + 4, HALF - 8); let d = shore(e.x, e.z); for (let i = 0; d < -1.5 && i < 4; i++) { const a = shore(e.x + .5, e.z) - d, b = shore(e.x, e.z + .5) - d, l = hypot(a, b) || 1; e.x += a / l * (-1.5 - d); e.z += b / l * (-1.5 - d); d = shore(e.x, e.z); } }
       for (const s of this.shots) {
         s.x += s.vx * dt; s.z += s.vz * dt; s.life -= dt;
         for (const e of E) if (e.side !== s.side && e.alive && hypot(e.x - s.x, e.z - s.z) < e.r + (s.k === 'wave' ? 1.6 : .35)) { if (s.k === 'wave') { if (!s.seen.has(e)) { s.seen.add(e); this.hurt(e, s.dmg, s.by, 6); } } else { this.hurt(e, s.dmg, s.by, 1.5); s.life = 0; break; } }
@@ -347,6 +352,6 @@
       if (!c.gate) return { text: 'Defeat the Gatekeeper', x: 10, z: -122, lv: 7 }; return { text: 'The first floor is open', x: 10, z: -140 };
     }
   }
-  const api = { World, SITES, ROADS, KIND, GIFTS, COST, ODDS, TOWER, HALF, WAR_GOAL, height, snowAt, roadAt, trenchZ, site, seeded, smooth, clamp, turn, pull };
+  const api = { World, SITES, ROADS, KIND, GIFTS, COST, ODDS, TOWER, HALF, WAR_GOAL, height, shore, lushAt, SEA, snowAt, roadAt, trenchZ, site, seeded, smooth, clamp, turn, pull };
   if (typeof module !== 'undefined') module.exports = api; else root.Sim = api;
 })(this);
