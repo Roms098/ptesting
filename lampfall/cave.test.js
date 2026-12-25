@@ -20,6 +20,7 @@ test('in 300 caves every relic can be fetched and carried home', () => {
     }
     assert.deepEqual(c.pages.map(q => C.layerAt(q.y - 1)), [0, 1, 2, 3, 4], 'one page in each layer, cave ' + s);
     for (const q of c.pages) assert.ok(from.has(Math.floor(q.x) + ',' + (q.y - 1)), `cave ${s}: cannot reach page ${q.n}`);
+    assert.deepEqual(c.creatures.filter(q => q.kind === 'giant').map(q => [q.n, q.room]), [[0, 2], [1, 5], [2, 8], [3, 11], [4, 14]]);
     count += c.relics.length;
   }
   assert.ok(count / 300 > 14 && count / 300 < 40, 'relics per cave ' + count / 300);
@@ -28,7 +29,7 @@ test('in 300 caves every relic can be fetched and carried home', () => {
 test('things stand on solid ground, not inside it', () => {
   for (let s = 1; s <= 100; s++) {
     const c = C.build(s);
-    for (const o of [...c.relics, ...c.items, ...c.camps, ...c.creatures, c.lift, ...c.thorns]) {
+    for (const o of [...c.relics, ...c.items, ...c.camps, ...c.creatures.filter(q => q.kind !== 'giant'), c.lift, ...c.thorns]) {
       const x = Math.floor(o.x);
       assert.ok(C.solid(c, x, o.y), `cave ${s}: nothing under ${JSON.stringify(o)}`);
       assert.ok(!C.solid(c, x, o.y - 1), `cave ${s}: buried ${JSON.stringify(o)}`);

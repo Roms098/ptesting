@@ -7,7 +7,8 @@ A cave survival game, separate from Dreadlings and DualDesk. You carry a lamp do
 Inspired by the fragile body of *Casualties: Unknown* and the layered pit of *Made in Abyss*. The name, story, creatures, art and sounds are original.
 
 - **One trip:** 15 floors in five layers (three steps of danger). Only relics brought home to the lift count. Coins buy gear that lasts.
-- **Adventure:** 16 relics in four grades fill a relic book. One journal page hides in each layer and is kept even if you die. Ranks come from the deepest floor you returned from and add starting supplies. Wick the moth turns red when a creature is near.
+- **Adventure:** 21 relics (four in each of four grades, and one from each giant) fill a relic book. One journal page hides in each layer and is kept even if you die. Ranks come from the deepest floor you returned from and add starting supplies. Wick the moth turns red when a creature is near.
+- **Giants:** one on the last floor of each layer, with one sense and one trick each: Mossback (asleep, wakes to noise), Hall Keeper (blind, follows noise), Pale Stag (charges bright light), Watcher (sees movement while its eye is open), Night Mother (hunts in the dark). Nothing hurts them. Rules are in `GIANTS` in `world.js`.
 - **Body:** 15 parts, each with skin, muscle, cuts, breaks and infection. A live monitor shows pulse, blood, pressure, breath, heat and mind. Poison spreads until it is cured. The cave does not pause while you treat yourself.
 - **The look:** drawn at 16 pixels a tile, lit pixel by pixel with grain, then enlarged. Badly hurt explorers see blur, split colours and a closing dark edge.
 - **The Drag:** climbing fast in the middle floors makes you sick; in the lowest five or so it makes you bleed and faint. Rest on the way.

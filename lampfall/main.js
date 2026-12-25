@@ -14,7 +14,7 @@
     ['coat', 'Thick coat', 14, 'Cold bites much less'],
     ['satchel', 'Huge satchel', 18, 'Carry 6 relics, not 4'],
   ];
-  const fresh = () => ({ coins: 0, book: [], pages: [], home: 0, gear: {}, best: 0, trips: 0, won: false, seen: {}, muted: false });
+  const fresh = () => ({ coins: 0, book: [], pages: [], giants: [], home: 0, gear: {}, best: 0, trips: 0, won: false, seen: {}, muted: false });
   let save = fresh();
   try { save = Object.assign(fresh(), JSON.parse(localStorage.getItem('lampfall') || '{}')); if (save.stamps !== undefined) { save.coins += save.stamps; delete save.stamps; if (save.won) save.home = Cave.STOREYS; } } catch (e) { /* starts new */ }
   const store = () => { try { localStorage.setItem('lampfall', JSON.stringify(save)); } catch (e) { /* storage blocked: this visit only */ } };
@@ -126,6 +126,9 @@
         break; }
       case 'relic': if (!e.relic.final) { const q = Lore.of(e.relic), fresh = !save.book.includes(e.relic.kind); speak('relic'); say(`${fresh ? 'New ' + Lore.grade(e.relic.kind).toLowerCase() : Lore.grade(e.relic.kind)}: ${q[0]}. ${q[1]}`, 3.6); once('carry', 'Relics only count once you ride the lift home.'); } Draw.burst(p.x, p.y - 0.6, 10, '#ffd86b'); break;
       case 'page': { const q = Lore.PAGES[e.n]; if (!save.pages.includes(e.n)) { save.pages.push(e.n); store(); } speak('page', true); say(`Journal, ${q[0].toLowerCase()}. ${q[1]}`, 9); Draw.burst(p.x, p.y - 0.6, 12, '#fff3c8'); break; }
+      case 'meet': { const q = Lore.GIANTS[e.n]; if (!save.giants.includes(e.n)) { save.giants.push(e.n); store(); } arrive(`Giant of ${Cave.LAYERS[e.n].replace('The', 'the')}`, q[0], true); speak('giant', true); queue.length = 0; toastT = 0; say(q[1], 7); break; }
+      case 'roar': Draw.shake(0.22); break;
+      case 'slam': Draw.shake(0.45); Draw.burst(e.x, e.y, 22, '#b9a996', 6); if (Math.abs(e.x - p.x) < 4) speak('slam'); break;
       case 'final': speak('final', true); say("Odd Marrow's lamp! The Fall has noticed. Get home!", 5); break;
       case 'full': once('full', `You can only carry ${w.room} relics. Ride home, or swap for better ones.`); break;
       case 'item': say(e.kind === 'pebble' ? 'Pebble' : `Found: ${Body.ITEMS[e.kind].name.toLowerCase()}. ${Body.ITEMS[e.kind].does}.`, 2.2); break;
@@ -151,12 +154,12 @@
       case 'home': case 'dead': endWait = e.t === 'home' ? 0.5 : 2.2; openTreat(false); break;
     }
   }
-  // The name of a layer, big, the moment you enter it.
-  function arrive(L) { const q = $('arrive'); q.innerHTML = `<small>Layer ${L + 1}</small>${Cave.LAYERS[L]}`; q.hidden = false; q.style.animation = 'none'; void q.offsetWidth; q.style.animation = ''; clearTimeout(arrive.t); arrive.t = setTimeout(() => { q.hidden = true; }, 4000); }
+  // A big name on screen: a new layer, or a giant.
+  function arrive(small, big, low) { const q = $('arrive'); q.className = low ? 'low' : ''; q.innerHTML = `<small>${small}</small>${big}`; q.hidden = false; q.style.animation = 'none'; void q.offsetWidth; q.style.animation = ''; clearTimeout(arrive.t); arrive.t = setTimeout(() => { q.hidden = true; }, 4000); }
   function hints() {
     const p = w.p, c = w.cave;
     if (w.t > 0.6) once('move', key('Arrow keys or A and D to walk. Space to jump.', 'Drag on the left side to walk. Jump is on the right.'), 6);
-    if (w.t > 9 && w.creatures.some(q => Math.hypot(q.x - p.x, q.y - p.y) < 7.5)) once('wick', 'Wick turned red. Something is close.', 4);
+    if (w.t > 9 && w.creatures.some(q => Math.hypot(q.x - p.x, q.y - p.y) < 7.5 && q.kind !== 'giant')) once('wick', 'Wick turned red. Something is close.', 4);
     if (w.t > 5 && !p.vine && c.vines.some(v => Math.abs(v.x - p.x) < 2.4 && p.y > v.y0 && p.y < v.y1)) once('vine', key('Hold down at a hanging root to climb down through the planks. Up climbs.', 'Pull the stick down at a hanging root to climb down through the planks. Up climbs.'), 6);
     if (w.body.strain > 40) once('dragwarn', 'Feel that? It is the Drag. Rest here before you climb higher.', 6);
     if (w.body.warmth < 45) once('cold', 'You are getting cold. Look for an old campfire to light.');
@@ -199,7 +202,7 @@
     const a = w.action; $('actBtn').hidden = !a || treating; if (a) $('actBtn').textContent = (touch ? '' : 'F: ') + a.label;
     $('throwPad').querySelector('span').textContent = w.bag.pebble; $('lampPad').classList.toggle('dim', p.lamp !== 'bright');
     if (treating) { drawTreat(); drawVitals(); }
-    const L = Cave.layerAt(p.y); if (L !== layer) { layer = L; if (w.t > 1) arrive(L); }
+    const L = Cave.layerAt(p.y); if (L !== layer) { layer = L; if (w.t > 1) arrive(`Layer ${L + 1}`, Cave.LAYERS[L]); }
   }
 
   // ---- Controls ----
@@ -281,6 +284,8 @@
     const r = Lore.rank(save.home), next = Lore.RANKS[r + 1];
     $('rank').textContent = `Rank: ${Lore.RANKS[r][1]}.` + (next ? ` Come home from floor ${next[0]} to become a ${next[1]} and start each trip with ${next[2]}.` : ' There is nobody above you. Only below.');
     $('bookList').innerHTML = (save.won ? card(0, 'The last floor') : '') + Lore.RELICS.map((q, i) => (save.book.includes(i + 1) ? card(i + 1, Lore.grade(i + 1)) : `<div class="un"><img src="${relicPics[i + 1] || (relicPics[i + 1] = Draw.relicImage(i + 1))}" alt=""><i>${Lore.grade(i + 1)}</i><b>Not found yet</b></div>`)).join('');
+    const pic = n => relicPics['g' + n] || (relicPics['g' + n] = Draw.giantImage(n));
+    $('giantList').innerHTML = Lore.GIANTS.map((q, i) => (save.giants.includes(i) ? `<div><img src="${pic(i)}" alt=""><i>${Cave.LAYERS[i]}</i><b>${q[0]}</b>${q[2]} ${q[1]}</div>` : `<div class="un"><img src="${pic(i)}" alt=""><i>${Cave.LAYERS[i]}</i><b>Not met yet</b></div>`)).join('');
     $('pageList').innerHTML = Lore.PAGES.map((q, i) => (save.pages.includes(i) ? `<div><b>${q[0]}, ${Cave.LAYERS[i]}</b>${q[1]}</div>` : `<div class="un"><b>A missing page</b>Somewhere in ${Cave.LAYERS[i]}.</div>`)).join('');
   }
   function shelf() {
