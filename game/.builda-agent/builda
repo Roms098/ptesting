@@ -24,7 +24,7 @@ _builda_explicit_issue_base="${BUILDA_ISSUE_BASE:-}"
 _builda_explicit_early_access_url="${BUILDA_EARLY_ACCESS_URL:-}"
 PROJECT_FILE="${BUILDA_PROJECT_FILE:-$PROJECT_STATE_DIR/game.json}"
 LEGACY_PROJECT_FILE="${BUILDA_LEGACY_PROJECT_FILE:-builda.game.json}"
-VERSION="0.4.243"
+VERSION="0.4.244"
 RUNTIME_VERSION_FILE="$ROOT/VERSION"
 SDK_VERSION_FILE="$PROJECT_STATE_DIR/sdk-version"
 # Auth-store selectors come only from the process environment: publish.env must not change them
@@ -1048,6 +1048,7 @@ builda cloud-advisories inspect --id <id> [--json]
 builda cloud-advisories match --id <id> --candidates <local-json>
 builda cloud-advisories ack --id <id> --generation <n> --revision <n>
 builda cloud-advisories resolve --id <id> --generation <n> --online-release <ref>
+builda bundle-pack <dir> <zip>  Create a portable H5 Bundle zip with '/' entry paths and UTF-8 flags.
 builda bundle-check <zip>       Check that an H5 Bundle zip is uploadable (per-engine rules).
 builda upload-build <zip>       Upload H5 Bundle zip and update the selected manifest.
 builda upload-list [--all] [--json]  List active uploads (current game by default).
@@ -2220,6 +2221,17 @@ REGEX_PREV_KEYWORDS = {
 CTRL_PAREN_KEYWORDS = {"if", "while", "for", "with"}
 
 
+def zip_entry_name(info) -> str:
+    if not (info.flag_bits & 0x800) and getattr(info, "create_system", 0) in (3, 19):
+        raw = info.filename.encode("cp437")
+        if any(b >= 0x80 for b in raw):
+            try:
+                return raw.decode("utf-8")
+            except UnicodeDecodeError:
+                pass
+    return info.filename
+
+
 def clean_zip_path(name: str) -> str:
     clean = name.replace("\\", "/")
     while clean.startswith("./"):
@@ -2733,7 +2745,7 @@ def collect_external_assets(assets_source: str):
         for info in zf.infolist():
             if info.is_dir():
                 continue
-            rel = clean_zip_path(info.filename)
+            rel = clean_zip_path(zip_entry_name(info))
             if rel:
                 files[rel] = (info.file_size, info)
         return True, files, zf
@@ -2950,7 +2962,7 @@ def cmd_bundle(args):
             for info in zf.infolist():
                 if info.is_dir():
                     continue
-                rel = clean_zip_path(info.filename)
+                rel = clean_zip_path(zip_entry_name(info))
                 if not rel:
                     continue
                 main_files[rel] = info.file_size
@@ -3054,7 +3066,7 @@ def cmd_bundle(args):
                 for info in zf.infolist():
                     if info.is_dir() or info.file_size > 4 * 1024 * 1024:
                         continue
-                    rel_css = clean_zip_path(info.filename)
+                    rel_css = clean_zip_path(zip_entry_name(info))
                     if rel_css and pathlib.PurePosixPath(rel_css).suffix.lower() == ".css":
                         css_text = zf.read(info).decode("utf-8", "ignore")
                         if safearea_marker_re.search(css_text):
@@ -3185,7 +3197,7 @@ def cmd_assets_health(args):
         for info in zf.infolist():
             if info.is_dir():
                 continue
-            rel = clean_zip_path(info.filename)
+            rel = clean_zip_path(zip_entry_name(info))
             if rel:
                 items.append((rel, info.file_size, info))
         emit_media_hints("assets", items, zf)
@@ -3200,7 +3212,7 @@ def cmd_assets_record(args):
         for info in zf.infolist():
             if info.is_dir():
                 continue
-            rel = clean_zip_path(info.filename)
+            rel = clean_zip_path(zip_entry_name(info))
             if rel.startswith("audio/") or rel.startswith("res/"):
                 files[rel] = info.file_size
     p = pathlib.Path(receipt_path)
@@ -6164,6 +6176,76 @@ PY
   echo "project-binding=$PROJECT_FILE" >&2
 }
 
+bundle_pack() {
+  if [ "$#" -ne 2 ]; then
+    echo "Usage: builda bundle-pack <build-directory> <output.zip>" >&2
+    exit 1
+  fi
+  local src="$1" out="$2"
+  need_python3
+  python3 - "$src" "$out" <<'PY'
+import os
+import pathlib
+import sys
+import tempfile
+import zipfile
+
+source_dir, output_zip = sys.argv[1], sys.argv[2]
+if not source_dir or not os.path.isdir(source_dir):
+    raise SystemExit("bundle source directory required")
+if not output_zip:
+    raise SystemExit("bundle output zip required")
+
+source_full = os.path.realpath(source_dir)
+output_abs = os.path.abspath(output_zip)
+output_real = os.path.realpath(output_abs)
+if output_real == source_full or output_real.startswith(source_full + os.sep):
+    raise SystemExit("bundle output zip must be outside the source directory")
+output_parent = os.path.dirname(output_abs)
+if output_parent:
+    os.makedirs(output_parent, exist_ok=True)
+
+def assert_safe_entry(name: str) -> None:
+    pure = pathlib.PurePosixPath(name)
+    if not name or name.startswith("/") or "\\" in name or ":" in name or ".." in pure.parts:
+        raise SystemExit(f"Unsafe zip path: {name} (ZIP entries must use '/' and stay relative to the bundle root)")
+
+entries = []
+for dirpath, dirnames, filenames in os.walk(source_full, followlinks=False):
+    dirnames[:] = sorted(d for d in dirnames if d != "__MACOSX")
+    for d in list(dirnames):
+        full_d = os.path.join(dirpath, d)
+        if os.path.islink(full_d):
+            rel = os.path.relpath(full_d, source_full).replace(os.sep, "/")
+            raise SystemExit(f"Symlink is forbidden: {rel}")
+    for fname in sorted(filenames):
+        if fname == ".DS_Store":
+            continue
+        full_f = os.path.join(dirpath, fname)
+        rel = os.path.relpath(full_f, source_full).replace(os.sep, "/")
+        if os.path.islink(full_f):
+            raise SystemExit(f"Symlink is forbidden: {rel}")
+        assert_safe_entry(rel)
+        entries.append((full_f, rel))
+
+fd, tmp_path = tempfile.mkstemp(prefix=".builda-pack-", suffix=".zip", dir=output_parent or ".")
+os.close(fd)
+try:
+    with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for full_f, rel in entries:
+            zf.write(full_f, arcname=rel)
+    os.replace(tmp_path, output_abs)
+except BaseException:
+    try:
+        os.unlink(tmp_path)
+    except OSError:
+        pass
+    raise
+
+print(f"bundle-packed={output_abs}")
+PY
+}
+
 bundle_check() {
   local webview_compat="${BUILDA_WEBVIEW_COMPAT:-0}" skip_preflight="${BUILDA_SKIP_PREFLIGHT:-0}" zip="" engine="" assets_source="" min_chrome=""
   while [ $# -gt 0 ]; do
@@ -6332,25 +6414,61 @@ def clean_name(name: str) -> str:
         raise SystemExit(f"Unsafe zip path: {name}")
     return clean
 
-with zipfile.ZipFile(zip_path) as z:
+try:
+    zf_ctx = zipfile.ZipFile(zip_path)
+except UnicodeDecodeError as exc:
+    raise SystemExit(
+        "ZIP contains invalid/non-UTF-8 filename(s): "
+        + str(exc)
+        + ". Repack with: ./.builda-agent/builda bundle-pack <build-dir> <output.zip>"
+    )
+
+with zf_ctx as z:
     infos = z.infolist()
     if len(infos) > 20000:
         raise SystemExit("Too many ZIP entries: max 20000 (files and directories)")
+    bad_utf8_names = []
+    decoded_names = []
+    for info in infos:
+        entry_name = info.filename
+        if not (info.flag_bits & 0x800):
+            raw_name = info.filename.encode("cp437")
+            if any(b >= 0x80 for b in raw_name):
+                is_unix_host = info.create_system in (3, 19)
+                try:
+                    utf8_name = raw_name.decode("utf-8")
+                except UnicodeDecodeError:
+                    bad_utf8_names.append(raw_name.decode("utf-8", "backslashreplace"))
+                else:
+                    if is_unix_host:
+                        # Unix/macOS valid UTF-8 without 0x800 (e.g. Info-ZIP zip -r / Finder):
+                        # silently accepted locally; the server losslessly patches 0x800 on upload.
+                        entry_name = utf8_name
+                    else:
+                        bad_utf8_names.append(utf8_name)
+        decoded_names.append(entry_name)
+    if bad_utf8_names:
+        sample = ", ".join(bad_utf8_names[:5])
+        more = f" (+{len(bad_utf8_names) - 5} more)" if len(bad_utf8_names) > 5 else ""
+        raise SystemExit(
+            f"ZIP contains invalid/non-UTF-8 filename(s): {sample}{more}. "
+            "Repack with: ./.builda-agent/builda bundle-pack <build-dir> <output.zip>"
+        )
     has_index_js = False
     file_count = 0
     total_uncompressed = 0
-    for info in infos:
+    for info, entry_name in zip(infos, decoded_names):
         if info.is_dir():
             continue
         file_count += 1
         if file_count > 10000:
             raise SystemExit("Too many bundle files: max 10000")
         if info.file_size > 768 * 1024 * 1024:
-            raise SystemExit(f"Bundle file exceeds 768MiB uncompressed: {info.filename}")
+            raise SystemExit(f"Bundle file exceeds 768MiB uncompressed: {entry_name}")
         total_uncompressed += info.file_size
         if total_uncompressed > 1024 * 1024 * 1024:
             raise SystemExit("Bundle exceeds 1GiB total uncompressed size")
-        clean = clean_name(info.filename)
+        clean = clean_name(entry_name)
         mode = (info.external_attr >> 16) & 0o170000
         if mode == stat.S_IFLNK:
             raise SystemExit(f"Symlink is forbidden: {clean}")
@@ -10992,7 +11110,7 @@ if [ "$help_requested" != 1 ]; then
 else
   # Commands without their own help text print their usage lines here and stop before any side effect.
   case "$cmd" in
-    auth|check|update|sync-project|whoami|status|new-manifest|upload-build|upload-list|upload-status|upload-cancel|create-draft|update-draft|publish|bundle-check|studio-auth|uninstall)
+    auth|check|update|sync-project|whoami|status|new-manifest|upload-build|upload-list|upload-status|upload-cancel|create-draft|update-draft|publish|bundle-pack|bundle-check|studio-auth|uninstall)
       command_usage "$cmd" || usage
       exit 0
       ;;
@@ -18453,6 +18571,9 @@ JSON
     ;;
   cloud-advisories)
     cloud_advisories "$@"
+    ;;
+  bundle-pack)
+    bundle_pack "$@"
     ;;
   bundle-check)
     bundle_check "$@"
