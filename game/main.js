@@ -142,8 +142,10 @@
     for (const k in SPOTS) { const b = $('.sign.' + k), x = w / 2 + (SPOTS[k][0] - vb[0] - vb[2] / 2) * s, y = h / 2 + (SPOTS[k][1] - vb[1] - vb[3] / 2) * s, m = b.offsetWidth / 2 + 12; b.style.left = Math.max(m, Math.min(w - m, x)) + 'px'; b.style.top = Math.max(40, Math.min(h - 34, y)) + 'px'; }
     // Landscape: the bottom row must not touch. Long words first get smaller, then lose their picture. An unfinished match makes Play give way.
     const nav = $('#home nav'), W = b => b.offsetWidth, two = !$('.sign.resume').hidden, play = $('.sign.play'); nav.className = two ? 'two' : ''; if (tall) return;
-    if (two) play.style.top = h / 2 + (578 - vb[3] / 2) * s + 'px'; const mid = Math.max(W(play), two ? W($('.sign.resume')) : 0), cx = w / 2, sides = [[$('.sign.help'), $('.sign.missions')], [$('.sign.packs'), $('.sign.duel')]], room = (w - mid) / 2 - 24;
-    for (const k of ['', 'snug', 'snug bare']) { nav.className = (two ? 'two ' : '') + k; if (sides.every(([a, b]) => W(a) + W(b) + 6 <= room)) break; }
+    if (two) play.style.top = h / 2 + (578 - vb[3] / 2) * s + 'px';
+    const post = $('.sign.post'), lean = W(post) * 0.03 + 4; post.style.top = Math.min(parseFloat(post.style.top), parseFloat(play.style.top) - (play.offsetHeight + post.offsetHeight) / 2 - lean) + 'px'; // the letter leans, and never lies on Play
+    const mid = Math.max(W(play), two ? W($('.sign.resume')) : 0), cx = w / 2, sides = [[$('.sign.help'), $('.sign.missions')], [$('.sign.packs'), $('.sign.duel')]], room = (w - mid) / 2 - 24;
+    for (const k of ['', 'snug', 'snug bare', 'snug bare tiny']) { nav.className = (two ? 'two ' : '') + k; if (sides.every(([a, b]) => W(a) + W(b) + 6 <= room)) break; }
     sides.forEach(([a, b], i) => { const x0 = i ? cx + mid / 2 + 14 : 10, gap = room - W(a) - W(b), want = parseFloat(a.style.left), l = Math.max(x0 + W(a) / 2, Math.min(x0 + W(a) / 2 + gap - 6, want)); a.style.left = l + 'px'; b.style.left = Math.max(l + W(a) / 2 + 6 + W(b) / 2, Math.min(x0 + room - W(b) / 2, parseFloat(b.style.left))) + 'px'; });
   }
   const ICON = { ranks: '<path d="M7 3h10v3h4c0 5-2 7-5 7-1 2-2 2-3 3v3h4v3H7v-3h4v-3c-1-1-2-1-3-3-3 0-5-2-5-7h4V3Zm-2 5c0 2 1 3 2 3V8H5Zm14 0h-2v3c1 0 2-1 2-3Z"/>', packs: '<path d="M4 4l2-2 2 2 2-2 2 2 2-2 2 2 2-2 2 2v18H4V4Zm4 7a2.200 2.200 0 1 0 .1 0Zm7 0a2.200 2.200 0 1 0 .1 0ZM8 17h8v2H8v-2Z" fill-rule="evenodd"/>', missions: '<path d="M5 2h14v20H5V2Zm2 6 2 3 4-5-1.500-1L9 8 8 6.500 7 8Zm7 0v2h3V8h-3Zm-7 7 2 3 4-5-1.500-1L9 15l-1-1.500L7 15Zm7 0v2h3v-2h-3Z" fill-rule="evenodd"/>', ladder: '<path d="M5 1h3v4h8V1h3v22h-3v-4H8v4H5V1Zm3 7v3h8V8H8Zm0 6v3h8v-3H8Z" fill-rule="evenodd"/>', duel: '<path d="M7 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm10 0a4 4 0 1 1 0 8 4 4 0 0 1 0-8ZM1 21c0-6 2-9 6-9 2 0 4 1 5 3 1-2 3-3 5-3 4 0 6 3 6 9H1Z"/>', help: '<path d="M7 8c0-4 2-6 5.500-6S18 4 18 7.500c0 4-4 4-4 7.500h-4c0-5 4-5 4-7.500C14 6 11 5.500 11 8H7Zm3 9h4v4h-4v-4Z"/>', album: '<use href="#i-crew"/>' };
@@ -644,25 +646,29 @@
   Bank.onMail = n => { turns = n; $$('.dot.letters').forEach(d => { d.hidden = !n; d.textContent = n; }); if (!$('#mail').hidden) mail(); };
   const count = l => { turns = l ? l.filter(m => m.st > 0).length : 0; $$('.dot.letters').forEach(d => { d.hidden = !turns; d.textContent = turns; }); return l; };
   const asleep = ms => { const m = Math.ceil(ms / 60000), h = Math.floor(m / 60), d = Math.floor(h / 24); return d ? `Closes in ${d} d ${h % 24} h` : h ? `Closes in ${h} h` : `Closes in ${m} min`; };
-  let mails = 0;
+  let mails = 0, places = DESK, sentOne = false; // free places on the desk, and whether a letter already waits for a rival
   async function mail() {
     const box = $('#letters'), me0 = ++mails, here = () => me0 === mails && !$('#mail').hidden, say = t => (box.innerHTML = `<p>${t}</p>`), add = $('#new-letter'); if (!box.children.length) say('Looking in the post box\u2026');
     let l; try { l = count(await Bank.call('mails')); } catch (e) { console.warn('mails', e.code); if (here()) { say('Can\u2019t reach the post box. Close this and try again.'); add.hidden = true; } return; }
     if (!here()) return; add.hidden = !l; if (!l) return say('Pillow Post opens in the published game on Builda. It sends your turns to other players there.');
     letters(o => { for (const id in o) if (!l.some(m => m.id === id && m.st < 2)) delete o[id]; });
     const ids = [...new Set(l.map(m => m.foe).filter(Boolean))]; let who = {}; if (ids.length) try { const r = await Builda.getRoleInfo(ids, { timeoutMs: 5000 }); who = r.ok ? r.data : {}; } catch { /* the letters open without names */ }
-    if (!here()) return; const name = m => { const n = esc(clean((who[m.foe] || {}).userName)); return n ? `<span data-raw>${n}</span>` : 'Rival'; }, rank = m => (m.st === 1 ? 0 : m.st === 2 ? 1 : 2); add.disabled = l.filter(m => m.st < 2).length >= DESK;
-    box.innerHTML = l.sort((a, b) => rank(a) - rank(b) || a.left - b.left).map(m => m.foe
-      ? `<li class="s${m.st}"><span class="stamp">${face(E.CREATURES[m.face] ? m.face : 'sock')}</span><div><strong>${name(m)}</strong><small>${E.MAPS[Mail.map(m.id)].name}, turn ${m.turn}</small><small class="now">${m.st === 2 ? 'The battle is over' : (m.st ? 'Your turn. ' : 'Waiting for their answer. ') + asleep(m.left)}</small></div><button class="sign ${m.st === 1 ? 'hot' : m.st ? 'green' : ''}" data-open="${m.id}"><b>${m.st === 1 ? 'Play' : m.st ? 'Result' : 'Look'}</b></button></li>`
-      : `<li class="s0"><span class="stamp empty"></span><div><strong>Looking for a rival</strong><small>The next player who opens Pillow Post gets your letter. You can close the game.</small></div><button class="sign" data-stop="${m.id}"><b>Cancel</b></button></li>`).join('')
-      || '<p>No battles yet. Start one: you play a turn, close the game, and come back when your rival has answered. Each player has 2 days for a turn.</p>';
+    if (!here()) return; const name = m => { const n = esc(clean((who[m.foe] || {}).userName)); return n ? `<span data-raw>${n}</span>` : 'Rival'; }, rank = m => (m.st === 1 ? 0 : m.st === 2 ? 1 : 2); free = Math.max(0, DESK - l.filter(m => m.st < 2).length); places = free; sentOne = l.some(m => !m.foe); add.hidden = free < 2; add.firstChild.textContent = `Start ${free} battles`;
+    box.innerHTML = (l.length ? '' : '<p>No battles yet. Start one: you play a turn, close the game, and come back when your rival has answered. Each player has 2 days for a turn.</p>') + l.sort((a, b) => rank(a) - rank(b) || a.left - b.left).map(m => m.foe
+      ? `<li class="s${m.st}"><span class="stamp">${face(E.CREATURES[m.face] ? m.face : 'sock')}</span><div><strong>${name(m)}</strong><small>${E.MAPS[Mail.map(m.id)].name}, turn ${m.turn}</small><small class="now">${m.st === 2 ? 'The battle is over' : m.st ? 'Your turn' : 'Waiting for their answer'}</small>${m.st === 2 ? '' : `<small>${asleep(m.left)}</small>`}</div><button class="sign ${m.st === 1 ? 'hot' : m.st ? 'green' : ''}" data-open="${m.id}"><b>${m.st === 1 ? 'Play' : m.st ? 'Result' : 'Look'}</b></button></li>`
+      : `<li class="s0"><span class="stamp empty"></span><div><strong>Looking for a rival</strong><small>You can close the game.</small></div><button class="sign" data-stop="${m.id}"><b>Cancel</b></button></li>`).join('')
+      + '<li class="free"><button data-new><span class="stamp empty"></span><b>New battle</b></button></li>'.repeat(free);
   }
   const shut = () => { const l = letter(); run++; S = null; busy = false; skip = null; $('#match').classList.remove('rerun'); if (l) { match = held; held = null; } show('mail'); };
-  async function newLetter() {
-    const r = await bank('mailJoin', { face: avatar(), team: me.team }); if (!r) return; if (r.refused) return ask('<h2>Update the game</h2><p>Pillow Post needs the newest version of Dreadlings.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
-    if (r.paired) return openLetter(r.id, 6); mail();
-    ask('<h2>Your letter is in the post box</h2><p>The next player who opens Pillow Post gets it and plays first. A red number on Pillow Post tells you when it is your turn.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
+  async function newLetter(n = 1) {
+    let r, sent = 0; const had = sentOne, team = { face: avatar(), team: me.team };
+    for (let i = 0; i < n; i++) { r = await bank('mailJoin', team); if (!r || r.refused) break; if (!r.paired) sent++; }
+    if (r && r.refused && r.refused !== 'desk_full' && !sent) return ask('<h2>Update the game</h2><p>Pillow Post needs the newest version of Dreadlings.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>');
+    if (n === 1 && r && r.paired) return openLetter(r.id, 6); mail(); if (!sent || had) return;
+    ask(`<h2>${sent > 1 ? 'Your letters are in the post box' : 'Your letter is in the post box'}</h2><p>${sent > 1 ? 'The next players who open Pillow Post get them and play first.' : 'The next player who opens Pillow Post gets it and plays first.'} A red number on Pillow Post tells you when it is your turn.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>`);
   }
+  // After a turn: straight on to the next battle that waits for you, if there is one.
+  const onward = async id => { try { return count(await Bank.call('mails')).filter(m => m.st === 1 && m.id !== id).sort((a, b) => a.left - b.left)[0]; } catch { return null; } };
   async function openLetter(id, tries = 0) {
     let o = await bank('mailRead', id); if (!o) return;
     if (o.refused === 'not_ready' && tries) { await new Promise(ok => setTimeout(ok, 700)); return openLetter(id, tries - 1); }
@@ -686,8 +692,8 @@
     const r = run, how = await sent; if (r !== run) return; const foe = S.P[1 - match.me].name;
     if (how === 'lost') return ask('<h2>Your turn was not sent</h2><p>It is kept on this device. Check your connection and try again.</p><div class="row"><button class="sign hot" data-a="again"><b>Try again</b></button><button class="sign" data-a="later"><b>Later</b></button></div>', { again: () => sealed(post()), later: shut }, 'end');
     if (how === 'late') return ask('<h2>Too late</h2><p>This battle was already closed.</p><div class="row"><button class="sign hot" data-a="ok"><b>OK</b></button></div>', { ok: shut }, 'end');
-    if (S.over) return finish(); Sfx.play('card');
-    ask(`<h2>Your turn is sent</h2><p>${foe} has 2 days to answer. You can close the game now.</p><div class="row"><button class="sign hot" data-a="mail"><b>Pillow Post</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { mail: shut, home: () => { shut(); show('home'); } }, 'end');
+    if (S.over) return finish(); Sfx.play('card'); const next = await onward(match.id); if (r !== run) return;
+    ask(`<h2>Your turn is sent</h2><p>${foe} has 2 days to answer. You can close the game now.</p><div class="row">${next ? '<button class="sign hot" data-a="next"><b>Next battle</b></button>' : ''}<button class="sign ${next ? '' : 'hot'}" data-a="mail"><b>Pillow Post</b></button><button class="sign" data-a="home"><b>Back to the bedroom</b></button></div>`, { next: () => { shut(); openLetter(next.id); }, mail: shut, home: () => { shut(); show('home'); } }, 'end');
   }
   async function finishLetter() {
     const s = S, { id, me: seat } = match, r = run, { win: w, why } = over(), won = w === seat, foe = s.P[1 - seat], pts = me.points; busy = true; $('#hand').classList.add('away'); $('#hint').textContent = ''; $('#end').disabled = true; Sfx.song(''); Sfx.play(won ? 'win' : 'lose');
@@ -723,7 +729,7 @@
   $('#rungs').onclick = e => { const b = e.target.closest('[data-foe]'); if (b) { Sfx.play('tap'); begin(+b.dataset.foe); } };
   $$('[data-home]').forEach(b => (b.onclick = () => { swapping = false; Sfx.play('tap'); show('home'); })); $$('[data-mute]').forEach(b => (b.onclick = mute));
   $('#hand').onclick = e => { const b = e.target.closest('[data-h]'); if (!b || busy) return; const i = +b.dataset.h; if (lesson() && !follow('card', i)) return; Sfx.play('card'); pickU = peek = 0; pickC = pickC === i ? -1 : i; draw(); };
-  $('#new-letter').onclick = need(() => { Sfx.play('tap'); newLetter(); }); $('#letters').onclick = async e => { const b = e.target.closest('button'); if (!b) return; Sfx.play('tap'); if (b.dataset.open) return openLetter(b.dataset.open); const r = await bank('mailCancel', b.dataset.stop); if (r) setTimeout(mail, r.gone ? 400 : 0); };
+  $('#new-letter').onclick = need(() => { Sfx.play('tap'); newLetter(places); }); $('#letters').onclick = async e => { const b = e.target.closest('button'); if (!b) return; Sfx.play('tap'); if (b.dataset.open) return openLetter(b.dataset.open); if ('new' in b.dataset) return need(() => newLetter())(); const r = await bank('mailCancel', b.dataset.stop); if (r) setTimeout(mail, r.gone ? 400 : 0); };
   $('#film').onclick = () => { if (!busy) { Sfx.play('tap'); roll(); } }; $('#skip').onclick = () => { if (skip) { Sfx.play('tap'); skip(); } };
   $('#seek').onclick = () => { Sfx.play('tap'); quit(); }; $('#end').onclick = askEnd; $('#undo').onclick = undo; $('#coach-skip').onclick = () => { if (lesson()) return leaveLesson(); doneTips(); draw(); }; $('#coach-next').onclick = () => { if (busy || !lesson()) return; match.step++; Sfx.play('tap'); draw(); };
   $('#info').onclick = e => { const b = e.target.closest('[data-m]'); if (b && !busy && (!lesson() || follow('skill', +b.dataset.m))) { plain = +b.dataset.m ? 0 : pickU; Sfx.play('tap'); draw(); } };
