@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Until the Thaw</title>
+<meta name="claude:search" content="Until the Thaw, a survival game about ordinary people in a frozen city after a zombie outbreak. By day, run a cutaway house: cook, build, treat wounds and decide who gets help at the door. By night, send one person out to search dark buildings while the dead wander. Last fifteen days until the ice breaks. Side view in ink and wash, in the spirit of shelter survival games. Touch or keyboard.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<!-- Supplied by the Builda app when the game runs there; harmless anywhere else. -->
+<script src="builda-sdk.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud" hidden>
+  <div id="top"><div id="when"><b></b><span></span></div><div id="stock"></div><div id="tools"></div></div>
+  <div id="toast"></div>
+  <div id="foot"></div>
+</div>
+<div id="title"><div>
+  <h1>Until the Thaw</h1>
+  <p>The dead hold the city, and the river is frozen. Keep your people alive for 15 days, until the ice breaks and the boat can come.</p>
+  <div class="row"><button id="go" class="main">New game</button><button id="cont" hidden>Continue</button><button id="how">How to play</button></div>
+</div></div>
+<div id="veil" hidden><div id="panel" role="dialog"></div></div>
+<script src="sim.js"></script>
+<script src="icons.js"></script>
+<script src="view.js"></script>
+<script src="sound.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
