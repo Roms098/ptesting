@@ -20,11 +20,15 @@
   const layerAt = y => Math.min(4, Math.floor(Math.max(0, Math.floor((y - TOP + GAP - 2.5) / GAP)) / 3));
   const depthAt = y => depthOf(Math.max(0, Math.floor((y - TOP + GAP - 2.5) / GAP)));
 
-  function build(seed) {
-    const r = rng(seed), int = (a, b) => a + Math.floor(r() * (b - a + 1)), pick = a => a[Math.floor(r() * a.length)];
+  // A world has a name. The same name always gives the same world.
+  function seedOf(name) { let h = 2166136261; for (const c of String(name).trim().toLowerCase()) h = Math.imul(h ^ c.codePointAt(0), 16777619); return h >>> 0; }
+  // opt: shape (tight -1, open 1), relics, creatures and dangers (few -1, many 1). 0 is the usual cave.
+  function build(seed, opt) {
+    opt = Object.assign({ shape: 0, relics: 0, creatures: 0, dangers: 0 }, opt);
+    let r = rng(seed); const int = (a, b) => a + Math.floor(r() * (b - a + 1)), pick = a => a[Math.floor(r() * a.length)];
     const cells = new Uint8Array(W * H).fill(ROCK);
     const set = (x, y, v) => { if (x > 0 && x < W - 1 && y > 0 && y < H - 1) cells[y * W + x] = v; };
-    const cave = { seed, W, H, cells, rooms: [], vines: [], planks: [], rocks: [], thorns: [], camps: [], relics: [], pages: [], items: [], creatures: [], glows: [], lift: null };
+    const cave = { seed, opt, W, H, cells, rooms: [], vines: [], planks: [], rocks: [], thorns: [], camps: [], relics: [], pages: [], items: [], creatures: [], glows: [], weeds: [], nooks: [], lift: null };
 
     // Where each shaft goes down: far from the last one, so every storey has to be crossed.
     const shafts = [];
@@ -35,12 +39,13 @@
       shafts.push(x); last = x;
     }
 
+    const side = () => { const m = int(4, 9); return opt.shape < 0 ? 4 + (m > 6 ? 1 : 0) : opt.shape > 0 ? m + 5 : m; };
     for (let i = 0; i < STOREYS; i++) {
       const up = i ? shafts[i - 1] : null, down = i < STOREYS - 1 ? shafts[i] : null;
       const xs = [up, down].filter(v => v !== null);
       if (i === 0) xs.push(26);
       if (i === STOREYS - 1) xs.push(up > W / 2 ? 14 : W - 15);
-      const a = Math.max(3, Math.min(...xs) - int(4, 9)), b = Math.min(W - 4, Math.max(...xs) + 1 + int(4, 9));
+      const a = Math.max(3, Math.min(...xs) - side()), b = Math.min(W - 4, Math.max(...xs) + 1 + side());
       const base = TOP + i * GAP, d = depthOf(i), floor = [], roof = [];
       // Columns near a shaft stay level, so landings and jumps are fair.
       const level = x => xs.some(s => x >= s - 3 && x <= s + 4);
@@ -51,7 +56,7 @@
           f = Math.max(base - 2, Math.min(base + 1, f + pick([-1, -1, 0, 1, 1])));
           hold = int(2, 5 - d);
         }
-        if (r() < 0.4) c = Math.max(4, Math.min(6, c + pick([-1, 1])));
+        if (r() < 0.4) c = Math.max(opt.shape > 0 ? 5 : 4, Math.min(opt.shape < 0 ? 4 : 6, c + pick([-1, 1])));
         const edge = Math.min(x - a, b - x);
         floor[x] = f; roof[x] = Math.max(base - 6, f - (edge < 1 ? 3 : edge < 2 ? 4 : c));
       }
@@ -96,6 +101,7 @@
     cave.lift = { x: 27, y: start.floor[26] };
     start.used.delete(31);
     let uid = 0;
+    const count = (n, k) => (k < 0 ? n >> 1 : k > 0 ? n + 1 : n);
     // Kinds 1 to 16, four for each value.
     const relic = (x, y, value, final) => cave.relics.push({ id: uid++, x, y, value, final: !!final, kind: final ? 0 : (value - 1) * 4 + int(1, 4) });
     const item = (x, y, kind) => cave.items.push({ id: uid++, x, y, kind });
@@ -148,22 +154,22 @@
           if (!first) relic(x + 2.5, R.floor[x] - 2, d + 1); else item(x + 2.5, R.floor[x] - 2, 'bandage');
         }
       }
-      if (!first) for (let n = int(0, 1 + d); n > 0; n--) {
+      if (!first) for (let n = count(int(0, 1 + d), opt.dangers); n > 0; n--) {
         const w = int(1, 2), x = spot(R, w, true);
         if (x !== null) for (let k = x; k < x + w; k++) cave.thorns.push({ x: k + 0.5, y: R.floor[k] });
       }
-      if (!first) for (let n = int(0, 1 + d); n > 0; n--) {
+      if (!first) for (let n = count(int(0, 1 + d), opt.dangers); n > 0; n--) {
         const x = spot(R, 1, false);
         if (x !== null) cave.rocks.push({ x: x + 0.5, y: R.roof[x], state: 0, t: 0, vy: 0 });
       }
-      for (let n = first ? 0 : 1 + (r() < 0.35 ? 1 : 0); n > 0; n--) { const x = spot(R, 1, false); if (x !== null) relic(x + 0.5, R.floor[x], d + 1); }
+      for (let n = first ? 0 : 1 + (r() < 0.35 ? 1 : 0) + opt.relics; n > 0; n--) { const x = spot(R, 1, false); if (x !== null) relic(x + 0.5, R.floor[x], d + 1); }
       for (let n = first ? 1 : int(1, 2); n > 0; n--) { const x = spot(R, 1, false); if (x !== null) item(x + 0.5, R.floor[x], first ? 'pebble' : pick(LOOT[d])); }
 
       // Who lives here.
       const mid = Math.round((R.a + R.b) / 2), far = R.up === null ? mid : R.up < mid ? R.b - 3 : R.a + 3;
       let fx = far, dir = far > mid ? -1 : 1;
       while (at(cave, fx, R.floor[fx]) !== ROCK || at(cave, fx, R.floor[fx] - 1) !== AIR) fx += dir;
-      const put = kind => cave.creatures.push({ kind, x: fx + 0.5, y: R.floor[fx], room: i });
+      const put = kind => { if (opt.creatures >= 0 || i % 2) cave.creatures.push({ kind, x: fx + 0.5, y: R.floor[fx], room: i }); };
       if (i % 3 === 2) {
         // The last floor of a layer belongs to its giant, and the giant keeps something good.
         const n = (i - 2) / 3; cave.creatures.push({ kind: 'giant', n, x: Math.max(R.a + 3, Math.min(R.b - 2, mid)), y: R.floor[mid], room: i });
@@ -184,6 +190,28 @@
       // No room left: tuck it beside a relic, which is always somewhere you can reach.
       if (!done) { const q = cave.relics.find(o => layerAt(o.y - 1) === n); cave.pages.push({ n, x: q.x, y: q.y }); }
     }
+    // Everything below has its own numbers, so older caves keep their shape.
+    r = rng(seed ^ 0x3c6ef372);
+    // Safe rooms with a trader: one near the top, one half way, one deep. Dug into the side of a floor, where nothing follows.
+    for (const list of [[1], [6, 7], [12, 13]]) {
+      const rooms = r() < 0.5 ? list : list.slice().reverse();
+      for (const i of rooms) {
+        const R = cave.rooms[i], right = R.b + 9 < W - 1, left = R.a - 9 > 0; if (!right && !left) continue;
+        const dir = right && (!left || r() < 0.5) ? 1 : -1, e = dir > 0 ? R.b : R.a, y = R.floor[e];
+        for (let k = 1; k <= 8; k++) for (let j = 1; j <= (k < 2 || k > 7 ? 3 : 4); j++) set(e + k * dir, y - j, AIR);
+        for (let k = 1; k <= 8; k++) set(e + k * dir, y, ROCK);
+        const goods = ['bandage', 'needle', 'splint', 'cleaner', 'antidote', 'pills', 'oil', 'tin', 'water'], stock = { bandage: int(1, 2) }; goods.shift();
+        for (let n = 0; n < 5; n++) stock[goods.splice(int(0, goods.length - 1), 1)[0]] = int(1, 2);
+        cave.nooks.push({ room: i, dir, y, x0: Math.min(e + dir, e + 8 * dir), x1: Math.max(e + dir, e + 8 * dir) + 1, x: e + 6 * dir + 0.5, stock, credit: 0, met: false });
+        break;
+      }
+    }
+    if (opt.creatures > 0) for (const R of cave.rooms) if (R.i > 1 && R.i % 3 < 2) { const x = spot(R, 2, true); if (x !== null) cave.creatures.push({ kind: pick(R.d ? ['listener', 'quill', 'thief', 'gloom'] : ['listener', 'thief']), x: x + 1, y: R.floor[x], room: R.i }); }
+    // Grabweed grows in the Root Gardens, glass hangs in the Orchard.
+    for (const [i, n] of [[1, 3], [2, 2]]) for (let k = 0; k < n + opt.dangers; k++) { const R = cave.rooms[i], wide = spot(R, 3, true), x = wide === null ? spot(R, 1, true) : wide + 1; if (x !== null) cave.weeds.push({ x: x + 0.5, y: R.floor[x], shut: 0 }); }
+    for (const i of [9, 10]) for (let k = int(4, 6) + opt.dangers * 2; k > 0; k--) { const R = cave.rooms[i], x = spot(R, 1, false); if (x !== null) cave.rocks.push({ x: x + 0.5, y: R.roof[x], state: 0, t: 0, vy: 0, glass: true }); }
+    // Things to make things from.
+    for (const R of cave.rooms) for (const [kind, n] of [['fibre', int(1, 2)], ['wood', R.i === 0 || r() < 0.75 ? 1 : 0], ['cap', R.i > 2 && r() < 0.5 ? 1 : 0]]) for (let k = 0; k < n; k++) { const x = spot(R, 1, false); if (x !== null) item(x + 0.5, R.floor[x], kind); }
     for (const R of cave.rooms) R.used = null;
     return cave;
   }
@@ -214,6 +242,6 @@
     return { node, next };
   }
 
-  const api = { W, H, STOREYS, GAP, TOP, AIR, ROCK, WATER, LAYERS, layerAt, rng, build, at, solid, depthAt, graph };
+  const api = { W, H, STOREYS, GAP, TOP, AIR, ROCK, WATER, LAYERS, layerAt, rng, build, seedOf, at, solid, depthAt, graph };
   if (typeof module !== 'undefined') module.exports = api; else root.Cave = api;
 })(this);

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0b0f15">
 <title>Lampfall</title>
-<meta name="claude:search" content="A dark side-view pixel survival game. You are an explorer with a lamp and a glowing moth who climbs down a giant pit of five layers, collects strange relics, follows a lost teacher's journal, treats injuries to fifteen body parts on a live health monitor, hides from creatures and climbs back out. Played with keyboard or touch.">
+<meta name="claude:search" content="A dark side-view pixel survival game. You are an explorer with a lamp and a glowing moth who climbs down a giant pit of five layers, collects strange relics, trades with a wandering merchant, crafts bandages, names and generates new worlds, follows a lost teacher's journal, treats injuries to fifteen body parts on a live health monitor, hides from creatures and climbs back out. Played with keyboard or touch.">
 <meta name="description" content="Climb into the deepest hole in the world. Bring back what you can carry, and yourself.">
 <script src="builda-sdk.js"></script><!-- supplied by Builda; missing and harmless anywhere else -->
 <link rel="stylesheet" href="style.css">
@@ -52,10 +52,23 @@
   </div>
   <div id="bigFigure"></div>
   <div class="side">
+    <div id="tabs"><button data-tab="heal">Treat</button><button data-tab="make">Make</button></div>
     <div id="kit"></div>
     <p id="kitNote"></p>
   </div>
   <button class="close square" aria-label="Close"><svg viewBox="0 0 12 12" shape-rendering="crispEdges"><path d="M2 2h2v1h1v1h2V3h1V2h2v2H9v1H8v2h1v1h1v2H8V9H7V8H5v1H4v1H2V8h1V7h1V5H3V4H2z"/></svg></button>
+</section>
+
+<section id="trade" class="screen" hidden aria-label="Trade with Pym">
+  <div class="card wide">
+    <h2>Pym's corner</h2>
+    <p id="pymSays"></p>
+    <h3>Your relics</h3>
+    <div id="mine" class="wares"></div>
+    <h3>Pym's goods <span id="credit"></span></h3>
+    <div id="goods" class="wares"></div>
+    <button class="main close">Done</button>
+  </div>
 </section>
 
 <section id="title" class="screen">
@@ -63,7 +76,7 @@
     <h1>Lampfall</h1>
     <p class="lead">The town of Brim hangs on the edge of the Fall, the deepest hole in the world. Eleven years ago your teacher, Odd Marrow, went down with a lamp-moth named Wick. This morning Wick came back up. Alone.</p>
     <button id="goBtn" class="main">Go down</button>
-    <div class="row"><button id="bookBtn">Relic book <span id="bookCount"></span></button><button id="gearBtn">Gear <span id="purse"></span></button><button id="howBtn">How to play</button><button class="soundBtn"></button></div>
+    <div class="row"><button id="bookBtn">Relic book <span id="bookCount"></span></button><button id="gearBtn">Gear <span id="purse"></span></button><button id="makeBtn">World maker</button><button id="howBtn">How to play</button><button class="soundBtn"></button></div>
     <p id="best"></p>
   </div>
 </section>
@@ -76,6 +89,10 @@
       <li><b>Follow Odd Marrow.</b> One journal page is hidden in each layer. Something still burns on the last floor.</li>
       <li><b>Watch Wick,</b> your moth. It turns red when a creature is close.</li>
       <li><b>A giant guards the last floor of each layer.</b> You cannot hurt it. Learn its trick, slip past, and take its relic.</li>
+      <li><b>Every layer has its own danger.</b> Listen: gurgling means the tide, howling means the wind, whispers mean your lamp is about to go out.</li>
+      <li><b>Find Pym.</b> The trader sits in warm, safe rooms and swaps relics for medicine.</li>
+      <li><b>Make things.</b> Two plant fibres become a bandage. Tap the heart, then Make. Two bits of wood light a campfire.</li>
+      <li><b>You get better by doing.</b> Climbing, getting hurt and healing each build a skill you keep, even if a trip goes badly.</li>
       <li><b>Watch your body.</b> Tap the heart. Brighter red is worse. Pick a part, then treat it. Tap any sign on the green screen to learn what it means. Bare hands can slow bleeding if you have nothing else.</li>
       <li><b>Read the small icons.</b> They show what is wrong. Tap one to learn more.</li>
       <li><b>Walk softly.</b> Listeners hear you run, Quillbacks shoot poison when startled, rocks fall, and glass thorns cut.</li>
@@ -85,6 +102,23 @@
     </ul>
     <div class="keys" id="keys"></div>
     <button class="main back">Got it</button>
+  </div>
+</section>
+
+<section id="make" class="screen" hidden>
+  <div class="card wide">
+    <h2>World maker</h2>
+    <p>Name a world. The same name and choices always make the same world, so you can share it with a friend.</p>
+    <div class="maker">
+      <div>
+        <label for="worldName">World name</label>
+        <div class="row"><input id="worldName" maxlength="40" autocomplete="off" spellcheck="false"><button id="diceBtn">New name</button></div>
+        <div id="dials"></div>
+        <p id="worldPay"></p>
+      </div>
+      <figure><div id="mapBox"><canvas id="map" role="img" aria-label="Map of this world"></canvas></div><figcaption id="mapKey"></figcaption></figure>
+    </div>
+    <div class="row"><button id="worldGo" class="main">Go down</button><button class="back">Back</button></div>
   </div>
 </section>
 
@@ -101,6 +135,7 @@
   <div class="card wide">
     <h2>Relic book</h2>
     <p id="rank"></p>
+    <div class="skills"></div>
     <div id="bookList" class="cards"></div>
     <h2>Giants</h2>
     <div id="giantList" class="cards"></div>
@@ -113,6 +148,8 @@
 <section id="pause" class="screen" hidden>
   <div class="card">
     <h2>Resting</h2>
+    <p id="pauseWorld"></p>
+    <div class="skills"></div>
     <button id="resumeBtn" class="main">Keep going</button>
     <div class="row"><button id="quitBtn">Give up this trip</button><button class="soundBtn"></button></div>
   </div>
@@ -124,6 +161,7 @@
     <p id="endText"></p>
     <div id="found" class="cards"></div>
     <p id="endPay"></p>
+    <p id="endWorld"></p>
     <div class="row"><button id="againBtn" class="main">Go again</button><button id="homeBtn">Title</button></div>
   </div>
 </section>

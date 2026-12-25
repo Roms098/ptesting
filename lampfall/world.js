@@ -10,14 +10,21 @@
   const EMPTY = { mx: 0, my: 0 };
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-  function create(seed, gear) {
-    gear = gear || {};
-    const cave = Cave.build(seed), body = Body.create(gear);
-    const bag = { bandage: 3 + (gear.bandage ? 2 : 0), needle: 1, splint: gear.splint ? 2 : 1, cleaner: 0, antidote: 0, pills: 0, tin: 1, water: 1, oil: 0, pebble: 3 };
+  // Skills grow by doing. The numbers are practice; five levels each.
+  const SKILL = [12, 32, 65, 115, 180], level = xp => SKILL.filter(n => xp >= n).length;
+  function gain(w, k, n) {
+    const was = level(w.skills[k]); w.skills[k] += n; const now = level(w.skills[k]);
+    if (now > was) { w.body.tough = 1 - 0.05 * level(w.skills.tough); emit(w, 'skill', { k, level: now }); }
+  }
+
+  function create(seed, gear, skills, opt) {
+    gear = gear || {}; skills = Object.assign({ climb: 0, tough: 0, heal: 0 }, skills);
+    const cave = Cave.build(seed, opt), body = Body.create(gear); body.tough = 1 - 0.05 * level(skills.tough);
+    const bag = { bandage: 3 + (gear.bandage ? 2 : 0), needle: 1, splint: gear.splint ? 2 : 1, cleaner: 0, antidote: 0, pills: 0, tin: 1, water: 1, oil: 0, pebble: 3, fibre: 0, wood: 0, cap: 0 };
     return {
-      cave, body, bag, gear, rnd: Cave.rng(seed ^ 0x5bd1e995), t: 0, events: [], noises: [], pebbles: [], quills: [], carried: [],
+      cave, body, bag, gear, skills, weather: { n: -1, phase: 'calm', t: 0, k: 0, dir: 1 }, snuffed: false, rnd: Cave.rng(seed ^ 0x5bd1e995), t: 0, events: [], noises: [], pebbles: [], quills: [], carried: [],
       room: gear.satchel ? 6 : 4, deepest: 0, over: null, quake: 0, quakeIn: 6, action: null,
-      p: { x: cave.lift.x, y: cave.lift.y, vx: 0, vy: 0, face: 1, ground: true, vine: null, off: 0, mantle: null, coyote: 0, lamp: 'bright', step: 0, treat: null, refY: cave.lift.y, apex: cave.lift.y, water: false, invuln: 0, slip: 0, dizzy: 0, stun: 0 },
+      p: { x: cave.lift.x, y: cave.lift.y, vx: 0, vy: 0, face: 1, ground: true, vine: null, off: 0, mantle: null, coyote: 0, lamp: 'bright', step: 0, treat: null, refY: cave.lift.y, apex: cave.lift.y, water: false, invuln: 0, slip: 0, dizzy: 0, stun: 0, snare: null },
       creatures: cave.creatures.map((c, i) => Object.assign({ id: i, vx: 0, vy: 0, face: 1, ground: false, mode: 'idle', t: 0, cool: 0, tx: c.x, hold: null, seed: i * 7.3 }, c)),
     };
   }
@@ -26,7 +33,49 @@
   function noise(w, x, y, r, quiet) { w.noises.push({ x, y, r, t: 0, quiet: !!quiet }); emit(w, 'noise', { x, y, r }); }
   const storeyAt = y => clamp(Math.floor((y - Cave.TOP + Cave.GAP - 2.5) / Cave.GAP), 0, Cave.STOREYS - 1);
   const isSolid = (w, x, y) => Cave.solid(w.cave, Math.floor(x), Math.floor(y));
-  const isWater = (w, x, y) => Cave.at(w.cave, Math.floor(x), Math.floor(y)) === Cave.WATER;
+  const isWater = (w, x, y) => Cave.at(w.cave, Math.floor(x), Math.floor(y)) === Cave.WATER || (w.weather.n === 1 && w.weather.k > 0 && flooded(w, x, y));
+
+  // ---- Each layer has its own danger ----
+  // Gardens: grabweed. Halls: the tide. Stair: the white wind. Orchard: hanging glass. Quiet: the Hush.
+  // Three of them come and go. calm: seconds between. warn: how long the signs last. on: how long it lasts.
+  const ZONE = { 1: { calm: 26, warn: 3, on: 18 }, 2: { calm: 20, warn: 2.6, on: 6 }, 4: { calm: 17, warn: 2.4, on: 4.5 } };
+  const zoneAt = y => { const i = storeyAt(y); return i % 3 < 2 ? Math.floor(i / 3) : -1; };
+  const nookAt = (w, x, y) => w.cave.nooks.find(q => x > q.x0 && x < q.x1 && y <= q.y + 0.1 && y > q.y - 4) || null;
+  // Where the tide stands in a room, or null. It drains away down the shaft.
+  const tide = (w, i) => (w.weather.n === 1 && w.weather.k > 0 && (i === 3 || i === 4) ? w.cave.rooms[i].base + 1.2 - 3.4 * w.weather.k : null);
+  function flooded(w, x, y) {
+    const i = Math.floor((y - Cave.TOP + 6.5) / Cave.GAP), top = tide(w, i); if (top === null || y < top) return false;
+    const R = w.cave.rooms[i], c = Math.floor(x);
+    return c >= R.a && c <= R.b && !((c === R.down || c === R.down + 1) && y > R.floor[c]);
+  }
+  // Out of the wind: rock close by on the side it blows from, a fire, or a safe room.
+  function sheltered(w) {
+    const p = w.p, d = -w.weather.dir; if (w.byFire || nookAt(w, p.x, p.y)) return true;
+    for (let k = 0.5; k <= 1.8; k += 0.3) if (isSolid(w, p.x + d * k, p.y - 0.7)) return true;
+    return false;
+  }
+  const inZone = (w, n) => w.weather.n === n && w.weather.phase === 'on' && zoneAt(w.p.y) === n;
+  function weather(w, dt) {
+    const q = w.weather, n = zoneAt(w.p.y);
+    if (q.phase === 'calm') {
+      q.k = 0; if (!ZONE[n]) return;
+      if (q.n !== n) { q.n = n; q.t = 9 + w.rnd() * 4; }
+      if ((q.t -= dt) <= 0) { q.phase = 'warn'; q.t = ZONE[n].warn; q.dir = w.rnd() < 0.5 ? -1 : 1; emit(w, 'omen', { n }); if (w.body.asleep && !nookAt(w, w.p.x, w.p.y)) { w.body.asleep = false; emit(w, 'wake', { alarm: true }); } }
+      return;
+    }
+    const Z = ZONE[q.n]; q.t -= dt;
+    if (q.phase === 'warn') { if (q.t <= 0) { q.phase = 'on'; q.t = Z.on; emit(w, 'weather', { n: q.n }); } return; }
+    q.k = q.n === 1 ? clamp(Math.min((Z.on - q.t) / 6, q.t / 5), 0, 1) : clamp(Math.min((Z.on - q.t) / 0.5, q.t / 0.8), 0, 1);
+    if (q.t <= 0) { q.phase = 'calm'; q.k = 0; q.t = (Z.calm + w.rnd() * 10) * [1.8, 1, 0.55][w.cave.opt.dangers + 1]; return; }
+    // The Hush puts out any bright flame. A dimmed lamp is covered, so it lives.
+    if (inZone(w, 4) && q.k > 0.9 && lampLevel(w) === 'bright' && !nookAt(w, w.p.x, w.p.y)) { w.snuffed = true; emit(w, 'snuff'); }
+  }
+  // Grabweed holds a foot until you pull free. It bites twice, then lets go.
+  function snare(w, inp, dt) {
+    const p = w.p, s = p.snare; s.t += dt; s.tug += (Math.abs(inp.mx || 0) > 0.3 ? dt * 0.55 : 0) + (inp.jump ? 0.3 : 0);
+    if (s.t > 0.9 + s.bites * 2) { s.bites++; wound(w, pick(w, ['foot', 'shin']), 6, { cut: 1, why: 'grabweed' }); }
+    if (s.tug >= 1 || s.bites > 1) { s.weed.shut = 14; p.snare = null; p.invuln = 0.6; emit(w, 'free'); }
+  }
 
   function hits(w, x, y, bw, bh) {
     const e = 1e-4;
@@ -53,14 +102,14 @@
     for (let i = 1; i < n; i++) if (isSolid(w, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)) return false;
     return true;
   }
-  const lampLevel = w => (w.body.oil <= 0 || w.over ? 'off' : w.p.lamp);
+  const lampLevel = w => (w.body.oil <= 0 || w.over || w.snuffed ? 'off' : w.p.lamp);
   const carriedLoad = w => w.carried.reduce((n, q) => n + (q.final ? 0 : 1), 0);
 
   const pick = (w, list) => list[Math.floor(w.rnd() * list.length)] + (w.rnd() < 0.5 ? 'L' : 'R');
   const ARMS = ['upArm', 'foreArm', 'foreArm', 'hand'], LOWER = ['shin', 'shin', 'thigh', 'foot'];
   function wound(w, part, amount, o) {
     Body.hurt(w.body, part, amount, o);
-    w.p.treat = null;
+    w.p.treat = null; if (!w.body.dead) gain(w, 'tough', amount / 8);
     emit(w, 'hurt', { part, amount, cut: !!(o && o.cut), broken: !!(o && o.broken) });
   }
 
@@ -95,19 +144,24 @@
     if (inp.sleep && p.ground && !p.treat && !down) { b.asleep = !b.asleep; emit(w, b.asleep ? 'sleep' : 'wake'); }
     if (b.asleep && (Math.abs(mx) > 0.2 || Math.abs(my) > 0.4 || inp.jump || inp.throw || b.energy >= 100 || w.near)) { b.asleep = false; emit(w, 'wake', { alarm: !!w.near }); }
     if (b.asleep) mx = my = 0;
-    if (inp.lamp) { p.lamp = p.lamp === 'bright' ? 'dim' : 'bright'; emit(w, 'lamp', { on: p.lamp === 'bright' }); }
+    if (inp.lamp && w.snuffed) { w.snuffed = false; p.lamp = 'bright'; b.oil = Math.max(0, b.oil - 3); emit(w, 'lamp', { on: true }); }
+    else if (inp.lamp) { p.lamp = p.lamp === 'bright' ? 'dim' : 'bright'; emit(w, 'lamp', { on: p.lamp === 'bright' }); }
     const load = 1 - 0.035 * w.carried.length, legs = Body.legs(b), arms = Body.arms(b), slow = p.dizzy > 0 ? 0.6 : 1;
 
     // Treating: stand still until it is done.
-    if (inp.treat && !p.treat && p.ground && !Body.refuse(b, inp.treat.item, inp.treat.part) && (w.bag[inp.treat.item] > 0 || Body.ITEMS[inp.treat.item].free)) { b.asleep = false; p.treat = { item: inp.treat.item, part: inp.treat.part, t: 0, time: Body.ITEMS[inp.treat.item].time * (1.7 - 0.7 * Body.hands(b)) }; emit(w, 'treating', p.treat); }
+    if (inp.treat && !p.treat && p.ground && !Body.refuse(b, inp.treat.item, inp.treat.part) && (w.bag[inp.treat.item] > 0 || Body.ITEMS[inp.treat.item].free)) { b.asleep = false; p.treat = { item: inp.treat.item, part: inp.treat.part, t: 0, time: Body.ITEMS[inp.treat.item].time * (1.7 - 0.7 * Body.hands(b)) * (1 - 0.07 * level(w.skills.heal)) }; emit(w, 'treating', p.treat); }
+    if (inp.make && !p.treat && p.ground && Body.MAKE[inp.make] && Body.canMake(w.bag, inp.make) && w.bag[inp.make] < 9) { b.asleep = false; p.treat = { item: inp.make, make: true, t: 0, time: 3 * (1.7 - 0.7 * Body.hands(b)) * (1 - 0.07 * level(w.skills.heal)) }; emit(w, 'making', p.treat); }
     if (p.treat) {
       if (Math.abs(mx) > 0.3 || inp.jump || !p.ground) { p.treat = null; emit(w, 'stopped'); }
       else if ((p.treat.t += dt) >= p.treat.time) {
         const k = p.treat; p.treat = null;
-        const free = Body.ITEMS[k.item].free; if ((free || w.bag[k.item] > 0) && Body.treat(b, k.item, k.part)) { if (!free) w.bag[k.item]--; emit(w, 'treated', k); if (k.item === 'cleaner' || k.item === 'needle') noise(w, p.x, p.y, 8); }
+        const free = Body.ITEMS[k.item].free;
+        if (k.make) { if (Body.canMake(w.bag, k.item)) { for (const [m, n] of Object.entries(Body.MAKE[k.item])) w.bag[m] -= n; w.bag[k.item]++; gain(w, 'heal', 1); emit(w, 'made', k); } }
+        else if ((free || w.bag[k.item] > 0) && Body.treat(b, k.item, k.part)) { if (!free) w.bag[k.item]--; if (k.part) gain(w, 'heal', 2); emit(w, 'treated', k); if (k.item === 'cleaner' || k.item === 'needle') noise(w, p.x, p.y, 8); }
       }
     }
 
+    if (p.snare) { snare(w, inp, dt); mx = 0; p.vx = 0; inp = Object.assign({}, inp, { jump: false }); if (!p.ground) p.snare = null; }
     if (p.mantle) {
       const m = p.mantle; m.t += dt;
       const k = clamp(m.t / m.time, 0, 1);
@@ -130,10 +184,10 @@
       const v = p.vine; p.ground = false; p.apex = p.y;
       p.x += clamp(v.x - p.x, -dt * 6, dt * 6);
       if (hits(w, p.x, p.y, PW, PH)) p.x -= clamp(v.x - p.x, -dt * 6, dt * 6);
-      const sp = my < 0 ? CLIMB * arms * load * slow : CLIMB * 1.6 * Math.max(0.6, arms);
+      const sp = my < 0 ? CLIMB * arms * load * slow * (1 + 0.05 * level(w.skills.climb)) : CLIMB * 1.6 * Math.max(0.6, arms);
       p.slide = Math.max(0, (p.slide || 0) - dt);
       const ny = Math.max(v.y0 + PH, p.y + (p.slide ? 6 : my * sp) * dt);
-      if (!hits(w, p.x, ny, PW, PH)) p.y = ny;
+      if (!hits(w, p.x, ny, PW, PH)) { if (ny < p.y) gain(w, 'climb', (p.y - ny) / 3); p.y = ny; }
       else if (my > 0 || p.slide) { p.vine = null; p.y = Math.floor(ny - 1e-4); p.ground = true; }
       if (p.y - 0.4 > v.y1) { p.vine = null; p.off = 0.3; }
       p.step += Math.abs(my) * sp * dt;
@@ -156,7 +210,8 @@
     }
 
     if (inp.sneak) mx = clamp(mx, -0.4, 0.4);
-    const want = mx * RUN * legs * load * slow * (p.water ? 0.6 : 1), acc = p.ground ? 42 : 20;
+    const gale = mx && inZone(w, 2) && !sheltered(w) ? w.weather.dir * 1.3 * w.weather.k : 0;
+    const want = mx * RUN * legs * load * slow * (p.water ? 0.6 : 1) + gale, acc = p.ground ? 42 : 20;
     p.vx += clamp(want - p.vx, -acc * dt, acc * dt);
     if (Math.abs(mx) > 0.05) p.face = Math.sign(mx);
 
@@ -180,7 +235,7 @@
         const over = Body.fall(b, h, w.rnd);
         emit(w, 'land', { h });
         noise(w, p.x, p.y, clamp(2 + h * 1.6, 3, 12), h < 1.5);
-        if (over) { p.treat = null; p.stun = Math.min(1.1, 0.2 + over * 0.15); emit(w, 'hurt', { part: 'shin' + (b.parts.shinL.muscle < b.parts.shinR.muscle ? 'L' : 'R'), amount: over * 13, broken: Body.PARTS.filter(k => b.parts[k].broken).length > before, fall: true }); }
+        if (over) { p.treat = null; if (!b.dead) gain(w, 'tough', over * 1.5); p.stun = Math.min(1.1, 0.2 + over * 0.15); emit(w, 'hurt', { part: 'shin' + (b.parts.shinL.muscle < b.parts.shinR.muscle ? 'L' : 'R'), amount: over * 13, broken: Body.PARTS.filter(k => b.parts[k].broken).length > before, fall: true }); }
       }
       p.vy = 0; p.apex = p.y;
       if (r.plank && r.plank.weak && !r.plank.gone) { r.plank.t = (r.plank.t || 0) + dt; if (r.plank.t === dt) emit(w, 'creak'); if (r.plank.t > 0.75) { r.plank.gone = true; p.ground = false; emit(w, 'snap'); noise(w, p.x, p.y, 9); } }
@@ -199,6 +254,7 @@
       if ((p.foot = (p.foot || 0) + Math.abs(p.vx) * dt) > 1.35) { p.foot = 0; const loud = Math.abs(p.vx) > 2.3; emit(w, 'step', { loud }); noise(w, p.x, p.y, loud ? 6.5 : 1.4, true); }
     }
     for (const q of c.thorns) if (!p.invuln && p.ground && (Math.abs(p.vx) > 2.4 || (wasAir && speed > 5)) && Math.abs(q.x - p.x) < 0.38 && Math.abs(q.y - p.y) < 0.3) { p.invuln = 1.1; wound(w, pick(w, ['foot', 'shin']), 9, { cut: 1, why: 'a cut from glass thorns' }); }
+    for (const q of c.weeds) if (!p.snare && !p.invuln && p.ground && !q.shut && Math.abs(q.x - p.x) < 0.42 && Math.abs(q.y - p.y) < 0.3) { p.snare = { weed: q, t: 0, tug: 0, bites: 0 }; p.vx = 0; p.treat = null; emit(w, 'snare'); }
   }
 
   function gather(w, inp) {
@@ -215,17 +271,27 @@
       }
     }
     for (let i = c.pages.length - 1; i >= 0; i--) if (near(c.pages[i], 0.75)) emit(w, 'page', { n: c.pages.splice(i, 1)[0].n });
-    for (const f of c.camps) if (near(f, 1.7) && f.lit <= 0) w.action = { kind: 'fire', label: w.body.oil > 12 ? 'Light fire (12 oil)' : 'Need 12 oil for a fire', o: f, no: w.body.oil <= 12 };
+    for (const f of c.camps) if (near(f, 1.7) && f.lit <= 0) { const wood = w.bag.wood >= 2; w.action = { kind: 'fire', wood, label: wood ? 'Light fire (2 wood)' : b.oil > 12 ? 'Light fire (12 oil)' : 'Need 2 wood or 12 oil', o: f, no: !wood && b.oil <= 12 }; }
+    for (const q of c.weeds) if (near(q, 1.3) && q.shut > 0 && !p.snare) w.action = { kind: 'weed', label: 'Cut the grabweed (2 fibre)', o: q };
+    for (const q of c.nooks) if (near(q, 2)) { w.action = { kind: 'trade', label: 'Trade with Pym', o: q }; if (!q.met) { q.met = true; emit(w, 'pym', { n: c.nooks.filter(o => o.met).length }); } }
     if (!w.action && b.water < 85 && p.ground && [-1.2, 0, 1.2].some(d => isWater(w, p.x + d, p.y + 0.3) || isWater(w, p.x + d, p.y - 0.3))) w.action = { kind: 'drink', label: 'Drink from the pool (risky)' };
     if (near(c.lift, 1.7)) w.action = { kind: 'lift', label: w.carried.length ? `Ride home with ${w.carried.length}` : 'Ride home empty-handed' };
     if (inp.action && w.action && !w.action.no && w.body.faint === 0) {
       const a = w.action; w.action = null;
-      if (a.kind === 'fire') { a.o.lit = 60; w.body.oil -= 12; emit(w, 'fire'); }
+      if (a.kind === 'weed') { c.weeds.splice(c.weeds.indexOf(a.o), 1); w.bag.fibre = Math.min(9, w.bag.fibre + 2); emit(w, 'item', { kind: 'fibre' }); }
+      if (a.kind === 'trade') emit(w, 'trade', { nook: a.o });
+      if (a.kind === 'fire') { a.o.lit = 60; if (a.wood) w.bag.wood -= 2; else w.body.oil -= 12; emit(w, 'fire'); }
       if (a.kind === 'drink') { b.water = Math.min(100, b.water + 40); if (w.rnd() < 0.35) b.sick = 40; emit(w, 'drink'); }
       if (a.kind === 'swap') { dropOne(w, p.x, p.y); c.relics.splice(c.relics.indexOf(a.o), 1); w.carried.push(a.o); emit(w, 'relic', { relic: a.o }); }
       if (a.kind === 'lift') { w.over = { home: true, final: w.carried.some(q => q.final) }; emit(w, 'home'); }
     }
   }
+
+  // Pym gives credit for a relic, by how strange it is. Credit stays at that table.
+  const PRICE = { bandage: 1, tin: 1, water: 1, oil: 2, splint: 2, cleaner: 2, needle: 2, pills: 2, antidote: 3 };
+  const worth = q => (q.final ? 0 : q.value + 1);
+  function sell(w, nook, q) { const i = w.carried.indexOf(q); if (i < 0 || !worth(q)) return false; w.carried.splice(i, 1); nook.credit += worth(q); return true; }
+  function buy(w, nook, k) { if (!(nook.stock[k] > 0) || nook.credit < PRICE[k] || w.bag[k] >= 9) return false; nook.stock[k]--; nook.credit -= PRICE[k]; w.bag[k]++; return true; }
 
   function throwPebble(w) {
     const p = w.p;
@@ -243,6 +309,7 @@
       if (r.wall) q.vx = -vx * 0.4;
       if (r.land || r.wall || hit) {
         if (q.hops++ < 3) { noise(w, q.x, q.y, q.hops === 1 ? 11 : 4); emit(w, 'tick', { x: q.x, y: q.y }); }
+        for (const o of w.cave.weeds) if (!o.shut && Math.abs(o.x - q.x) < 0.8 && Math.abs(o.y - q.y) < 0.6 && !(w.p.snare && w.p.snare.weed === o)) { o.shut = 14; emit(w, 'snapweed', { x: o.x, y: o.y }); }
         if (r.land) { q.vy = -Math.abs(vy) * 0.35; q.vx *= 0.55; }
       }
       if (q.hops >= 4 || q.y > Cave.H) { w.pebbles.splice(i, 1); w.cave.items.push({ id: 'p' + w.t, x: q.x, y: Math.ceil(q.y - 0.01), kind: 'pebble' }); }
@@ -262,13 +329,16 @@
     const p = w.p;
     for (let i = w.cave.rocks.length - 1; i >= 0; i--) {
       const q = w.cave.rocks[i];
-      if (q.state === 0) {
+      if (q.state === 0 && q.glass) {
+        // Glass listens: anything loud on this floor nearby brings it down.
+        if (w.noises.some(n => n.t === 0 && n.r > 6 && Math.abs(n.x - q.x) < 3.2 && n.y > q.y && n.y - q.y < 7)) { q.state = 1; q.t = 0.65; emit(w, 'chime', { x: q.x, y: q.y }); }
+      } else if (q.state === 0) {
         if (Math.abs(p.x - q.x) < 1 && p.y > q.y && p.y - q.y < 7 && Math.abs(p.vx) > 2.4 && sees(w, q.x, q.y + 0.3, p.x, p.y - 0.8)) { q.state = 1; q.t = 0.55; emit(w, 'crack', { x: q.x, y: q.y }); }
       } else if (q.state === 1) { if ((q.t -= dt) <= 0) q.state = 2; }
       else {
         q.vy += GRAV * dt; q.y += q.vy * dt;
-        if (!q.hit && Math.abs(p.x - q.x) < 0.62 && q.y + 0.7 > p.y - PH && q.y < p.y) { q.hit = true; const head = Math.abs(p.x - q.x) < 0.35; wound(w, head ? 'head' : (w.rnd() < 0.6 ? 'upArm' : 'foreArm') + (p.x < q.x ? 'R' : 'L'), head ? 32 : 28, { cut: 1, broken: !head && w.rnd() < 0.5, why: 'a falling rock' }); }
-        if (isSolid(w, q.x, q.y + 0.8) || q.y > Cave.H) { w.cave.rocks.splice(i, 1); noise(w, q.x, q.y, 10); emit(w, 'smash', { x: q.x, y: q.y + 0.8 }); }
+        if (!q.hit && Math.abs(p.x - q.x) < 0.62 && q.y + 0.7 > p.y - PH && q.y < p.y) { q.hit = true; const head = Math.abs(p.x - q.x) < 0.35; if (q.glass) wound(w, head ? 'head' : (w.rnd() < 0.5 ? 'upArm' : 'foreArm') + (p.x < q.x ? 'R' : 'L'), 14, { cut: 1, why: 'falling glass' }); else wound(w, head ? 'head' : (w.rnd() < 0.6 ? 'upArm' : 'foreArm') + (p.x < q.x ? 'R' : 'L'), head ? 32 : 28, { cut: 1, broken: !head && w.rnd() < 0.5, why: 'a falling rock' }); }
+        if (isSolid(w, q.x, q.y + 0.8) || q.y > Cave.H) { w.cave.rocks.splice(i, 1); noise(w, q.x, q.y, q.glass ? 5 : 10); emit(w, 'smash', { x: q.x, y: q.y + 0.8, glass: q.glass }); }
       }
     }
   }
@@ -325,7 +395,7 @@
         c.mode = 'rest'; c.t = 2.4; c.cool = G.cool + 2.4; w.quake = Math.max(w.quake, 0.35); emit(w, 'slam', { x: c.x, y: c.y });
         if (here && d < 1.9 && p.y > R.base - 4.5 && !p.invuln) {
           p.invuln = 1; wound(w, w.rnd() < 0.15 ? 'chest' : pick(w, w.rnd() < 0.4 ? ARMS : LOWER), G.hit, { cut: c.n > 1 ? 1 : 0, broken: w.rnd() < 0.3, why: 'a giant' });
-          p.vine = null; p.off = 0.4; p.mantle = null; p.vx = (Math.sign(p.x - c.x) || 1) * 7; p.vy = -6; p.apex = p.y;
+          p.vine = p.snare = null; p.off = 0.4; p.mantle = null; p.vx = (Math.sign(p.x - c.x) || 1) * 7; p.vy = -6; p.apex = p.y;
         }
       }
     } else if (c.mode === 'rest') { if (c.t <= 0) { c.mode = 'idle'; c.t = 2; c.tx = c.x; } }
@@ -349,7 +419,7 @@
           if (Math.abs(dx) < 1.45 && Math.abs(p.y - c.y) < 1.4) {
             const part = p.vine ? pick(w, ['foot', 'shin']) : w.rnd() < 0.12 ? 'belly' : pick(w, w.rnd() < 0.35 ? ARMS : LOWER);
             wound(w, part, 18, { cut: Cave.depthAt(c.y) === 2 ? 2 : 1, why: 'a Listener' });
-            p.vine = null; p.off = 0.4; p.mantle = null; p.vx = Math.sign(dx || 1) * 6; p.vy = -5; p.apex = p.y;
+            p.vine = p.snare = null; p.off = 0.4; p.mantle = null; p.vx = Math.sign(dx || 1) * 6; p.vy = -5; p.apex = p.y;
           }
           c.mode = 'back'; c.t = 2.8; emit(w, 'snapjaw', { x: c.x, y: c.y });
         }
@@ -372,6 +442,7 @@
       const p = w.p, px = p.x, py = p.y - 0.7, dx = px - c.x, dy = py - c.y, d = Math.hypot(dx, dy) || 1;
       let flee = 0, fx = dx / d, fy = dy / d;
       const lit = LIGHT[lampLevel(w)] * 0.72;
+      if (nookAt(w, px, p.y)) flee = 1;
       if (d < lit && lampLevel(w) !== 'off' && sees(w, px, py, c.x, c.y)) flee = 1;
       for (const f of w.cave.camps) if (f.lit > 0) { const q = Math.hypot(f.x - c.x, f.y - 0.5 - c.y); if (q < 4.5) { flee = 1; fx = (f.x - c.x) / q; fy = (f.y - c.y) / q; } }
       const range = Math.abs(p.y - c.y) < 8 && d < 13, edge = lampLevel(w) === 'bright' ? lit + 0.7 : 0;
@@ -422,6 +493,7 @@
     const p = w.p, b = w.body;
     w.t += dt; w.events.length = 0;
     for (let i = w.noises.length - 1; i >= 0; i--) if ((w.noises[i].t += dt) > 0.6) w.noises.splice(i, 1);
+    weather(w, dt); for (const q of w.cave.weeds) q.shut = Math.max(0, q.shut - dt);
     player(w, inp, dt);
     if (inp.throw) throwPebble(w);
     pebbles(w, dt); quills(w, dt); rocks(w, dt);
@@ -454,12 +526,14 @@
     }
     w.quake = Math.max(0, w.quake - dt);
     w.deepest = Math.max(w.deepest, storeyAt(p.y));
-    w.byFire = w.cave.camps.some(f => f.lit > 0 && Math.hypot(f.x - p.x, f.y - p.y) < 3.4);
-    Body.tick(b, dt, { cold: COLD[depth], fire: w.byFire, light: lampLevel(w), water: p.water, under: p.water && isWater(w, p.x, p.y - 1.05), effort: p.vine ? Math.min(1, Math.abs(inp.my || 0)) : Math.min(1, Math.abs(p.vx) / 5) }, w.rnd);
+    w.byFire = w.cave.camps.some(f => f.lit > 0 && Math.hypot(f.x - p.x, f.y - p.y) < 3.4) || !!nookAt(w, p.x, p.y);
+    Body.tick(b, dt, { cold: COLD[depth] + (inZone(w, 2) && !sheltered(w) ? 3.6 * w.weather.k : 0), fire: w.byFire, light: lampLevel(w), water: p.water, under: p.water && isWater(w, p.x, p.y - 1.05), effort: p.vine ? Math.min(1, Math.abs(inp.my || 0)) : Math.min(1, Math.abs(p.vx) / 5) }, w.rnd);
     if (b.dead) { w.over = { home: false, why: b.dead }; emit(w, 'dead'); }
   }
 
-  const pay = w => (w.over && w.over.home ? w.carried.reduce((n, q) => n + q.value, 0) : 0) + Math.floor(w.deepest / 5);
-  const api = { create, step, sees, lampLevel, carriedLoad, storeyAt, pay, LIGHT, PW, PH };
+  // Harder worlds pay more, easier ones less.
+  const share = o => Math.max(0.5, Math.min(1.5, 1 + 0.25 * ((o.creatures || 0) + (o.dangers || 0) - (o.relics || 0))));
+  const pay = w => Math.round(((w.over && w.over.home ? w.carried.reduce((n, q) => n + q.value, 0) : 0) + Math.floor(w.deepest / 5)) * share(w.cave.opt));
+  const api = { share, nookAt, zoneAt, tide, sheltered, inZone, level, SKILL, PRICE, worth, sell, buy, create, step, sees, lampLevel, carriedLoad, storeyAt, pay, LIGHT, PW, PH };
   if (node) module.exports = api; else root.World = api;
 })(this);

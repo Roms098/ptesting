@@ -14,12 +14,12 @@
     ['coat', 'Thick coat', 14, 'Cold bites much less'],
     ['satchel', 'Huge satchel', 18, 'Carry 6 relics, not 4'],
   ];
-  const fresh = () => ({ coins: 0, book: [], pages: [], giants: [], home: 0, gear: {}, best: 0, trips: 0, won: false, seen: {}, muted: false });
+  const fresh = () => ({ coins: 0, book: [], pages: [], giants: [], home: 0, gear: {}, best: 0, trips: 0, won: false, seen: {}, muted: false, skills: { climb: 0, tough: 0, heal: 0 } });
   let save = fresh();
   try { save = Object.assign(fresh(), JSON.parse(localStorage.getItem('lampfall') || '{}')); if (save.stamps !== undefined) { save.coins += save.stamps; delete save.stamps; if (save.won) save.home = Cave.STOREYS; } } catch (e) { /* starts new */ }
   const store = () => { try { localStorage.setItem('lampfall', JSON.stringify(save)); } catch (e) { /* storage blocked: this visit only */ } };
 
-  let jolt = 0, w, mode = 'title', time = 0, acc = 0, last = 0, part = 'legL', treating = false, endWait = 0, lookT = 0, wasOil = 100;
+  let jolt = 0, w, mode = 'title', time = 0, acc = 0, last = 0, part = 'legL', treating = false, tab = 'heal', worldName = '', worldOpt = {}, table = null, sure = null, endWait = 0, lookT = 0, wasOil = 100;
   const keys = {}, tap = {}, stick = { id: null, x: 0, y: 0, mx: 0, my: 0 };
   let jumpHeld = false, touch = matchMedia('(pointer: coarse)').matches;
 
@@ -98,15 +98,28 @@
     ecg.globalAlpha = 1;
   }
   function drawTreat() {
-    const b = w.body, key = JSON.stringify([part, w.bag, w.carried.length, Body.PARTS.map(k => [Body.describe(b, k), colour(b, k), b.parts[k].broken]), b.stung, b.venom > 0, !!w.p.treat, b.asleep, Object.keys(Body.ITEMS).map(k => Body.refuse(b, k, part))]);
+    const b = w.body, key = JSON.stringify([tab, part, w.bag, w.carried.length, Body.PARTS.map(k => [Body.describe(b, k), colour(b, k), b.parts[k].broken]), b.stung, b.venom > 0, !!w.p.treat, b.asleep, Object.keys(Body.ITEMS).map(k => Body.refuse(b, k, part))]);
     if (key === kitKey) return; kitKey = key;
     $('bigFigure').innerHTML = figure(b);
+    for (const q of $('tabs').children) { q.classList.toggle('on', q.dataset.tab === tab); q.setAttribute('aria-pressed', q.dataset.tab === tab); }
+    $('kit').classList.toggle('make', tab === 'make');
+    if (tab === 'make') {
+      $('kit').innerHTML = Object.entries(Body.MAKE).map(([k, n]) => { const ok = Body.canMake(w.bag, k); return `<button data-make="${k}" class="${ok ? 'good' : 'no'}" ${ok && !w.p.treat ? '' : 'aria-disabled="true"'}><img src="${pics[k]}" alt=""><em>${w.bag[k]}</em>${Body.ITEMS[k].name}</button>`; }).join('') + Object.entries(Body.MATS).map(([k, n]) => `<button data-mat="${k}"><img src="${pics[k]}" alt=""><em>${w.bag[k]}</em>${n}</button>`).join('');
+      $('kitNote').textContent = w.p.treat ? `Making: ${Body.ITEMS[w.p.treat.item].name.toLowerCase()}. Stand still.` : 'Tap one to see what it needs.'; return;
+    }
     $('kit').innerHTML = Object.entries(Body.ITEMS).map(([k, it]) => { const n = it.free ? 1 : w.bag[k], no = n < 1 ? 'You have none' : Body.refuse(b, k, part); return `<button data-item="${k}" class="${no ? 'no' : 'good'}" ${no || w.p.treat ? 'aria-disabled="true"' : ''}><img src="${pics[k]}" alt=""><em>${it.free ? '' : n}</em>${it.name}</button>`; }).join('') + `<button data-item="sleep" class="${b.asleep ? 'good' : ''}"><i>Zz</i>${b.asleep ? 'Wake up' : 'Sleep'}</button>`;
     $('kitNote').textContent = b.asleep ? 'Sleeping. Time runs faster. Moving wakes you.' : w.p.treat ? `${Body.ITEMS[w.p.treat.item].name}: stand still.` : 'Bright ones will help this part or you.';
   }
   $('bigFigure').addEventListener('click', e => { const g = e.target.closest('[data-part]'); if (g) { part = g.dataset.part; Sound.tap(); drawTreat(); } });
   $('bigFigure').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const g = e.target.closest('[data-part]'); if (g) { part = g.dataset.part; drawTreat(); e.preventDefault(); e.stopPropagation(); } } });
   $('kit').addEventListener('click', e => {
+    const mk = e.target.closest('[data-make]'), mt = e.target.closest('[data-mat]');
+    if (mt) { const uses = Object.keys(Body.MAKE).filter(k => Body.MAKE[k][mt.dataset.mat]).map(k => Body.ITEMS[k].name.toLowerCase()); $('kitNote').textContent = `${Body.MATS[mt.dataset.mat]}: for ${uses.join(' and ')}${mt.dataset.mat === 'wood' ? ', or 2 to light a campfire' : ''}.`; return; }
+    if (mk && !w.p.treat) {
+      const k = mk.dataset.make, need = Object.entries(Body.MAKE[k]).map(([m, n]) => `${n} ${Body.MATS[m].toLowerCase()}`).join(' and ');
+      if (!Body.canMake(w.bag, k)) $('kitNote').textContent = `${Body.ITEMS[k].name} needs ${need}.`; else if (!w.p.ground) $('kitNote').textContent = 'You need to be standing on solid ground.'; else if (w.bag[k] > 8) $('kitNote').textContent = 'You cannot carry more of those.'; else tap.make = k;
+      return;
+    }
     const btn = e.target.closest('[data-item]'); if (!btn || w.p.treat) return;
     const k = btn.dataset.item;
     if (k === 'sleep') { if (w.p.ground) tap.sleep = true; else $('kitNote').textContent = 'Not while you are hanging here.'; return; }
@@ -115,7 +128,24 @@
     if (!w.p.ground) { $('kitNote').textContent = 'You need to be standing on solid ground.'; return; }
     tap.treat = { item: k, part: Body.ITEMS[k].part ? part : null };
   });
+  $('tabs').addEventListener('click', e => { const q = e.target.closest('[data-tab]'); if (q) { tab = q.dataset.tab; drawTreat(); } });
   $('treat').querySelector('.close').onclick = () => openTreat(false);
+
+  // ---- Pym ----
+  function openTrade(nook) { table = nook; sure = null; $('trade').hidden = !nook; if (nook) { openTreat(false); $('pymSays').textContent = `"${Lore.PYM[Math.min(2, w.cave.nooks.filter(q => q.met).length - 1)] || Lore.PYM[0]}"`; drawTrade(); $('trade').scrollTop = 0; } }
+  function drawTrade() {
+    const mine = w.carried.filter(q => !q.final); $('credit').textContent = `(you have ${table.credit} to spend)`;
+    $('mine').innerHTML = mine.length ? mine.map((q, i) => `<button data-sell="${i}" class="${sure === q ? 'sure' : ''}"><img src="${relicPic(q.kind)}" alt="">${sure === q ? 'Sure? Tap again' : Lore.of(q)[0]}<b>worth ${World.worth(q)}</b></button>`).join('') : '<p>Nothing to trade yet. Bring a relic.</p>';
+    $('goods').innerHTML = Object.entries(table.stock).map(([k, n]) => `<button data-buy="${k}" aria-disabled="${n < 1 || table.credit < World.PRICE[k]}"><img src="${pics[k]}" alt="">${Body.ITEMS[k].name}<b>${n < 1 ? 'sold out' : `costs ${World.PRICE[k]}, ${n} left`}</b></button>`).join('');
+  }
+  $('trade').addEventListener('click', e => {
+    if (e.target.closest('.close')) { openTrade(null); return; } if (!table) return;
+    const a = e.target.closest('[data-sell]'), b = e.target.closest('[data-buy]');
+    if (a) { const q = w.carried.filter(o => !o.final)[+a.dataset.sell]; if (sure !== q) { sure = q; $('pymSays').textContent = `"${Lore.of(q)[0]}? I would give ${World.worth(q)} for that."`; } else { World.sell(w, table, q); sure = null; Sound.play({ t: 'sold' }); $('pymSays').textContent = '"Lovely. Strange. Lovely."'; } }
+    if (b) { const k = b.dataset.buy; if (World.buy(w, table, k)) { Sound.play({ t: 'item' }); $('pymSays').textContent = `"${Body.ITEMS[k].does}. Mind how you go."`; } else $('pymSays').textContent = table.stock[k] < 1 ? '"All gone, that one."' : w.bag[k] >= 9 ? '"Your pack is full of those."' : `"That costs ${World.PRICE[k]}. Got a relic to swap?"`; }
+    drawTrade();
+  });
+  function skills() { const x = mode === 'pause' ? w.skills : save.skills; for (const el of document.querySelectorAll('.skills')) el.innerHTML = Object.entries(Lore.SKILLS).map(([k, [n, d]]) => { const L = World.level(x[k]), from = L ? World.SKILL[L - 1] : 0, part = L < 5 ? (x[k] - from) / (World.SKILL[L] - from) : 0; return `<div title="${d}"><span>${n} ${L}</span><i role="img" aria-label="level ${L} of 5">${[0, 1, 2, 3, 4].map(i => `<u><s style="transform:scaleX(${i < L ? 1 : i === L ? part.toFixed(2) : 0})"></s></u>`).join('')}</i></div>`; }).join(''); }
 
   // ---- Messages ----
   let toastT = 0; const queue = [];
@@ -151,8 +181,17 @@
       case 'slam': Draw.shake(0.45); Draw.burst(e.x, e.y, 22, '#b9a996', 6); if (Math.abs(e.x - p.x) < 4) speak('slam'); break;
       case 'final': speak('final', true); say("Odd Marrow's lamp! The Fall has noticed. Get home!", 5); break;
       case 'full': once('full', `You can only carry ${w.room} relics. Ride home, or swap for better ones.`); break;
-      case 'item': say(e.kind === 'pebble' ? 'Pebble' : `Found: ${Body.ITEMS[e.kind].name.toLowerCase()}. ${Body.ITEMS[e.kind].does}.`, 2.2); break;
+      case 'item': if (Body.MATS[e.kind]) { say(`${Body.MATS[e.kind]}: ${w.bag[e.kind]}`, 1.6); once('mats', `You can make things from this. ${key('Press R', 'Tap Heal')}, then Make.`, 4); break; } say(e.kind === 'pebble' ? 'Pebble' : `Found: ${Body.ITEMS[e.kind].name.toLowerCase()}. ${Body.ITEMS[e.kind].does}.`, 2.2); break;
       case 'treated': say(`${Body.ITEMS[e.item].name} used.`, 1.6); break;
+      case 'made': say(`Made: ${Body.ITEMS[e.item].name.toLowerCase()}.`, 1.8); break;
+      case 'skill': { const q = Lore.SKILLS[e.k]; say(`${q[0]} is now level ${e.level}. ${q[1]}.`, 3.5); Draw.burst(p.x, p.y - 0.8, 16, '#5ff0a5', 4); keepSkills(); break; }
+      case 'omen': if (Lore.OMEN[e.n]) { queue.length = 0; toastT = 0; say(Lore.OMEN[e.n], 3); if (e.n === 1) Draw.shake(0.15); } break;
+      case 'snuff': speak('snuff', true); say(`The Hush put out your lamp. ${key('Press Q', 'Tap Lamp')} to light it again.`, 3.5); break;
+      case 'snare': speak('snare', true); once('snare', key('Grabweed has your foot! Tap Space to pull free.', 'Grabweed has your foot! Tap Jump again and again to pull free.'), 3.5); break;
+      case 'snapweed': once('snapweed', 'It snapped shut on the pebble. It is harmless for a while. Cut it for plant fibre.', 4); break;
+      case 'chime': once('chime', 'The glass heard you! Walk softly under it.', 4); break;
+      case 'pym': speak('trade', true); once('pym', `A safe room. Rest here as long as you like. ${key('Press F', 'Tap Trade')} to swap relics for medicine.`, 6); break;
+      case 'trade': openTrade(e.nook); break;
       case 'stopped': say('You moved, so you had to stop.', 2); break;
       case 'heard': speak('heard'); once('listener', `A Listener! It is blind but hears you run. ${key('Hold Shift', 'Tilt the stick a little')} to walk softly, or throw a pebble.`, 7); break;
       case 'chill': once('gloom', 'A Gloom is stealing your warmth. Keep the lamp bright.', 5); break;
@@ -162,7 +201,7 @@
       case 'slip': once('slip', 'Hurt arms lose their grip. Splints help.'); break;
       case 'drag': say(e.depth === 2 ? 'The Drag! You rose too fast and your nose is bleeding.' : 'The Drag! You rose too fast and feel sick.', 4); Draw.shake(0.2); break;
       case 'land': Draw.burst(p.x, p.y, Math.min(12, 2 + e.h * 2), '#b9a996', 2); if (e.h > 4.6) Draw.shake(0.3); break;
-      case 'smash': Draw.burst(e.x, e.y, 14, '#8f9aa5', 5); Draw.shake(0.15); break;
+      case 'smash': Draw.burst(e.x, e.y, 14, e.glass ? '#ffd0f4' : '#8f9aa5', 5); Draw.shake(0.15); break;
       case 'snap': once('snap', 'Cracked planks do not hold for long.'); break;
       case 'fire': say('Fire lit. Stay close to warm up and heal.', 3); break;
       case 'treating': if (e.item === 'needle') speak('calm', true); break;
@@ -171,7 +210,7 @@
       case 'sleep': say('Sleeping. Move to wake up.', 2.5); break;
       case 'wake': speak(e.alarm ? 'alarm' : 'wake', true); break;
       case 'drink': speak('drink', true); break;
-      case 'home': case 'dead': endWait = e.t === 'home' ? 0.5 : 2.2; openTreat(false); break;
+      case 'home': case 'dead': endWait = e.t === 'home' ? 0.5 : 2.2; openTreat(false); openTrade(null); break;
     }
   }
   // A big name on screen: a new layer, or a giant.
@@ -219,10 +258,11 @@
     $('bodyBtn').classList.toggle('alarm', bad); $('treatPad').classList.toggle('alarm', bad);
     $('load').textContent = `Relics ${World.carriedLoad(w)}/${w.room}${w.carried.some(q => q.final) ? ' + old lamp' : ''}`;
     $('place').textContent = `${Cave.LAYERS[Cave.layerAt(p.y)]}, floor ${World.storeyAt(p.y) + 1}`;
-    const a = w.action; $('actBtn').hidden = !a || treating; if (a) $('actBtn').textContent = (touch ? '' : 'F: ') + a.label;
-    $('throwPad').querySelector('span').textContent = w.bag.pebble; $('lampPad').classList.toggle('dim', p.lamp !== 'bright');
+    const a = w.action; $('actBtn').hidden = !a || treating || !!table; if (a) $('actBtn').textContent = (touch ? '' : 'F: ') + a.label;
+    $('throwPad').querySelector('span').textContent = w.bag.pebble; $('lampPad').classList.toggle('dim', p.lamp !== 'bright'); $('lampPad').classList.toggle('alarm', w.snuffed);
     if (treating) { drawTreat(); drawVitals(); }
     const L = Cave.layerAt(p.y); if (L !== layer) { layer = L; if (w.t > 1) arrive(`Layer ${L + 1}`, Cave.LAYERS[L]); }
+    const Z = World.zoneAt(p.y); if (Z >= 0 && (Z > 0 || World.storeyAt(p.y) > 0)) once('zone' + Z, Lore.DANGERS[Z], 6);
   }
 
   // ---- Controls ----
@@ -252,10 +292,10 @@
 
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return; Sound.start();
-    const c = e.code; if (mode === 'play' && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(c)) e.preventDefault();
+    const c = e.code; if (mode === 'play' && !table && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(c)) e.preventDefault();
     if (e.repeat) return;
-    if (c === 'Escape') { if (treating) openTreat(false); else if (mode === 'play') pause(); else if (mode === 'pause') resume(); else if (!$('how').hidden || !$('gear').hidden) show('title'); return; }
-    if (mode !== 'play') return;
+    if (c === 'Escape') { if (table) openTrade(null); else if (treating) openTreat(false); else if (mode === 'play') pause(); else if (mode === 'pause') resume(); else if (!$('how').hidden || !$('gear').hidden || !$('make').hidden) show('title'); return; }
+    if (mode !== 'play' || (table && (c === 'Enter' || c === 'Space' || c === 'Tab'))) return;
     if (touch) setTouch(false); keys[c] = true;
     if (c === 'Space') { tap.jump = true; if (document.activeElement) document.activeElement.blur(); }
     if (c === 'KeyE') tap.throw = true; if (c === 'KeyQ') tap.lamp = true; if (c === 'KeyF' || (c === 'Enter' && !treating)) tap.action = true; if (c === 'KeyR' || c === 'Tab') openTreat(!treating);
@@ -273,7 +313,7 @@
   }
 
   // ---- Screens ----
-  const SCREENS = ['title', 'how', 'gear', 'book', 'pause', 'end'];
+  const SCREENS = ['title', 'how', 'make', 'gear', 'book', 'pause', 'end'];
   function show(id) { for (const s of SCREENS) $(s).hidden = s !== id; $('hud').hidden = mode !== 'play'; if (id === 'title') titleText(); const b = id && $(id).querySelector('.main'); if (b && !touch) b.focus({ preventScroll: true }); }
   function titleText() {
     $('purse').textContent = save.coins ? `(${save.coins} coins)` : '';
@@ -281,17 +321,36 @@
     $('bookCount').textContent = save.book.length ? `(${save.book.length}/${Lore.RELICS.length})` : '';
     $('best').textContent = save.trips ? `Rank: ${r[1]}. Deepest floor: ${save.best} of ${Cave.STOREYS}. ${save.won ? 'The old lamp is home.' : 'Something still burns on the last one.'}` : '';
   }
-  function newWorld(seed) { w = World.create(seed, save.gear); const r = Lore.rank(save.home); ['bandage', 'antidote', 'needle', 'pills'].forEach((k, i) => { if (r > i) w.bag[k]++; }); w.cave.pages = w.cave.pages.filter(q => !save.pages.includes(q.n)); Draw.setCave(w.cave); moodKey = ''; for (const k in felt) delete felt[k]; voiceT = 0; jolt = 0; wasOil = 100; }
+  const keepSkills = () => { Object.assign(save.skills, w.skills); store(); };
+  function newWorld(seed, opt) { w = World.create(seed, save.gear, save.skills, opt); table = null; $('trade').hidden = true; const r = Lore.rank(save.home); ['bandage', 'antidote', 'needle', 'pills'].forEach((k, i) => { if (r > i) w.bag[k]++; }); w.cave.pages = w.cave.pages.filter(q => !save.pages.includes(q.n)); Draw.setCave(w.cave); moodKey = ''; for (const k in felt) delete felt[k]; voiceT = 0; jolt = 0; wasOil = 100; }
   function title() { mode = 'title'; openTreat(false); newWorld(11); show('title'); }
-  function go() { layer = 0; Sound.start(); mode = 'play'; $('arrive').hidden = true; clear(); queue.length = 0; toastT = 0; newWorld((Math.random() * 1e9) | 0); show(null); speak('start', true); }
-  function pause() { if (mode !== 'play' || w.over) return; mode = 'pause'; clear(); show('pause'); }
+  // ---- World maker ----
+  const DIALS = [['shape', 'Caves', ['Tight', 'Normal', 'Open']], ['relics', 'Relics', ['Few', 'Normal', 'Many']], ['creatures', 'Creatures', ['Few', 'Normal', 'Many']], ['dangers', 'Dangers', ['Gentle', 'Normal', 'Wild']]];
+  const describe = () => worldName + DIALS.map(([k, , o]) => (worldOpt[k] ? `, ${o[worldOpt[k] + 1].toLowerCase()} ${k === 'shape' ? 'caves' : k}` : '')).join('');
+  let mapT = 0, made = false; // made: this world came from the maker, so going again keeps it
+  function maker(quick) {
+    $('dials').innerHTML = DIALS.map(([k, n, o]) => `<div class="dial" role="group" aria-label="${n}"><span>${n}</span>${o.map((t, i) => `<button data-dial="${k}" data-v="${i - 1}" class="${(worldOpt[k] || 0) === i - 1 ? 'on' : ''}" aria-pressed="${(worldOpt[k] || 0) === i - 1}">${t}</button>`).join('')}</div>`).join('');
+    const s = World.share(worldOpt); $('worldPay').textContent = s === 1 ? 'Pays the usual coins.' : `Pays ${Math.round(s * 100)}% of the usual coins, because it is ${s > 1 ? 'harder' : 'easier'}.`;
+    $('mapKey').innerHTML = [['lift', 'Lift'], ['nook', 'Pym'], ['fire', 'Campfire']].map(([k, n]) => `<span><i style="background:${Draw.MARK[k]}"></i>${n}</span>`).join('') + '<span>Relics are not shown.</span>';
+    clearTimeout(mapT); mapT = setTimeout(() => Draw.map($('map'), Cave.build(Cave.seedOf(worldName), worldOpt)), quick ? 0 : 150);
+  }
+  $('dials').addEventListener('click', e => { const b = e.target.closest('[data-dial]'); if (b) { worldOpt[b.dataset.dial] = +b.dataset.v; maker(1); $('dials').querySelector(`[data-dial="${b.dataset.dial}"].on`).focus({ preventScroll: true }); } });
+  $('worldName').addEventListener('input', e => { worldName = e.target.value.trim() || 'Nameless'; maker(); });
+  $('worldName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); made = true; go(); } });
+  $('diceBtn').onclick = () => { $('worldName').value = worldName = Lore.name(); maker(1); };
+  $('makeBtn').onclick = () => { if (!worldName) worldName = Lore.name(); $('worldName').value = worldName; maker(1); show('make'); $('make').scrollTop = 0; };
+  $('worldGo').onclick = () => { made = true; go(); };
+  function goRandom() { made = false; worldName = Lore.name(); worldOpt = {}; go(); }
+
+  function go() { layer = 0; Sound.start(); mode = 'play'; $('arrive').hidden = true; clear(); queue.length = 0; toastT = 0; newWorld(Cave.seedOf(worldName), worldOpt); show(null); speak('start', true); }
+  function pause() { if (mode !== 'play' || w.over) return; mode = 'pause'; clear(); openTrade(null); $('pauseWorld').textContent = `World: ${describe()}`; skills(); show('pause'); }
   function resume() { mode = 'play'; acc = 0; show(null); }
   function end() {
     mode = 'end'; const o = w.over, pay = World.pay(w), floor = w.deepest + 1;
     const before = Lore.rank(save.home), fresh = [];
     save.coins += pay; save.trips++; save.best = Math.max(save.best, floor); if (o.final) save.won = true;
     if (o.home) { save.home = Math.max(save.home, floor); for (const q of w.carried) if (q.kind && !save.book.includes(q.kind)) { save.book.push(q.kind); fresh.push(q.kind); } }
-    store(); $('toast').hidden = $('arrive').hidden = true; queue.length = 0;
+    keepSkills(); $('endWorld').textContent = `World: ${describe()}`; $('toast').hidden = $('arrive').hidden = true; queue.length = 0;
     $('endHead').textContent = o.final ? "Odd Marrow's lamp is home" : o.home ? (w.carried.length ? 'Back in the daylight' : 'Home, with empty hands') : 'Lost to the Fall';
     const mins = Math.max(1, Math.round(w.t / 60)), lost = World.carriedLoad(w), now = Lore.rank(save.home), R = Lore.RANKS[now];
     $('endText').textContent = (o.home ? `You reached floor ${floor} and came back after ${mins} ${mins === 1 ? 'minute' : 'minutes'}.` : `It was ${o.why}, on floor ${World.storeyAt(w.p.y) + 1}. ${lost ? `${lost === 1 ? 'One relic' : lost + ' relics'} went down with you.` : 'You had no relics on you.'}`) + (now > before ? ` You are now a ${R[1]}: every trip starts with ${R[2]}.` : '');
@@ -313,9 +372,9 @@
     $('shelf').innerHTML = GEAR.map(([k, n, c, d]) => { const own = save.gear[k]; return `<button data-gear="${k}" class="${own ? 'own' : ''}" ${own || save.coins < c ? 'disabled' : ''}>${n}<small>${d}</small><b>${own ? 'Yours' : c + ' coins'}</b></button>`; }).join('');
   }
   $('shelf').addEventListener('click', e => { const b = e.target.closest('[data-gear]'); if (!b || b.disabled) return; const g = GEAR.find(q => q[0] === b.dataset.gear); save.coins -= g[2]; save.gear[g[0]] = 1; store(); Sound.play({ t: 'relic' }); shelf(); newWorld(11); });
-  $('goBtn').onclick = go; $('againBtn').onclick = go; $('homeBtn').onclick = title; $('resumeBtn').onclick = resume;
+  $('goBtn').onclick = goRandom; $('againBtn').onclick = () => (made ? go() : goRandom()); $('homeBtn').onclick = title; $('resumeBtn').onclick = resume;
   $('quitBtn').onclick = () => { w.over = { home: false, why: 'time to give up' }; end(); };
-  $('bookBtn').onclick = () => { book(); show('book'); $('book').scrollTop = 0; };
+  $('bookBtn').onclick = () => { book(); skills(); show('book'); $('book').scrollTop = 0; };
   $('gearBtn').onclick = () => { shelf(); show('gear'); }; $('howBtn').onclick = () => { $('keys').innerHTML = touch ? 'Drag on the left side to move: a small tilt walks softly. Buttons are on the right.' : '<kbd>A</kbd> <kbd>D</kbd> walk, <kbd>W</kbd> <kbd>S</kbd> climb, <kbd>Space</kbd> jump, <kbd>Shift</kbd> walk softly, <kbd>R</kbd> treat, <kbd>Q</kbd> lamp, <kbd>E</kbd> throw, <kbd>F</kbd> use'; show('how'); };
   for (const b of document.querySelectorAll('.back')) b.onclick = () => show('title');
   const sounds = () => { for (const b of document.querySelectorAll('.soundBtn')) b.textContent = Sound.muted ? 'Sound off' : 'Sound on'; };
@@ -330,8 +389,8 @@
     if (mode !== 'pause') time += dt;
     let inp = null;
     if (mode === 'play') {
-      acc += dt * (w.body.asleep ? 5 : 1); inp = input();
-      while (acc >= STEP) { acc -= STEP; Object.assign(inp, tap); for (const k in tap) delete tap[k]; World.step(w, inp, STEP); for (const e of w.events.slice()) handle(e); w.events.length = 0; inp.jump = inp.throw = inp.lamp = inp.action = inp.sleep = false; inp.treat = null; if (w.over) break; }
+      acc += dt * (w.body.asleep ? 5 : 1); inp = input(); if (table && (inp.mx || inp.my || !World.nookAt(w, w.p.x, w.p.y))) openTrade(null);
+      while (acc >= STEP) { acc -= STEP; Object.assign(inp, tap); for (const k in tap) delete tap[k]; World.step(w, inp, STEP); for (const e of w.events.slice()) handle(e); w.events.length = 0; inp.jump = inp.throw = inp.lamp = inp.action = inp.sleep = false; inp.treat = inp.make = null; if (w.over) break; }
       if (w.over) { if ((endWait -= dt) <= 0) end(); } else hints();
       if (mode === 'play') { hud(dt); heart(dt); }
       Sound.ambient(dt, w.body.blood, Cave.layerAt(w.p.y));
@@ -344,7 +403,7 @@
     const b = w.body, v = $('veil'), out = mode === 'play' && (b.faint > 0 || (w.over && !w.over.home));
     v.style.opacity = out ? 0.86 : mode === 'play' && b.asleep ? 0.45 : 0;
   }
-  Draw.init(view); for (const k of [...Object.keys(Body.ITEMS), 'pebble']) pics[k] = Draw.itemImage(k);
+  Draw.init(view); for (const k of [...Object.keys(Body.ITEMS), ...Object.keys(Body.MATS), 'pebble']) pics[k] = Draw.itemImage(k);
   $('throwPad').querySelector('img').src = pics.pebble;
   Sound.muted = save.muted; sounds(); title(); requestAnimationFrame(loop);
   window.Lampfall = { get w() { return w; }, set w(v) { w = v; Draw.setCave(v.cave); }, get mode() { return mode; }, openTreat };
