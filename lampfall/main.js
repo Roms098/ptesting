@@ -25,20 +25,21 @@
 
   // ---- Body map ----
   // Drawn facing you, so the left arm is on the right of the picture.
-  const HALF = { upArm: '39,46 32,47 27,53 23,64 22,72 25,75 31,76 35,68 40,58', foreArm: '21,76 25,78 31,79 30,88 25,102 23,104 17,102 16,99 17,86', hand: '15,103 23,106 24,113 21,119 19,117 16,121 13,118 11,119 10,111', thigh: '42,96 50,96 59,99 59,110 56,127 45,127 41,116 40,105', shin: '45,129 56,129 57,138 53,158 46,158 43,146 43,137', foot: '45,160 53,160 54,166 55,172 36,172 35,169 40,165' };
-  const SHAPES = { head: '51,8 69,8 76,14 78,23 75,33 66,42 54,42 45,33 42,23 44,14', chest: '54,44 66,44 78,47 80,54 77,69 43,69 40,54 42,47', belly: '43,71 77,71 75,80 79,93 68,95 60,98 52,95 41,93 45,80' };
-  const AT = { head: [60, 25], chest: [60, 57], belly: [60, 83] };
+  // Arms out, like a chart on a wall. Only the right half is written down; the left is its mirror.
+  const HALF = { upArm: '78,66 78,80 70,81 56,79 52,74 54,68 66,64', foreArm: '50,68 52,74 50,80 38,81 28,79 27,69 38,67', hand: '25,66 25,80 18,84 9,83 3,78 4,73 1,69 5,66 10,68 12,61 17,62 20,66', thigh: '82,115 90,121 99,122 99,132 93,143 78,143 73,134 75,122', shin: '76,146 92,146 92,156 89,163 78,163 74,154', foot: '79,166 89,166 90,173 88,179 72,180 71,175 76,171' };
+  const SHAPES = { head: '80,24 74,6 77,0 82,1 84,5 88,8 92,21 108,21 112,8 115,2 121,0 126,6 122,12 120,24 123,36 118,50 108,57 92,57 82,50 77,36', chest: '88,60 112,60 120,68 121,80 114,92 86,92 79,80 80,68', belly: '87,94 113,94 118,101 118,112 112,119 88,119 82,112 82,101' };
+  const AT = { head: [100, 39], chest: [100, 76], belly: [100, 107] };
   for (const k in HALF) {
     const pts = HALF[k].split(' ').map(q => q.split(',').map(Number)), mid = i => pts.reduce((a, q) => a + q[i], 0) / pts.length;
     SHAPES[k + 'R'] = HALF[k]; AT[k + 'R'] = [mid(0), mid(1)];
-    SHAPES[k + 'L'] = pts.map(q => (120 - q[0]) + ',' + q[1]).join(' '); AT[k + 'L'] = [120 - mid(0), mid(1)];
+    SHAPES[k + 'L'] = pts.map(q => (200 - q[0]) + ',' + q[1]).join(' '); AT[k + 'L'] = [200 - mid(0), mid(1)];
   }
-  const colour = (b, k) => { const s = Body.severity(b, k); return s < 0.03 ? '#14463a' : s < 0.12 ? '#4d5a24' : s < 0.28 ? '#8a6414' : s < 0.5 ? '#a8401c' : '#d01f2b'; };
+  const colour = (b, k) => { const s = Body.severity(b, k); return s < 0.03 ? '#3a070b' : s < 0.12 ? '#5f0b11' : s < 0.28 ? '#8c111b' : s < 0.5 ? '#ba1621' : '#ee2433'; };
   function figure(b) {
-    let s = '<svg viewBox="0 0 120 180" shape-rendering="crispEdges">';
+    let s = '<svg viewBox="-1 -3 202 206" shape-rendering="crispEdges">';
     for (const k of Body.PARTS) {
       const p = b.parts[k], [x, y] = AT[k].map(Math.round), on = k === part;
-      s += `<g data-part="${k}" role="button" tabindex="0" aria-label="${Body.NAMES[k]}: ${Body.describe(b, k).join(', ')}"><polygon points="${SHAPES[k]}" fill="${colour(b, k)}" stroke="${on ? '#ffe27a' : '#a9f5cf'}" stroke-width="${on ? 3 : 1.4}"/>`;
+      s += `<g data-part="${k}" role="button" tabindex="0" aria-label="${Body.NAMES[k]}: ${Body.describe(b, k).join(', ')}"><polygon points="${SHAPES[k]}" fill="${colour(b, k)}" stroke="${on ? '#ffe27a' : Body.severity(b, k) > 0.12 ? '#ffb4b4' : '#fff'}" stroke-width="${on ? 3 : 1.7}" stroke-linejoin="round"/>`;
       if (b.stung === k && b.venom > 0) s += `<path d="M${x - 4} ${y - 6}h3v3h-3zM${x + 2} ${y - 2}h3v3h-3zM${x - 3} ${y + 3}h3v3h-3z" fill="#e67bff"/>`;
       if (p.infection > 25) s += `<path d="M${x - 5} ${y + 5}h2v2h-2zM${x + 4} ${y - 6}h2v2h-2z" fill="#b8e04a"/>`;
       if (p.broken) s += `<path d="M${x - 6} ${y - 1}l4-4 3 6 5-5" fill="none" stroke="#fff" stroke-width="2.2"/>`;
@@ -46,39 +47,58 @@
       if (p.bandaged) s += `<path d="M${x - 7} ${y + 4}h14" stroke="#fff" stroke-width="4"/>`; else if (p.cut) s += `<path d="M${x - 1} ${y - 6}h2v2h1v3h1v4h-1v1h-4v-1h-1v-4h1v-3h1z" fill="#ff4b55" stroke="#fff" stroke-width=".8"/>`;
       s += '</g>';
     }
+    // What is on your back, along the bottom
+    const n = w.room, x0 = 100 - n * 9.5; for (let i = 0; i < n; i++) { const q = w.carried.filter(r => !r.final)[i]; s += `<rect x="${x0 + i * 19 + 1}" y="185" width="17" height="17" fill="rgba(0,0,0,.5)" stroke="${q ? '#ffc36a' : '#5b6072'}"/>` + (q ? `<image href="${relicPic(q.kind)}" x="${x0 + i * 19 + 2}" y="186" width="15" height="15"/>` : ''); }
     return s + '</svg>';
   }
   const worst = b => Body.PARTS.reduce((a, k) => (Body.severity(b, k) > Body.severity(b, a) ? k : a), 'chest');
 
   // ---- Monitor ----
   const pics = {}; let kitKey = '', vitT = 0;
-  const bar = (n, v, t, bad) => `<div class="v ${bad ? 'bad' : ''}"><span>${n}</span><b><u style="width:${Math.max(0, Math.min(100, v))}%"></u></b><em>${t}</em></div>`, line = (n, t, bad) => `<div class="v ${bad ? 'bad' : ''}"><span>${n}</span><em>${t}</em></div>`;
+  // Little signs, one character a pixel.
+  const SIGN = Object.fromEntries(Object.entries({
+    brain: '..#####..../.#######.#./#########../###.##.###./.####.####./..######.#./......###..', plus: '..##../..##../######/######/..##../..##..', spark: '#..#..#/.#.#.#./......./##...##/......./.#.#.#./#..#..#',
+    drop: '...#.../..###../..###../.#####./#######/#######/#######/.#####./..###..', leak: '...#.../..#.#../..#.#../.#...#./#.....#/#.....#/#.....#/.#...#./..###..', shield: '#######/#######/#######/#######/#######/.#####./.#####./..###../...#...',
+    cup: '#######/#.....#/#######/.#####./.#####./.#####./..###..', food: '..#..##./..#.####/..######/.######./#######./#####.../.##.....', sleep: '#####..../...#...../..#...../.#...###./#####..#./......#../.....###.', skull: '..#####../.#######./.#..#..#./.#..#..#./.###.###./..#####../..#.#.#..',
+    heart: '.##...##./#..#.#..#/#...#...#/#.......#/.#.....#./..#...#../...#.#.../....#....', germ: '..#.#.../#..#..#./.#####../###.###./.#####../#..#..#./..#.#...', arm: '..##....../.####...../.##.#...../.##....##./.##..#####/.#########/..########/...######.',
+  }).map(([k, v]) => { const r = v.split('/'); let d = ''; r.forEach((l, y) => [...l].forEach((c, x) => { if (c === '#') d += `M${x} ${y}h1v1h-1z`; })); return [k, `<svg class="sign" viewBox="0 0 ${r[0].length} ${r.length}" style="width:${r[0].length * 2}px;height:${r.length * 2}px" shape-rendering="crispEdges"><path d="${d}"/></svg>`]; }));
+  const LUNG = 'M9 2h2v7h2V5h2V3h3v2h1v3h1v8h-1v2h-5v-1h-1v-6h-4v6H8v1H3v-2H2V8h1V5h1V3h3v2h2z';
+  const pct = v => Math.max(0, Math.min(100, Math.round(v)));
+  const cell = (tip, bad, html, cls) => `<div class="cell ${cls || ''} ${bad ? 'bad' : ''}" data-tip="${tip}">${html}</div>`, tube = v => `<b class="tube"><u style="width:${pct(v)}%"></u></b>`;
   function openTreat(on) {
     if (mode !== 'play') on = false;
     treating = on; $('treat').hidden = !on; document.body.classList.toggle('treating', on); kitKey = ''; vitT = 0;
     if (on) { part = worst(w.body); once('treat', 'Time does not stop while you look. Stand still to treat yourself.'); drawTreat(); }
   }
   function drawVitals() {
-    const b = w.body, v = Body.vitals(b), p = b.parts[part];
-    $('vitals').innerHTML = bar('Mind', v.mind, v.mind + '%', v.mind < 60) + bar('Blood', b.blood, v.litres.toFixed(2) + ' L', b.blood < 60) + line('Losing', v.loss > 0.004 ? v.loss.toFixed(2) + ' L/min' : 'none', v.loss > 0.004) +
-      line('Pressure', `${v.sys}/${v.dia}`, v.sys < 90) + line('Breath', `${v.breath}/min  O2 ${v.oxygen}%`, v.oxygen < 93) + line('Heat', v.temp.toFixed(1) + ' °C', v.temp < 34) + bar('Pain', v.pain, v.pain + '%', v.pain > 45) +
-      bar('Food', b.food, Math.round(b.food) + '%', b.food < 25) + bar('Water', b.water, Math.round(b.water) + '%', b.water < 25) + bar('Energy', b.energy, Math.round(b.energy) + '%', b.energy < 15);
-    const lk = Body.leak(p) * 0.6;
-    $('partBox').innerHTML = `<h3>${Body.NAMES[part]}</h3>` + bar('Skin', p.skin, Math.round(p.skin), p.skin < 60) + bar('Muscle', p.muscle, Math.round(p.muscle), p.muscle < 60) + line('Now', Body.describe(b, part).join(', ') + (b.stung === part && b.venom > 0 ? ', poisoned' : ''), Body.severity(b, part) > 0.2) + (lk > 0.004 ? line('Losing', lk.toFixed(2) + ' L/min', 1) : '');
+    const b = w.body, v = Body.vitals(b), p = b.parts[part], fit = Body.whole(b), lk = Body.leak(p) * 0.6, ache = Body.ache(b, part), S = SIGN;
+    $('who').innerHTML = `<h3>Delver</h3>trip ${save.trips + 1} | floor ${World.storeyAt(w.p.y) + 1} | ${Math.floor(w.t / 60)}:${String(Math.floor(w.t % 60)).padStart(2, '0')}`;
+    $('vitals').innerHTML =
+      `<div class="line">${cell(`Mind ${v.mind}%. A knock to the head lowers it. Too low and you faint.`, v.mind < 60, S.brain + tube(v.mind) + `<em>${v.mind}</em>`, 'wide')}</div>` +
+      `<div class="line">${cell(`Whole body: ${fit}% healthy.`, fit < 60, S.plus + `<em>${fit}%</em>`)}${cell(`Pain ${v.pain}%. Over 76 you may faint. Painkillers help.`, v.pain > 45, S.spark + `<em>${v.pain}%</em>`)}${cell(`Energy ${pct(b.energy)}%. Sleep brings it back.`, b.energy < 15, S.sleep + `<em>${pct(b.energy)}%</em>`)}</div>` +
+      `<div class="line box">${cell(`Blood: ${v.litres.toFixed(2)} litres of 5. At zero you die.`, b.blood < 60, `<b class="tank"><u style="height:${pct(b.blood)}%"></u></b><span>${S.drop}<em>${v.litres.toFixed(2)}L</em></span><span class="${v.loss > 0.004 ? 'bad' : ''}">${S.leak}<em>${v.loss.toFixed(2)}L/m</em></span>`, 'blood2')}${cell(`Body heat ${v.temp.toFixed(1)} C. Below 34 you are in trouble. Find a fire.`, v.temp < 34, `<em>${v.temp.toFixed(1)}'C</em><b class="therm"><u style="height:${pct(b.warmth)}%"></u></b>`, 'heat')}</div>` +
+      `<div class="line">${cell(`Water ${pct(b.water)}%. Drink bottles. Pools are risky.`, b.water < 25, S.cup + tube(b.water) + `<em>${pct(b.water)}</em>`, 'wide')}</div><div class="line">${cell(`Food ${pct(b.food)}%. Eat tinned food.`, b.food < 25, S.food + tube(b.food) + `<em>${pct(b.food)}</em>`, 'wide')}</div>` +
+      `<div class="line dots">${cell(`Lungs: ${pct(b.air)}% air, ${v.breath} breaths a minute.`, b.air < 60, `<svg class="lungs" viewBox="0 0 22 20" shape-rendering="crispEdges"><defs><clipPath id="lc"><rect x="0" y="${20 - pct(b.air) * 0.18}" width="22" height="20"/></clipPath></defs><path d="${LUNG}" fill="none" stroke="currentColor"/><path d="${LUNG}" clip-path="url(#lc)" fill="currentColor" opacity=".8"/></svg><em>${v.breath}/m</em>`)}${cell(b.venom > 0 ? `Poison ${pct(b.venom)}%. An antidote clears it.` : 'No poison in your blood.', b.venom > 0, S.skull + `<em>${pct(b.venom)}%</em>`)}${cell(`Oxygen ${v.oxygen}%.`, v.oxygen < 93, `<em>${v.oxygen}%</em><i>O2</i>`)}</div>` +
+      `<div class="line dots">${cell(`Pulse ${v.pulse}. Blood pressure ${v.sys}/${v.dia}. Losing blood makes the heart race.`, v.sys < 90 || v.pulse > 125, S.heart + `<em>${v.pulse} | ${v.sys}/${v.dia}</em>`, 'wide')}</div>`;
+    $('partBox').innerHTML = `<h3>${Body.NAMES[part]}</h3>` +
+      `<div class="line">${cell(`Muscle and bone: ${pct(p.muscle)}%.`, p.muscle < 60, tube(p.muscle) + `<em>${pct(p.muscle)}</em>` + S.plus, 'wide')}</div><div class="line">${cell(`Skin: ${pct(p.skin)}%.`, p.skin < 60, tube(p.skin) + `<em>${pct(p.skin)}</em>` + S.shield, 'wide')}</div>` +
+      `<div class="line dots">${cell(`How well it works: ${Body.works(b, part)}%.`, Body.works(b, part) < 60, S.arm + `<em>${Body.works(b, part)}</em>`)}${cell(`How much it hurts: ${ache}%.`, ache > 40, S.spark + `<em>${ache}</em>`)}${cell(`Infection ${pct(p.infection)}%. Over 50 it is in your blood. Use cleaner.`, p.infection > 25, S.germ + `<em>${pct(p.infection)}</em>`)}${cell(lk > 0.004 ? `Bleeding ${lk.toFixed(2)} litres a minute.` : 'Not bleeding.', lk > 0.004, `<em>${lk.toFixed(2)}</em>` + (lk > 0.004 ? S.drop : S.leak))}</div>` +
+      `<p class="${Body.severity(b, part) > 0.2 ? 'bad' : ''}">${Body.describe(b, part).join(', ') + (b.stung === part && b.venom > 0 ? ', poisoned' : '')}</p>`;
   }
+  $('monitor').addEventListener('click', e => { const c = e.target.closest('[data-tip]'); if (c) { Sound.tap(); $('kitNote').textContent = c.dataset.tip; } });
   // The heartbeat line. It really follows the pulse.
   const ecg = $('ecg').getContext('2d'), trace = new Float32Array(105); let head = 0, beatT = 0;
   function heart(dt) {
     beatT += dt * w.body.pulse / 60;
     const n = Math.max(1, Math.round(dt * 48)); for (let i = 0; i < n; i++) { const t = beatT % 1, a = w.over && !w.over.home ? 0 : w.body.blood < 35 ? 0.6 : 1; head = (head + 1) % 105; trace[head] = a * (t < 0.06 ? -3 : t < 0.12 ? 15 : t < 0.18 ? -9 : t > 0.34 && t < 0.5 ? 4 : t > 0.86 ? 2 : 0) + (w.body.strain > 60 ? Math.random() * 3 : 0); }
     if (!treating) return;
-    ecg.fillStyle = '#06140f'; ecg.fillRect(0, 0, 210, 40); ecg.fillStyle = '#0d2b20'; for (let x = 0; x < 210; x += 14) ecg.fillRect(x, 0, 1, 40); for (let y = 6; y < 40; y += 12) ecg.fillRect(0, y, 210, 1);
+    ecg.clearRect(0, 0, 210, 40); ecg.fillStyle = 'rgba(95,240,165,.1)'; for (let x = 0; x < 210; x += 14) ecg.fillRect(x, 0, 1, 40); for (let y = 6; y < 40; y += 12) ecg.fillRect(0, y, 210, 1);
     const bad = w.body.pulse > 125 || w.body.pulse < 48;
     for (let i = 1; i < 105; i++) { const age = (head - i + 105) % 105; if (age > 97) continue; ecg.globalAlpha = 1 - age / 115; ecg.fillStyle = bad ? '#ff6a5a' : '#5ff0a5'; const y0 = 24 - trace[i - 1], y1 = 24 - trace[i]; ecg.fillRect(i * 2, Math.min(y0, y1), 2, Math.abs(y1 - y0) + 2); }
-    ecg.globalAlpha = 1; ecg.font = '20px Mono, monospace'; ecg.textAlign = 'right'; ecg.fillStyle = bad ? '#ff6a5a' : '#c9ffe2'; ecg.fillText(Math.round(w.body.pulse), 206, 14);
+    ecg.globalAlpha = 1;
   }
   function drawTreat() {
-    const b = w.body, key = JSON.stringify([part, w.bag, Body.PARTS.map(k => [Body.describe(b, k), colour(b, k), b.parts[k].broken]), b.stung, b.venom > 0, !!w.p.treat, b.asleep, Object.keys(Body.ITEMS).map(k => Body.refuse(b, k, part))]);
+    const b = w.body, key = JSON.stringify([part, w.bag, w.carried.length, Body.PARTS.map(k => [Body.describe(b, k), colour(b, k), b.parts[k].broken]), b.stung, b.venom > 0, !!w.p.treat, b.asleep, Object.keys(Body.ITEMS).map(k => Body.refuse(b, k, part))]);
     if (key === kitKey) return; kitKey = key;
     $('bigFigure').innerHTML = figure(b);
     $('kit').innerHTML = Object.entries(Body.ITEMS).map(([k, it]) => { const n = it.free ? 1 : w.bag[k], no = n < 1 ? 'You have none' : Body.refuse(b, k, part); return `<button data-item="${k}" class="${no ? 'no' : 'good'}" ${no || w.p.treat ? 'aria-disabled="true"' : ''}><img src="${pics[k]}" alt=""><em>${it.free ? '' : n}</em>${it.name}</button>`; }).join('') + `<button data-item="sleep" class="${b.asleep ? 'good' : ''}"><i>Zz</i>${b.asleep ? 'Wake up' : 'Sleep'}</button>`;
@@ -279,7 +299,7 @@
     $('endPay').textContent = pay ? `${o.home ? 'Coins earned' : 'Danger pay for going deep'}: ${pay}. You have ${save.coins}.` : `Coins: ${save.coins}.`;
     show('end'); $('end').scrollTop = 0;
   }
-  const relicPics = {}, card = (n, tag) => { const q = n ? Lore.RELICS[n - 1] : Lore.LAST; return `<div class="${n ? '' : 'last'}"><img src="${relicPics[n] || (relicPics[n] = Draw.relicImage(n))}" alt=""><i>${tag}</i><b>${q[0]}</b>${q[1]}</div>`; };
+  const relicPics = {}, relicPic = n => relicPics[n] || (relicPics[n] = Draw.relicImage(n)), card = (n, tag) => { const q = n ? Lore.RELICS[n - 1] : Lore.LAST; return `<div class="${n ? '' : 'last'}"><img src="${relicPic(n)}" alt=""><i>${tag}</i><b>${q[0]}</b>${q[1]}</div>`; };
   function book() {
     const r = Lore.rank(save.home), next = Lore.RANKS[r + 1];
     $('rank').textContent = `Rank: ${Lore.RANKS[r][1]}.` + (next ? ` Come home from floor ${next[0]} to become a ${next[1]} and start each trip with ${next[2]}.` : ' There is nobody above you. Only below.');

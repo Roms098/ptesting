@@ -15,12 +15,14 @@
 
 <div id="hud" hidden>
   <div id="top">
-    <button id="bodyBtn" aria-label="Health"><svg viewBox="0 0 12 11" shape-rendering="crispEdges"><path d="M1 2h1V1h3v1h2V1h3v1h1v4h-1v1H9v1H8v1H7v1H5V9H4V8H3V7H2V6H1z"/></svg></button>
     <div>
       <div class="bar blood"><span>Blood</span><b><u></u></b></div>
       <div class="bar oil"><span>Lamp</span><b><u></u></b></div>
-      <div id="moods"></div>
     </div>
+  </div>
+  <div id="low">
+    <button id="bodyBtn" aria-label="Health"><svg viewBox="0 0 12 11" shape-rendering="crispEdges"><path d="M1 2h1V1h3v1h2V1h3v1h1v4h-1v1H9v1H8v1H7v1H5V9H4V8H3V7H2V6H1z"/></svg></button>
+    <div id="moods"></div>
   </div>
   <div id="status"><span id="load"></span><span id="place"></span></div>
   <button id="pauseBtn" class="square" aria-label="Pause"><svg viewBox="0 0 12 12" shape-rendering="crispEdges"><path d="M3 2h2v8H3zM7 2h2v8H7z"/></svg></button>
@@ -40,10 +42,13 @@
 
 <section id="treat" hidden aria-label="Health">
   <div id="monitor">
-    <h2>Explorer health</h2>
-    <canvas id="ecg" width="210" height="40"></canvas>
-    <div id="vitals"></div>
-    <div id="partBox"></div>
+    <div id="who" class="pane"></div>
+    <div id="chart" class="pane">
+      <h2>Lamp-Med <small>v2.1</small></h2>
+      <div id="vitals"></div>
+      <canvas id="ecg" width="210" height="40"></canvas>
+    </div>
+    <div id="partBox" class="pane"></div>
   </div>
   <div id="bigFigure"></div>
   <div class="side">
@@ -71,7 +76,7 @@
       <li><b>Follow Odd Marrow.</b> One journal page is hidden in each layer. Something still burns on the last floor.</li>
       <li><b>Watch Wick,</b> your moth. It turns red when a creature is close.</li>
       <li><b>A giant guards the last floor of each layer.</b> You cannot hurt it. Learn its trick, slip past, and take its relic.</li>
-      <li><b>Watch your body.</b> Tap the heart. Pick a hurt part, then treat it. Bare hands can slow bleeding if you have nothing else.</li>
+      <li><b>Watch your body.</b> Tap the heart. Brighter red is worse. Pick a part, then treat it. Tap any sign on the green screen to learn what it means. Bare hands can slow bleeding if you have nothing else.</li>
       <li><b>Read the small icons.</b> They show what is wrong. Tap one to learn more.</li>
       <li><b>Walk softly.</b> Listeners hear you run, Quillbacks shoot poison when startled, rocks fall, and glass thorns cut.</li>
       <li><b>Glooms</b> fear a bright lamp. <b>Pocketers</b> steal: catch them.</li>
@@ -127,6 +132,7 @@
 <script src="cave.js"></script>
 <script src="world.js"></script>
 <script src="lore.js"></script>
+<script src="sprites.js"></script>
 <script src="draw.js"></script>
 <script src="sound.js"></script>
 <script src="main.js"></script>

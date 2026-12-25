@@ -230,6 +230,11 @@
     return out.length ? out : ['Fine'];
   }
 
-  const api = { PARTS, NAMES, LIMBS, ITEMS, create, hurt, sting, fall, legs, arms, hands, pain, bleeding, leak, infected, tick, vitals, moods, refuse, treat, severity, describe };
+  // How much one part hurts, and how well it still works. Both 0 to 100.
+  function ache(b, k) { const p = b.parts[k]; return Math.round(clamp(((100 - p.muscle) * 0.5 + (100 - p.skin) * 0.2 + (p.broken ? (p.splinted ? 12 : 42) : 0) + p.cut * 9 + p.infection * 0.35 + (b.stung === k ? b.venom * 0.4 : 0)) * (b.numb > 0 ? 0.35 : 1) * (b.rush > 0 ? 0.55 : 1), 0, 100)); }
+  function works(b, k) { const p = b.parts[k]; return Math.round(p.muscle * (p.broken ? (p.splinted ? 0.7 : 0.3) : 1)); }
+  const whole = b => Math.round(PARTS.reduce((s, k) => s + 100 - hurtOf(b.parts[k]), 0) / PARTS.length);
+
+  const api = { PARTS, NAMES, LIMBS, ITEMS, create, hurt, sting, fall, legs, arms, hands, pain, bleeding, leak, infected, tick, vitals, moods, refuse, treat, severity, describe, ache, works, whole };
   if (typeof module !== 'undefined') module.exports = api; else root.Body = api;
 })(this);

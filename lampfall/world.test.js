@@ -178,3 +178,10 @@ test('dying earns nothing', () => {
   const w = quiet(5); w.carried = [{ value: 5 }]; w.body.blood = 0.001; w.body.parts.shinL.cut = 3; W.step(w, {}, DT);
   assert.ok(w.over && !w.over.home); assert.equal(W.pay(w), 0);
 });
+
+test('the health screen numbers follow the injuries', () => {
+  const b = B.create(); assert.equal(B.whole(b), 100); assert.equal(B.ache(b, 'shinL'), 0); assert.equal(B.works(b, 'shinL'), 100);
+  B.hurt(b, 'shinL', 20, { broken: true }); b.rush = 0;
+  const ache = B.ache(b, 'shinL'), works = B.works(b, 'shinL'); assert.ok(ache > 40 && works < 40 && B.whole(b) < 100); assert.equal(B.ache(b, 'shinR'), 0);
+  B.treat(b, 'splint', 'shinL'); assert.ok(B.ache(b, 'shinL') < ache && B.works(b, 'shinL') > works);
+});
