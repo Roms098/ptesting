@@ -1,6 +1,6 @@
---- /dev/fd/63	2026-12-25 03:02:29.610020157 +0000
-+++ style.css	2026-12-25 03:02:25.594019918 +0000
-@@ -392,3 +392,21 @@
+--- /dev/fd/63	2026-12-25 03:05:37.898031349 +0000
++++ style.css	2026-12-25 03:05:32.936755047 +0000
+@@ -392,3 +392,22 @@
  @media (min-aspect-ratio: 1/1) and (max-height: 430px) { #lights ul { height: 206px; } #lights .box { height: 78px; } #lights li > svg { height: 62px; } .last img { width: 78px; height: 78px; } .last p { font-size: 15px; } .pts > div b { font-size: 40px; } .pts ul { font-size: 15px; line-height: 1.3; } #event-foot { padding-bottom: calc(6px + var(--sb)); } .last strong { font-size: 25px; } }
  @media (min-aspect-ratio: 1/1) and (max-height: 430px) { .last.pay { padding: 3px 12px 5px 4px; } .last.pay small { display: none; } .last.pay strong { font-size: 20px; line-height: 1.05; } .last.pay p { margin: 0; font-size: 13px; line-height: 1.15; } .last.pay img { width: 64px; height: 64px; } .last.pay .sign { margin-top: 2px; padding: 2px 12px 4px; font-size: 17px; } }
  html[lang='ja'] #lights .small b { font-size: 11.5px; white-space: nowrap; }
@@ -22,3 +22,4 @@
 +#home nav .play{padding:7px 27px 15px!important} #home nav .play b{font-size:52px!important}
 +#home nav .mute .ic,#home nav .tongue .ic{margin:0;width:20px;height:20px}
 +@media (min-aspect-ratio:1/1) and (max-width:900px){#soon{left:44.6%;padding:1px 10px 3px 5px}#soon img{width:32px;height:32px;margin-right:5px}#soon b{font-size:17px}#soon small{font-size:13px}}
++#home nav .help{padding:5px 12px 10px 9px!important;min-height:38px} #home nav .help b{font-size:18px!important}

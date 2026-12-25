@@ -1,0 +1,20 @@
+--- /dev/fd/63	2026-12-25 03:05:37.905311573 +0000
++++ index.html	2026-12-25 03:05:32.936755047 +0000
+@@ -30,7 +30,7 @@
+ <main id="home" class="screen">
+   <svg id="room" aria-hidden="true"></svg>
+   <div class="snow" aria-hidden="true"><i></i><i></i></div>
+-  <header><h1 data-raw>Dreadlings</h1><p>What scares you fights for you.</p><span id="online" hidden></span><button id="soon"><img alt=""><span><b>Christmas event</b><small>Until January 7</small></span><span class="dot" id="gifts" hidden></span></button></header>
++  <header><h1 data-raw>Dreadlings</h1><span id="online" hidden></span><button id="soon"><img alt=""><span><b>Christmas event</b><small>Until January 7</small></span><span class="dot" id="gifts" hidden></span></button></header>
+   <div class="purse"><svg><use href="#i-candy"/></svg><b data-candy></b></div>
+   <button id="go-name" aria-label="Change your name"><b></b><svg><use href="#i-pen"/></svg></button>
+   <nav>
+@@ -39,7 +39,7 @@
+     <button class="sign album" id="go-album"><b>Dreadlings</b></button>
+     <button class="sign packs" id="go-packs"><b>Packs</b></button>
+     <button class="sign ladder" id="go-ladder"><b>Ladder</b></button>
+-    <button class="sign duel" id="go-duel"><b>Two players</b><span class="dot go" id="waiting" hidden></span></button>
++    <button class="sign duel" id="go-duel"><b>Multiplayer</b><span class="dot go" id="waiting" hidden></span></button>
+     <button class="sign post" id="go-mail"><b>Pillow Post</b><small>Play over days</small><span class="dot letters" hidden></span></button>
+     <button class="sign missions" id="go-missions"><b>Missions</b><span class="dot" id="todo" hidden></span></button>
+     <button class="sign ranks" id="go-ranks"><b>Ranking</b></button>
