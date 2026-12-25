@@ -352,7 +352,7 @@ $ExplicitIssueBase = [string]$env:BUILDA_ISSUE_BASE
 $ExplicitEarlyAccessUrl = [string]$env:BUILDA_EARLY_ACCESS_URL
 $ProjectFile = if ($ExplicitProjectFile) { $ExplicitProjectFile } else { Join-Path $ProjectStateDir "game.json" }
 $LegacyProjectFile = if ($env:BUILDA_LEGACY_PROJECT_FILE) { $env:BUILDA_LEGACY_PROJECT_FILE } else { "builda.game.json" }
-$Version = "0.4.244"
+$Version = "0.4.245"
 $RuntimeVersionFile = Join-Path $Root "VERSION"
 $SdkVersionFile = Join-Path $ProjectStateDir "sdk-version"
 $DefaultBase = "https://builda-godot-api.poni.fun"
@@ -2644,7 +2644,7 @@ function Assert-ManifestMetadata {
   }
   # The store name shown after review is limited to 16 UTF-16 characters; the draft title may differ, so only warn here.
   if ([string]$Data.title -and ([string]$Data.title).Length -gt 16) {
-    [Console]::Error.WriteLine("title-warning=title is $(([string]$Data.title).Length) characters but the store name is limited to 16 (builda submit --options). Publishing continues; builda submit will require a 1-16 character name in .builda-agent/store.json.")
+    [Console]::Error.WriteLine("title-warning=title is $(([string]$Data.title).Length) UTF-16 characters; new or renamed store names must be 1-16 UTF-16 characters (builda submit --options). Publishing continues; the server may reuse an already published historical Published.Name unchanged during builda submit.")
   }
   foreach ($Field in @(
     @("category", "categories"),
@@ -12825,7 +12825,7 @@ function Stop-SubmitMissingStore {
 }
 
 function Read-SubmitStore {
-  param([string]$Path, [string]$Root, [string[]]$Required = @())
+  param([string]$Path, [string]$Root, [string[]]$Required = @(), [bool]$AllowOverlongName = $false)
   # Windows PowerShell 5.1 下 if/else 返回空数组会退化为 $null，且 $null | Where-Object 会把 $null 送入脚本块；
   # 先显式规整为非空键列表，避免对 OrderedDictionary 调用 Contains($null) 触发 Key cannot be null。
   [string[]]$RequiredKeys = @()
@@ -12861,7 +12861,7 @@ function Read-SubmitStore {
       $Out[$Key] = [string]$Store.$Key
     }
   }
-  if ($Out.Contains("name") -and (!$Out["name"].Trim() -or $Out["name"].Length -gt 16)) { throw (New-SubmitError "store name must be 1 to 16 characters (got $($Out["name"].Length)); the platform rejects longer names" 1 @("submit=refused", "submit-reason=invalid_store")) }
+  if ($Out.Contains("name") -and (!$Out["name"].Trim() -or ($Out["name"].Length -gt 16 -and !$AllowOverlongName))) { throw (New-SubmitError "store name must be 1 to 16 characters (got $($Out["name"].Length)); the platform rejects longer names" 1 @("submit=refused", "submit-reason=invalid_store")) }
   if ($Names -contains "nameTrans") {
     $RawTrans = $Store.nameTrans
     if ($null -eq $RawTrans -or $RawTrans -is [string] -or $RawTrans -is [array] -or $RawTrans -is [ValueType]) {
@@ -13009,7 +13009,11 @@ function Invoke-SubmitFlow {
   } elseif ($First) {
     $Required = [string[]]$SubmitFirstPublishFields
   }
-  $Store = Read-SubmitStore $StorePath $Root $Required
+  # Existing published pages may contain a historical long name. Let the server
+  # decide whether this exact name is unchanged, while first publish and an
+  # explicit missing name retain the local 1..16 UTF-16 check.
+  $AllowOverlongName = (!$First -and $Required -notcontains "name")
+  $Store = Read-SubmitStore $StorePath $Root $Required $AllowOverlongName
   if ($First -and !$AcceptPact) {
     Write-Output "game-id=$GameId"
     Write-Output "submit=refused"
@@ -13420,7 +13424,7 @@ function Write-StoreNameWarning {
   if (!(Test-Path -LiteralPath $Path)) { return }
   try { $Name = (Read-Utf8Text $Path | ConvertFrom-Json).name } catch { return }
   if ($Name -is [string] -and $Name.Length -gt 16) {
-    [Console]::Error.WriteLine("store-name-warning=name in $Path is $($Name.Length) characters; the limit is 16. Publishing continues, but builda submit will refuse it: shorten it now.")
+    [Console]::Error.WriteLine("store-name-warning=name in $Path is $($Name.Length) UTF-16 characters; new or renamed store names must be 1-16 UTF-16 characters. Publishing continues; the server may reuse an already published historical Published.Name unchanged during builda submit.")
   }
 }
 
