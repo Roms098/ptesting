@@ -22,11 +22,13 @@
   house(16, 74, 5, 4, [-1, 0], 2); house(56, 62, 4, 5, [-1, 0], 0); house(74, -8, 4, 5.5, [-1, 0], 2); house(62, -56, 6, 4, [0, 1], 1);
   [[-50, 8], [70, 34], [-8, 66], [52, -34], [-36, -70], [26, -74]].forEach(([x, z]) => add('logs', x, z, { hw: 1.5, hd: 0.8 }));
 
-  const HQ = { x: -1.5, z: 4.5 }, BAY = { x: 5.5, z: 4.5 }, DEPOT = { x: -86.5, z: -39.5 };
+  const HQ = { x: -1.5, z: 4.5 }, BAY = { x: 5.5, z: 4.5 }, DEPOT = { x: -86.5, z: -39.5 }, CAMP = { x: 70, z: 15 }; // CAMP: where the raiders live in an army battle
   const FLAGS = [{ name: 'Mill Row', x: 5.5, z: -45.5 }, { name: 'The Barn', x: -17.5, z: 44.5 }, { name: 'Orchard', x: 44.5, z: 0.5 }];
   const near = (x, z, m) => props.some(p => Math.abs(x - p.x) < (p.hw || (p.len || 1) / 2 + 0.6) + m && Math.abs(z - p.z) < (p.hd || (p.len || 1) / 2 + 0.6) + m);
   const trees = F.trees.filter(t => !FLAGS.some(f => Math.hypot(f.x - t.x, f.z - t.z) < 8) && roadDist(t.x, t.z) > 2 && !near(t.x, t.z, 2)), r = rng(78);
   for (let i = 0, n = 0; i < 4000 && n < 230; i++) { const x = (r() * 2 - 1) * 88, z = (r() * 2 - 1) * 88; if (Math.max(Math.abs(x), Math.abs(z)) < 59 || roadDist(x, z) < 2.4 || near(x, z, 2.6) || trees.some(t => Math.hypot(t.x - x, t.z - z) < 3)) continue; n++; trees.push({ x, z, kind: r() < 0.6 ? 0 : r() < 0.75 ? 1 : 2, s: 0.8 + r() * 0.5, rot: r() * 6.28 }); }
+
+  for (let i = trees.length - 1; i >= 0; i--) if (Math.hypot(trees[i].x - CAMP.x, trees[i].z - CAMP.z) < 11) trees.splice(i, 1);
 
   // solid: 1 cannot be walked on. tall: cannot be shot over. low: gives cover. road: trucks prefer it.
   const N = SIZE * SIZE, solid = new Uint8Array(N), tall = new Uint8Array(N), low = new Uint8Array(N), road = new Uint8Array(N), P = F.POND;
@@ -44,6 +46,6 @@
   }
   for (const t of trees) { const c = cell(t.x, t.z); solid[c] = 1; low[c] = 1; }
 
-  const M = { HALF, SIZE, N, BASE: F.BASE, GATE: F.GATE, POND: P, TOWER: { x: 9.5, z: -14.5, top: F.TOWER.top }, ROADS, HQ, BAY, DEPOT, FLAGS, props, trees, solid, tall, low, road, cell, cx, cz, rng, roadDist };
+  const M = { HALF, SIZE, N, BASE: F.BASE, GATE: F.GATE, POND: P, TOWER: { x: 9.5, z: -14.5, top: F.TOWER.top }, ROADS, HQ, BAY, DEPOT, CAMP, FLAGS, props, trees, solid, tall, low, road, cell, cx, cz, rng, roadDist };
   if (typeof module === 'object') module.exports = M; else root.CMap = M;
 })(this);

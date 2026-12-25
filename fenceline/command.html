@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#14170f">
 <title>Fenceline Command</title>
-<meta name="claude:search" content="A 3D real-time strategy game (RTS) against zombie waves, seen from above at an angle, for phone or computer. You lead squads that take cover by themselves, protect supply trucks, capture three flags for more men, and have engineers build barracks, trenches, wire, sandbags and gun nests around a headquarters.">
+<meta name="claude:search" content="A 3D real-time strategy game (RTS) against an enemy army or zombie waves, seen from above at an angle, for phone or computer. You lead squads that take cover by themselves, protect supply trucks, capture three flags for more men, and have engineers build barracks, trenches, wire, sandbags and gun nests around a headquarters.">
 <meta name="description" content="Lead squads, dig in, keep the trucks coming and hold the headquarters against the dead.">
 <script src="builda-sdk.js"></script><!-- supplied by Builda; missing and harmless anywhere else -->
 <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="command.css">
@@ -37,6 +37,7 @@
 <div id="hud" class="cmd" hidden>
   <div id="lead"><button id="pauseBtn" aria-label="Menu"><svg viewBox="0 0 24 24"><use href="#i-menu"/></svg></button><button id="holdBtn" aria-label="Pause the fight"><svg viewBox="0 0 24 24"><use href="#i-pause"/></svg></button><button id="speedBtn">1×</button><button id="allBtn">All</button><button id="multiBtn">Multi</button></div>
   <div id="strip"></div>
+  <div id="war" hidden><b class="us"></b><i><u></u></i><b class="them"></b></div>
   <div id="wave"><b></b><span></span><button id="nowBtn">Now</button></div>
   <div id="purse"><span class="amber"><svg viewBox="0 0 24 24"><use href="#i-crate"/></svg><b id="cash"></b><small id="cashUp"></small></span><span class="blue"><svg viewBox="0 0 24 24"><use href="#i-man"/></svg><b id="pool"></b><small id="poolUp"></small></span></div>
   <canvas id="mini" width="320" height="320" aria-label="Map"></canvas>
@@ -49,12 +50,12 @@
 
 <section id="title" class="screen"><div class="card">
   <h1>Fenceline Command</h1>
-  <p>The yard is a headquarters now. You have three squads, two trucks and a road the dead already know.</p>
-  <button id="goBtn" class="main">Start</button><button id="newBtn" hidden>New battle</button>
+  <p>The yard is a headquarters now. You have three squads, two trucks and too many enemies.</p>
+  <div id="modes"><div><button class="main go" data-mode="army"><b>Enemy army</b><span></span></button><button class="anew" data-mode="army" hidden>Start over</button></div><div><button class="main go" data-mode="waves"><b>Zombie waves</b><span></span></button><button class="anew" data-mode="waves" hidden>Start over</button></div></div>
   <div class="pair"><button class="howBtn">How to play</button><button class="soundBtn"></button></div>
   <p id="best"></p><p id="other"><a href="index.html">Play the survivor game instead</a></p>
 </div></section>
-<section id="pause" class="screen" hidden><div class="card"><h2>Menu</h2><p id="tally"></p><button class="main close">Carry on</button><div class="pair"><button class="howBtn">How to play</button><button class="soundBtn"></button></div><button id="shakeBtn"></button></div></section>
+<section id="pause" class="screen" hidden><div class="card"><h2>Menu</h2><p id="tally"></p><button class="main close">Carry on</button><div class="pair"><button class="howBtn">How to play</button><button class="soundBtn"></button></div><div class="pair"><button id="shakeBtn"></button><button id="leaveBtn">Choose a battle</button></div></div></section>
 <section id="how" class="screen" hidden><div class="card wide"><h2>How to play</h2>
   <ul>
     <li><b>Look around.</b> Drag to move the map, pinch to zoom, tap the small map to jump.</li>
@@ -65,11 +66,14 @@
     <li><b>Build.</b> Choose something, move it with your finger, tap Place. For wire, sandbags and trenches, drag a line. Engineers walk there and build it.</li>
     <li><b>Ammunition runs out.</b> Squads refill near the HQ or an outpost. Rearm sends them and brings them back.</li>
     <li><b>The wounded</b> walk to the medic tent and return. Refill replaces the men you lost.</li>
-    <li><b>The red arrow</b> on the small map shows where the next wave comes from. You can pause and still give orders.</li>
+    <li><b>Zombie waves:</b> the red arrow on the small map shows where the next wave comes from. Last as long as you can.</li>
+    <li><b>Enemy army:</b> the raiders live in the east and fight you for the flags. The bar at the top shows both sides’ strength. It drops when men fall, and when the other side holds more flags. Wear them out or destroy their camp.</li>
+    <li><b>Cover matters</b> against raiders. Men in the open are hit twice as often.</li>
+    <li>You can pause and still give orders.</li>
   </ul>
   <p class="keys"><b>Mouse and keys:</b> left click selects, drag to select several, right click orders. WASD or arrows move, wheel zooms, 1 to 0 pick a squad, Q all, Space pause, R turn a building, Esc cancel.</p>
   <button class="main close">Got it</button></div></section>
-<section id="over" class="screen" hidden><div class="card"><h2>The HQ has fallen</h2><p id="score"></p><button id="againBtn" class="main">Try again</button></div></section>
+<section id="over" class="screen" hidden><div class="card"><h2 id="end"></h2><p id="score"></p><button id="againBtn" class="main">Play again</button><button id="homeBtn">Choose a battle</button></div></section>
 <script src="three.min.js"></script><script src="map.js"></script><script src="cmd-map.js"></script><script src="cmd.js"></script><script src="models.js"></script><script src="scene.js"></script><script src="cmd-models.js"></script><script src="cmd-scene.js"></script><script src="sound.js"></script><script src="cmd-main.js"></script>
 </body>
 </html>
