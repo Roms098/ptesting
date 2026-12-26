@@ -1,0 +1,9 @@
+// Each flag stands for a country with its own land. node --test lands.test.js
+const test = require('node:test'), assert = require('node:assert'), C = require('./cmd.js'), M = require('./cmd-map.js');
+const run = (s, t) => { for (let i = 0; i < t / 0.05; i++) { C.step(s, 0.05); s.events.length = 0; } };
+const quiet = () => { const s = C.create(3, 'army'); s.foes = []; s.army.squads = []; s.army.supply = -1e6; s.army.think = 1e9; return s; };
+test('every flag has a named country, and its land is big', () => { const n = [0, 0, 0, 0]; for (let c = 0; c < M.N; c++) n[M.land[c]]++; M.FLAGS.forEach((f, i) => { assert.ok(f.name.length > 3); assert.equal(M.land[M.cell(f.x, f.z)], i + 1); assert.ok(n[i + 1] > 4000, f.name + ' ' + n[i + 1]); }); assert.equal(new Set(M.FLAGS.map(f => f.name)).size, 3); });
+test('your base and the raider camp belong to no country', () => { assert.equal(M.land[M.cell(M.HQ.x, M.HQ.z)], 0); assert.equal(M.land[M.cell(M.CAMP.x, M.CAMP.z)], 0); });
+test('a country can be taken from well away from its flag', () => { const s = quiet(), f = M.FLAGS[0]; const q = C.muster(s, 'rifle', f.x, f.z - 12); for (const u of C.men(s, q)) assert.ok(Math.hypot(u.x - f.x, u.z - f.z) > 7.5); run(s, 20); assert.equal(s.flags[0].own, 1); });
+test('soldiers in a house by the flag hold the country', () => { const s = quiet(), f = M.FLAGS[1], q = C.muster(s, 'rifle', f.x, f.z), i = 6; assert.equal(C.enter(s, [q.id], i), ''); run(s, 45); assert.ok(C.men(s, q).every(u => u.in)); assert.equal(s.flags[1].own, 1); });
+test('only soldiers take land: a tank alone does not, on either side', () => { const s = quiet(), f = M.FLAGS[0]; C.muster(s, 'tank', f.x, f.z); C.raiders(s, 'tank', M.FLAGS[2].x, M.FLAGS[2].z); s.flags[2] = { own: 0, p: 0, side: 0 }; run(s, 20); assert.equal(s.flags[0].own, 0); assert.equal(s.flags[2].own, 0); });
