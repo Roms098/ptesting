@@ -33,11 +33,11 @@ const RAIDERS = {
   archer: { held: 'bow', skill: .46, bold: .45, fit: .6 },
   knight: { held: 'axe', shield: 'round', skill: .64, bold: .82, fit: .75, hp: 1.35, tough: .72 },
   // the wild: they hold no place and pay no tax. Out in the woods, away from every road. big: how much room a body takes; beast: never kneels
-  goblin: { held: 'knife', skill: .36, bold: .3, fit: .85, hp: .6, big: .75, wild: 1 },
-  gobbow: { held: 'bow', skill: .34, bold: .24, fit: .8, hp: .55, big: .75, wild: 1 },
-  orc: { held: 'cleaver', skill: .44, bold: .78, fit: .7, hp: 1.5, tough: .8, big: 1.2, wild: 1 },
-  orclord: { held: 'great', skill: .62, bold: .95, fit: .8, hp: 2.1, tough: .66, big: 1.3, wild: 1 },
-  troll: { held: 'trunk', skill: .4, bold: 1, fit: .8, hp: 5.6, tough: .6, big: 2, wild: 1, beast: 1 },
+  goblin: { held: 'knife', skill: .44, bold: .4, fit: .9, hp: .7, big: .75, wild: 1 },
+  gobbow: { held: 'bow', skill: .42, bold: .3, fit: .85, hp: .6, big: .75, wild: 1 },
+  orc: { held: 'cleaver', skill: .56, bold: .85, fit: .8, hp: 1.8, tough: .74, big: 1.2, wild: 1 },
+  orclord: { held: 'great', skill: .74, bold: 1, fit: .9, hp: 3, tough: .6, big: 1.3, wild: 1 },
+  troll: { held: 'trunk', skill: .5, bold: 1, fit: .85, hp: 7.5, tough: .6, big: 2, wild: 1, beast: 1 },
   marshal: { held: 'axe', shield: 'round', skill: .8, bold: 1, fit: .92, hp: 2.4, tough: .56, ki: 1, kiMax: 1, well: 16, rank: 3 },
 };
 // The county. who: bandit, empire or free (a village that belongs to nobody). men: who stands there. fort: 0 broken stakes, 1 palisade, 2 strong wall. gives: food, wood, iron a season. join: this many people come to you.
@@ -60,7 +60,7 @@ const NESTS = {
   stones: { name: 'The Troll Stones', level: 3, men: ['troll'], gives: { food: 2, iron: 6, hide: 5 }, say: 'Old stones in a ring. One of them breathes.' },
   warren: { name: 'The Warren', level: 4, men: ['goblin', 'goblin', 'orc', 'gobbow', 'goblin', 'gobbow', 'goblin', 'orc'], gives: { food: 9, iron: 4, hide: 3 }, say: 'Two orcs keep a whole pack of goblins, with a whip.' },
   barrow: { name: 'Barrow Field', level: 5, men: ['orc', 'orc', 'gobbow', 'orc', 'orc', 'gobbow'], gives: { food: 5, iron: 8, hide: 3 }, say: 'Orcs dig in the graves of dead kings for iron.' },
-  den: { name: 'The Chief\'s Fire', level: 6, men: ['orclord', 'orc', 'orc', 'gobbow', 'orc', 'goblin', 'orc', 'gobbow'], gives: { food: 10, iron: 12, hide: 6 }, say: 'Their own orcs go quiet when the chief walks by.' },
+  den: { name: 'The Chief\'s Fire', level: 6, men: ['orclord', 'orc', 'orc', 'gobbow', 'orc', 'goblin', 'orc', 'gobbow', 'orc'], gives: { food: 10, iron: 12, hide: 6 }, say: 'Their own orcs go quiet when the chief walks by.' },
   fell: { name: 'Black Fell', level: 8, men: ['troll', 'orc', 'orc', 'troll', 'gobbow', 'gobbow'], gives: { food: 6, iron: 14, hide: 9 }, say: 'Two trolls. The orcs throw them meat and keep away.' },
 };
 if (typeof module !== 'undefined') module.exports = { FOLK, BODIES, BORN, personOf, lookOf, START, RAIDERS, PLACES, NESTS }; else Object.assign(window, { FOLK, BODIES, BORN, personOf, lookOf, START, RAIDERS, PLACES, NESTS });
