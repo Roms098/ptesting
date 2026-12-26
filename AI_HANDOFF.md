@@ -56,6 +56,14 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-26 · BTC tab: a Claude model decides, and ETH + SOL (owner asked)
+- New `app/btcai.py` (`BtcAI`), panel "Claude decides", routes GET/POST `/api/btc/ai`. PAPER only, off until the owner switches it on, needs `ANTHROPIC_API_KEY`.
+  Asked once per new 15m signal, live candles only (a replay would prove nothing). Answers the signal's side or WAIT; stop, target and size stay the score's rules.
+  Skipped signals are followed too, so its judgement can be compared. State in `btc_ai.json` beside the database. Env: `CLAUDE_BTC_MODEL`, `BTC_AI_MAX_PER_DAY` (20).
+- Coin picker BTC / ETH / SOL: chart, score, replay, drawings and news follow it (`?coin=`). The score lost on all three over the past year on 15m.
+- `app/grok_core.py`: newer Claude models think before they answer, so `ask` gives them a larger token limit and 30 s; small limits cut the answer off.
+- Tests: `tests/test_btcai.py`, plus cases in `test_btcdesk.py` and `test_claude_core.py`. No network.
+
 ### 2026-12-23 · 🧬 Lab "Feature of the day" pair (owner asked; base = frozen copy of bot #11, owner's pick)
 - New `app/labfeature.py` `FeatureArena(labarena.Arena)`: 2 PAPER bots (control = seat 1, test = seat 2), own tables `feat_*`, 1 SOL each,
   both on a frozen copy of arena bot #11's settings taken at first start (scalper defaults if #11 is missing). Bot #11 itself is never changed.

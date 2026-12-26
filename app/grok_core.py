@@ -400,11 +400,15 @@ class GrokCore:
         if not has_key() or not self._budget_ok(uid):
             return None
         if provider() == "claude":
-            payload = {"model": model or model_name(), "max_tokens": max_tokens, "system": system,
+            name = model or model_name()
+            payload = {"model": name, "max_tokens": max_tokens, "system": system,
                        "messages": [{"role": "user", "content": user[:6000]}]}
+            if "-4-5" not in name:   # newer models think first, and that counts: a tight limit would cut the answer off
+                payload.update(max_tokens=max(max_tokens, 4000), output_config={"effort": "low"})
+                timeout = max(timeout or TIMEOUT_S, 30)
             if x:   # no X feed on Claude: public web search (X posts, news) for the coin, a few lookups at most
                 payload["tools"] = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 3}]
-                payload["max_tokens"] = max(max_tokens, 800)
+                payload["max_tokens"] = max(payload["max_tokens"], 800)
         else:
             payload = {"model": model or model_name(), "max_output_tokens": max_tokens,
                        "input": [{"role": "system", "content": system}, {"role": "user", "content": user[:6000]}]}

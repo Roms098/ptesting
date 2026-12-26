@@ -52,3 +52,21 @@ def test_402_says_out_of_credits_and_keys_are_scrubbed(monkeypatch):
         err = core.status(1)["last_error"]
         assert "Anthropic http 402" in err and "credits" in err
         assert "sk-ant-secret123" not in gc.GrokCore._scrub("key sk-ant-secret123 leaked")
+
+
+def test_models_that_think_first_get_room_to_answer(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    monkeypatch.delenv("CORE_PROVIDER", raising=False)
+    from app.store import Store
+    with tempfile.TemporaryDirectory() as d:
+        core, sent = gc.GrokCore(Store(os.path.join(d, "t.db")), engine=None), []
+
+        async def fake_post(payload, timeout=None):
+            sent.append((payload, timeout))
+            return 200, {"type": "message", "content": [{"type": "text", "text": "ok"}]}
+        core._post = fake_post
+        asyncio.run(core.ask(1, "s", "u", max_tokens=120))
+        asyncio.run(core.ask(1, "s", "u", max_tokens=120, model="claude-haiku-4-5"))
+        (new, t), (old, _) = sent
+        assert new["max_tokens"] >= 4000 and new["output_config"] == {"effort": "low"} and t >= 30
+        assert old["max_tokens"] == 120 and "output_config" not in old

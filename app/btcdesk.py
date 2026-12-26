@@ -1,4 +1,4 @@
-"""₿ BTC tab: a 0-100 score on real Binance candles, the paper trades that score would have made, and BTC news.
+"""₿ BTC tab, also for ETH and SOL: a 0-100 score on real Binance candles, the paper trades that score would have made, and news.
 
 Rules only, no AI model: five checks, up to 20 points each, for the long or the short side. 70+ is a signal.
 Reads public market data, never places an order and never touches the desk's SOL balance.
@@ -15,6 +15,7 @@ from email.utils import parsedate_to_datetime
 from .indicators import ema, rsi_series
 
 HOSTS = ("https://data-api.binance.vision", "https://api.binance.com")
+COINS = ("BTC", "ETH", "SOL")
 TFS = {"5m": 300, "15m": 900, "1h": 3600}
 H4_S = 14400
 WARMUP = 200              # bars the 200 average needs before the first score
@@ -126,7 +127,7 @@ def analyse(bars: list[list[float]], h4: list[list[float]], tf_s: int, now: floa
     done = [t for t in trades if t["out_i"] is not None]
     return {
         "bars": bars[start:], "e20": cut(e20), "e50": cut(e50), "e200": cut(e200),
-        "rsi": cut([50 if x is None else x for x in rsi], 1), "adx": cut(adx, 1), "vol": cut(vol, 1),
+        "rsi": cut([50 if x is None else x for x in rsi], 1), "adx": cut(adx, 1), "atr": cut(atr), "vol": cut(vol, 1),
         "pts": pts[start:], "wild": wild[start:], "bal": bal[start:], "trades": trades,
         "bos": [[i - start, s, p] for i, s, p in structure(bars) if i >= start],
         "closed": bool(bars) and bars[-1][0] + tf_s <= now,
@@ -176,12 +177,13 @@ def simulate(bars, atr, longs, shorts, wild, start: int, tf_s: int, now: float):
 
 # ---------------------------------------------------------------- news
 NEWS = (("CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss/"), ("Cointelegraph", "https://cointelegraph.com/rss"))
-ABOUT = re.compile(r"\b(bitcoin|btc|fed|fomc|etfs?|crypto|inflation|cpi|rate (?:cut|hike|decision)s?)\b", re.I)
+NAMES = {"BTC": re.compile(r"\b(bitcoin|btc)\b", re.I), "ETH": re.compile(r"\b(ethereum|ether|eth)\b", re.I), "SOL": re.compile(r"\bsolana\b|\bSOL\b|\$sol\b", re.I)}
+ABOUT = re.compile(r"\b(fed|fomc|etfs?|crypto|inflation|cpi|rate (?:cut|hike|decision)s?)\b", re.I)
 TAGS = (  # first match wins: (what the headline says, tag, plain words)
     (re.compile(r"\b(fed|fomc|cpi|inflation|payrolls|jobs report|rate (?:cut|hike|decision)s?)\b", re.I), "Risk event",
      "Rates and inflation news can move the price fast, both ways."),
     (re.compile(r"\b(hack(?:ed|er|ers)?|exploit(?:ed)?|stolen|drained|bankrupt(?:cy)?|sues|sued|lawsuit|liquidat\w+)\b", re.I), "Careful",
-     "Bad news for someone. Check if it touches Bitcoin."),
+     "Bad news for someone. Check if it touches this coin."),
 )
 
 
@@ -204,10 +206,13 @@ def read_news(source: str, xml: str) -> list[dict]:
             ts = int(parsedate_to_datetime(it.findtext("pubDate") or "").timestamp())
         except (TypeError, ValueError):
             continue
-        if not title or not link.startswith("https://") or not ABOUT.search(title):
+        if not title or not link.startswith("https://"):
+            continue
+        coins = [c for c, rx in NAMES.items() if rx.search(title)] or (list(COINS) if ABOUT.search(title) else [])   # no coin named: market news
+        if not coins:
             continue
         tag, note = read_tag(title)
-        out.append({"title": title[:200], "link": link, "source": source, "ts": ts, "tag": tag, "note": note})
+        out.append({"title": title[:200], "link": link, "source": source, "ts": ts, "tag": tag, "note": note, "coins": coins})
     return out
 
 
@@ -241,35 +246,39 @@ class BtcDesk:
                     raise
         return val, time.time() - at
 
-    async def chart(self, tf: str) -> dict:
+    async def four_hours(self, coin: str = "BTC") -> list:
+        return (await self._cached(coin + "4h", H4_CACHE_S, lambda: self._klines("4h", 500, coin)))[0]
+
+    async def candles(self, tf: str, coin: str, since: int, tf_s: int) -> list:
+        """Every candle from `since` on, page by page."""
+        bars = []
+        while True:
+            page = await self._klines(tf, LIMIT, coin, since)
+            bars += page
+            if len(page) < LIMIT:
+                return bars
+            since = page[-1][0] + tf_s
+
+    async def chart(self, tf: str, coin: str = "BTC") -> dict:
         async with self._lock:              # two open pages = one request
-            h4, _ = await self._cached("4h", H4_CACHE_S, lambda: self._klines("4h", 500))
+            h4 = await self.four_hours(coin)
 
             async def make():
-                return await asyncio.to_thread(analyse, await self._klines(tf, LIMIT), h4, TFS[tf], time.time())
-            d, age = await self._cached(tf, CACHE_S, make)
-        return {**d, "tf": tf, "tf_s": TFS[tf], "age_s": round(age)}
+                return await asyncio.to_thread(analyse, await self._klines(tf, LIMIT, coin), h4, TFS[tf], time.time())
+            d, age = await self._cached(coin + tf, CACHE_S, make)
+        return {**d, "coin": coin, "tf": tf, "tf_s": TFS[tf], "age_s": round(age)}
 
     async def breakout(self) -> dict:
         from . import breakout as bo
 
-        async def candles(coin):
-            bars, since = [], bo.BEGIN - bo.WARM * bo.TF_S
-            while True:
-                page = await self._klines("4h", LIMIT, coin, since)
-                bars += page
-                if len(page) < LIMIT:
-                    return bars
-                since = page[-1][0] + bo.TF_S
-
         async def make():
-            got = await asyncio.gather(*(candles(c) for c in bo.COINS))
+            got = await asyncio.gather(*(self.candles("4h", c, bo.BEGIN - bo.WARM * bo.TF_S, bo.TF_S) for c in bo.COINS))
             return await asyncio.to_thread(bo.report, dict(zip(bo.COINS, got)), time.time())
         async with self._lock:
             d, age = await self._cached("breakout", H4_CACHE_S, make)
         return {**d, "age_s": round(age)}
 
-    async def news(self) -> dict:
+    async def news(self, coin: str = "BTC") -> dict:
         async def one(source, url):
             async def make():
                 r = await self.client.get(url, timeout=8, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 (paper desk)"})
@@ -277,6 +286,6 @@ class BtcDesk:
                 return read_news(source, r.text[:2_000_000])
             return (await self._cached(source, NEWS_CACHE_S, make))[0]
         got = await asyncio.gather(*(one(*n) for n in NEWS), return_exceptions=True)
-        items = [x for g in got if isinstance(g, list) for x in g]
+        items = [x for g in got if isinstance(g, list) for x in g if coin in x["coins"]]
         return {"items": sorted(items, key=lambda x: -x["ts"])[:40],
                 "failed": [n[0] for n, g in zip(NEWS, got) if not isinstance(g, list)]}
