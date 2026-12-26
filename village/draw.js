@@ -2,7 +2,7 @@
 (function () {
   const W = 320, M = 35.4, MY = 18.4, DEEP = .52, sx = x => OX + x * M, sy = y => OY + y * MY, cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), TAU = Math.PI * 2;
   const KI = { wystan: [[28, 60, 150], [54, 132, 226], [128, 208, 255], [236, 250, 255]], captain: [[86, 10, 30], [178, 24, 34], [246, 84, 54], [255, 224, 190]], marshal: [[92, 50, 8], [190, 118, 22], [255, 204, 88], [255, 248, 222]], other: [[14, 78, 66], [38, 156, 112], [130, 224, 164], [238, 255, 232]] }, FIRE = [[120, 34, 12], [236, 92, 26], [255, 186, 84], [255, 246, 216]];
-  const kiOf = f => KI[f.who || f.kind] || KI.other, REACH = { axe: 1.12, club: 1.08, sickle: .95, hoe: 1.45, shovel: 1.4 };
+  const kiOf = f => KI[f.who || f.kind] || KI.other;
   const canvas = (w, h, o) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', o)]; };
   const T = new Float32Array(4096); { let s = 7; for (let i = 0; i < 4096; i++) { s = s * 16807 % 2147483647; T[i] = s / 2147483647; } }
   const hash = (x, y, s) => T[(x * 73 + y * 179 + s * 283) & 4095], noise = (x, y, s) => { const i = Math.floor(x), j = Math.floor(y); let u = x - i, v = y - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); const a = hash(i, j, s), b = hash(i + 1, j, s), c = hash(i, j + 1, s), d = hash(i + 1, j + 1, s); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
@@ -21,28 +21,14 @@
       else { const L = (R + G + B) / 765, road = R > G * 1.13, k = Math.min(.94, (road ? .2 : .56) + noise(X * .045, Y * .08, 13) * (road ? .3 : .42)), v = .5 + L * 1.05; d[i] += (190 * v - R) * k; d[i + 1] += (200 * v - G) * k; d[i + 2] += (218 * v - B) * k; } }
     x.putImageData(D, 0, 0); lands.set(id, c); if (lands.size > 7) lands.delete(lands.keys().next().value); return c;
   }
+  // Opens these people's pictures before they are needed, so the first moment of a fight does not wait for them.
+  function warm(names) { for (const k of new Set(names)) if (img[k] && img[k].decode) img[k].decode().catch(() => {}); }
   function fit(canvasEl, h) { cv = canvasEl; view.h = h; cv.width = W; cv.height = h; g = cv.getContext('2d'); g.imageSmoothingEnabled = false; }
 
   // ---- people ----
   const stock = new Map(), masks = new Map(), [tiny, tg] = canvas(160, 160, { willReadFrequently: true });
   const dirOf = face => ((Math.round(face / (Math.PI / 4)) % 8) + 8) % 8;
-  function has(who, n) { return P[who][n + '_1']; }
-  // Which picture shows this moment?
-  function frameOf(f, t) {
-    const a = f.a, who = f.who || f.kind, v = f.moved || 0, W4 = Math.floor((f.step % 1 + 1) % 1 * 4), W6 = Math.floor((f.step % 1 + 1) % 1 * 6), or = (n, m) => has(who, n) ? n : m;
-    if (f.state === 'dead') { const u = a ? a.t / 1.05 : 1; return (a && a.back ? 't' : 'd') + (u < .26 ? 0 : u < .5 ? 1 : u < .8 ? 2 : 3); }
-    if (f.state === 'yield') return (f.kneel || 0) > .7 ? 'y1' : 'y0';
-    if (f.state === 'flee') return (f.ran > .25 ? 'f' : 'r') + W6;
-    if (!a) { if (f.rest && v < 1.2) return 'tired'; if (f.done > 1) return 'c' + (Math.floor(t * 3 + f.id * .4) % 2); if (f.chase > 0 && v > 2.4 || v > 2.2) return 'r' + W6; return v > .22 ? 'g' + (1 + W4) : 'g0'; }
-    if (a.w) {
-      const u = a.t / (a[a.phase] || .14); if (a.w.move === 'shove') return a.phase === 'wind' ? 'p0' : a.phase === 'hit' || u < .5 ? 'p1' : 'g0';
-      if (a.w.leap && a.phase !== 'back') return a.phase === 'wind' ? or('l0', 'w1') : u < .62 ? or('l1', 'h0') : or('l2', 'h1');
-      return a.phase === 'wind' ? 'w' + (u < .4 ? 0 : u < .75 ? 1 : 2) : a.phase === 'draw' ? 'w1' : a.phase === 'hit' ? 'h' + (u < .4 ? 0 : u < .8 ? 1 : 2) : u < .3 ? 'h2' : u < .6 ? 'b0' : u < .88 ? 'b1' : 'g0';
-    }
-    if (a.n === 'bind') return a.t < .2 || a.t > a.T - .15 ? 'y0' : 'y1';
-    if (a.n === 'awaken') return a.t < .85 ? or('k0', 'y0') : or('k1', 'c1'); if (a.n === 'charge') return or('k2', 'w1'); if (a.n === 'dash') return or('dash', 'r1'); if (a.t > a.T * .8) return 'g0';
-    return a.n === 'block' || a.n === 'parry' ? or('block', 'parry') : has(who, a.n) ? a.n : 'g0';
-  }
+  const can = {}, has = who => can[who] ||= n => !!P[who][n + '_1'], minds = new WeakMap(), mind = f => minds.get(f) || (minds.set(f, {}), minds.get(f)); // mind: what a body showed last
   const mark = (m, i) => [m[10 + i * 3], m[11 + i * 3], m[12 + i * 3]];
   // The picture with this person's own wounds on it. Kept, because wounds change seldom.
   function worn(who, key, cuts, lost, old) {
@@ -53,7 +39,7 @@
       if (lost) { const i = { head: 0, hand: 1, foot: 2 }[lost], [X, Y, on] = mark(m, i), cx = X + m[4], cy = Y + m[5], R = { head: 7, hand: 3.6, foot: 4.2 }[lost], n = mark(m, 7), s = mark(m, 5), over = lost === 'hand' && Math.hypot(X - s[0], Y - s[1]) < 7;
         if (on || lost !== 'hand') { if (over) { x.fillStyle = `rgb(${[...x.getImageData(cl(Math.round(s[0] + m[4]), 0, m[2] - 1), cl(Math.round(s[1] + m[5]) + 3, 0, m[3] - 1), 1, 1).data].slice(0, 3)})`; x.beginPath(); x.arc(cx, cy, R - 1, 0, TAU); x.fill(); } else { x.globalCompositeOperation = 'destination-out'; x.beginPath(); x.arc(cx, cy, R, 0, TAU); x.fill(); x.globalCompositeOperation = 'source-over'; }
           const col = old ? '#d2c6a8' : '#a01e20', back = lost === 'head' ? [n[0] + m[4], n[1] + m[5]] : [cx + (s[0] - X) * .12, cy + (s[1] - Y) * .14]; if (old && lost === 'foot') { px(back[0] - 1, back[1] - 1, 3, 2, '#d2c6a8'); px(back[0], back[1] + 1, 1, 6, '#7a5638'); px(back[0] + 1, back[1] + 1, 1, 6, '#54382a'); } else { px(back[0] - 1, back[1] - 1, 3, 3, col); if (!old) { px(back[0], back[1], 1, 1, '#e8c8b0'); px(back[0] - 1, back[1] + 2, 1, 2, '#6e1218'); } } } }
-      stock.set(id, c); if (stock.size > 700) stock.delete(stock.keys().next().value);
+      stock.set(id, c); if (stock.size > 1000) stock.delete(stock.keys().next().value);
     }
     return [c, 0, 0, m, c.width, c.height];
   }
@@ -80,7 +66,13 @@
     }
     for (let i = 0; i < 3; i++) { const p = (t * 1.3 + i / 3) % 1, u = hash(i, Math.floor(t * 1.3 + i / 3), 5); glow(X + ax + dx * u + Math.sin(t * 5 + i * 2) * 2, Y + ay + dy * u - 3 - p * 13, C[2], (1 - p) * k); }
   }
-  function stroke(at, dir, R, from, to, h0, h1, C, a, wide, torn) { for (let i = 0; i <= 80; i++) { const u = i / 80, th = from + (to - from) * u, w = Math.sin(Math.PI * u ** .8) * wide; for (let j = 0; j <= w; j += .7) { const r = R - j / M, p = at(Math.sin(dir + th) * r, Math.cos(dir + th) * r), z = (h0 + (h1 - h0) * u) * M, q = w ? j / w : 0; if (q > .72 && noise(i * .5, j, 3) > .5 || torn && noise(i * .13, j * .9, 4) > .56) continue; glow(p[0], p[1] - z, q < .34 ? C[3] : q < .62 ? C[2] : C[1], a * (q < .62 ? .8 : .5)); } } }
+// The path of an edge: a thin line behind the point of the blade, through the places where the pictures show it. It never runs ahead of the steel.
+  const CUTS = Moves.HIT.map(q => q[0]), LEAPS = ['l1', 'l2', 'l3'];
+  function path(who, d, X, Y, names, a, C, wide) {
+    const pts = []; for (const n of names) { const m = P[who][n + '_' + d]; if (!m || !(m[6] || m[8])) continue; const [hx, hy] = mark(m, 1), far = Math.hypot(m[6] - hx, m[7] - hy) > Math.hypot(m[8] - hx, m[9] - hy), [tx, ty, bx, by] = far ? [m[6], m[7], m[8], m[9]] : [m[8], m[9], m[6], m[7]], L = Math.hypot(bx - tx, by - ty) || 1; pts.push([tx, ty, (bx - tx) / L, (by - ty) / L]); } if (pts.length < 2) return;
+    const at = (i, u) => pts[0].map((_, k) => { const p = q => pts[Math.max(0, Math.min(pts.length - 1, q))][k], b = p(i), c = p(i + 1), e = p(i - 1), f = p(i + 2); return .5 * (2 * b + (c - e) * u + (2 * e - 5 * b + 4 * c - f) * u * u + (3 * b - e - 3 * c + f) * u * u * u); });
+    const S = pts.length - 1; for (let i = 0; i < S; i++) { const N = Math.ceil(Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) * 1.2) || 1; for (let j = 0; j < N; j++) { const [x, y, ux, uy] = at(i, j / N), v = ((i + j / N) / S) ** 1.6, w = wide * v; for (let q = 0; q <= w; q += .8) glow(X + x + ux * q, Y + y + uy * q, C[q < w * .35 ? 2 : q < w * .7 ? 1 : 0], a * v); } }
+  }
 
   // ---- the land ----
   let sheet = null;
@@ -109,12 +101,12 @@
   }
 
   function drawFighter(f, t, F) {
-    const who = f.who || f.kind, d = dirOf(f.face), X = sx(f.x), Y = sy(f.y), a = f.a, up = a && a.w && a.w.leap && a.phase === 'hit' ? Math.sin(Math.min(1, a.t / a.hit) * Math.PI) * 26 : 0, n = frameOf(f, t);
+    const who = f.who || f.kind, M0 = mind(f), d = Moves.side(M0, f.face), X = sx(f.x), Y = sy(f.y), a = f.a, up = a && a.w && a.w.leap && a.phase === 'hit' ? Math.sin(Math.min(1, a.t / a.hit) * Math.PI) * 26 : 0, n = Moves.frame(f, t, has(who), M0);
     const lost = view.blood && f.lost ? f.lost : '', [m, key] = person(who, n, d, X, Y, { cuts: cutsOf(f, t), lost, up, flat: f.state === 'dead' && a && a.t > .5, mark: f.player && f.state === 'fight' ? 'rgba(150,210,255,.55)' : null });
     const C = kiOf(f), Xi = Math.round(X), Yi = Math.round(Y - up), k = f.flare; let trail = trails.get(F); if (!trail) trails.set(F, trail = new Map());
     if (a && a.n === 'dash') { const L = trail.get(f.id) || []; L.forEach((q, i) => { g.globalCompositeOperation = 'screen'; person(who, q[2], q[3], q[0], q[1], { ghost: .18 + i * .1, flat: 1 }); g.globalCompositeOperation = 'source-over'; }); } const Q = trail.get(f.id) || []; Q.push([X, Y, n, d]); if (Q.length > 9) Q.shift(); trail.set(f.id, Q);
     if (k > .06 && Yi - cy > -20 && Yi - cy < vh + 40) later.push(() => edge(who, key, Xi, Yi, t + f.id, k, C));
-    if (a && a.w && a.w.move === 'chop' && (a.phase === 'hit' && a.t > a.hit * .3 || a.phase === 'back' && a.t < .12)) { const ki = f.lit && k > .3, u = a.phase === 'hit' ? a.t / a.hit : 1, fade = a.phase === 'hit' ? 1 : 1 - a.t / .12; later.push(() => stroke((x, y) => [X + x * M, Y + y * MY - up], a.dir, (REACH[f.held] || 1) - .05, .85, .85 - 1.5 * u, 1.5, 1.5 - .95 * u, ki ? [C[0], C[0], C[1], C[1]] : [[60, 54, 54], [100, 92, 84], [150, 138, 124], [206, 196, 176]], fade * (ki ? .75 : .4), ki ? 3.4 : 4, ki)); }
+    if (a && a.w && a.w.move === 'chop' && (a.phase === 'hit' || a.phase === 'back' && a.t < .14 && !a.stop)) { const L = has(who)('l3') && a.w.leap ? LEAPS : CUTS, i = a.phase === 'hit' ? L.indexOf(n) : L.length - 1, ki = f.lit && k > .3; if (i > 1) later.push(() => path(who, d, Xi, Yi, L.slice(0, i + 1), (ki ? .8 : .45) * (a.phase === 'hit' ? 1 : 1 - a.t / .14), ki ? [C[0], C[1], C[2]] : [[70, 64, 60], [130, 120, 108], [206, 196, 176]], ki ? 4 : 3)); }
   }
   function drawBit(b, F) {
     const f = F.f[b.of], who = f.who || f.kind, m = P[who].g0_1, i = { head: 0, hand: 1, foot: 2 }[b.what], [mx, my] = mark(m, i), R = { head: 7, hand: 3, foot: 4 }[b.what], X = Math.round(sx(b.x)), Y = Math.round(sy(b.y) - b.z * M) - 2; shade(sx(b.x), sy(b.y), R, .3);
@@ -142,5 +134,5 @@
   function face(cnv, who, o = {}) { const c = cnv.getContext('2d'), key = (P[who].i_0 ? 'i' : 'g0') + '_1', [src, x, y, m] = worn(who, key, '', ''), h = mark(m, 0), s = cnv.width; c.imageSmoothingEnabled = false; c.clearRect(0, 0, s, s); c.save(); c.beginPath(); c.rect(0, 0, s, s); c.clip(); c.drawImage(src, x, y, m[2], m[3], Math.round(s / 2 - h[0] - m[4]), Math.round(s * .42 - h[1] - m[5]), m[2], m[3]); c.restore(); if (o.gone) { c.globalCompositeOperation = 'saturation'; c.fillStyle = '#777'; c.fillRect(0, 0, s, s); c.globalCompositeOperation = 'source-over'; } }
   // lets the valley (view.js) draw with the same hand on its own canvas
   function on(ctx, s) { g = ctx; sheet = s; } const back = f => (...a) => { if (cv) { g = cv.getContext('2d'); sheet = null; } return f(...a); };
-  window.Draw = { load, fit, map: back(map), on, begin, fighters, loose, shine, end, stains, post, put, person, flame, shade, land, hash, noise, canvas, dirOf, MAPH: 600, face, view, M, MY, names: () => [...Object.keys(window.PICS).filter(k => k !== 'land'), 'grass', 'soil', 'map', 'land'] };
+  window.Draw = { load, warm, fit, map: back(map), on, begin, fighters, loose, shine, end, stains, post, put, person, flame, shade, land, hash, noise, canvas, dirOf, MAPH: 600, face, view, M, MY, names: () => [...Object.keys(window.PICS).filter(k => k !== 'land'), 'grass', 'soil', 'map', 'land'] };
 })();

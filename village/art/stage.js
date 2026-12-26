@@ -24,7 +24,7 @@ function poseOf(f) {
   }
   if (a.n === 'awaken') { p = a.t < .8 ? mixP(p, full(ANSWER.sink), smooth(cl(a.t / .5))) : mixP(full(ANSWER.sink), full(ANSWER.rise), smooth(cl((a.t - .8) / .3))); g.two = false; return [p, g]; }
   if (a.n === 'charge') { g.two = false; return [mixP(p, full(ANSWER.charge), smooth(cl(a.t / .3))), g]; }
-  const u = cl(a.t / a.T), e = a.n === 'hurt' ? Math.min(1, a.t / .07) * (1 - smooth(cl(u * 2 - 1))) : a.n === 'dash' ? 1 : Math.sin(Math.min(1, u * 1.5 + .12) * Math.PI / 2) * (1 - smooth(cl(u * 2.6 - 1.6))), q = full(ANSWER[a.n]); if (a.n === 'hurt' && a.soft) q.lean = -6; if (a.n === 'side') { q.roll = 15 * a.q; q.chest *= -a.q; } if (f.shield && a.n !== 'block') q.hands[1] = [.08, .2, .7]; if (a.n === 'block') g.guard = [-.05, 1, .3]; if (a.n === 'parry') g.two = g.two && true; else if (a.n !== 'back') g.two = false;
+  const u = cl(a.t / a.T), e = a.e ? a.e : a.n === 'hurt' ? Math.min(1, a.t / .07) * (1 - smooth(cl(u * 2 - 1))) : a.n === 'dash' ? 1 : Math.sin(Math.min(1, u * 1.5 + .12) * Math.PI / 2) * (1 - smooth(cl(u * 2.6 - 1.6))), q = full(ANSWER[a.n]); if (a.n === 'hurt' && a.soft) q.lean = -6; if (a.n === 'side') { q.roll = 15 * a.q; q.chest *= -a.q; } if (f.shield && a.n !== 'block') q.hands[1] = [.08, .2, .7]; if (a.n === 'block') g.guard = [-.05, 1, .3]; if (a.n === 'parry') g.two = g.two && true; else if (a.n !== 'back') g.two = false;
   p.legs = stepLegs(p.legs); return [mixP(p, q, e), g];
 }
 let clock = 0;
