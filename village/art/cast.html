@@ -1,0 +1,12 @@
+<!doctype html><meta charset=utf-8><body><script src="/codixel/pixel.js"></script><script src="ink.js"></script><script src="people.js"></script><script>
+const url=b=>{const c=document.createElement('canvas');c.width=b.w;c.height=b.h;c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.px.buffer.slice(0)),b.w,b.h),0,0);return c.toDataURL()};
+const G={check:[[72,64,56],[72,64,56]],scale:4},cut=(b,x0=26,w=78,y0=18,h=92)=>P.crop(b,x0,y0,w,h);
+const T0=performance.now(),cast=[];for(const y of [0,180])for(const k of Object.keys(CAST))cast.push({buf:cut(show(k,'idle',0,y?200:-18)),label:k+(y?'-BACK':'')});
+const walk=[];for(const [k,y] of [['farmer',90],['farmer',0],['hero',215]])for(let i=0;i<8;i++)walk.push({buf:cut(show(k,'walk',i/8,y)),label:i+1});
+const acts=[];for(const [k,a,y,ts] of [['raider','chop',50,[0,.2,.34,.44,.52,.64,.8]],['farmer','thrust',130,[0,.2,.32,.42,.48,.6,.8]],['shield','brace',160,[0,.15,.3,.42,.55,.7,.85]],['farmer','hoe',60,[0,.2,.36,.45,.52,.72,.86]],['raider','fall',30,[0,.16,.3,.45,.6,.75,1]]])for(const t of ts)acts.push({buf:cut(show(k,a,t,y,a==='hoe'?{gear:{held:'hoe'}}:{}),10,108,14,96),label:a+' '+t});
+const turn=[];for(let i=0;i<8;i++)turn.push({buf:cut(show('shield','idle',0,i*45)),label:i*45});
+const folk=[];for(let i=0;i<24;i++){const q=someone(i+1),y=[-20,14,30,-34][i%4];folk.push({buf:cut(act(q,'idle',.2,y),36,56,26,82),label:q.name+' '+q.age})}
+const pace=[];for(const id of [1,4,6,9,13,17])for(let i=0;i<8;i++)pace.push({buf:cut(act(someone(id),'walk',i/8,75),34,60,26,82),label:i?'':someone(id).name+' '+someone(id).age});
+console.log('ms per frame',Math.round((performance.now()-T0)/(cast.length+walk.length+acts.length+turn.length)));
+window.out={folk:url(P.sheet(folk,{...G,cols:8})),pace:url(P.sheet(pace,{...G,cols:8,scale:3})),cast:url(P.sheet(cast,{...G,cols:6,scale:3})),walk:url(P.sheet(walk,{...G,cols:8,scale:3})),act:url(P.sheet(acts,{...G,cols:7,scale:2})),turn:url(P.sheet(turn,{...G,cols:8,scale:3}))};
+</script>

@@ -1,0 +1,6 @@
+<!doctype html><meta charset=utf-8><body><script src="/codixel/pixel.js"></script><script src="ink.js"></script><script src="people.js"></script><script>
+const N=16,cw=92,ch=96,old=someone(61,{woman:false,age:76}),kid=someone(8,{age:8}),fr=[],bg=[74,66,56];old.gait.limp=.45;old.gait.stoop=9;
+const cells=[t=>act(someone(3),'walk',t,80),t=>act(old,'walk',t,70),t=>act(kid,'walk',t,60),t=>show('hero','walk',t,205),t=>act(someone(406,{woman:false,age:44}),'hoe',t,62,{gear:{held:'hoe'}}),t=>show('raider','chop',t,48),t=>act(someone(301,{woman:false,age:27}),'thrust',t,118,{gear:{held:'fork'}}),t=>show('raider','fall',Math.min(1,t*1.5),35)];
+for(let f=0;f<N;f++){const b=new P.Buf(cw*4,ch*2);b.clear(bg);cells.forEach((c,i)=>{const s=c(f/N),x=(i%4)*cw+cw/2,y=(i>>2)*ch+ch-10;for(let j=-3;j<=3;j++)for(let k=-11;k<=11;k++)if(Math.hypot(k/11,j/3)<1)b.pset(x+k,y+j,[52,45,40]);b.sprite(s,x-s.ax,y-s.ay)});fr.push(b)}
+const g=P.gif(fr,{delay:75,scale:2});let s='';for(const v of g)s+=String.fromCharCode(v);window.out={move:'data:image/gif;base64,'+btoa(s)};
+</script>

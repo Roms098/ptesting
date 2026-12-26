@@ -1,0 +1,19 @@
+<!doctype html><meta charset=utf-8><body><script src="/codixel/pixel.js"></script><script src="ink.js"></script><script src="people.js"></script><script src="world.js"></script><script>
+// Two homes with the roofs off, on an ordinary evening.
+const W=350,H=600,w=new World(W,H,9);w.ground((x,y)=>1.05-Math.abs(x-(150+Math.sin(y*.012)*60))/70,{flowers:.004});
+const T=[190,136,96],p=(id,who,doing,yaw,t=0,x={})=>act(someone(id,who),doing,t,yaw,x),sit={rest:{hands:undefined}};
+const mum={woman:true,age:34},gran={woman:true,age:66};
+w.room([172,286],{a:88,b:92,wall:36,seed:4,win:[2,30],door:26,things:[
+ ROOM.rug(26,26,26,34,[132,62,56]),ROOM.hearth(72,34),ROOM.shelf(6,24),ROOM.hang(48,['herbs','ham','herbs','ham','herbs']),
+ ROOM.bed(4,54,[84,98,142],p(402,{age:8},'sleep',-120)),ROOM.loom(79,62),ROOM.chest(70,5),ROOM.table(34,34),ROOM.bench(24,34,6,24),
+ ROOM.person(58,48,p(401,mum,'stir',-128,.2,{gear:{held:'ladle'}})),ROOM.person(66,77,p(403,gran,'idle',-140,0,{gear:{held:undefined},rest:{hands:[[-.1,.27,.62],[.1,.27,.7]]}})),ROOM.person(27,45,p(404,{woman:false,age:24},'sit',-128),{sw:8,sh:3}),
+ ROOM.prop('cat',56,62,{sw:9,sh:3,tall:8}),ROOM.prop('wheel',12,22,{sw:14,sh:5,tall:30}),ROOM.prop('barrel',58,7),ROOM.prop('sack',46,82),ROOM.prop('sack',38,84),ROOM.person(28,8,p(408,{age:7},'walk',40,.2))]});
+w.room([178,580],{a:92,b:88,wall:36,seed:8,earth:1,brick:1,door:60,things:[
+ ROOM.forge(70,44),ROOM.bellows(72,20),ROOM.hang(20,['tools','tools','tools','tools']),ROOM.shelf(4,14),ROOM.anvil(46,48),ROOM.oven(14,62),ROOM.trough(28,10),ROOM.table(4,20,14,26),
+ ROOM.person(52,36,p(406,{woman:false,age:44},'hammer',-10,.3,{gear:{held:'hammer'},look:{bare:1,apron:[98,70,50],fat:1.18,wide:1.12,sleeve:undefined}})),ROOM.person(20,52,p(407,{woman:true,age:27},'idle',150)),
+ ROOM.prop('sack',44,80),ROOM.prop('sack',52,82),ROOM.prop('barrel',62,80),ROOM.prop('crate',84,10),ROOM.person(66,8,p(409,{age:12},'idle',-20,0,{gear:{held:undefined}}))]});
+w.sprite(PROPS.logs(),318,300,{sw:20,sh:6,tall:18});w.sprite(PROPS.stump(),34,318);
+const out=(b)=>{for(const [x,y,h,wd] of w.fires)new P.Flame({height:h,width:wd,rough:1.1,swayAmp:3,bits:0,cols:[[120,40,18],[208,84,24],[248,148,44],[255,206,96],[255,244,196]],seed:3}).draw(b,Math.round(x),Math.round(y)+3,x*.13);return b};
+const url=b=>{const c=document.createElement('canvas');c.width=b.w;c.height=b.h;c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.px.buffer.slice(0)),b.w,b.h),0,0);return c.toDataURL()};
+(w.after||[]).forEach(f=>f());window.out={inside:url(out(w.light([.5,.52,.66],{vignette:.12})))};
+</script>
