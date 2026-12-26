@@ -34,6 +34,7 @@
     return [T, R];
   }
 
+  const HOMES = County.things.filter(o => SIZE[o.k]);
   let still = null, bends = null;
   const nodes = () => bends ||= (() => { const N = [], at = ([x, y]) => { let i = N.findIndex(n => Math.hypot(n.x - x, n.y - y) < .3); if (i < 0) i = N.push({ x, y, to: [] }) - 1; return i; }; for (const L of ROADS) for (let i = 1; i < L.length; i++) { const a = at(L[i - 1]), b = at(L[i]), w = Math.hypot(N[a].x - N[b].x, N[a].y - N[b].y); N[a].to.push([b, w]); N[b].to.push([a, w]); } return N; })();
   class Land {
@@ -86,9 +87,11 @@
     }
     near(L, x, y, f = () => true) { let b = -1, d = 1e9; L.forEach((o, i) => { const q = Math.hypot(o.x - x, o.y - y); if (q < d && f(o)) { d = q; b = i; } }); return b; }
     // where one stands to go in
+    // Houses by number: the village's own, and from 1000 on those of the county.
+    get homes() { return HOMES; } house(i) { return i < 1000 ? this.builds[i] : HOMES[i - 1000]; }
     door(b) { if (FLAT[b.k]) return [b.x, b.y + FLAT[b.k][1] / 2]; const a = SIZE[b.k][0]; return [b.x - UX * a / 2 - .65, b.y - UY * a / 2 + .7]; }
     middle(b) { if (FLAT[b.k]) return [b.x, b.y]; const [A, B] = SIZE[b.k]; return [b.x + (B - A) / 2 * UX, b.y - (A + B) / 2 * UY]; }
     corners(b, m = 0) { if (FLAT[b.k]) { const [w, h] = FLAT[b.k].map(v => v / 2 + m); return [[b.x - w, b.y + h], [b.x + w, b.y + h], [b.x + w, b.y - h], [b.x - w, b.y - h]]; } const [A, B] = SIZE[b.k]; return [[b.x, b.y + m], [b.x + B * UX + m, b.y - B * UY], [b.x + (B - A) * UX, b.y - (A + B) * UY - m], [b.x - A * UX - m, b.y - A * UY]]; }
   }
-  const out = { Land, PLOT, SIZE, FLAT, VALLEY: { W, H, X0, Y0, S, SX, SY, water, road, line, wave } }; if (typeof module !== 'undefined') module.exports = out; else Object.assign(root, out);
+  const out = { Land, PLOT, SIZE, UX, UY, FLAT, VALLEY: { W, H, X0, Y0, S, SX, SY, water, road, line, wave } }; if (typeof module !== 'undefined') module.exports = out; else Object.assign(root, out);
 })(typeof window !== 'undefined' ? window : global);

@@ -77,6 +77,8 @@
   // ---- the land ----
   let sheet = null;
   function put(n, x, y, clip) { const m = P.land[n]; if (m) g.drawImage(sheet || img.land, m[0], m[1], m[2], clip || m[3], Math.round(x) - m[4], Math.round(y) - m[5], m[2], clip || m[3]); }
+  // a room, a piece of one, or a bed with somebody in it
+  function part(n, x, y) { const m = P.rooms[n]; if (m) g.drawImage(img.rooms, m[0], m[1], m[2], m[3], Math.round(x) - m[4], Math.round(y) - m[5], m[2], m[3]); return !!m; }
   function flame(x, y, t) { const m = P.land.flame, i = Math.floor(t * 11) % 8; let l = i * 26 - m[6]; const cut = Math.max(0, -l); l = Math.max(0, l); g.drawImage(img.land, m[0] + l, m[1], 26 - cut, m[3], Math.round(x) - m[4] + cut, Math.round(y) - m[5], 26 - cut, m[3]); }
   // One post of a fence, cut from the painted wall. Broken stakes (0) are lower and stand apart.
   function post(fort, n, x, y, side) { if (side && fort) { post(fort, n + 5, x - 5, y - 3); post(fort, n + 3, x, y - 4); } const m = P.land[fort > 1 ? 'wall2L' : 'wall1L'], i = n % 12, full = m[3] - 9; if (!fort) { if (n % 5 > 2) return; const c = 14 + n * 7 % 11; g.drawImage(sheet || img.land, m[0] + i * 6 + 1, m[1] + 8, 6, c, Math.round(x) - 3, Math.round(y) - c + 2, 6, c); return; } g.drawImage(sheet || img.land, m[0] + i * 6 + 1, m[1] + 8, 6, full, Math.round(x) - 3, Math.round(y) - full + 2, 6, full); }
@@ -134,5 +136,5 @@
   function face(cnv, who, o = {}) { const c = cnv.getContext('2d'), key = (P[who].i_0 ? 'i' : 'g0') + '_1', [src, x, y, m] = worn(who, key, '', ''), h = mark(m, 0), s = cnv.width; c.imageSmoothingEnabled = false; c.clearRect(0, 0, s, s); c.save(); c.beginPath(); c.rect(0, 0, s, s); c.clip(); c.drawImage(src, x, y, m[2], m[3], Math.round(s / 2 - h[0] - m[4]), Math.round(s * .42 - h[1] - m[5]), m[2], m[3]); c.restore(); if (o.gone) { c.globalCompositeOperation = 'saturation'; c.fillStyle = '#777'; c.fillRect(0, 0, s, s); c.globalCompositeOperation = 'source-over'; } }
   // lets the valley (view.js) draw with the same hand on its own canvas
   function on(ctx, s) { g = ctx; sheet = s; } const back = f => (...a) => { if (cv) { g = cv.getContext('2d'); sheet = null; } return f(...a); };
-  window.Draw = { load, warm, fit, map: back(map), on, begin, fighters, loose, shine, end, stains, post, put, person, flame, shade, land, hash, noise, canvas, dirOf, MAPH: 600, face, view, M, MY, names: () => [...Object.keys(window.PICS).filter(k => k !== 'land'), 'grass', 'soil', 'map', 'land'] };
+  window.Draw = { load, warm, fit, map: back(map), on, begin, fighters, loose, shine, end, stains, post, put, part, person, flame, shade, land, hash, noise, canvas, dirOf, MAPH: 600, face, view, M, MY, names: () => [...Object.keys(window.PICS).filter(k => k !== 'land' && k !== 'rooms'), 'rooms', 'grass', 'soil', 'map', 'land'] };
 })();
