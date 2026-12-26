@@ -13,7 +13,10 @@
     heli: [['Helicopter! {n}!', 'Get under something!'], ['Hear that? Rotors.', 'Off the road, move!']],
     house: [['They’re in the house!', 'Watch the windows.'], ['Muzzle flash, that window!', 'I need a grenade in there.']],
     nade: [['Grenade out!', 'Heads down!'], ['Throwing!', 'Go on, {a}, make it count.']], rocket: [['Rocket away!', 'Clear behind!'], ['Eat this!', 'Reloading. Cover us!']],
-    down: [['{n} is down!', 'Keep shooting. We’ll come back for him.'], ['We lost {n}!', 'I know. Stay with me, {a}.'], ['{n}! No!', 'Eyes front, {a}!']],
+    down: [['{n} is down!', 'Somebody get to him!'], ['Man down! It’s {n}!', 'Cover me, I’m going.'], ['{n}’s hit bad!', 'Keep their heads down!']],
+    lost: [['We lost {n}!', 'I know. Stay with me, {a}.'], ['{n}! No!', 'Eyes front, {a}!'], ['{n} is gone.', 'We’ll come back for him.']],
+    help: [['Medic!', 'Hold on, {a}!'], ['I’m down! I’m down!', 'Coming for you, {a}!'], ['Medic! Over here!', 'Stay awake, {a}!']], drag: [['Got you, {n}. Pulling you back!', 'Covering you!'], ['Come on, {n}, we’re moving!', 'Go, {a}, go!']],
+    incoming: [['Incoming!', 'Get down!'], ['Hear that whistle?', 'Run!'], ['Mortars! Move, move!', 'Moving!']], smoke: [['Smoke out!', 'Wait for it... go!'], ['Popping smoke!', 'Can’t see a thing. Good.']], saved: [['On your feet, {n}.', 'Good to have him back.'], ['You’ll live, {n}.', 'Nice work, {a}.'], ['That’ll hold, {n}. Don’t do it again.', 'He always does it again.']], aboard: [['All aboard!', 'Hold on to something.'], ['Everybody on? Go!', 'I hate this part.']],
     hurt: [['I’m hit!', 'Get to the medic, {a}. I’ve got your spot.'], ['They got me!', 'You’re all right, {a}. Go!'], ['Aah, my leg!', 'Fall back, we’ll cover you.']],
     blast: [['That was close!', 'Too close. You whole?', 'I think so.'], ['My ears...', 'What?', 'My EARS!'], ['Incoming!', 'Stay down!']],
     fire: [['It’s burning in here!', 'Out, everybody out!'], ['Smoke! I can’t see!', 'Follow my voice, {a}!']],
@@ -39,7 +42,7 @@
     any: [['Got any water, {b}?', 'Half a bottle. Don’t finish it.'], ['How long have you been out here, {b}?', 'Long enough to stop counting.'], ['You ever miss home?', 'Every day. Watch your side, {a}.'], ['My rifle’s jamming again.', 'Clean it, {a}.', 'I did clean it!'], ['When this is over I’m opening a bar.', 'I’ll be your first customer.'], ['You snore, you know.', 'Everyone snores in a war.'], ['Did you hear something?', 'That was my stomach.'], ['You owe me ten, {b}.', 'Ask me tomorrow.']]
   };
   const THEIR_IDLE = [['When do we eat?', 'When we take their food.'], ['I had a shop once.', 'And now?', 'Now I have this.'], ['Rusk says one more push.', 'Rusk always says that.'], ['My boots are full of mud.', 'Take theirs.'], ['Think they’d pay us to go home?', 'Don’t tell Rusk that.'], ['Keep your eyes open, {b}.', 'They are open.']];
-  const URGENT = { tank: 3, down: 3, fire: 3, blast: 2, hurt: 2, heli: 3, contact: 2, dead: 2, nade: 2, rocket: 2, house: 2, inside: 1, dry: 1, move: 1 }, REST = { contact: 25, dead: 30, house: 25, tank: 30, heli: 30, nade: 9, rocket: 9, down: 12, hurt: 14, blast: 14, fire: 14, inside: 6, move: 14, dry: 40 };
+  const URGENT = { tank: 3, down: 3, lost: 3, help: 4, drag: 3, saved: 2, aboard: 1, smoke: 2, incoming: 3, fire: 3, blast: 2, hurt: 2, heli: 3, contact: 2, dead: 2, nade: 2, rocket: 2, house: 2, inside: 1, dry: 1, move: 1 }, REST = { contact: 25, dead: 30, house: 25, tank: 30, heli: 30, nade: 9, rocket: 9, down: 12, lost: 10, help: 7, drag: 8, saved: 5, aboard: 5, smoke: 3, incoming: 8, hurt: 14, blast: 14, fire: 14, inside: 6, move: 14, dry: 40 };
 
   root.CVoice = function (X) {
     const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), fresh = () => ({ r: 991, next: 12, last: {}, on: [null, null, null] });

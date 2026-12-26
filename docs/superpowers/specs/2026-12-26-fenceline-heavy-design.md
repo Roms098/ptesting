@@ -14,4 +14,12 @@ Asked for by the user on 2026-12-25 and 26: tanks and helicopters, "more defilad
 1. Open one floor at a time, near walls cut low. Picked: people and rooms stay readable on a phone.
 2. See-through walls. Muddled with many windows, and slower.
 
-**Balance.** `LEVELS` in `cmd.js`. Simple robot players won 11 of 14 on Easy, 12 of 28 on Normal and none of 14 on Hard (Hard was measured before floors were added).
+## Riding, wounds and fire from outside
+
+- **Riding.** `SEATS` gives five places on each vehicle. Riders on a tank or jeep can be hit; riders in a helicopter cannot, but a crash is worse. A helicopter told to unload lands where it is.
+- **Wounds.** A shot can leave a limp or a bad arm. A man shot down bleeds for 38 seconds and may be saved twice, with less time each go. Medics come from 45 m and take half as long as a mate, who comes from 13 m. The helper drags him behind something first if they are in the open. The dead are thrown or fall the way the hit pushed them. Raiders are knocked down and limp, but nobody rescues them.
+- **Smoke** hides both sides from each other for about 20 seconds.
+- **Calls.** Mortars, an air strike and a drone each have a price, a wait and a pause. Raiders shell people who stay bunched up, with a spoken warning and a red ring. This makes sitting still less safe.
+- **Smoke and fire** are flat cards in one draw call. Heat is a value from 0 to 1 that becomes a flame colour, then dark smoke lit by the sun. **Trees** are branches with leaf cards round a dark solid core, so hidden leaves cost nothing.
+
+**Balance.** `LEVELS` in `cmd.js`. Simple robot players, who never call fire, won 13 of 14 on Easy, 8 of 14 on Normal and 2 of 14 on Hard. Raiders earn more for each flag they have lost, because taking all three early had been a sure win.

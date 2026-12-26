@@ -23,9 +23,12 @@ The user asked for a game like one in a screenshot they sent. The name, story, m
 - **Waves** come every couple of minutes from one or two sides, `9 + 8w + 0.8w²` strong. Losing the headquarters ends the battle.
 - **Enemy army:** raiders from a camp in the east fight for the flags. Each side has 220 strength, lost by deaths and by holding fewer countries. Easy, Normal and Hard are `LEVELS` in `cmd.js`. Design: `docs/superpowers/specs/2026-12-25-fenceline-army-design.md`.
 - **Vehicles, houses, countries, talk:** tanks and helicopters on both sides; houses of one to three floors to fight from, which take damage where they are hit, burn and fall; three countries with leaders to negotiate with; soldiers who talk to each other. Design: `docs/superpowers/specs/2026-12-26-fenceline-heavy-design.md`.
-- **Not in this version:** online play, drones, raider supply trucks.
+- **Riding:** five men fit on a jeep, tank or helicopter and shoot from it. A helicopter lands to let them off.
+- **Wounds:** people limp, are thrown by blasts, dive from grenades, and bleed when shot down until a mate or a medic drags them to cover and gets them up.
+- **Fire from outside:** smoke, mortars, an air strike and attack drones (`CALLS` in `cmd-call.js`). Raiders use mortars and drones too, except on Easy.
+- **Not in this version:** online play, raider supply trucks, anti-air guns, snipers, playable factions.
 
-Files: `cmd-map.js` the land, `cmd.js` every rule (squads in `ROLES`, guns in `GUNS`, zombies in `FOES`, buildings in `BUILDS`), `cmd-heavy.js` houses, vehicles and explosions, `cmd-talk.js` countries, `cmd-voice.js` soldiers' lines, `cmd-lands.js` flags and faces, `cmd-house.js` houses inside, outside and damaged, `cmd-models.js`, `cmd-scene.js` drawing, `cmd-main.js` screens and controls, `command.css`.
+Files: `cmd-map.js` the land, `cmd.js` every rule (squads in `ROLES`, guns in `GUNS`, zombies in `FOES`, buildings in `BUILDS`), `cmd-heavy.js` houses, vehicles and explosions, `cmd-talk.js` countries, `cmd-voice.js` soldiers' lines, `cmd-ride.js` riding, `cmd-wounds.js` wounds, medics and smoke cover, `cmd-call.js` mortars, strikes and drones, `cmd-smoke.js` drawn smoke and fire, `cmd-trees.js` trees and bushes, `cmd-lands.js` flags and faces, `cmd-house.js` houses inside, outside and damaged, `cmd-models.js`, `cmd-scene.js` drawing, `cmd-main.js` screens and controls, `command.css`.
 
 ## Files
 
