@@ -13,12 +13,14 @@
 
 ## Rules that matter
 - The wall is a line with a gateway. Better walls make the gateway narrower: 6, 4.4, 3 m. Raiders who get through carry food out of the barn.
-- Raiders who lose heart run or kneel; kneeling ones are spared, and the Ledger pays 2 for each, 1 for each one killed or driven off.
+- Whoever loses heart weighs the situation (asked for 2026-12-26). Way out free: run. Cornered, lame, badly hurt, out of breath, leader dead: kneel, and more readily if this village is known to spare people. Brave and cornered: a last stand. Left alone, a kneeling man gets up and runs. The reason is shown. Kneeling raiders are spared, and the Ledger pays 2 for each, 1 for each one killed or driven off.
 - Villagers who run live, but remember it (less nerve next night).
 - Three villagers carry a hidden spark. It wakes only when they would have broken. It cannot be bought.
 - Wystan's own ki wakes on night 1.
 - Lost when Wystan falls: try the same night again, or begin again. Saved every dawn and dusk.
 - Wounds last: health, a bad arm or leg, healed by rest.
+
+- **Cut off (asked for 2026-12-26):** a full blow from a sharp edge (axe, sickle, ki blade; never a club, spear or fork) can take a hand or a foot, and a killing blow to the neck can take the head. Whoever loses a hand or foot stops fighting at once and bleeds hard, but can live. Afterwards they never fight again: they work the field at half pace or teach others. The stump is bound in linen, the foot becomes a wooden leg. Wystan cannot lose a limb. "Blood" can be switched off on the title page.
 
 ## Not in this version
 Romance and children, moving inside houses, more than one village, sound files, online play, other languages.

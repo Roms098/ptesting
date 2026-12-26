@@ -104,9 +104,10 @@ class Fight {
       const m = leg; want = [want[0] * m, want[1] * m];
     }
     for (const m of this.f) if (m !== f && m.side === f.side && m.state === 'fight') { const ax = f.x - m.x, ay = f.y - m.y, q = Math.hypot(ax, ay) || .01; if (q < 1.35) { want[0] += ax / q * (1.35 - q) * 1.8; want[1] += ay / q * (1.35 - q) * 1.8; } }
-    want[1] -= Math.max(0, f.y - 2) * 2.2 + Math.min(0, f.y + 1.6) * 2.2; want[0] -= Math.max(0, f.x - this.wide) * 2 + Math.min(0, f.x + this.wide) * 2; // hedge and wall on each side of the lane
+    this.hedge(f, want);
     this.move(f, want, 9); this.face(f, face, 6);
   }
+  hedge(f, want) { want[1] -= Math.max(0, f.y - 2) * 2.2 + Math.min(0, f.y + 1.6) * 2.2; want[0] -= Math.max(0, f.x - this.wide) * 2 + Math.min(0, f.x + this.wide) * 2; } // hedge and wall on each side of the lane
   move(f, v, k) { const a = cl(k * DT); f.vx += (v[0] - f.vx) * a; f.vy += (v[1] - f.vy) * a; }
   face(f, a, sp) { f.face += cl(turnTo(f.face, a), -sp * DT, sp * DT); }
 
@@ -168,4 +169,4 @@ class Fight {
   over() { const s = side => this.f.some(f => f.side === side && f.state === 'fight'); return !(s(0) && s(1)); }
 }
 const r2 = w => w.r();
-if (typeof module !== 'undefined') module.exports = { Fight, ARMS }; else Object.assign(window, { Fight, ARMS });
+if (typeof module !== 'undefined') module.exports = { Fight, ARMS, PUSH, WAVE, LEAP, DT, cl, turnTo }; else Object.assign(window, { Fight, ARMS, PUSH, WAVE, LEAP, DT, cl, turnTo });

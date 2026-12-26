@@ -1,0 +1,40 @@
+<!doctype html><meta charset=utf-8><body><script src="/codixel/pixel.js"></script><script src="ink.js"></script><script src="people.js"></script><script src="world.js"></script><script>
+{
+// The village as the game needs it: one empty ground, and everything that stands on it as its own picture.
+// 320 wide. The gateway is at (160, 430): 35.4 px a metre across, 18.4 down.
+const W = 320, H = 1090, GY = 430, url = b => { const c = document.createElement('canvas'); c.width = b.w; c.height = b.h; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.px.buffer.slice(0)), b.w, b.h), 0, 0); return c.toDataURL(); }, out = {}, meta = {};
+const SKY = [1.02, 1, .94], trail = y => 160 + Math.sin(y * .008 + .4) * 14 * Math.min(1, Math.abs(y - GY) / 120);
+const w = new World(W, H, 9), field = (x, y) => x > 196 + Math.sin(y * .05) * 5 && y > 706 && y < 866;
+w.ground((x, y) => Math.max(1.02 - Math.abs(x - trail(y)) / (y < GY ? 92 : 66), 1.1 - Math.hypot((x - 160) / 170, (y - GY) / 60), field(x, y) ? .8 : 0, 1.05 - Math.hypot((x - 226) / 80, (y - 652) / 44), 1 - Math.hypot((x - 70) / 90, (y - 590) / 40)), { dull: .12, flowers: .004 });
+{ const a = w.alb; for (let i = 0; i < a.length; i += 3) { const m = (a[i] + a[i + 1] + a[i + 2]) / 3; for (let k = 0; k < 3; k++) a[i + k] = (m + (a[i + k] - m) * .82) * .82 + 4; } } // cloth is bright, ground is quiet
+out.ground = url(w.light(SKY, {}));
+// a thing on its own: solid where it was painted, a soft shade where it only darkens the ground
+function thing(name, tw, th, ax, ay, f, lit) {
+  const v = new World(tw, th, 5), hit = new Uint8Array(tw * th), put = v.put; v.put = function (x, y, ...r) { const X = Math.round(x), Y = Math.round(y); if (X >= 0 && Y >= 0 && X < tw && Y < th) hit[Y * tw + X] = 1; put.call(v, x, y, ...r); };
+  f(v, ax, ay); const g = v.glow.slice(); v.glow.fill(0); const b = v.light(SKY, { noLamps: 1, sun: [-.6, .6] }), G = new P.Buf(tw, th); let any = 0;
+  for (let i = 0; i < tw * th; i++) { if (g[i] && hit[i]) { G.px[i] = P.col([v.alb[i * 3], v.alb[i * 3 + 1], v.alb[i * 3 + 2]]); any = 1; if (lit) b.px[i] = P.col([40, 34, 44]); } if (!hit[i]) b.px[i] = v.ao[i] < .97 ? ((Math.min(255, (1 - v.ao[i]) * 230) | 0) << 24 | 0x1a1014) >>> 0 : 0; }
+  out[name] = url(b); meta[name] = [tw, th, ax, ay]; if (any) out[name + '_lit'] = url(G);
+}
+const pr = (name, p, sw = 10, sh = 4) => thing(name, p.w + 20, p.h + 12, p.ax + 10, p.ay + 6, (v, x, y) => v.sprite(p, x, y, { sw, sh }));
+const house = (name, o, tw, th, ax, ay) => { thing(name + '_old', tw, th, ax, ay, (v, x, y) => v.house([x, y], { ...o, ruin: o.ruin, worn: .8, lit: 1 }), 1); thing(name, tw, th, ax, ay, (v, x, y) => v.house([x, y], { ...o, ruin: 0, worn: 0, patch: 1, shingle: 1, lit: 1 }), 1); };
+house('barn', { k: 1.42, a: 54, b: 66, wall: 32, roof: 30, seed: 22, ruin: .5, door: 9 }, 190, 190, 82, 172);
+house('house1', { k: 1.42, a: 52, b: 58, wall: 28, roof: 30, seed: 12, frame: 1, ruin: .45 }, 180, 180, 80, 162);
+house('house2', { k: 1.42, a: 50, b: 60, wall: 28, roof: 30, seed: 3, frame: 1, ruin: .66 }, 180, 180, 80, 162);
+thing('chapel', 230, 270, 96, 250, (v, x, y) => v.house([x, y], { k: 1.42, dh: 34, a: 62, b: 80, wall: 42, roof: 42, seed: 7, stone: 1, slate: 1, lit: 1, belfry: 1, door: 10 }), 1);
+for (const [n, a] of [['well'], ['barrel'], ['crate'], ['sheaf'], ['logs'], ['stump'], ['cross'], ['stone'], ['sack']]) pr(n, PROPS[n](a), n === 'well' ? 22 : 10, n === 'well' ? 9 : 4);
+for (const s of [3, 5, 11]) pr('dead' + s, PROPS.tree(s), 12, 5);
+for (const s of [5, 9]) { const b = new P.Buf(150, 180); P.branchTree(b, { x: 75, base: 174, trunk: 38, width: 6, depth: 5, spread: .55, up: .15, clumpR: [6, 10], cell: 2.6, midLeaves: 2, tipClumps: 4, seed: s, cols: [[28, 40, 36], [46, 66, 42], [72, 94, 48], [108, 126, 64], [150, 158, 92]], bark: [[52, 38, 38], [88, 66, 54], [122, 96, 74]] }); Object.assign(b, { ax: 75, ay: 174 }); pr('tree' + s, b, 24, 8); }
+for (let i = 0; i < 4; i++) thing('wheat' + i, 140, 70, 0, 62, (v, x, y) => { v.r = P.rng(i + 3); for (let q = -38; q <= 0; q += 3) v.wheat(y + q, 0, 140, (X, Y) => X > 14 + Math.sin((Y + i * 40) * .05) * 5 + P.noise(Y * .2, i, 3) * 5); });
+// the wall: broken stakes, a palisade, a strong palisade with a walkway. One picture for each side.
+[[6, 15, 9], [4.4, 34, 6.2], [3, 45, 6]].forEach(([gap, h, step], lv) => { const half = Math.round(160 - gap * 17.7), R = P.rng(lv + 5); for (const side of ['L', 'R']) thing('wall' + lv + side, half + 24, 90, side === 'L' ? half + 6 : 18, 76, (v, x, y) => {
+  const at = k => side === 'L' ? x - k : x + k; if (lv) for (const z of lv > 1 ? [12, 30] : [10, 24]) for (let k = 0; k < half; k++) for (let j = 0; j < 3; j++) v.put(at(k), y - z - j + 1, [104 - j * 14, 78 - j * 12, 58 - j * 8], 0, .4, z);
+  for (let k = half; k >= 0; k -= step) { if (!lv && R() < .3) continue; const gate = k < step, H1 = gate ? h + (lv ? 13 : 9) : h + (R() - .5) * (lv ? 5 : 12); v.sprite(PROPS.post(Math.max(7, Math.round(H1))), at(k), y + (gate ? 2 : 0), { sw: 5, sh: 3 }); } }); });
+const wd = [124, 94, 68], wd2 = [96, 72, 56];
+pr('tower', prop(96, 150, 48, 138, g => { for (const [x, y] of [[-20, -14], [20, -14]]) stick(g, [x, y], [x * .86, -74], 3.4, wd2); stick(g, [-22, -8], [18, -62], 2, wd2); stick(g, [22, -8], [-18, -62], 2, wd2); for (const x of [-25, 25]) stick(g, [x, 0], [x * .88, -72], 4.4, wd); stick(g, [-24, -34], [24, -34], 2.4, wd); part(g, [[-30, -72], [0, -84], [30, -72], [0, -60]], [138, 106, 76], { r: .04, folds: [[-20, -76, -8, -70, 8, -64], [-10, -80, 4, -74, 20, -68]] }); part(g, [[-30, -72], [0, -60], [0, -55], [-30, -67]], wd2, { r: .02 }); part(g, [[30, -72], [0, -60], [0, -55], [30, -67]], [86, 64, 52], { r: .02 }); for (const [x, y] of [[-28, -72], [28, -72], [0, -60], [0, -84]]) stick(g, [x, y], [x, y - 38], 2.6, wd); part(g, [[-30, -86], [0, -74], [0, -64], [-30, -76]], [128, 98, 70], { r: .02, folds: [[-20, -84, -20, -76, -20, -70], [-10, -80, -10, -72, -10, -66]] }); part(g, [[30, -86], [0, -74], [0, -64], [30, -76]], [104, 78, 60], { r: .02, folds: [[10, -80, 10, -72, 10, -66], [20, -84, 20, -76, 20, -70]] }); part(g, [[-36, -106], [0, -92], [0, -132]], [154, 120, 78], { r: .04, folds: [[-24, -106, -12, -116, -2, -126], [-12, -100, -6, -112, -2, -120]] }); part(g, [[36, -106], [0, -92], [0, -132]], [112, 86, 64], { r: .04, folds: [[24, -106, 12, -116, 2, -126]] }); }, 28), 30, 12);
+pr('dummy', prop(40, 62, 20, 54, g => { stick(g, [0, 0], [0, -42], 3, wd); stick(g, [-12, -30], [12, -30], 2.4, wd2); part(g, [[-6, -14], [-7, -32], [7, -32], [6, -14]], [172, 146, 100], { r: .4, folds: [[-6, -24, 0, -22, 6, -24]] }); part(g, [[-4, -36], [-4, -44], [4, -44], [4, -36]], [182, 160, 118], { r: .8 }); }), 8, 4);
+pr('torch', prop(16, 54, 8, 48, g => { stick(g, [0, 0], [0, -34], 2.2, wd2); part(g, [[-3, -33], [3, -33], [4, -40], [-4, -40]], [84, 58, 42], { r: .2 }); }), 4, 2);
+// flames, drawn as eight moments that follow each other
+const fl = [[120, 40, 18], [208, 84, 24], [248, 148, 44], [255, 206, 96], [255, 244, 196]], fs = new P.Buf(8 * 26, 34); for (let i = 0; i < 8; i++) { const b = new P.Buf(26, 34), F = new P.Flame({ height: 20, width: 6, rough: 1.2, swayAmp: 3, bits: 0, cols: fl, seed: 3 }); F.draw(b, 13, 32, i * .13 + 2); for (let y = 0; y < 34; y++) for (let x = 0; x < 26; x++) fs.px[y * 208 + i * 26 + x] = b.px[y * 26 + x]; } out.flame = url(fs); meta.flame = [26, 34, 13, 32];
+out.meta = 'data:x;base64,' + btoa(JSON.stringify(meta)); window.out = out;
+}
+</script>

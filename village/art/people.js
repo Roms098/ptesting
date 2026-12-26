@@ -162,7 +162,8 @@ function person(L, pose, yaw = 0, o = {}) {
   if (o.shield) shieldOn(m, o.shield, g1, V.norm(o.guard || rz([.25, 1, .12], pose.chest * RAD)), o.shieldCol || [128, 98, 72]);
   // wounds: where on the body, and how far the cloth has soaked
   const sore = (o.cuts || []).map((c, i) => { const j = i % 2 ? 1 : -1, bk = c.behind ? -1 : 1; return { at: c.part === 'head' ? hd(j * .026, .05 * bk, .955) : c.part === 'arm' ? V.add(V.lerp(arms[0].sh, arms[0].el, .55), FWD, .03 * bk) : c.part === 'leg' ? V.add(V.lerp(legs[1].hip, legs[1].kn, .82), FWD, .075 * bk) : sp(j * .035, .083 * F * bk, .67 + (i % 3) * .03), r: c.r }; });
-  return draw(m, pose, yaw * RAD, L, { hd, flame, face, sore, blade: o.pull > 1 ? [g0, V.add(g1, V.norm(V.sub(g1, g0)), .07)] : o.held ? [V.add(g0, ax, EDGE[o.held]?.[0] ?? .1), V.add(g0, ax, EDGE[o.held]?.[1] ?? .3)] : null });
+  const marks = o.marks && [hd(0, 0, .935), V.add(arms[0].h, V.norm(V.sub(arms[0].h, arms[0].el)), .02), V.add(legs[1].ank, FWD, .03), V.add(V.lerp(arms[0].sh, arms[0].el, .55), FWD, .03), V.add(V.lerp(legs[1].hip, legs[1].kn, .82), FWD, .075), sp(.02, .083 * F, .68), sp(0, -.083 * F, .68), hd(0, 0, .862)];
+  return draw(m, pose, yaw * RAD, L, { hd, flame, face, sore, marks, blade: o.pull > 1 ? [g0, V.add(g1, V.norm(V.sub(g1, g0)), .07)] : o.held ? [V.add(g0, ax, EDGE[o.held]?.[0] ?? .1), V.add(g0, ax, EDGE[o.held]?.[1] ?? .3)] : null });
 }
 
 const n0 = (t, a, b, c) => t.q[0].s * a + t.q[1].s * b + t.q[2].s * c;
@@ -206,7 +207,8 @@ function draw(m, pose, yaw, L, X) {
   const small = P.resize(b, SZ, SZ, { alpha: .46 }), out = P.cleanup(P.quantize(small, 40).buf, { tol: 9 }), nx = new Float32Array(SZ * SZ), ny = new Float32Array(SZ * SZ);
   for (let y = 0; y < SZ; y++) for (let x = 0; x < SZ; x++) { let a = 0, c = 0, k = 0; for (let j = 0; j < Q; j++) for (let i = 0; i < Q; i++) { const q = (y * Q + j) * N + x * Q + i; if (zb[q] > -1e8) { a += nb[q * 3]; c += nb[q * 3 + 1]; k++; } } if (k) { nx[y * SZ + x] = a / k; ny[y * SZ + x] = c / k; } }
   const f = X.flame && proj(turn(X.flame)), bl = X.blade && X.blade.map(v => { const q = proj(turn(v)); return [q[0] / Q - FX, q[1] / Q - FY]; });
-  return Object.assign(out, { K, ax: FX, ay: FY, nx, ny, blade: bl, flame: f && [f[0] / Q - FX, f[1] / Q - FY] });
+  const marks = X.marks && X.marks.map(v => { const q = proj(turn(v)), i = Math.round(q[1]) * N + Math.round(q[0]); return [q[0] / Q - FX, q[1] / Q - FY, zb[i] > q[2] + 4 ? 0 : 1]; });
+  return Object.assign(out, { K, ax: FX, ay: FY, nx, ny, marks, blade: bl, flame: f && [f[0] / Q - FX, f[1] / Q - FY] });
 }
 
 // ---------- the people of the story ----------
