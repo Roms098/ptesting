@@ -22,6 +22,10 @@ transactions. Every trade is simulated against live public prices.
   /buy <mint> <sol>, /sell <mint> <pct>, /reset. Pasting a mint shows token info with quick paper-buy buttons. On
   start it sets the chat menu button to the Mini App URL.
 
+## BTC tab
+- Live BTCUSDT chart (Binance), a 0-100 score from five fixed rules, replay, news and play-money trades of that score.
+- Not a money maker: over the year to 2026-12-26 the rules lost on 5m, 15m and 1h candles after fees.
+
 ## Orderflow (Footprint)
 - **Footprint view** (Trade screen, Chart | Footprint switch): per-candle price ladder of **sold × bought** swap USD
   per level, cells shaded by net volume, the **POC** (highest-volume level) outlined, aggressive **diagonal
