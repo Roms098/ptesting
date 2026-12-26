@@ -1817,8 +1817,6 @@ body:has(#view-agent.on .ag-savebar) :is(.gd-fab, .gd-tab) { bottom: calc(var(--
 .bt .dn { color: var(--dn); }
 .bt p, .bt h2, .bt dl, .bt dd { margin: 0; }
 .bt-bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; background: #121622; border-bottom: 1px solid var(--edge); overflow-x: auto; }
-.bt-bar strong { margin-right: 4px; }
-.bt-coin { flex: none; width: 20px; height: 20px; border-radius: 50%; background: #f7931a; color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 13px; }
 .bt-bar button, .bt-bar select, .bt-rpbar button, .bt-rpbar select { flex: none; min-height: 36px; padding: 0 9px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #cfd6e4; font-weight: 600; }
 .bt-bar select, .bt-rpbar select { background: var(--p); border-color: var(--edge); }
 .bt-bar button[aria-pressed="true"] { color: #fff; background: #222a3c; }
@@ -1933,6 +1931,16 @@ body:has(#view-agent.on .ag-savebar) :is(.gd-fab, .gd-tab) { bottom: calc(var(--
 .bt .bt-bosum { margin: 0 0 6px; font-size: 13px; }
 .bt-bo progress { display: block; width: 100%; height: 6px; appearance: none; border: 0; border-radius: 3px; background: #2a3346; overflow: hidden; }
 .bt-bo progress::-webkit-progress-bar { background: #2a3346; } .bt-bo progress::-webkit-progress-value { background: #6aa0ff; } .bt-bo progress::-moz-progress-bar { background: #6aa0ff; }
+.bt-aibar { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.bt-aibar button { min-height: 40px; padding: 0 14px; border: 1px solid #263045; border-radius: 6px; background: #232c3f; color: #e4e9f3; font-weight: 600; }
+.bt-aibar button[aria-pressed="true"] { background: var(--up); color: #04150e; }
+.bt-aibar button:disabled { opacity: .6; }
+.bt .bt-aierr { margin: 0 0 8px; color: #f0c54a; }
+.bt-aicall { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: start; margin-bottom: 10px; }
+.bt-aicall .bt-call { height: 46px; border-radius: 6px; font-size: 19px; }
+.bt-aicall p { margin: 0 0 4px; }
+.bt-ai .bt-trades { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
+.bt-ai .bt-kv > div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
 .bt-coins { display: grid; gap: 8px; margin-top: 10px; }
 .bt-coins article { border: 1px solid #263045; border-radius: 6px; padding: 10px; }
 .bt-coins header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-variant-numeric: tabular-nums; }

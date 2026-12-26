@@ -117,12 +117,17 @@ def test_news_tags_and_unsafe_links():
     assert [n["tag"] for n in got] == ["Helps longs", "Helps shorts", "Helps longs", "Risk event", "Careful", ""]
 
 
+def test_news_goes_to_the_coins_it_names():
+    x = RSS % "".join(ITEM % (t, "https://a.com/1") for t in ("Ether ETFs see outflows", "Solana and Bitcoin climb", "Fed decides tonight", "How to solve a puzzle"))
+    assert [n["coins"] for n in B.read_news("X", x)] == [["ETH"], ["BTC", "SOL"], ["BTC", "ETH", "SOL"]]
+
+
 class Client:
     def __init__(self):
         self.up, self.calls = True, []
 
     async def get(self, url, params=None, **kw):
-        self.calls.append(url)
+        self.calls.append(params["symbol"])
         if not self.up:
             raise OSError("down")
         rows = four_hours() if params["interval"] == "4h" else candles(300)
@@ -140,6 +145,7 @@ def test_desk_caches_and_keeps_the_last_good_answer():
         a = await desk.chart("15m")
         await desk.chart("15m")
         assert len(c.calls) == 2 and len(a["bars"]) == 100                      # one 4h request, one 15m request
+        assert (await desk.chart("15m", "ETH"))["coin"] == "ETH" and c.calls == ["BTCUSDT"] * 2 + ["ETHUSDT"] * 2
         c.up = False
         desk._c = {k: (at - 200, v) for k, (at, v) in desk._c.items()}
         old = await desk.chart("15m")

@@ -7,7 +7,8 @@
   var CHECKS = ["Trend", "Momentum", "Strength", "Volume", "4h chart"];
   var TOOLS = [["cross", "Crosshair", "M12 3v18M3 12h18"], ["line", "Trend line", "M4 20L20 4"], ["level", "Price level", "M3 12h18M3 12v.01M21 12v.01"],
     ["box", "Box", "M5 5h14v14H5z"], ["clear", "Clear drawings", "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"], ["in", "Zoom in", "M11 5a6 6 0 1 0 0 12a6 6 0 0 0 0-12M16 16l5 5M8.500 11h5M11 8.500v5"], ["out", "Zoom out", "M11 5a6 6 0 1 0 0 12a6 6 0 0 0 0-12M16 16l5 5M8.500 11h5"]];
-  var brk = null, brkErr = "", d = null, tf = load("tf", "15m"), overlays = load("ind", "1") === "1", alertOn = load("alert", "0") === "1";
+  var NAMES = { BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana" }, coin = load("coin", "BTC"); if (!NAMES[coin]) coin = "BTC";
+  var ai = null, aiErr = "", brk = null, brkErr = "", d = null, tf = load("tf", "15m"), overlays = load("ind", "1") === "1", alertOn = load("alert", "0") === "1";
   var at = 0, replay = false, playing = false, speed = 4, playT = null, span = window.innerWidth < 700 ? 52 : 76, right = 0, phase = "", holdT = 0, tool = "cross", draft = null, hover = null;
   var news = null, newsErr = "", err = "", drawings = [], lastSignal = null, busy = false, built = false, raf = 0, stampT = 0, seq = 0;
   try { drawings = JSON.parse(load("draw", "[]")) || []; } catch (e) { drawings = []; }
@@ -18,6 +19,7 @@
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
   function on() { return location.hash.replace(/^#/, "") === "btc"; }
   function px(v, n) { return Number(v).toLocaleString("en-US", { minimumFractionDigits: n || 0, maximumFractionDigits: n || 0 }); }
+  function price(v) { return px(v, v < 1000 ? 2 : 0); }
   function clock(t) { var x = new Date(t * 1000); return ("0" + x.getHours()).slice(-2) + ":" + ("0" + x.getMinutes()).slice(-2); }
   function day(t) { return new Date(t * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" }); }
   function dayKey(t) { return new Date(t * 1000).toDateString(); }
@@ -60,21 +62,23 @@
     if (built) return; built = true;
     var b = function (id, label, extra) { return '<button type="button" id="' + id + '" ' + (extra || "") + ">" + label + "</button>"; };
     $("btcRoot").innerHTML =
-      '<h1 class="sr">Bitcoin chart and score</h1>' +
-      '<div class="bt-bar"><span class="bt-coin" aria-hidden="true">₿</span><strong>BTCUSDT</strong>' +
+      '<h1 class="sr">Crypto chart and score</h1>' +
+      '<div class="bt-bar"><label class="sr" for="btCoin">Coin</label><select id="btCoin">' + Object.keys(NAMES).map(function (c) { return '<option value="' + c + '">' + c + "/USDT</option>"; }).join("") + "</select>" +
       '<label class="sr" for="btTf">Candle size</label><select id="btTf"><option>5m</option><option>15m</option><option>1h</option></select>' +
       b("btInd", "Indicators") + b("btAlert", "Alert") + b("btReplay", "◀◀ Replay", 'class="bt-rp"') + '<time id="btClock"></time></div>' +
       '<div class="bt-chart"><div class="bt-tools" role="toolbar" aria-label="Chart tools">' + TOOLS.map(function (t) {
         return '<button type="button" data-bttool="' + t[0] + '" aria-label="' + t[1] + '" title="' + t[1] + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + t[2] + '"/></svg></button>';
-      }).join("") + '</div><div class="bt-plot" id="btPlot"><canvas id="btCv" role="img" aria-label="Bitcoin candles"></canvas>' +
+      }).join("") + '</div><div class="bt-plot" id="btPlot"><canvas id="btCv" role="img" aria-label="Candles"></canvas>' +
       '<div class="bt-legend" id="btLegend"></div><div class="bt-card" id="btCard"></div><div class="bt-stamp" id="btStamp" hidden></div><p class="bt-msg" id="btMsg">Loading candles…</p></div></div>' +
       '<div class="bt-rpbar" id="btRp" hidden>' + b("btPlay", "Play") + b("btStep", "Step") + b("btNext", "Next signal") +
       '<label class="sr" for="btSpeed">Speed</label><select id="btSpeed"><option value="2">Slow</option><option value="4" selected>Normal</option><option value="12">Fast</option></select>' +
       '<label class="sr" for="btSeek">Position</label><input type="range" id="btSeek" min="0" value="0">' + b("btLive", "Back to live") + "</div>" +
       '<div class="bt-panels"><section class="bt-p bt-score" id="btScore" aria-label="Score"></section><section class="bt-p" id="btNews" aria-label="News"></section><section class="bt-p" id="btPaper" aria-label="Paper trading"></section></div>' +
+      '<section class="bt-p bt-bo bt-ai" id="btAi" aria-label="Claude decides"></section>' +
       '<section class="bt-p bt-bo" id="btBo" aria-label="4h breakout test"></section>' +
-      '<p class="bt-foot">Play money, separate from your SOL balance. The score is five fixed rules, not a prediction. <b>Do not trade real money on it:</b> over the year to Dec 26, 2026 it lost on every candle size after 0.1% fees per side. $10,000 became about $5,300 on 1h, $230 on 15m and nothing on 5m.</p>';
-    $("btTf").value = tf;
+      '<p class="bt-foot">Play money, separate from your SOL balance. The score is five fixed rules, not a prediction. <b>Do not trade real money on it:</b> over the year to Dec 26, 2026 it lost on every candle size after 0.1% fees per side. On BTC, $10,000 became about $5,300 on 1h, $230 on 15m and nothing on 5m. On 15m, ETH ended at about $130 and SOL at $360.</p>';
+    $("btTf").value = tf; $("btCoin").value = coin;
+    $("btCoin").addEventListener("change", function () { coin = this.value; save("coin", coin); live(); d = null; news = null; newsErr = ""; lastSignal = null; hover = draft = null; say("Loading candles…"); paintNews(); drawSoon(); pull(true); pullNews(); });
     $("btTf").addEventListener("change", function () { tf = this.value; save("tf", tf); live(); d = null; lastSignal = null; say("Loading candles…"); drawSoon(); pull(true); });
     $("btInd").addEventListener("click", function () { overlays = !overlays; save("ind", overlays ? "1" : "0"); paint(); });
     $("btAlert").addEventListener("click", function () {
@@ -89,10 +93,12 @@
     $("btSpeed").addEventListener("change", function () { speed = Number(this.value); if (playing) play(true); });
     $("btSeek").addEventListener("input", function () { var v = Number(this.value); play(false); at = v; right = 0; paint(); }   /* read it first: play() repaints the slider */);
     $("btcRoot").addEventListener("click", function (e) {
+      var q = e.target.closest("[data-btai]");
+      if (q) { pullAi(q.dataset.btai === "ask" ? { ask: coin } : { on: !ai.on }); return; }
       var t = e.target.closest("[data-bttool]"); if (!t) return;
       var k = t.dataset.bttool;
       if (k === "in" || k === "out") zoom(k === "in" ? 0.75 : 1.33);
-      else if (k === "clear") { drawings = []; save("draw", "[]"); }
+      else if (k === "clear") { drawings = drawings.filter(function (s) { return (s.c || "BTC") !== coin; }); save("draw", JSON.stringify(drawings)); }
       else { tool = k; draft = null; }
       paint();
     });
@@ -105,7 +111,7 @@
     $("btInd").setAttribute("aria-pressed", overlays); $("btAlert").setAttribute("aria-pressed", alertOn); $("btReplay").setAttribute("aria-pressed", replay);
     document.querySelectorAll("[data-bttool]").forEach(function (b) { b.classList.toggle("on", b.dataset.bttool === tool); });
     $("btRp").hidden = !replay; $("btPlay").textContent = playing ? "Pause" : "Play";
-    paintNews(); paintBreakout();
+    paintNews(); paintBreakout(); paintAi();
     if (!d) { $("btCard").hidden = true; $("btScore").innerHTML = '<h2>Score</h2><p class="bt-empty">' + esc(err || "Loading…") + "</p>"; $("btPaper").innerHTML = "<h2>Paper trading</h2>"; $("btClock").textContent = ""; drawSoon(); return; }
     var i = at, b = d.bars[i], s = sideOf(i), t = openTrade(i), texts = why(i), best = s.s > s.l ? "S" : "L", score = Math.max(s.l, s.s);
     $("btSeek").max = d.bars.length - 1; $("btSeek").value = i;
@@ -132,8 +138,8 @@
     } else if (t) {
       var pnl = d.bal[i] - d.bal[t.i] - t.fee;
       state = "in a trade";
-      body = '<div class="bt-open"><em class="bt-call ' + cls(t.side) + '">' + word(t.side) + "</em><span>" + t.qty.toFixed(3) + ' BTC</span></div><p class="bt-big ' + (pnl >= 0 ? "up" : "dn") + '">' + money(pnl) + "</p>" +
-        '<dl class="bt-kv"><div><dt>Entry</dt><dd>$' + px(t.entry) + '</dd></div><div><dt>Stop</dt><dd class="dn">$' + px(t.stop) + '</dd></div><div><dt>Target 2</dt><dd class="up">$' + px(t.t2) + "</dd></div></dl>" +
+      body = '<div class="bt-open"><em class="bt-call ' + cls(t.side) + '">' + word(t.side) + "</em><span>" + t.qty.toFixed(3) + ' ' + d.coin + '</span></div><p class="bt-big ' + (pnl >= 0 ? "up" : "dn") + '">' + money(pnl) + "</p>" +
+        '<dl class="bt-kv"><div><dt>Entry</dt><dd>$' + price(t.entry) + '</dd></div><div><dt>Stop</dt><dd class="dn">$' + price(t.stop) + '</dd></div><div><dt>Target 2</dt><dd class="up">$' + price(t.t2) + "</dd></div></dl>" +
         '<p class="bt-fail">Could fail because<b>' + risk(t) + "</b></p>";
     } else if (blocked) {
       state = "watching";
@@ -154,10 +160,10 @@
     var row = function (k, v, c) { return "<div><dt>" + k + '</dt><dd class="' + (c || "") + '">' + v + "</dd></div>"; }, last = closedBy(i).pop(), top = s.l > s.s ? "L" : "S";
     var r = t ? (b[4] - t.entry) * (t.side === "S" ? -1 : 1) / Math.abs(t.entry - t.stop) : 0;
     $("btCard").hidden = false;
-    $("btCard").innerHTML = '<p class="bt-who"><b>Signal</b><span>BTC ' + d.tf + '</span></p><p class="bt-call ' + (t ? cls(t.side) : "") + '">' + (t ? word(t.side) + " " + t.score : "WAIT") + "</p>" +
+    $("btCard").innerHTML = '<p class="bt-who"><b>Signal</b><span>' + d.coin + " " + d.tf + '</span></p><p class="bt-call ' + (t ? cls(t.side) : "") + '">' + (t ? word(t.side) + " " + t.score : "WAIT") + "</p>" +
       '<p class="bt-state">' + (phase ? "Deciding…" : t ? "Setup active" : s.raw === "-" ? "No setup yet" : s.wild ? "Blocked: high volatility" : (top === "L" ? "Long" : "Short") + " score " + Math.max(s.l, s.s) + ", needs a new signal") + "</p><dl>" +
       row("Regime", regime, regime === "Trend up" ? "up" : regime === "Trend down" ? "dn" : s.wild ? "warn" : "") + row("Long / Short", s.l + " / " + s.s, cls(top)) +
-      (t ? row("Entry", px(t.entry)) + row("Stop", px(t.stop), "dn") + row("Targets", px(t.t1) + " / " + px(t.t2), "up") + row("Open P&amp;L", signed(r, 2) + "R", r >= 0 ? "up" : "dn") :
+      (t ? row("Entry", price(t.entry)) + row("Stop", price(t.stop), "dn") + row("Targets", price(t.t1) + " / " + price(t.t2), "up") + row("Open P&amp;L", signed(r, 2) + "R", r >= 0 ? "up" : "dn") :
         last ? row("Last trade", (last.side === "L" ? "Long" : "Short") + ", " + last.why, last.pnl > 0 ? "up" : "dn") : "") + "</dl>";
   }
 
@@ -180,12 +186,12 @@
     $("btNews").innerHTML = "<h2>News <small>" + (news && news.failed.length && news.items.length ? esc(news.failed.join(", ")) + " did not answer" : "tags match words in the headline") + "</small></h2>" + (list.length ? '<div class="bt-nlist">' + list.map(function (n) {
       return '<a href="' + esc(n.link) + '" target="_blank" rel="noopener noreferrer"><small><span>' + day(n.ts) + " " + clock(n.ts) + "</span><span>" + esc(n.source) + "</span></small><strong>" + esc(n.title) + "</strong>" +
         (n.note ? "<q>" + esc(n.note) + '</q><em class="' + (n.tag === "Helps longs" ? "up" : n.tag === "Helps shorts" ? "dn" : "warn") + '">' + esc(n.tag) + "</em>" : "") + "</a>";
-    }).join("") + "</div>" : '<p class="bt-empty">' + (old ? "The news feeds only keep recent days, so there is none for this moment." : esc(newsErr || (news ? "No Bitcoin news right now." : "Loading news…"))) + "</p>");
+    }).join("") + "</div>" : '<p class="bt-empty">' + (old ? "The news feeds only keep recent days, so there is none for this moment." : esc(newsErr || (news ? "No " + NAMES[coin] + " news right now." : "Loading news…"))) + "</p>");
   }
 
   // The 4h breakout test (app/breakout.py). Always live, also during a replay.
   function paintBreakout() {
-    var b = brk, p = function (v) { return "$" + px(v, v < 1000 ? 2 : 0); }, kv = function (k, v, c) { return "<div><dt>" + k + '</dt><dd class="' + (c || "") + '">' + v + "</dd></div>"; };
+    var b = brk, p = function (v) { return "$" + price(v); }, kv = function (k, v, c) { return "<div><dt>" + k + '</dt><dd class="' + (c || "") + '">' + v + "</dd></div>"; };
     var head = "<h2>4h breakout, unproven <small>paper only</small></h2>";
     if (!b) { $("btBo").innerHTML = head + '<p class="bt-empty">' + esc(brkErr || "Loading…") + "</p>"; return; }
     var began = day(b.begin) + " " + clock(b.begin), avg = b.closed ? ", average " + signed(b.avg, 2) + "R after fees" : "";
@@ -263,7 +269,7 @@
     // price grid
     var step = nice((q.hi - q.lo) / 7);
     g.strokeStyle = C.grid; g.lineWidth = 1; g.textAlign = "center";
-    for (var p = Math.ceil(q.lo / step) * step; p < q.hi; p += step) { var yy = Math.round(q.y(p)) + 0.5; line(g, 0, yy, plotW, yy); g.fillStyle = C.text; g.fillText(px(p), plotW + RIGHT / 2, yy); }
+    for (var p = Math.ceil(q.lo / step) * step; p < q.hi; p += step) { var yy = Math.round(q.y(p)) + 0.5; line(g, 0, yy, plotW, yy); g.fillStyle = C.text; g.fillText(price(p), plotW + RIGHT / 2, yy); }
     // time grid: round clock hours, more apart as you zoom out
     var gaps = [900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 604800], want = 78 / q.slot * d.tf_s, gap = gaps.filter(function (x) { return x >= want; })[0] || 604800;
     for (i = Math.ceil(q.first); i <= q.last + q.pad; i++) {
@@ -288,7 +294,7 @@
     drawings.concat(draft ? [draft] : []).forEach(function (s) { shape(g, q, s, plotW); });
     g.restore();
     var last = d.bars[at][4]; g.setLineDash([2, 3]); g.strokeStyle = "#7f8aa0"; line(g, 0, q.y(last), plotW, q.y(last)); g.setLineDash([]);
-    var tr = openTrade(at), tags = [[last, px(last), d.bars[at][4] >= d.bars[at][1] ? "#15a672" : C.down, "#fff"]];
+    var tr = openTrade(at), tags = [[last, price(last), d.bars[at][4] >= d.bars[at][1] ? "#15a672" : C.down, "#fff"]];
     if (tr && !(phase && tr.i === at)) tags.push([tr.t2, "T2", C.up, "#04150e"], [tr.stop, "STOP", C.down, "#fff"], [tr.t1, "T1", "#14895f", "#fff"]);
     axisTags(g, q, tags, plotW);
     if (hover) cross(g, q, plotW);
@@ -354,16 +360,17 @@
   function cross(g, q, plotW) {
     if (hover.x > plotW || hover.y > q.bottom) return;
     g.strokeStyle = "#5d687d"; g.setLineDash([4, 4]); line(g, hover.x, q.top, hover.x, q.bottom); line(g, 0, hover.y, plotW, hover.y); g.setLineDash([]);
-    g.fillStyle = "#2b3448"; round(g, plotW + 1, hover.y - 9, RIGHT - 3, 18, 2); g.fill(); g.fillStyle = C.white; g.textAlign = "center"; g.fillText(px(q.p(hover.y)), plotW + RIGHT / 2, hover.y);
+    g.fillStyle = "#2b3448"; round(g, plotW + 1, hover.y - 9, RIGHT - 3, 18, 2); g.fill(); g.fillStyle = C.white; g.textAlign = "center"; g.fillText(price(q.p(hover.y)), plotW + RIGHT / 2, hover.y);
     var t = d.bars[0][0] + q.i(hover.x) * d.tf_s, s = day(t) + " " + clock(t), w = g.measureText(s).width + 12, x = Math.max(w / 2, Math.min(plotW - w / 2, hover.x));
     g.fillStyle = "#2b3448"; round(g, x - w / 2, q.bottom + 2, w, 18, 2); g.fill(); g.fillStyle = C.white; g.fillText(s, x, q.bottom + 11);
   }
   function legend(i) {
-    var b = d.bars[i], c = b[4] >= b[1] ? "up" : "dn", v = function (n) { return '<b class="' + c + '">' + px(n) + "</b>"; };
-    $("btLegend").innerHTML = "<strong>Bitcoin / TetherUS</strong> <span>" + d.tf + ", Binance</span> " + (hover ? "O " + v(b[1]) + " H " + v(b[2]) + " L " + v(b[3]) + " " : "") + "C " + v(b[4]) +
+    var b = d.bars[i], c = b[4] >= b[1] ? "up" : "dn", v = function (n) { return '<b class="' + c + '">' + price(n) + "</b>"; };
+    $("btLegend").innerHTML = "<strong>" + NAMES[d.coin] + " / TetherUS</strong> <span>" + d.tf + ", Binance</span> " + (hover ? "O " + v(b[1]) + " H " + v(b[2]) + " L " + v(b[3]) + " " : "") + "C " + v(b[4]) +
       (d.age_s > 90 ? ' <span class="dn">' + Math.round(d.age_s / 60) + " min old</span>" : "") + "<small>Real prices, simulated trades</small>";
   }
   function shape(g, q, s, plotW) {
+    if ((s.c || "BTC") !== d.coin) return;
     if (s.tf && s.k !== "level" && s.tf !== d.tf) return;     // lines and boxes belong to the candle size they were drawn on
     var X = function (t) { return q.x((t - d.bars[0][0]) / d.tf_s); };
     g.strokeStyle = "#6aa0ff"; g.lineWidth = 1.5;
@@ -382,7 +389,7 @@
       if (!d) return; cv.setPointerCapture(e.pointerId); pts[e.pointerId] = pos(e);
       if (Object.keys(pts).length === 2) { pinch = gap(); from = null; draft = null; return; }
       var p = pos(e), q = geo(); from = { x: p.x, right: right };
-      if (tool !== "cross") { var t = d.bars[0][0] + q.i(p.x) * d.tf_s; draft = { k: tool, tf: d.tf, t1: t, t2: t, p1: q.p(p.y), p2: q.p(p.y) }; }
+      if (tool !== "cross") { var t = d.bars[0][0] + q.i(p.x) * d.tf_s; draft = { k: tool, c: d.coin, tf: d.tf, t1: t, t2: t, p1: q.p(p.y), p2: q.p(p.y) }; }
       hover = p; drawSoon();
     });
     cv.addEventListener("pointermove", function (e) {
@@ -409,31 +416,58 @@
     if (!window.DD || !window.DD.api || (busy && !force)) return;
     if (replay) return;                             // replay runs on the candles it started with
     busy = true; var my = ++seq;
-    window.DD.api("/api/btc?tf=" + tf).then(function (r) {
+    window.DD.api("/api/btc?tf=" + tf + "&coin=" + coin).then(function (r) {
       if (my !== seq || replay) return;
       if (!r.bars.length) throw new Error("Binance sent no candles. Trying again soon.");
       d = r; err = ""; at = d.bars.length - 1;
       var t = d.trades[d.trades.length - 1], id = t ? d.tf + d.bars[t.i][0] : "";
       if (lastSignal !== null && id && id !== lastSignal && t.out_i === null) {
         if (on() && built) stamp(word(t.side), cls(t.side));
-        if (alertOn) { window.DD.toast("BTC " + d.tf + ": " + word(t.side) + " " + t.score + " at " + px(t.entry) + ", stop " + px(t.stop)); if (navigator.vibrate) navigator.vibrate([120, 60, 120]); }
+        if (alertOn) { window.DD.toast(d.coin + " " + d.tf + ": " + word(t.side) + " " + t.score + " at " + price(t.entry) + ", stop " + price(t.stop)); if (navigator.vibrate) navigator.vibrate([120, 60, 120]); }
       }
       lastSignal = id; paint();
     }).catch(function (e) { if (my !== seq) return; err = e.message; if (!d) say(err); paint(); }).then(function () { if (my === seq) busy = false; });
   }
   function pullNews() {
     if (!window.DD || !window.DD.api) return;
-    window.DD.api("/api/btc/news").then(function (r) { news = r; newsErr = r.items.length || !r.failed.length ? "" : "The news sites did not answer. Trying again soon."; if (built) paintNews(); })
+    var c = coin;
+    window.DD.api("/api/btc/news?coin=" + c).then(function (r) { if (c !== coin) return; news = r; newsErr = r.items.length || !r.failed.length ? "" : "The news sites did not answer. Trying again soon."; if (built) paintNews(); })
       .catch(function (e) { newsErr = e.message; if (built) paintNews(); });
+  }
+  // Claude decides (app/btcai.py): off until switched on, live candles only
+  function paintAi() {
+    var a = ai, when = function (t) { return day(t + 900) + " " + clock(t + 900); };
+    if (!a) { $("btAi").innerHTML = "<h2>Claude decides</h2><p class=\"bt-empty\">" + esc(aiErr || "Loading…") + "</p>"; return; }
+    var head = "<h2>" + (a.key ? esc(a.model) : "Claude") + " decides <small>paper only</small></h2>";
+    if (!a.key) {
+      $("btAi").innerHTML = head + '<p class="bt-empty">Needs your own Anthropic API key. Get one at platform.claude.com, put ANTHROPIC_API_KEY in the .env file, and restart the desk. A Claude app subscription does not include it. Never paste the key in a chat.</p>';
+      return;
+    }
+    var live = a.log[0], x = a.test && (!live || a.test.t >= live.t) ? a.test : live, c = x && (x.call === "LONG" ? "up" : x.call === "SHORT" ? "dn" : "");
+    var rec = function (n, r) { return n ? n + ", average " + signed(r, 2) + "R" : "none yet"; };
+    $("btAi").innerHTML = head + '<div class="bt-aibar"><button type="button" data-btai="on" aria-pressed="' + a.on + '">' + (a.on ? "On: decides each new signal" : "Off: switch on") + '</button><button type="button" data-btai="ask"' + (a.busy ? " disabled" : "") + ">" + (a.busy ? "Thinking…" : "Ask about " + coin) + "</button></div>" +
+      (a.error || aiErr ? '<p class="bt-aierr">' + esc(a.error || aiErr) + "</p>" : "") +
+      (x ? '<div class="bt-aicall"><em class="bt-call ' + c + '">' + esc(x.call) + "</em><div><p><b>" + esc(x.by) + "</b> on " + esc(x.coin) + ", " + when(x.t) + (x === a.test ? ", test, not traded" : "") + "</p><p>" + esc(x.reason) + '</p><p class="bt-hint">Could fail because: ' + esc(x.risk) + "</p></div></div>"
+        : '<p class="bt-empty">' + (a.on ? "Waiting for the next 15m signal on BTC, ETH or SOL." : "Switch it on, or tap Ask for one opinion on this coin.") + "</p>") +
+      '<dl class="bt-kv"><div><dt>Trades it took</dt><dd>' + rec(a.taken, a.taken_r) + "</dd></div><div><dt>Signals it skipped</dt><dd>" + rec(a.skipped, a.skipped_r) + "</dd></div><div><dt>Paper balance</dt><dd>$" + px(a.bal) + "</dd></div><div><dt>Spent on Claude, about</dt><dd>$" + px(a.spent, 2) + "</dd></div></dl>" +
+      (a.log.length ? '<div class="bt-trades">' + a.log.map(function (l) { return '<span class="' + (l.r == null ? "" : l.r > 0 ? "up" : "dn") + '" title="' + when(l.t) + '">' + esc(l.coin + " " + l.call) + " " + (l.r == null ? "open" : signed(l.r, 1) + "R") + "</span>"; }).join("") + "</div>" : "") +
+      '<p class="bt-hint">Works while the desk is running. Uses your Anthropic credit, ' + a.left + " of " + a.cap + " calls left today. It helps only if the trades it took do better than the ones it skipped, over 50 or more.</p>";
+  }
+  function pullAi(body) {
+    if (!window.DD || !window.DD.api) return;
+    if (body && body.ask && ai) { ai.busy = true; paintAi(); }
+    window.DD.api("/api/btc/ai", body ? { method: "POST", body: JSON.stringify(body) } : undefined).then(function (r) { ai = r; aiErr = ""; if (built) paintAi(); })
+      .catch(function (e) { aiErr = e.message; if (ai) ai.busy = false; if (built) paintAi(); });
   }
   function pullBreakout() {
     if (!window.DD || !window.DD.api) return;
     window.DD.api("/api/btc/breakout").then(function (r) { brk = r; brkErr = ""; if (built) paintBreakout(); })
       .catch(function (e) { brkErr = e.message; if (built) paintBreakout(); });
   }
-  function open() { if (!on()) return; build(); paint(); pull(); if (!news || newsErr) pullNews(); if (!brk || brkErr) pullBreakout(); }
+  function open() { if (!on()) return; build(); paint(); pull(); if (!news || newsErr) pullNews(); if (!brk || brkErr) pullBreakout(); pullAi(); }
   setInterval(function () { if (!document.hidden && (on() || alertOn)) pull(); }, POLL_MS);
   setInterval(function () { if (!document.hidden && on()) { pullNews(); pullBreakout(); } }, NEWS_MS);
+  setInterval(function () { if (!document.hidden && on() && ai && ai.key && !ai.busy) pullAi(); }, 30000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden && on()) pull(); });
   window.addEventListener("hashchange", open);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", open); else open();
