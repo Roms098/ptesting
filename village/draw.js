@@ -2,7 +2,7 @@
 (function () {
   const W = 320, M = 35.4, MY = 18.4, DEEP = .52, sx = x => OX + x * M, sy = y => OY + y * MY, cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), TAU = Math.PI * 2;
   const KI = { wystan: [[28, 60, 150], [54, 132, 226], [128, 208, 255], [236, 250, 255]], captain: [[86, 10, 30], [178, 24, 34], [246, 84, 54], [255, 224, 190]], marshal: [[92, 50, 8], [190, 118, 22], [255, 204, 88], [255, 248, 222]], other: [[14, 78, 66], [38, 156, 112], [130, 224, 164], [238, 255, 232]] }, FIRE = [[120, 34, 12], [236, 92, 26], [255, 186, 84], [255, 246, 216]];
-  const kiOf = f => KI[f.who || f.kind] || KI.other, REACH = { axe: 1.12, club: 1.08, sickle: .95, hoe: 1.45, shovel: 1.4 };
+  const kiOf = f => KI[f.who || f.kind] || KI.other;
   const canvas = (w, h, o) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', o)]; };
   const T = new Float32Array(4096); { let s = 7; for (let i = 0; i < 4096; i++) { s = s * 16807 % 2147483647; T[i] = s / 2147483647; } }
   const hash = (x, y, s) => T[(x * 73 + y * 179 + s * 283) & 4095], noise = (x, y, s) => { const i = Math.floor(x), j = Math.floor(y); let u = x - i, v = y - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); const a = hash(i, j, s), b = hash(i + 1, j, s), c = hash(i, j + 1, s), d = hash(i + 1, j + 1, s); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
@@ -66,7 +66,13 @@
     }
     for (let i = 0; i < 3; i++) { const p = (t * 1.3 + i / 3) % 1, u = hash(i, Math.floor(t * 1.3 + i / 3), 5); glow(X + ax + dx * u + Math.sin(t * 5 + i * 2) * 2, Y + ay + dy * u - 3 - p * 13, C[2], (1 - p) * k); }
   }
-  function stroke(at, dir, R, from, to, h0, h1, C, a, wide, torn) { for (let i = 0; i <= 80; i++) { const u = i / 80, th = from + (to - from) * u, w = Math.sin(Math.PI * u ** .8) * wide; for (let j = 0; j <= w; j += .7) { const r = R - j / M, p = at(Math.sin(dir + th) * r, Math.cos(dir + th) * r), z = (h0 + (h1 - h0) * u) * M, q = w ? j / w : 0; if (q > .72 && noise(i * .5, j, 3) > .5 || torn && noise(i * .13, j * .9, 4) > .56) continue; glow(p[0], p[1] - z, q < .34 ? C[3] : q < .62 ? C[2] : C[1], a * (q < .62 ? .8 : .5)); } } }
+// The path of an edge: a thin line behind the point of the blade, through the places where the pictures show it. It never runs ahead of the steel.
+  const CUTS = Moves.HIT.map(q => q[0]), LEAPS = ['l1', 'l2', 'l3'];
+  function path(who, d, X, Y, names, a, C, wide) {
+    const pts = []; for (const n of names) { const m = P[who][n + '_' + d]; if (!m || !(m[6] || m[8])) continue; const [hx, hy] = mark(m, 1), far = Math.hypot(m[6] - hx, m[7] - hy) > Math.hypot(m[8] - hx, m[9] - hy), [tx, ty, bx, by] = far ? [m[6], m[7], m[8], m[9]] : [m[8], m[9], m[6], m[7]], L = Math.hypot(bx - tx, by - ty) || 1; pts.push([tx, ty, (bx - tx) / L, (by - ty) / L]); } if (pts.length < 2) return;
+    const at = (i, u) => pts[0].map((_, k) => { const p = q => pts[Math.max(0, Math.min(pts.length - 1, q))][k], b = p(i), c = p(i + 1), e = p(i - 1), f = p(i + 2); return .5 * (2 * b + (c - e) * u + (2 * e - 5 * b + 4 * c - f) * u * u + (3 * b - e - 3 * c + f) * u * u * u); });
+    const S = pts.length - 1; for (let i = 0; i < S; i++) { const N = Math.ceil(Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) * 1.2) || 1; for (let j = 0; j < N; j++) { const [x, y, ux, uy] = at(i, j / N), v = ((i + j / N) / S) ** 1.6, w = wide * v; for (let q = 0; q <= w; q += .8) glow(X + x + ux * q, Y + y + uy * q, C[q < w * .35 ? 2 : q < w * .7 ? 1 : 0], a * v); } }
+  }
 
   // ---- the land ----
   let sheet = null;
@@ -100,7 +106,7 @@
     const C = kiOf(f), Xi = Math.round(X), Yi = Math.round(Y - up), k = f.flare; let trail = trails.get(F); if (!trail) trails.set(F, trail = new Map());
     if (a && a.n === 'dash') { const L = trail.get(f.id) || []; L.forEach((q, i) => { g.globalCompositeOperation = 'screen'; person(who, q[2], q[3], q[0], q[1], { ghost: .18 + i * .1, flat: 1 }); g.globalCompositeOperation = 'source-over'; }); } const Q = trail.get(f.id) || []; Q.push([X, Y, n, d]); if (Q.length > 9) Q.shift(); trail.set(f.id, Q);
     if (k > .06 && Yi - cy > -20 && Yi - cy < vh + 40) later.push(() => edge(who, key, Xi, Yi, t + f.id, k, C));
-    if (a && a.w && a.w.move === 'chop' && (a.phase === 'hit' && a.t > a.hit * .3 || a.phase === 'back' && a.t < .12)) { const ki = f.lit && k > .3, u = a.phase === 'hit' ? a.t / a.hit : 1, fade = a.phase === 'hit' ? 1 : 1 - a.t / .12; later.push(() => stroke((x, y) => [X + x * M, Y + y * MY - up], a.dir, (REACH[f.held] || 1) - .05, .85, .85 - 1.5 * u, 1.5, 1.5 - .95 * u, ki ? [C[0], C[0], C[1], C[1]] : [[60, 54, 54], [100, 92, 84], [150, 138, 124], [206, 196, 176]], fade * (ki ? .75 : .4), ki ? 3.4 : 4, ki)); }
+    if (a && a.w && a.w.move === 'chop' && (a.phase === 'hit' || a.phase === 'back' && a.t < .14 && !a.stop)) { const L = has(who)('l3') && a.w.leap ? LEAPS : CUTS, i = a.phase === 'hit' ? L.indexOf(n) : L.length - 1, ki = f.lit && k > .3; if (i > 1) later.push(() => path(who, d, Xi, Yi, L.slice(0, i + 1), (ki ? .8 : .45) * (a.phase === 'hit' ? 1 : 1 - a.t / .14), ki ? [C[0], C[1], C[2]] : [[70, 64, 60], [130, 120, 108], [206, 196, 176]], ki ? 4 : 3)); }
   }
   function drawBit(b, F) {
     const f = F.f[b.of], who = f.who || f.kind, m = P[who].g0_1, i = { head: 0, hand: 1, foot: 2 }[b.what], [mx, my] = mark(m, i), R = { head: 7, hand: 3, foot: 4 }[b.what], X = Math.round(sx(b.x)), Y = Math.round(sy(b.y) - b.z * M) - 2; shade(sx(b.x), sy(b.y), R, .3);
