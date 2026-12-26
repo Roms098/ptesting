@@ -4,5 +4,5 @@ set -euo pipefail
 cd "$(dirname "$0")"
 rm -rf dist
 mkdir dist
-cp index.html style.css folk.js fight.js battle.js town.js draw.js sound.js main.js dist/
+cp index.html style.css folk.js fight.js battle.js town.js land.js village.js icons.js draw.js view.js sound.js main.js dist/
 cp -r pics sound fonts dist/

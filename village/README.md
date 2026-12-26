@@ -1,13 +1,15 @@
 # Ashwick Marches
 
-A small county, four seasons a year. You are Wystan, the gravedigger's son. The Red Captain killed you and you got up again. Bandits hold the woods, the Empire holds the bridge, the iron and Caer Varn, and free villages follow whoever feeds them. Take Caer Varn and the county is yours. For the phone, upright. Plain static files, no build step: serve this folder and open `index.html`.
+A small county, four seasons a year. You are Wystan, the gravedigger's son. The Red Captain killed you and you got up again. Bandits hold the woods, the Empire holds the bridge, the iron and Caer Varn, and free villages follow whoever feeds them. Take Caer Varn and the county is yours. For the phone, sideways or upright, and for the computer. Plain static files, no build step: serve this folder and open `index.html`.
 
 ## The game
 
+- **The village** is open land in real time. Wystan walks under your left thumb; one big button does what fits the spot (Chop, Harvest, Build, Look, Talk), Run costs breath, Call brings everyone near along. Tap people or hold and drag a box to choose them, then tap a tree, field or house. A season is one day of two minutes: work, supper at the fire, sleep. The fog lifts where people walk, and seven things lie hidden. Keys: WASD, Shift, E, C, M, P.
+- **On the screen:** health, breath and stores on the left with the next task under them; hour, people, building, speed, pause and stores on the right with a round map; what Wystan holds at the bottom.
 - **The map:** ten places. You can march on any enemy place next to one you hold, give food to a free village, or let the season pass.
 - **Work:** field, wood, forge, train, rest or march. Everybody eats, and whoever marches eats double and brings nothing in. Autumn gives most, winter gives nothing and burns wood. Bandits next door steal, and the Empire takes a tax every autumn until you hold Stoneford.
 - **Hearts:** half food, enough or a feast; nothing, fair or hard dues from your places. Low hearts mean slow work and people who run early, high hearts the reverse.
-- **Building:** granary, training yard, healer's house, workshop and longhouse cost wood, one a season.
+- **Building:** you choose the place and people build it. Houses, storehouses and fields as many as you like; granary, training yard, healer's house, workshop and longhouse once.
 - **The armoury:** iron from the forge and from beaten camps becomes a blade, a helmet or mail for one person. The Iron Pit doubles the forge.
 - **Before the attack:** drag people into place, or use Line, Wings or Wedge.
 - **The battle:** walk with the left thumb; Cut, Dodge and Aura on the right; Follow, Charge, Hold line or Fall back for the others. In a closed line blows do less, and near Wystan people keep their nerve. The enemy stands at his posts and wakes when you come near, so draw him out a few at a time. When half are gone, a horn calls the rest. Walk south off the field, or use the pause menu, to retreat. Keys: WASD or arrows, J or space, K, L, B, 1 2 3 4, Escape.
@@ -21,7 +23,8 @@ A small county, four seasons a year. You are Wystan, the gravedigger's son. The 
 ## Files
 
 - `fight.js` how one person fights, `battle.js` one attack on a camp, `town.js` seasons, map, points and the saved game, `folk.js` people, enemies and places
-- `draw.js` the picture, `sound.js` sound, `main.js` screens and hands
+- `land.js` the valley (trees, roads, finding a way), `village.js` the village in real time, `view.js` its picture, `icons.js` the signs on the buttons
+- `draw.js` the picture of map, camp and battle, `sound.js` sound, `main.js` screens and hands
 - `pics/` pictures made by the tools in `art/`, `sound/` recorded sounds, `fonts/` IM Fell English and VT323 with licences
 - `pack.sh` puts the game files into `dist/`
 

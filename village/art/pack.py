@@ -15,14 +15,27 @@ for who in sorted({os.path.basename(f).split('.')[0] for f in glob.glob(src + '/
     q = sheet.quantize(72, method=Image.Quantize.FASTOCTREE, dither=0).convert('RGBA'); q.putalpha(sheet.getchannel('A').point(lambda a: 255 if a > 127 else 0))
     f = f'{dst}/{who}.webp'; q.save(f, lossless=True, quality=100, method=6); total += os.path.getsize(f)
     every[who] = meta; print(who, len(fr), sheet.size, os.path.getsize(f) // 1024, 'KB')
+def calm(im, dim=1):  # real leaves are duller and darker than drawn ones
+    im = im.copy(); q = im.load()
+    for y in range(im.height):
+        for x in range(im.width):
+            r, g, b, a = q[x, y]
+            if a and g > b * 1.25 and g > r * .9: m = r * .3 + g * .59 + b * .11; q[x, y] = tuple(round((m + (c - m) * .62) * k * dim) for c, k in ((r, .84), (g, .76), (b, .74))) + (a,)
+    if dim < 1:  # the white bark too, or it glows
+        for y in range(im.height):
+            for x in range(im.width):
+                r, g, b, a = q[x, y]
+                if a and r > 95 and b > r * .72: q[x, y] = (round(r * .66), round(g * .63), round(b * .6), a)
+    return im
 if len(sys.argv) > 3:  # the land: one ground, and one sheet with everything that stands on it
-    L = sys.argv[3]; M = json.load(open(L + '/meta.json')); [Image.open(f'{L}/{n}.png').convert('RGB').save(f'{dst}/{n}.webp', lossless=True, method=6) for n in ('ground', 'camp', 'map')]  # map.png comes from map.html
+    L = sys.argv[3]; M = json.load(open(L + '/meta.json')); [Image.open(f'{L}/{n}.png').convert('RGB').save(f'{dst}/{n}.webp', lossless=True, method=6) for n in ('camp', 'map', 'grass', 'soil')]  # map.png comes from map.html
     ims = [(n, Image.open(f'{L}/{n}.png').convert('RGBA'), M[n]) for n in M] + [(n + '_lit', Image.open(f'{L}/{n}_lit.png').convert('RGBA'), M[n]) for n in M if os.path.exists(f'{L}/{n}_lit.png')]
-    ims.sort(key=lambda q: -q[1].height); x = y = row = 0; land = {}; sheet = Image.new('RGBA', (1024, 1600))
+    ims.sort(key=lambda q: -q[1].height); x = y = row = 0; land = {}; sheet = Image.new('RGBA', (1024, 2600))
     for n, im, m in ims:
         b = im.getbbox(); im = im.crop(b)
         if x + im.width > 1024: x, y, row = 0, y + row + 1, 0
+        if n in ('tree5', 'tree9', 'birch'): im = calm(im, .7 if n == 'birch' else 1)
         sheet.paste(im, (x, y)); land[n] = [x, y, im.width, im.height, m[2] - b[0], m[3] - b[1]] if n != 'flame' else [x, y, 26, im.height, m[2], m[3] - b[1], b[0]]; x += im.width + 1; row = max(row, im.height)
     sheet.crop((0, 0, 1024, y + row)).save(dst + '/land.webp', lossless=True, method=6); every['land'] = land
-    for n in ('ground', 'camp', 'map', 'land'): total += os.path.getsize(f'{dst}/{n}.webp')
+    for n in ('camp', 'map', 'land', 'grass', 'soil'): total += os.path.getsize(f'{dst}/{n}.webp')
 open(f'{dst}/meta.js', 'w').write('window.PICS=' + json.dumps(every, separators=(',', ':')) + ';\n'); print(total // 1024, 'KB', os.path.getsize(f'{dst}/meta.js') // 1024, 'KB of places')
