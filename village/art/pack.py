@@ -1,7 +1,7 @@
 # python3 -I pack.py <bake folder> <pics folder>: puts each person's frames on one sheet, 1024 wide, with a list of where they are.
 import sys, json, glob, os
 from PIL import Image
-src, dst = sys.argv[1:3]; os.makedirs(dst, exist_ok=True); total = 0
+src, dst = sys.argv[1:3]; os.makedirs(dst, exist_ok=True); total = 0; every = {}
 for who in sorted({os.path.basename(f).split('.')[0] for f in glob.glob(src + '/*.json')}):
     parts = [(Image.open(f'{src}/{who}.{p}.png').convert('RGBA'), json.load(open(f'{src}/{who}.{p}.json'))) for p in range(4)]
     fr = sorted(((im, m) for im, ms in parts for m in ms), key=lambda q: -q[1][4]); W, x, y, row, pos = 1024, 0, 0, 0, []
@@ -14,5 +14,15 @@ for who in sorted({os.path.basename(f).split('.')[0] for f in glob.glob(src + '/
         meta[m[0]] = [X, Y, *m[3:7], *(m[7] or [0, 0, 0, 0]), *marks]
     q = sheet.quantize(72, method=Image.Quantize.FASTOCTREE, dither=0).convert('RGBA'); q.putalpha(sheet.getchannel('A').point(lambda a: 255 if a > 127 else 0))
     f = f'{dst}/{who}.webp'; q.save(f, lossless=True, quality=100, method=6); total += os.path.getsize(f)
-    open(f'{dst}/{who}.js', 'w').write(f'PICS.{who}=' + json.dumps(meta, separators=(',', ':')) + ';\n'); print(who, len(fr), sheet.size, os.path.getsize(f) // 1024, 'KB')
-print(total // 1024, 'KB')
+    every[who] = meta; print(who, len(fr), sheet.size, os.path.getsize(f) // 1024, 'KB')
+if len(sys.argv) > 3:  # the land: one ground, and one sheet with everything that stands on it
+    L = sys.argv[3]; M = json.load(open(L + '/meta.json')); Image.open(L + '/ground.png').convert('RGB').save(dst + '/ground.webp', lossless=True, method=6)
+    ims = [(n, Image.open(f'{L}/{n}.png').convert('RGBA'), M[n]) for n in M] + [(n + '_lit', Image.open(f'{L}/{n}_lit.png').convert('RGBA'), M[n]) for n in M if os.path.exists(f'{L}/{n}_lit.png')]
+    ims.sort(key=lambda q: -q[1].height); x = y = row = 0; land = {}; sheet = Image.new('RGBA', (1024, 1600))
+    for n, im, m in ims:
+        b = im.getbbox(); im = im.crop(b)
+        if x + im.width > 1024: x, y, row = 0, y + row + 1, 0
+        sheet.paste(im, (x, y)); land[n] = [x, y, im.width, im.height, m[2] - b[0], m[3] - b[1]] if n != 'flame' else [x, y, 26, im.height, m[2], m[3] - b[1], b[0]]; x += im.width + 1; row = max(row, im.height)
+    sheet.crop((0, 0, 1024, y + row)).save(dst + '/land.webp', lossless=True, method=6); every['land'] = land
+    for n in ('ground', 'land'): total += os.path.getsize(f'{dst}/{n}.webp')
+open(f'{dst}/meta.js', 'w').write('window.PICS=' + json.dumps(every, separators=(',', ':')) + ';\n'); print(total // 1024, 'KB', os.path.getsize(f'{dst}/meta.js') // 1024, 'KB of places')

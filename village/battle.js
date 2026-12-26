@@ -2,7 +2,7 @@
 // fight.js knows how people fight. This file adds the ground, what each side wants, the player, and what a sharp edge can take off.
 (function (root) {
   const M = typeof module !== 'undefined' ? { ...require('./fight.js'), ...require('./folk.js') } : root, { Fight, ARMS, PUSH, WAVE, LEAP, DT, cl, turnTo, FOLK, RAIDERS, NIGHTS } = M;
-  const GAP = [6, 4.4, 3], EDGE_X = 4.1, NORTH = -19, HOME = 13, BARN = { x: -2.3, y: 7.4 }, SHARP = { axe: 1, sickle: 1 }, DAWN = 200;
+  const GAP = [6, 4.4, 3], EDGE_X = 4.1, NORTH = -19, HOME = 13, BARN = { x: -1.5, y: 10.4 }, SHARP = { axe: 1, sickle: 1 }, DAWN = 200;
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
   class Battle extends Fight {
