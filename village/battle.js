@@ -2,8 +2,8 @@
 // With 'open' the camp stands in the land: a fence with a gate before and one behind, the land's own ground (shut) all round, and people who can join late. Without it the field is a narrow lane, as in the studies.
 // fight.js knows how people fight. This file adds the ground, what each side wants, the player, and what a sharp edge can take off.
 (function (root) {
-  const M = typeof module !== 'undefined' ? { ...require('./fight.js'), ...require('./folk.js') } : root, { Fight, ARMS, PUSH, AURA, LEAP, DT, cl, turnTo, FOLK, RAIDERS } = M;
-  const GAP = [6, 4.4, 3], EDGE_X = 4.1, NORTH = -19, HOME = 13, BOSS = { captain: 1, marshal: 1 }, LEAD = { ...BOSS, reaver: 1, knight: 1 }, SHARP = { axe: 1, sickle: 1 }, DARK = 420, AWAY = 25, SAFE = 4.5, OPEN = .004;
+  const M = typeof module !== 'undefined' ? { ...require('./fight.js'), ...require('./folk.js') } : root, { Fight, ARMS, PUSH, AURA, LEAP, DT, cl, turnTo, personOf, RAIDERS } = M;
+  const GAP = [6, 4.4, 3], EDGE_X = 4.1, NORTH = -19, HOME = 13, BOSS = { captain: 1, marshal: 1 }, LEAD = { ...BOSS, reaver: 1, knight: 1 }, SHARP = { axe: 1, sickle: 1, sword: 1 }, DARK = 420, AWAY = 25, SAFE = 4.5, OPEN = .004;
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
   class Battle extends Fight {
@@ -18,9 +18,9 @@
     enlist(p) { const f = this.recruit(p); this.slot(f); if (f === this.me) for (const m of this.f) if (!m.side) this.slot(m); return f; }
     slot(f) { f.start0 = f.post; f.off = this.me ? { x: f.x - this.me.x, y: f.y - this.me.y } : { x: 0, y: 0 }; const d = Math.hypot(f.off.x, f.off.y); if (this.open && d > 3.2) { f.off.x *= 3.2 / d; f.off.y *= 3.2 / d; } }
     recruit(p) {
-      const o = { ki: this.ki0 }, d = FOLK.find(q => q.id === p.id), me = p.id === 'wystan', f = this.add({ side: 0, who: p.id, name: d.name, x: p.x, y: p.y, post: { x: p.x, y: p.y }, face: Math.PI, held: d.held, shield: d.shield || null, skill: p.skill ?? d.skill, bold: d.bold, fit: d.fit * (p.hungry ? .6 : 1), hp: p.hp ?? 1, leg: p.leg ?? 1, arm: p.arm ?? 1, tough: (p.gear?.includes('mail') ? .72 : 1) * (me ? .4 : 1), helm: p.gear?.includes('helm'), iron: p.gear?.includes('blade') ? 1.3 : 1, home: [0, 1], start: p.hp ?? 1, cloth: me ? 2 : 1 });
-        f.nerve = cl(f.nerve + (p.nerve || 0) - (p.hungry ? .12 : 0), .3, 1.1); if (p.hungry) f.stam = .6;
-        if (me) { f.player = 1; f.rank = Math.max(1, o.ki || 1); const well = [10, 10, 15, 21][o.ki || 0]; if (o.ki) { f.ki = f.kiMax = 1; f.well = well; } else f.spark = well; f.woke = 1; } else if (p.woke) { f.ki = f.kiMax = 1; f.well = d.spark || 5; f.rank = 2; } else if (p.chosen && d.spark) { f.spark = d.spark; f.rank = 2; }
+      const o = { ki: this.ki0 }, d = personOf(p.id), me = p.id === 'wystan', G = p.gear || [], K = { iron: G.includes('blade') ? 1.3 : 1, tough: G.includes('mail') ? .72 : 1, swift: 1, calm: 0, lungs: 1, ...p.mod }, old = !p.mod || (d.gifts || [d.gift]).includes('aura'), f = this.add({ side: 0, who: p.id, name: d.name, x: p.x, y: p.y, post: { x: p.x, y: p.y }, face: Math.PI, held: p.held || d.held, shield: p.held && p.held !== 'sword' ? null : d.shield || null, skill: p.skill ?? d.skill, bold: d.bold, fit: d.fit * (p.hungry ? .6 : 1), hp: p.hp ?? 1, leg: (p.leg ?? 1) * K.swift, arm: p.arm ?? 1, tough: K.tough * (me ? .4 : 1), helm: G.includes('helm'), iron: K.iron, lungs: K.lungs, look: d.look || p.id, woman: d.woman, home: [0, 1], start: p.hp ?? 1, cloth: me ? 2 : 1 });
+        f.nerve = cl(f.nerve + (p.nerve || 0) + K.calm - (p.hungry ? .12 : 0), .3, 1.1); if (p.hungry) f.stam = .6;
+        if (me) { f.player = 1; f.rank = Math.max(1, o.ki || 1); const well = [10, 10, 15, 21][o.ki || 0]; if (o.ki) { f.ki = f.kiMax = 1; f.well = well; } else if (old) f.spark = well; f.woke = 1; } else if (p.woke) { f.ki = f.kiMax = 1; f.well = d.spark || 5; f.rank = 2; } else if (p.chosen && d.spark) { f.spark = d.spark; f.rank = 2; }
         if (me) this.me = f; return f;
     }
     // A third before the gateway, a third behind it, a third deep in the camp with the leader. Bows stand behind the fence.
@@ -134,7 +134,7 @@
     // ---- the player ----
     drive(f) {
       const i = this.input, foes = this.foes(f), m = Math.hypot(i.x, i.y); let T = null, d = 99; for (const e of foes) { const q = dist(e, f) - (e.state === 'fight' ? 0 : -1) - (m > .2 ? ((e.x - f.x) * i.x + (e.y - f.y) * i.y) / m * .25 : 0); if (q < d) { d = q; T = e; } }
-      f.stam = cl(f.stam + DT * (f.a ? 0 : .13)); f.shy = 0; f.rest = 0;
+      f.stam = cl(f.stam + DT * (f.a ? 0 : .13 * (f.lungs || 1))); f.shy = 0; f.rest = 0;
       if (f.a) { this.act(f); if (f.a) { const a = f.a; if (i.dodge && a.w && a.phase === 'back' && a.t > .1) f.a = null; else { if (a.w && a.phase !== 'hit' && m > .2) { f.vx += i.x * .1; f.vy += i.y * .1; } return; } } }
       if (i.dodge) { i.dodge = 0; if (f.stam > .08) { if (m > .25) { f.stam = cl(f.stam - .09); if (f.lit && f.ki > .12) { f.ki -= AURA.step; const g = [i.x / m * 2.1, i.y / m * 2.1]; this.start(f, 'dash', { T: .22, go: 1, g, q: 0, q0: [f.x, f.y], from: T ? T.id : f.id }); this.dust(f.x, f.y, .8); } else this.start(f, 'back', { T: .32, go: 1.25 * f.leg, g: [i.x / m, i.y / m], from: T ? T.id : undefined }); this.note('dodge', f); } else { f.stam = cl(f.stam - .04); if (T && d < 3) f.face = Math.atan2(T.x - f.x, T.y - f.y); this.start(f, 'parry', { T: .46, go: 0, g: [0, 0], from: T && d < 3 ? T.id : undefined }); f.a.t = .1; this.note('parry', f); } return; } }
       if (i.bind) { i.bind = 0; const q = this.toBind(f); if (q) return this.bind(f, q); }
@@ -155,7 +155,7 @@
       f.a = null; f.go = 0; if (this.r() < p) { f.state = 'yield'; f.vx = f.vy = 0; f.why = why.length ? why[0][1] : 'mercy'; this.note('yield', f); } else { f.state = 'flee'; f.ran = 0; f.why = bad ? 'hurt' : led ? 'leader' : 'fear'; this.note('flee', f); } this.shake(f, .09);
     }
     die(f, dir) {
-      if (f.player && !this.risen) { this.risen = 1; f.hp = .6; f.bleed = 0; f.leg = f.arm = 1; f.stam = 1; if (f.spark) this.wake(f); else { f.ki = f.kiMax; f.empty = 0; this.start(f, 'awaken', { T: 1.5 }); } this.note('gets up again', f); return; } // once a battle the dead man gets up
+      if (f.player && !this.risen) { this.risen = 1; f.hp = .6; f.bleed = 0; f.leg = f.arm = 1; f.stam = 1; if (f.spark) this.wake(f); else { f.ki = f.kiMax || 0; f.empty = 0; this.start(f, 'awaken', { T: 1.5 }); } this.note('gets up again', f); return; } // once a battle the dead man gets up
       const was = f.state; super.die(f, dir); if (was !== 'dead' && f.side && LEAD[f.kind]) for (const m of this.f) if (m.side === f.side && m.state === 'fight') m.nerve -= BOSS[f.kind] ? .5 : .2 * (1.3 - m.bold); }
 
     // ---- what a sharp edge can take ----
@@ -174,7 +174,7 @@
       const R = this.f.filter(f => f.side), n = p => R.filter(p).length, dead = this.me && this.me.state === 'dead', won = !dead && !!this.me && !n(f => f.state === 'fight');
       if (!dead && !won && !this.left) return null;
       return { won, left: !won && !dead, men: R.filter(f => f.state === 'fight').map(f => f.kind), killed: n(f => f.state === 'dead'), spared: won ? n(f => f.state === 'yield') : 0, fled: n(f => f.state === 'flee' || f.state === 'gone'), woke: !!(this.me && this.me.kiMax),
-        folk: this.f.filter(f => !f.side).map(f => ({ id: f.who, hp: cl(f.hp, 0, 1), leg: f.leg, arm: f.arm, lost: f.lost && f.state !== 'dead' ? f.lost : undefined, headless: f.lost === 'head', fate: f.state === 'dead' ? 'fell' : f.state === 'flee' || f.state === 'gone' ? 'ran' : f.state === 'yield' ? 'knelt' : 'stood', woke: !!f.kiMax && !f.player, hurt: f.start - f.hp > .08 })) };
+        folk: this.f.filter(f => !f.side).map(f => ({ id: f.who, hp: cl(f.hp, 0, 1), leg: Math.min(1, f.leg), arm: f.arm, lost: f.lost && f.state !== 'dead' ? f.lost : undefined, headless: f.lost === 'head', fate: f.state === 'dead' ? 'fell' : f.state === 'flee' || f.state === 'gone' ? 'ran' : f.state === 'yield' ? 'knelt' : 'stood', woke: !!f.kiMax && !f.player, hurt: f.start - f.hp > .08 })) };
     }
   }
   const out = { Battle, GAP, NORTH, HOME, BOSS }; if (typeof module !== 'undefined') module.exports = out; else Object.assign(root, out);

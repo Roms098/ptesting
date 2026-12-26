@@ -5,6 +5,7 @@
 const ARMS = { // reach from the middle of the body in m; wind, hit and back in s; line = half width of the blow
   axe: { move: 'chop', reach: 1.12, wind: .42, hit: .2, back: .58, line: .2, hurt: 1, cost: .1, step: .5 },
   club: { move: 'chop', reach: 1.08, wind: .4, hit: .2, back: .52, line: .2, hurt: .72, cost: .09, step: .5 },
+  sword: { move: 'chop', reach: 1.2, wind: .34, hit: .17, back: .44, line: .2, hurt: .95, cost: .08, step: .5 },
   sickle: { move: 'chop', reach: .95, wind: .34, hit: .17, back: .42, line: .2, hurt: .7, cost: .07, step: .5 },
   hoe: { move: 'chop', reach: 1.45, wind: .52, hit: .24, back: .7, line: .18, hurt: .75, cost: .12, step: .4 },
   spear: { move: 'thrust', reach: 1.65, wind: .34, hit: .16, back: .46, line: .07, hurt: .95, cost: .08, step: .5 },

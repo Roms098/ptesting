@@ -1,21 +1,25 @@
 // The people of Ashwick, their enemies, and the places of the county. Only facts here.
 // One weapon for life each, so one set of pictures each. spark: could be the chosen one (town.js picks one a village); the number is how many seconds that person can hold an aura.
 const FOLK = [
-  { id: 'wystan', name: 'Wystan', age: 22, held: 'sickle', skill: .55, bold: .85, fit: .8, says: 'You. The gravedigger\'s son. You were dead for an hour.' },
-  { id: 'garrick', name: 'Garrick', age: 44, held: 'axe', skill: .42, bold: .72, fit: .7, says: 'Smith. Talks little, hits once.' },
-  { id: 'hild', name: 'Hild', age: 26, held: 'bow', skill: .5, bold: .55, fit: .7, spark: 6, says: 'Hunts the east wood. Counts her arrows twice.' },
-  { id: 'tam', name: 'Tam', age: 19, held: 'fork', skill: .26, bold: .48, fit: .85, spark: 5, says: 'Garrick\'s son. Says he is not afraid.' },
-  { id: 'marta', name: 'Marta', age: 31, held: 'spear', shield: 'round', skill: .38, bold: .62, fit: .65, spark: 7, says: 'Buried her husband on the first night. Took his shield.' },
-  { id: 'oswin', name: 'Oswin', age: 52, held: 'spear', shield: 'round', skill: .5, bold: .66, fit: .45, says: 'Was a soldier once. His knees remember it.' },
-  { id: 'bram', name: 'Bram', age: 35, held: 'axe', shield: 'round', skill: .36, bold: .6, fit: .6, says: 'Woodcutter. Sings when it goes badly.' },
-  { id: 'joss', name: 'Joss', age: 18, held: 'bow', skill: .3, bold: .42, fit: .8, says: 'Shoots well at pears.' },
-  { id: 'edda', name: 'Edda', age: 40, held: 'shovel', skill: .3, bold: .7, fit: .6, says: 'Walked here with a shovel. Will not say from where.' },
-  { id: 'corin', name: 'Corin', age: 28, held: 'spear', skill: .46, bold: .58, fit: .7, says: 'Left another village too early. Will not do it twice.' },
-  { id: 'sib', name: 'Sib', age: 23, held: 'fork', skill: .3, bold: .64, fit: .8, says: 'Laughs at bad times.' },
-  { id: 'dunstan', name: 'Dunstan', age: 47, held: 'hoe', skill: .32, bold: .56, fit: .55, says: 'Can make anything grow, even here.' },
-  { id: 'rafe', name: 'Rafe', age: 30, held: 'spear', shield: 'round', skill: .44, bold: .5, fit: .7, says: 'Was with the raiders for one week. Tells everyone.' },
-  { id: 'nell', name: 'Nell', age: 36, held: 'bow', skill: .46, bold: .52, fit: .6, says: 'Poacher. The lord who wanted her hand is dead.' },
+  { id: 'wystan', name: 'Wystan', age: 22, gift: 'aura', held: 'sickle', skill: .55, bold: .85, fit: .8, says: 'You. The gravedigger\'s son. You were dead for an hour.' },
+  { id: 'garrick', name: 'Garrick', age: 44, gift: 'smith', held: 'axe', skill: .42, bold: .72, fit: .7, says: 'Smith. Talks little, hits once.' },
+  { id: 'hild', name: 'Hild', age: 26, woman: 1, gift: 'keen', held: 'bow', skill: .5, bold: .55, fit: .7, spark: 6, says: 'Hunts the east wood. Counts her arrows twice.' },
+  { id: 'tam', name: 'Tam', age: 19, gift: 'strong', held: 'fork', skill: .26, bold: .48, fit: .85, spark: 5, says: 'Garrick\'s son. Says he is not afraid.' },
+  { id: 'marta', name: 'Marta', age: 31, woman: 1, gift: 'calm', held: 'spear', shield: 'round', skill: .38, bold: .62, fit: .65, spark: 7, says: 'Buried her husband on the first night. Took his shield.' },
+  { id: 'oswin', name: 'Oswin', age: 52, gift: 'hardy', held: 'spear', shield: 'round', skill: .5, bold: .66, fit: .45, says: 'Was a soldier once. His knees remember it.' },
+  { id: 'bram', name: 'Bram', age: 35, gift: 'strong', held: 'axe', shield: 'round', skill: .36, bold: .6, fit: .6, says: 'Woodcutter. Sings when it goes badly.' },
+  { id: 'joss', name: 'Joss', age: 18, gift: 'quick', held: 'bow', skill: .3, bold: .42, fit: .8, says: 'Shoots well at pears.' },
+  { id: 'edda', name: 'Edda', age: 40, woman: 1, gift: 'hardy', held: 'shovel', skill: .3, bold: .7, fit: .6, says: 'Walked here with a shovel. Will not say from where.' },
+  { id: 'corin', name: 'Corin', age: 28, gift: 'calm', held: 'spear', skill: .46, bold: .58, fit: .7, says: 'Left another village too early. Will not do it twice.' },
+  { id: 'sib', name: 'Sib', age: 23, woman: 1, gift: 'quick', held: 'fork', skill: .3, bold: .64, fit: .8, says: 'Laughs at bad times.' },
+  { id: 'dunstan', name: 'Dunstan', age: 47, gift: 'green', held: 'hoe', skill: .32, bold: .56, fit: .55, says: 'Can make anything grow, even here.' },
+  { id: 'rafe', name: 'Rafe', age: 30, gift: 'keen', held: 'spear', shield: 'round', skill: .44, bold: .5, fit: .7, says: 'Was with the raiders for one week. Tells everyone.' },
+  { id: 'nell', name: 'Nell', age: 36, woman: 1, gift: 'quick', held: 'bow', skill: .46, bold: .52, fit: .6, says: 'Poacher. The lord who wanted her hand is dead.' },
 ];
+// More bodies: for those who are born here, and for the men a place sends us. People are made from them in kin.js and realm.js.
+const BODIES = { heir_m1: { held: 'axe', shield: 'round' }, heir_m2: { held: 'spear' }, heir_w1: { held: 'bow', woman: 1 }, heir_w2: { held: 'spear', shield: 'round', woman: 1 }, child_m: { held: 'club', child: 1 }, child_w: { held: 'club', child: 1, woman: 1 }, levy_fork: { held: 'fork' }, levy_spear: { held: 'spear', shield: 'round' }, levy_bow: { held: 'bow' } };
+// Whoever is not in the list above: the state of the game puts them here (Kin.meet), so that everybody can be asked for by id.
+const BORN = {}, personOf = id => Object.hasOwn(BORN, id) ? BORN[id] : FOLK.find(p => p.id === id), lookOf = id => personOf(id)?.look || id;
 const START = 8; // Wystan and the first seven; the others come down the road
 const RAIDERS = {
   raider: { held: 'axe', skill: .3, bold: .45, fit: .6 },
@@ -43,4 +47,4 @@ const PLACES = {
   hollin: { name: 'Hollin', at: [264, 166], near: ['saltreed', 'ford', 'varn'], who: 'empire', fort: 2, level: 7, men: ['footman', 'footman', 'knight', 'archer', 'footman', 'archer', 'footman', 'knight'], gives: { food: 8 }, join: 1, say: 'A market town with full barns. The Empire counts every sack.' },
   varn: { name: 'Caer Varn', at: [180, 104], near: ['crow', 'hollin'], who: 'empire', fort: 2, level: 9, men: ['footman', 'knight', 'footman', 'archer', 'marshal', 'archer', 'footman', 'footman', 'knight', 'archer', 'footman'], gives: {}, say: 'The Marshal\'s castle. Whoever holds it holds the county.' },
 };
-if (typeof module !== 'undefined') module.exports = { FOLK, START, RAIDERS, PLACES }; else Object.assign(window, { FOLK, START, RAIDERS, PLACES });
+if (typeof module !== 'undefined') module.exports = { FOLK, BODIES, BORN, personOf, lookOf, START, RAIDERS, PLACES }; else Object.assign(window, { FOLK, BODIES, BORN, personOf, lookOf, START, RAIDERS, PLACES });
