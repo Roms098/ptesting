@@ -1,0 +1,20 @@
+<!doctype html><meta charset=utf-8><body><script src="/codixel/pixel.js"></script><script src="ink.js"></script><script src="people.js"></script><script src="world.js"></script><script src="fight.js"></script><script src="folk.js"></script><script src="rooms.js"></script><script>
+const M=TALL/1.75,DEEP=.52,FPS=20,q0=new URLSearchParams(location.search),S='none',url=()=>'';
+</script><script src="ki.js"></script><script src="stage.js"></script><script src="looks.js"></script><script>
+// The inside of every house, painted from the lists in ../rooms.js: the whole room once, then every piece that somebody can stand behind cut out of it again.
+// And every person asleep in their own bed.
+{
+const pic = (w, h, px) => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.buffer.slice(0)), w, h), 0, 0); return c.toDataURL(); }, out = {}, meta = {}, K = Rooms.K, DUSK = [.6, .585, .66];
+// owner: which piece painted each pixel last
+function paint(o, tw, th, F, lamps) { const v = new World(tw, th, 5), own = new Int8Array(tw * th).fill(-9), put = v.put; v.part = 0; v.put = function (x, y, ...r) { const X = Math.round(x), Y = Math.round(y); if (X >= 0 && Y >= 0 && X < tw && Y < th) own[Y * tw + X] = v.part; put.call(v, x, y, ...r); }; v.room(F, { ...o, k: K }); if (lamps) v.lamps.push(...lamps); const px = v.light(DUSK, {}).px; return { px, own, fires: v.fires || [] }; }
+const only = (r, f) => { const q = new Uint32Array(r.px.length); let n = 0; r.own.forEach((o, i) => { if (f(o)) { q[i] = r.px[i]; n++; } }); return n && q; };
+for (const k in Rooms.KIND) {
+  const r = Rooms.KIND[k], tw = Math.ceil((r.a + r.b) * .87 * K) + 40, th = Math.ceil((r.a + r.b) * .5 * K + r.wall * K) + 40, F = [Math.round(r.a * .87 * K) + 20, th - 14], things = r.things.map(([n, ...x], i) => Object.assign(ROOM[n](...x), { n: i + 1 })), R = paint({ ...r, things }, tw, th, F);
+  out[k] = pic(tw, th, only(R, o => o > -9)); meta[k] = [tw, th, ...F]; const walls = only(R, o => o === -1); out[k + '.wall'] = pic(tw, th, walls); meta[k + '.wall'] = meta[k];
+  r.things.forEach((t, i) => { const f = Rooms.foot(t); if (!f || f[0] + f[2] > r.a - 8 || f[1] + f[3] > r.b - 5) return; const q = only(R, o => o === i + 1); if (q) { out[k + '.' + i] = pic(tw, th, q); meta[k + '.' + i] = meta[k]; } });
+  meta[k + '.fires'] = R.fires.map(([x, y, h]) => [Math.round(x - F[0]), Math.round(y - F[1]), h]);
+}
+for (const p of FOLK) { const L = LOOK(p.id), who = act(someone(1, { woman: p.id === 'hild', age: p.age }), 'sleep', 0, -120, { look: { ...L, kettle: undefined, helm: undefined, mailcoif: undefined, cloak: undefined }, gear: { held: undefined, shield: undefined } }), head = (() => { let x1 = 0; for (let i = 0; i < who.px.length; i++) if (who.px[i] >>> 24) x1 = Math.max(x1, i % who.w); return x1 - 25; })(), a = 40, b = 60, tw = 220, th = 200, F = [90, 170], _ = who.px.forEach((q, i) => { if (i % who.w < head) who.px[i] = 0; }), c = (L.tunic || [120, 100, 90]).map(v => v * .8 + 18), R = paint({ a, b, wall: 1, seed: 3, things: [Object.assign(ROOM.bed(8, 12, c, who), { n: 1 })] }, tw, th, F, [{ x: F[0] - 30, y: F[1] - 30, z: 50, r: 190, k: .75, c: [255, 170, 90] }]); out['bed.' + p.id] = pic(tw, th, only(R, o => o === 1)); meta['bed.' + p.id] = [tw, th, F[0] + Math.round(4 * .87 * K), F[1] - Math.round(20 * .5 * K)]; }
+out.meta = 'data:x;base64,' + btoa(JSON.stringify(meta)); window.out = out;
+}
+</script>
