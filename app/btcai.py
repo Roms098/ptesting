@@ -177,14 +177,29 @@ class BtcAI:
         except (ValueError, KeyError, IndexError, TypeError):
             raise RuntimeError(f"The answer could not be used ({m.get('stop_reason')}).")
 
-    async def _decide(self, coin: str, d: dict, i: int, side: str) -> dict:
+    async def _body(self, coin: str, d: dict, i: int, side: str) -> dict:
         h4 = await self.desk.four_hours(coin)
         try:
             news = (await self.desk.news(coin))["items"]
         except Exception:  # noqa: BLE001
             news = []
+        return request(coin, d, i, side, h4, news, time.time())
+
+    async def prompt(self, coin: str) -> str:
+        """The same question as plain text, to paste into the Claude app: no API key, nothing sent from here."""
+        d = await self.desk.chart(TF, coin)
+        i = last_closed(d, time.time())
+        lo, sh, side = score(d, i)
+        way = "LONG" if lo >= sh else "SHORT"
+        b = await self._body(coin, d, i, "L" if lo >= sh else "S")
+        at = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(d["bars"][i][0] + TF_S))
+        now = f"The score signals {way} on this candle." if side != "-" else f"The score has no signal on this candle (it needs {B.SIGNAL} and a calm market); {way} is the stronger side."
+        return (f"{b['system']}\n\n{coin}/USDT, 15m candle closed {at}. {now}\n"
+                f"Answer with {way} or WAIT on the first line, then the reason, then the risk. If it is {way}, repeat entry, stop and target.\n\n{b['messages'][0]['content']}")
+
+    async def _decide(self, coin: str, d: dict, i: int, side: str) -> dict:
         lo, sh, _ = score(d, i)
-        a = await self._call(request(coin, d, i, side, h4, news, time.time()))
+        a = await self._call(await self._body(coin, d, i, side))
         return {"coin": coin, "t": d["bars"][i][0], "side": side, "score": lo if side == "L" else sh, **plan(d, i, side), **a}
 
     async def step(self, now: float | None = None):
