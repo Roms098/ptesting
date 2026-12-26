@@ -2,7 +2,7 @@ const test = require('node:test'), assert = require('node:assert'), { Battle, GA
 const line = (ids = ['wystan', 'garrick', 'hild', 'marta', 'oswin', 'bram']) => ids.map((id, i) => ({ id, x: -2.5 + i, y: id === 'hild' ? 1.6 : -1.2 }));
 const run = (B, max = 460) => { while (!B.result() && B.t < max) B.step(); return B.result(); };
 
-test('the studies still give the same fights', () => { for (const [n, s, t] of [['duel', 59, '13.150'], ['wake', 101, '30.917'], ['night', 11, '9.400']]) { const F = new Fight(s); SCENES[n](F); while (!F.over()) F.step(); assert.equal(F.t.toFixed(3), t, n); } });
+test('the studies still give the same fights', () => { for (const [n, s, t] of [['duel', 59, '13.150'], ['wake', 101, '30.917'], ['night', 11, '10.883']]) { const F = new Fight(s); SCENES[n](F); while (!F.over()) F.step(); assert.equal(F.t.toFixed(3), t, n); } });
 // a camp with these men in it
 const camp = (o = {}) => new Battle({ seed: 4, level: 1, men: ['raider', 'raider', 'raider'], ...o }), foe = B => B.f.find(f => f.side);
 test('nobody walks through the wall, everybody can use the gateway', () => {

@@ -1,10 +1,15 @@
 // What comes to the village: raiders at any hour, fire in the roofs. And who lives there besides the grown: children, and Wystan's horse. Added to Village in village.js.
 (function (root) {
-  const M = typeof module !== 'undefined' ? { ...require('./land.js'), ...require('./town.js'), ...require('./realm.js'), ...require('./county.js'), ...require('./battle.js') } : root, { FLAT, VALLEY, Town: T, Realm, County, Battle } = M;
+  const M = typeof module !== 'undefined' ? { ...require('./land.js'), ...require('./town.js'), ...require('./realm.js'), ...require('./county.js'), ...require('./battle.js'), ...require('./folk.js') } : root, { PLACES, NESTS, FLAT, VALLEY, Town: T, Realm, County, Battle } = M;
   const FIRST = 2, PAUSE = 2, CHANCE = .42, FAR = 42, HOME = 50, BURN = 34, REIN = 2.3, dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), num = Number.isFinite;
   // Who comes, and how many. A walled town sees fewer of them.
   function band(s, r = Math.random) {
     const camps = Object.keys(s.men).filter(id => !s.held.includes(id)), wild = camps.some(id => T.place(id).who === 'bandit'), empire = !wild || s.turn > 5 && r() < .3, rank = Realm.rank(s), ours = T.living(s).filter(p => T.canFight(p)).length, n = Math.round(cl(3 + s.turn / 3 + 2 * (s.gen || 0) - (rank > 1) - (rank > 2), 3, Math.max(3, Math.min(9, ours + 1))));
+    // From the second year on it may be the wild instead: goblins, then orcs, and while the chief lives, the chief, who sends them from every side at once.
+    const has = id => !!(s.nests && s.nests[id] && s.nests[id].men.length); if (s.turn > 3 && Object.keys(NESTS).some(has) && r() < .36) {
+      const lord = s.turn > 9 && has('den') && r() < .55, orcs = s.turn > 6 && (has('warren') || has('barrow') || has('den')), troll = s.turn > 15 && !lord && has('fell') && r() < .4, men = lord ? ['orclord'] : troll ? ['troll'] : []; let left = (n + 1) * (lord ? 1.9 : 1.35) - (lord ? 3 : troll ? 3.6 : 0); for (let i = 0; left > .4 && men.length < 14; i++) { const k = orcs && i % 3 === 0 && left > 1.2 ? 'orc' : i % 4 === 2 ? 'gobbow' : 'goblin'; men.push(k); left -= k === 'orc' ? 1.7 : .8; }
+      return { who: 'wild', men, sides: lord ? Math.max(2, Math.min(4, Math.ceil(men.length / 2))) : men.length > 6 ? 2 : 1 };
+    }
     return { who: empire ? 'empire' : 'bandit', men: Array.from({ length: n }, (_, i) => empire ? i === 5 ? 'knight' : i % 4 === 3 ? 'archer' : 'footman' : i === 5 ? 'reaver' : i % 4 === 3 ? 'bowman' : i % 3 === 2 ? 'spearman' : 'raider') };
   }
   // One throw of the dice for each season, kept in the save, so that loading does not change it.
@@ -14,12 +19,12 @@
     // ---- the raid ----
     raids() { const s = this.s, d = plan(s, () => this.rnd(), 120); if (d.at === null || d.done || this.clock < d.at || this.field && this.field.on || !T.living(s).length) return; d.done = 1; this.raid(band(s, () => this.rnd())); },
     // where a road leads in, some way out
-    edge() { const f = this.land.fire, L = []; for (let i = 0; i < 24; i++) { const a = i / 24 * 6.2832, x = f.x + Math.cos(a) * FAR, y = f.y + Math.sin(a) * FAR * .8; if (!this.land.shut(x, y) && this.land.way(x, y, f.x, f.y + 2)?.length) L.push([VALLEY.road(x, y), x, y]); } L.sort((a, b) => a[0] - b[0]); const e = L[Math.floor(this.rnd() * Math.min(4, L.length))]; return e ? [e[1], e[2]] : [f.x, f.y + 30]; },
+    edge(n = 1) { const f = this.land.fire, L = []; for (let i = 0; i < 24; i++) { const a = i / 24 * 6.2832, x = f.x + Math.cos(a) * FAR, y = f.y + Math.sin(a) * FAR * .8; if (!this.land.shut(x, y) && this.land.way(x, y, f.x, f.y + 2)?.length) L.push([VALLEY.road(x, y), x, y]); } L.sort((a, b) => a[0] - b[0]); const e = L[Math.floor(this.rnd() * Math.min(4, L.length))]; if (!e) return n > 1 ? [[f.x, f.y + 30]] : [f.x, f.y + 30]; if (n < 2) return [e[1], e[2]]; const S = [e]; while (S.length < n && S.length < L.length) { const far = q => Math.min(...S.map(o => Math.hypot(o[1] - q[1], o[2] - q[2]))); S.push(L.reduce((a, b) => far(b) > far(a) ? b : a)); } return S.map(q => [q[1], q[2]]); },
     raid(o) {
-      const s = this.s, w = this.body('wystan'), fire = this.land.fire, W = w && this.out(w); if (!W || dist(W, fire) > HOME) return this.unseen(o); const [x, y] = this.edge(), X = fire.x, Y = fire.y;
+      const s = this.s, w = this.body('wystan'), fire = this.land.fire, W = w && this.out(w); if (!W || dist(W, fire) > HOME) return this.unseen(o); const E = this.edge(Math.max(2, o.sides || 1)).slice(0, o.sides || 1), [x, y] = E[0], X = fire.x, Y = fire.y;
       const roofs = this.land.builds.map((b, i) => ({ b, i })).filter(({ b }) => this.stands(b) && !FLAT[b.k] && !b.fire).map(({ b, i }) => { const [a, c] = this.land.door(b); return { i, x: a - X, y: c - Y }; }).sort((a, b) => Math.hypot(a.x + X - x, a.y + Y - y) - Math.hypot(b.x + X - x, b.y + Y - y)).slice(0, Math.min(3, Math.ceil(o.men.length / 2.5)));
-      const B = this.field = new Battle({ seed: s.seed * 977 + s.turn * 31 + 9, level: Math.max(1, Math.min(6, 1 + s.turn / 3 | 0)) + 2 * (s.gen || 0), men: o.men, ki: s.ki, mercy: s.mercy, folk: [], shut: (a, b) => this.land.shut(X + a, Y + b), raid: { from: { x: x - X, y: y - Y }, targets: roofs, riders: s.turn > 3 || o.who === 'empire', way: (a, b, c, d) => (this.land.way(X + a, Y + b, X + c, Y + d) || []).map(q => [q[0] - X, q[1] - Y]) } });
-      Object.assign(B, { id: 'ashwick', at: [X, Y], on: 1, who: o.who, home: 1 }); this.rouse(); const side = Math.abs(x - X) > Math.abs(y - Y) ? x > X ? 'east' : 'west' : y > Y ? 'south' : 'north'; this.say('raid', { x, y, who: o.who, n: o.men.length, side }); return B;
+      const B = this.field = new Battle({ seed: s.seed * 977 + s.turn * 31 + 9, level: Math.max(1, Math.min(6, 1 + s.turn / 3 | 0)) + 2 * (s.gen || 0), men: o.men, ki: s.ki, mercy: s.mercy, folk: [], shut: (a, b) => this.land.shut(X + a, Y + b), raid: { from: { x: x - X, y: y - Y }, froms: E.map(q => ({ x: q[0] - X, y: q[1] - Y })), who: o.who, targets: roofs, riders: s.turn > 3 || o.who === 'empire', way: (a, b, c, d) => (this.land.way(X + a, Y + b, X + c, Y + d) || []).map(q => [q[0] - X, q[1] - Y]) } });
+      Object.assign(B, { id: 'ashwick', at: [X, Y], on: 1, who: o.who, home: 1 }); this.rouse(); const side = Math.abs(x - X) > Math.abs(y - Y) ? x > X ? 'east' : 'west' : y > Y ? 'south' : 'north'; this.say('raid', { x, y, who: o.who, n: o.men.length, side, sides: E.length, chief: o.men.includes('orclord') }); return B;
     },
     // The bell. Whoever can hold a weapon comes; the others go behind the hall's door.
     rouse() {
