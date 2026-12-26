@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <title>Ashwick Marches</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="claude:search" content="A pixel art medieval strategy and battle game, played upright on a phone. Each season you give villagers work, then march on a map of bandit camps, free villages and an empire's forts. You fight as the hero with cut, dodge and a rare aura on the blade, and order your people to follow, charge, hold or fall back. Wounds, prisoners, winter and a saved game.">
+<meta name="claude:search" content="A pixel art medieval strategy and battle game in one open land, for a phone held either way. You give villagers work, walk or march along the roads to bandit camps, free villages and an empire's forts, and fight where you meet them. Cut, dodge, a rare aura on the blade, and orders to follow, charge, hold or fall back. Wounds, prisoners, winter and a saved game.">
 <meta name="theme-color" content="#16110f">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main id="stage">
-  <canvas id="land" width="320" height="640" aria-label="The county, the village or the battle"></canvas>
+  <canvas id="land" width="320" height="640" aria-label="The land"></canvas>
   <div id="words" aria-hidden="true"></div>
   <div id="flash" aria-hidden="true"></div>
   <p id="news" class="unseen" aria-live="polite"></p>
@@ -45,6 +45,7 @@
         <div id="needs"><span data-i="bread" title="Food"><b></b><i></i></span><span data-i="axe" title="Wood"><b></b><i></i></span><span data-i="iron" title="Iron"><b></b><i></i></span><span data-i="fire" title="Hearts"><b></b><i></i></span></div>
       </div>
       <button id="goal" class="iron"><small></small><strong></strong><span></span></button>
+      <div id="foes" class="iron" hidden><small></small><strong></strong><div id="boss" hidden><span></span><div class="bar"><i></i></div></div></div>
       <button id="morning" class="iron" hidden></button>
     </div>
     <div id="tr">
@@ -55,31 +56,18 @@
     <div id="stick2"><i></i></div>
     <div id="deeds"><button id="call" data-i="horn"><span>Call</span></button><button id="run" data-i="boot" aria-pressed="false"><span>Run</span></button><button id="use" data-i="hand"><span>Act</span></button></div>
     <div id="held" class="iron"><canvas width="28" height="28"></canvas><div><small></small><strong></strong><span></span></div><button id="swap" data-i="people" aria-label="Command people"></button></div>
+    <div id="acts" hidden><button id="bind" hidden><span>Bind</span></button><button id="ki" data-i="fire" aria-pressed="false" disabled><span>Aura</span></button><button id="dodge" data-i="wind"><span>Dodge</span></button><button id="cut" data-i="sickle"><span>Cut</span></button></div>
+    <p id="hint" hidden></p>
+    <div id="orders" class="four" hidden><button data-order="follow" aria-pressed="true">Follow</button><button data-order="push" aria-pressed="false">Charge</button><button data-order="hold" aria-pressed="false">Hold line</button><button data-order="back" aria-pressed="false">Fall back</button></div>
     <div class="iron" id="work" hidden><button id="done" data-i="cross" aria-label="Close"></button><div id="faces" role="listbox" aria-label="People"></div><div id="card"></div></div>
     <div class="iron" id="placing" hidden><p id="placesay" aria-live="polite"></p><div class="row"><button id="noput">Cancel</button><button id="put" class="main">Put it here</button></div></div>
   </section>
 
-  <section id="camp" hidden>
-    <header><h2 id="campname"></h2><p id="campsay"></p></header>
-    <div class="sheet"><p>Drag people to where they should stand.</p>
-      <div class="three"><button data-line="line">Line</button><button data-line="wings">Wings</button><button data-line="wedge">Wedge</button></div>
-      <button id="attack" class="main">Attack</button></div>
-  </section>
-
-  <section id="battle" hidden>
-    <div class="top"><div class="me"><canvas id="myface" width="28" height="28"></canvas><div><div class="bar life"><i></i></div><div class="bar breath"><i></i></div></div></div><p id="left"></p><button id="pause" aria-label="Pause"><i></i><i></i></button></div>
-    <div id="boss" hidden><span id="bossname"></span><div class="bar life"><i></i></div></div>
-    <p id="hint" hidden></p>
-    <div id="orders" class="four"><button data-order="follow" aria-pressed="true">Follow</button><button data-order="push" aria-pressed="false">Charge</button><button data-order="hold" aria-pressed="false">Hold line</button><button data-order="back" aria-pressed="false">Fall back</button></div>
-    <div id="stick"><i></i></div>
-    <div id="acts"><button id="bind" hidden><span>Bind</span></button><button id="ki" class="cold" aria-pressed="false" disabled><span>Aura</span></button><button id="dodge"><span>Dodge</span></button><button id="cut"><span>Cut</span></button></div>
-  </section>
-
   <section id="ledger" class="over" hidden><div class="page" role="dialog" aria-modal="true" aria-labelledby="ledgertitle"></div></section>
-  <section id="stop" class="over" hidden><div class="board" role="dialog" aria-modal="true" aria-label="Paused"><h2>Paused</h2><button id="resume" class="main">Go on</button><button id="retreat">Retreat with everyone</button><button id="noise2" class="plain"></button><button id="blood2" class="plain"></button><button id="calm" class="plain"></button><button id="quit" class="plain">Leave for the title</button></div></section>
 </main>
 <script src="pics/meta.js"></script>
 <script src="folk.js"></script>
+<script src="county.js"></script>
 <script src="fight.js"></script>
 <script src="battle.js"></script>
 <script src="town.js"></script>

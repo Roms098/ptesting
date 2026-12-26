@@ -28,7 +28,7 @@ def calm(im, dim=1):  # real leaves are duller and darker than drawn ones
                 if a and r > 95 and b > r * .72: q[x, y] = (round(r * .66), round(g * .63), round(b * .6), a)
     return im
 if len(sys.argv) > 3:  # the land: one ground, and one sheet with everything that stands on it
-    L = sys.argv[3]; M = json.load(open(L + '/meta.json')); [Image.open(f'{L}/{n}.png').convert('RGB').save(f'{dst}/{n}.webp', lossless=True, method=6) for n in ('camp', 'map', 'grass', 'soil')]  # map.png comes from map.html
+    L = sys.argv[3]; M = json.load(open(L + '/meta.json')); [Image.open(f'{L}/{n}.png').convert('RGB').save(f'{dst}/{n}.webp', lossless=True, method=6) for n in ('map', 'grass', 'soil')]  # map.png comes from map.html
     ims = [(n, Image.open(f'{L}/{n}.png').convert('RGBA'), M[n]) for n in M] + [(n + '_lit', Image.open(f'{L}/{n}_lit.png').convert('RGBA'), M[n]) for n in M if os.path.exists(f'{L}/{n}_lit.png')]
     ims.sort(key=lambda q: -q[1].height); x = y = row = 0; land = {}; sheet = Image.new('RGBA', (1024, 2600))
     for n, im, m in ims:
@@ -37,5 +37,5 @@ if len(sys.argv) > 3:  # the land: one ground, and one sheet with everything tha
         if n in ('tree5', 'tree9', 'birch'): im = calm(im, .7 if n == 'birch' else 1)
         sheet.paste(im, (x, y)); land[n] = [x, y, im.width, im.height, m[2] - b[0], m[3] - b[1]] if n != 'flame' else [x, y, 26, im.height, m[2], m[3] - b[1], b[0]]; x += im.width + 1; row = max(row, im.height)
     sheet.crop((0, 0, 1024, y + row)).save(dst + '/land.webp', lossless=True, method=6); every['land'] = land
-    for n in ('camp', 'map', 'land', 'grass', 'soil'): total += os.path.getsize(f'{dst}/{n}.webp')
+    for n in ('map', 'land', 'grass', 'soil'): total += os.path.getsize(f'{dst}/{n}.webp')
 open(f'{dst}/meta.js', 'w').write('window.PICS=' + json.dumps(every, separators=(',', ':')) + ';\n'); print(total // 1024, 'KB', os.path.getsize(f'{dst}/meta.js') // 1024, 'KB of places')

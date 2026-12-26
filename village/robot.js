@@ -1,15 +1,16 @@
 // Plays whole games without a screen. node robot.js [games] [sensible|idle|rush] [first seed]
-const { Battle } = require('./battle.js'), { Town: T } = require('./town.js'), { PLACES, FOLK } = require('./folk.js');
+const { Battle } = require('./battle.js'), { Town: T } = require('./town.js'), { PLACES } = require('./folk.js'), { County } = require('./county.js'), { Land } = require('./land.js');
+let L = null; const ground = id => { L ||= new Land(); const [X, Y] = County.SPOT[id]; return { open: County.CAMP[id], shut: (x, y) => L.shut(X + x, Y + y) }; }; // the fight in the land itself
 // a plain player: walks to the nearest enemy, cuts when close, steps back when a blow comes, uses aura when it is there
 function hand(B, r) { const f = B.me, i = B.input; i.x = i.y = 0; if (!f || f.state !== 'fight') return; const foes = B.foes(f).filter(e => e.state === 'fight'), all = B.f.filter(e => e.side && e.state === 'fight'); let T0 = null, d = 99; for (const e of foes.length ? foes : all) { const q = Math.hypot(e.x - f.x, e.y - f.y); if (q < d) { d = q; T0 = e; } }
   if (f.a && f.a.n === 'bind') return; if (f.bleed > .004 && B.toBind(f)) { i.bind = 1; return; } if (!T0) return;
   const mates = B.f.filter(m => !m.side && m.state === 'fight'), beaten = B.risen && f.hp < .35 && all.length > 1; if (beaten) { B.leave(); return; }
   if (B.order === 'follow' && d < 4.5) B.command('push'); else if (B.order === 'push' && d > 7) B.command('follow');
-  const weak = f.hp < .4 || f.stam < .25; if (d > 3 || B.walled(f, T0)) { if (mates.some(m => m !== f && m.y > f.y + 3 && !m.a) && d < 9 && r() < .8) return; const p = B.through(f, T0), q = Math.hypot(p.x - f.x, p.y - f.y) || 1, k = f.stam < .5 && d > 6 ? 0 : .7; i.x = (p.x - f.x) / q * k; i.y = (p.y - f.y) / q * k; return; }
+  const weak = f.hp < .4 || f.stam < .25; if (d > 3 || B.walled(f, T0)) { if (mates.some(m => m !== f && m.y > f.y + 3 && !m.a) && d < 9 && r() < .8) return; const p = B.through(f, T0), q = Math.hypot(p.x - f.x, p.y - f.y) || 1, k = f.stam < .5 && d > 6 ? 0 : .7; i.x = (p.x - f.x) / q * k; i.y = (p.y - f.y) / q * k; const w = f.eye || (f.eye = { x: f.x, y: f.y, t: B.t, u: 0 }); if (B.t - w.t > 1) { if (k && Math.hypot(f.x - w.x, f.y - w.y) < .4) { w.u = B.t + 1 + r() * 2; w.a = r() * 6.28; } w.x = f.x; w.y = f.y; w.t = B.t; } if (B.t < w.u) { i.x = Math.cos(w.a); i.y = Math.sin(w.a); } return; } // stuck behind a house: walk somewhere else first
   const ux = (T0.x - f.x) / d, uy = (T0.y - f.y) / d; const threat = foes.find(e => e.a && e.a.w && e.a.phase === 'wind' && e.a.on === f.id && e.a.t > .16 && Math.hypot(e.x - f.x, e.y - f.y) < 2.1);
   if (threat && r() < .12) { i.x = -ux; i.y = -uy; i.dodge = 1; return; } if (f.kiMax && !f.empty && (f.lit ? d > 5 : f.ki > .4 && d < 2.4) && r() < .05) i.ki = 1; if (weak && d < 2.6) { i.x = -ux; i.y = -uy; return; }
   if (d > 1) { i.x = ux * .8; i.y = uy * .8; } if (d < 1.4 && r() < .06) i.cut = 1; }
-function battle(s, how) { let q = s.seed * 7 + s.turn; const r = () => { q = q * 16807 % 2147483647; return q / 2147483647; }, B = new Battle(T.muster(s)); while (!B.result()) { if (how !== 'idle') hand(B, r); B.step(); } return [B.result(), B]; }
+function battle(s, how) { let q = s.seed * 7 + s.turn; const r = () => { q = q * 16807 % 2147483647; return q / 2147483647; }, B = new Battle({ ...T.muster(s), ...ground(s.goal) }); while (!B.result()) { if (how !== 'idle') hand(B, r); B.step(); if (B.t > 420) B.leave(); } return [B.result(), B]; }
 function plan(s, how) {
   for (const w of ['ki', 'ki']) T.buy(s, w); if (s.food < 6) T.buy(s, 'grain'); if (T.living(s).filter(p => p.hp < .6).length > 2) T.buy(s, 'linen'); if (s.points > 24) T.buy(s, 'guest'); if (T.living(s).length < 10) while (T.buy(s, 'back'));
   for (const id of ['fenwick', 'saltreed']) if (T.who(s, id) === 'free' && T.beside(s, id) && s.food >= T.price(s, id) + 8) T.feed(s, id);
