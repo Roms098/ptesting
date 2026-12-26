@@ -1,4 +1,4 @@
-// The people of Ashwick, the raiders, and the ten nights. Only facts here.
+// The people of Ashwick, their enemies, and the places of the county. Only facts here.
 // One weapon for life each, so one set of pictures each. spark: could be the chosen one (town.js picks one a village); the number is how many seconds that person can hold an aura.
 const FOLK = [
   { id: 'wystan', name: 'Wystan', age: 22, held: 'sickle', skill: .55, bold: .85, fit: .8, says: 'You. The gravedigger\'s son. You were dead for an hour.' },
@@ -24,18 +24,23 @@ const RAIDERS = {
   bowman: { held: 'bow', skill: .34, bold: .36, fit: .5 },
   reaver: { held: 'axe', shield: 'round', skill: .55, bold: .8, fit: .75, hp: 1.35, tough: .8 },
   captain: { held: 'axe', shield: 'round', skill: .74, bold: 1, fit: .9, hp: 2.2, tough: .62, ki: 1, kiMax: 1, well: 14, rank: 3 },
+  // the Empire: paid, drilled, in iron
+  footman: { held: 'spear', shield: 'round', skill: .46, bold: .55, fit: .65, tough: .9 },
+  archer: { held: 'bow', skill: .46, bold: .45, fit: .6 },
+  knight: { held: 'axe', shield: 'round', skill: .64, bold: .82, fit: .75, hp: 1.35, tough: .72 },
+  marshal: { held: 'axe', shield: 'round', skill: .8, bold: 1, fit: .92, hp: 2.4, tough: .56, ki: 1, kiMax: 1, well: 16, rank: 3 },
 };
-// [second they come out of the wood, who]
-const NIGHTS = [
-  { say: 'Three men on the road. They think we are finished.', come: [[0, 'raider', 'raider', 'raider']] },
-  { say: 'Five. One has a door for a shield.', come: [[0, 'raider', 'doorman', 'raider'], [14, 'raider', 'raider']] },
-  { say: 'They bring a bow tonight.', come: [[0, 'raider', 'spearman', 'raider'], [12, 'doorman', 'bowman', 'raider']] },
-  { say: 'Eight, in two bands.', come: [[0, 'doorman', 'raider', 'spearman', 'raider'], [16, 'raider', 'bowman', 'raider', 'doorman']] },
-  { say: 'A reaver walks in front. Iron from head to knee.', come: [[0, 'raider', 'reaver', 'raider', 'raider'], [15, 'spearman', 'bowman', 'raider']] },
-  { say: 'Ten. They are done with being careful.', come: [[0, 'doorman', 'doorman', 'raider', 'spearman'], [12, 'raider', 'bowman', 'raider'], [26, 'raider', 'raider', 'bowman']] },
-  { say: 'Two reavers, one after the other.', come: [[0, 'raider', 'reaver', 'spearman', 'raider'], [18, 'raider', 'reaver', 'bowman', 'raider']] },
-  { say: 'They bring many bows. Stay near the wall.', come: [[0, 'doorman', 'doorman', 'raider', 'bowman', 'bowman'], [16, 'raider', 'spearman', 'doorman', 'raider', 'bowman']] },
-  { say: 'His whole band, without him. He wants to see how we do it.', come: [[0, 'raider', 'reaver', 'doorman', 'spearman', 'raider'], [15, 'raider', 'bowman', 'raider', 'bowman'], [30, 'reaver', 'raider', 'spearman']] },
-  { say: 'The Red Captain comes himself.', come: [[0, 'raider', 'doorman', 'spearman', 'raider'], [12, 'bowman', 'raider', 'reaver', 'bowman'], [26, 'raider', 'captain', 'raider', 'spearman']] },
-];
-if (typeof module !== 'undefined') module.exports = { FOLK, START, RAIDERS, NIGHTS }; else Object.assign(window, { FOLK, START, RAIDERS, NIGHTS });
+// The county. who: bandit, empire or free (a village that belongs to nobody). men: who stands there. fort: 0 broken stakes, 1 palisade, 2 strong wall. gives: food, wood, iron a season. join: this many people come to you.
+const PLACES = {
+  ashwick: { name: 'Ashwick', at: [150, 470], near: ['mill', 'fenwick'], who: 'ours', gives: {}, say: 'Home. Eight people and a bell.' },
+  mill: { name: 'Low Mill', at: [66, 408], near: ['ashwick', 'harrow'], who: 'bandit', fort: 0, level: 1, men: ['raider', 'raider', 'raider'], gives: { food: 4 }, say: 'Bandits sleep in the mill and burn the sacks to keep warm.' },
+  fenwick: { name: 'Fenwick', at: [244, 408], near: ['ashwick', 'saltreed', 'harrow'], who: 'free', price: 8, join: 1, gives: { food: 2 }, say: 'A free village. They will follow whoever feeds them.' },
+  harrow: { name: 'Harrow Camp', at: [138, 336], near: ['mill', 'fenwick', 'ford', 'pit'], who: 'bandit', fort: 0, level: 2, men: ['raider', 'doorman', 'raider', 'spearman', 'bowman'], gives: { wood: 5 }, join: 1, say: 'Tents in the wood. They keep a prisoner.' },
+  saltreed: { name: 'Saltreed', at: [280, 322], near: ['fenwick', 'ford', 'hollin'], who: 'free', price: 14, join: 1, gives: { food: 4 }, say: 'Fishers and salt burners. They have seen lords come and go.' },
+  ford: { name: 'Stoneford', at: [208, 248], near: ['harrow', 'saltreed', 'hollin', 'crow'], who: 'empire', fort: 1, level: 4, men: ['footman', 'footman', 'archer', 'footman', 'archer', 'footman'], gives: { food: 3 }, say: 'The Empire takes toll at the bridge. Six men in iron hats.' },
+  pit: { name: 'The Iron Pit', at: [54, 238], near: ['harrow', 'crow'], who: 'empire', fort: 1, level: 5, men: ['footman', 'footman', 'archer', 'knight', 'footman', 'footman', 'archer'], gives: { iron: 2 }, join: 1, say: 'Our people dig here for the Empire.' },
+  crow: { name: 'Crow Tower', at: [118, 164], near: ['ford', 'pit', 'varn'], who: 'bandit', fort: 1, level: 7, men: ['doorman', 'raider', 'spearman', 'captain', 'raider', 'bowman', 'reaver', 'raider', 'bowman'], gives: { wood: 3, food: 3 }, join: 1, say: 'The Red Captain lives here. He killed you once.' },
+  hollin: { name: 'Hollin', at: [264, 166], near: ['saltreed', 'ford', 'varn'], who: 'empire', fort: 2, level: 7, men: ['footman', 'footman', 'knight', 'archer', 'footman', 'archer', 'footman', 'knight'], gives: { food: 8 }, join: 1, say: 'A market town with full barns. The Empire counts every sack.' },
+  varn: { name: 'Caer Varn', at: [180, 104], near: ['crow', 'hollin'], who: 'empire', fort: 2, level: 9, men: ['footman', 'knight', 'footman', 'archer', 'marshal', 'archer', 'footman', 'footman', 'knight', 'archer', 'footman'], gives: {}, say: 'The Marshal\'s castle. Whoever holds it holds the county.' },
+};
+if (typeof module !== 'undefined') module.exports = { FOLK, START, RAIDERS, PLACES }; else Object.assign(window, { FOLK, START, RAIDERS, PLACES });

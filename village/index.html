@@ -2,15 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Ashwick Stands</title>
+<title>Ashwick Marches</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="claude:search" content="A pixel art medieval village defence game, played upright on a phone. By day you give each villager work and spend points in the Ledger; by night you hold the gate against raiders with cut, dodge and a rare aura on the blade. Ten nights, with wounds, surrender and a saved game. Resembles manhwa village and system stories.">
+<meta name="claude:search" content="A pixel art medieval strategy and battle game, played upright on a phone. Each season you give villagers work, then march on a map of bandit camps, free villages and an empire's forts. You fight as the hero with cut, dodge and a rare aura on the blade, and order your people to follow, charge, hold or fall back. Wounds, prisoners, winter and a saved game.">
 <meta name="theme-color" content="#16110f">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main id="stage">
-  <canvas id="land" width="320" height="640" aria-label="The village of Ashwick"></canvas>
+  <canvas id="land" width="320" height="640" aria-label="The county, the village or the battle"></canvas>
   <div id="words" aria-hidden="true"></div>
   <div id="flash" aria-hidden="true"></div>
   <p id="news" class="unseen" aria-live="polite"></p>
@@ -18,44 +18,54 @@
   <section id="loading"><p>Lighting the torches</p><div class="bar"><i></i></div></section>
 
   <section id="title" hidden>
-    <h1>Ashwick<br>Stands</h1>
-    <p class="lead">Ten nights. Fourteen people at most. One gate.</p>
+    <h1>Ashwick<br>Marches</h1>
+    <p class="lead">Eight villagers, a county full of bandits, and an empire that takes its tax.</p>
     <div class="stack">
       <button id="go" class="main">Begin</button>
-      <button id="fresh" class="plain" hidden>Start a new village</button>
+      <button id="fresh" class="plain" hidden>Start again from the first spring</button>
       <div class="row"><button id="blood" class="plain" aria-pressed="true">Blood: shown</button><button id="noise" class="plain" aria-pressed="true">Sound: on</button></div>
     </div>
   <p class="credit">Sounds: elevenlabs.io</p></section>
 
-  <section id="day" hidden>
-    <header><h2 id="dayname"></h2><p id="stores"></p><button id="ledgerbtn" class="cold">Ledger <b id="pts">0</b></button></header>
+  <section id="map" hidden>
+    <div id="pins"></div>
+    <header><h2 class="season"></h2><p class="stores"></p><button class="cold ledgerbtn">Ledger <b class="pts">0</b></button></header>
     <div class="sheet">
-      <p id="warn"></p>
-      <div id="faces" role="listbox" aria-label="People"></div>
-      <div id="card"></div>
-      <p id="guess"></p>
-      <button id="work" class="main">Begin the day's work</button>
+      <div id="spot"></div>
+      <button id="go2" class="main"></button>
+      <div class="row"><button id="home">People and work</button><button id="pass">Let the season pass</button></div>
     </div>
   </section>
 
-  <section id="dusk" hidden>
-    <header><h2>Dusk</h2><p id="duskwarn"></p></header>
-    <div class="sheet"><p>Drag people to where they should stand.</p>
-      <div class="three"><button data-line="line">Line</button><button data-line="wings">Wings</button><button data-line="ring">Behind the gate</button></div>
-      <button id="wait" class="main">Wait for the night</button></div>
+  <section id="day" hidden>
+    <header><h2 class="season"></h2><p class="stores"></p><button class="cold ledgerbtn">Ledger <b class="pts">0</b></button></header>
+    <div class="sheet">
+      <div id="faces" role="listbox" aria-label="People"></div>
+      <div id="card"></div>
+      <p id="guess"></p>
+      <div class="three"><button id="living">Food and tax</button><button id="building">Build</button><button id="arming">Armoury</button></div>
+      <button id="tomap" class="main">To the map</button>
+    </div>
   </section>
 
-  <section id="night" hidden>
+  <section id="camp" hidden>
+    <header><h2 id="campname"></h2><p id="campsay"></p></header>
+    <div class="sheet"><p>Drag people to where they should stand.</p>
+      <div class="three"><button data-line="line">Line</button><button data-line="wings">Wings</button><button data-line="wedge">Wedge</button></div>
+      <button id="attack" class="main">Attack</button></div>
+  </section>
+
+  <section id="battle" hidden>
     <div class="top"><div class="me"><canvas id="myface" width="28" height="28"></canvas><div><div class="bar life"><i></i></div><div class="bar breath"><i></i></div></div></div><p id="left"></p><button id="pause" aria-label="Pause"><i></i><i></i></button></div>
-    <div id="boss" hidden><span>The Red Captain</span><div class="bar life"><i></i></div></div>
+    <div id="boss" hidden><span id="bossname"></span><div class="bar life"><i></i></div></div>
     <p id="hint" hidden></p>
-    <div id="orders" class="three"><button data-order="hold" aria-pressed="true">Hold</button><button data-order="push" aria-pressed="false">Push</button><button data-order="back" aria-pressed="false">Fall back</button></div>
+    <div id="orders" class="four"><button data-order="follow" aria-pressed="true">Follow</button><button data-order="push" aria-pressed="false">Charge</button><button data-order="hold" aria-pressed="false">Hold line</button><button data-order="back" aria-pressed="false">Fall back</button></div>
     <div id="stick"><i></i></div>
     <div id="acts"><button id="bind" hidden><span>Bind</span></button><button id="ki" class="cold" aria-pressed="false" disabled><span>Aura</span></button><button id="dodge"><span>Dodge</span></button><button id="cut"><span>Cut</span></button></div>
   </section>
 
   <section id="ledger" class="over" hidden><div class="page" role="dialog" aria-modal="true" aria-labelledby="ledgertitle"></div></section>
-  <section id="stop" class="over" hidden><div class="board" role="dialog" aria-modal="true" aria-label="Paused"><h2>Paused</h2><button id="resume" class="main">Go on</button><button id="noise2" class="plain"></button><button id="blood2" class="plain"></button><button id="calm" class="plain"></button><button id="quit" class="plain">Leave for the title</button></div></section>
+  <section id="stop" class="over" hidden><div class="board" role="dialog" aria-modal="true" aria-label="Paused"><h2>Paused</h2><button id="resume" class="main">Go on</button><button id="retreat">Retreat with everyone</button><button id="noise2" class="plain"></button><button id="blood2" class="plain"></button><button id="calm" class="plain"></button><button id="quit" class="plain">Leave for the title</button></div></section>
 </main>
 <script src="pics/meta.js"></script>
 <script src="folk.js"></script>
