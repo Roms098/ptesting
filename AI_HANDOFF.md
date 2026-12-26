@@ -56,6 +56,11 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-26 · 4h breakout on 12 coins, paper only (owner: keep trading it, report after 100+ trades, test other coins)
+- `tools/breakout_check.py`: the desk's rule from `app/breakout.py`, unchanged, on BTC ETH SOL + XRP DOGE BNB SUI LINK AVAX ADA LTC BCH. `history` tests past candles; no argument = trades since `BEGIN`. The desk's own 3-coin test (90 trades) is not changed.
+- Past, since 2024 (Binance, 0.12% a side, no funding): 12 coins 1,005 trades, +0.18R, t 1.63, 90% range by month -0.12R to +0.54R, random +0.06R. The 9 new coins alone: 757 trades, +0.17R, t 1.25; without the best 5 trades -0.03R. Longs +0.42R, shorts -0.04R. **Not proven.** Do not drop the shorts now: that is picking after looking.
+- Locked before any trade: judged once on the first 100 closed trades, passes with t of 1.65 or more and better than random entries. A weekly scheduled task runs it and reports.
+
 ### 2026-12-26 · BTC tab: "Copy for Claude" (owner has a Claude plan, no API key)
 - GET `/api/btc/prompt?coin=` (`BtcAI.prompt`) returns the same question as text; the button copies it to paste into the Claude app. The desk sends nothing. Works without a key.
 
