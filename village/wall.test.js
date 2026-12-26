@@ -1,0 +1,8 @@
+// The wall round a walled town: it stops people, its gates let them through, and nothing we built is cut in two.
+const test = require('node:test'), assert = require('node:assert'), { Town: T } = require('./town.js'), { Village } = require('./village.js');
+const town = rank => { const s = T.create(3); s.rank = rank; return new Village(s); };
+test('a village has no wall, a walled town has one', () => { assert.equal(town(0).land.ring.length, 0); assert.equal(town(1).land.ring.length, 0); assert.ok(town(2).land.ring.length > 80); });
+test('the wall stops people, and every side has a way out', () => { const v = town(2), L = v.land, P = L.ring.filter(p => !p.gate); assert.ok(P.filter(p => L.shut(p.x, p.y)).length > P.length * .9); for (const [x, y] of [[0, 34], [0, -34], [-26, 0], [26, 2]]) { const f = L.free(x, y); if (!f) continue; const w = L.way(L.fire.x, L.fire.y + 2, ...f), e = w && w.at(-1); assert.ok(e && Math.hypot(e[0] - f[0], e[1] - f[1]) < 2, `no way to ${x},${y}`); } });
+test('nobody stands in the wall, and no door is blocked', () => { for (const k of [2, 3]) { const L = town(k).land; for (const b of L.builds) assert.ok(!L.shut(...L.door(b)), b.k); } });
+test('raids still come, reach us and end behind a wall', () => { const v = town(2); v.lead = { x: 0, y: 0 }; v.raid({ who: 'bandit', men: ['raider', 'raider', 'spearman', 'bowman'] }); for (let i = 0; i < 60 * 240 && v.field && v.field.on; i++) v.step(1 / 60); assert.ok(!v.field || !v.field.on, 'the raid never ended'); });
+test('growing puts the wall up at once', () => { const v = town(1); v.s.rank = 2; v.wall(); assert.ok(v.land.ring.length > 80); });

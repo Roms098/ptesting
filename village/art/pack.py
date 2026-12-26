@@ -12,7 +12,7 @@ for who in sorted({os.path.basename(f).split('.')[0] for f in glob.glob(src + '/
     for (im, m), (X, Y) in zip(fr, pos):
         sheet.paste(im.crop((m[1], m[2], m[1] + m[3], m[2] + m[4])), (X, Y)); marks = [v for q in m[8] for v in q]
         meta[m[0]] = [X, Y, *m[3:7], *(m[7] or [0, 0, 0, 0]), *marks]
-    q = sheet.quantize(72, method=Image.Quantize.FASTOCTREE, dither=0).convert('RGBA'); q.putalpha(sheet.getchannel('A').point(lambda a: 255 if a > 127 else 0))
+    q = sheet.quantize(240 if who == 'ride' else 72, method=Image.Quantize.FASTOCTREE, dither=0).convert('RGBA'); q.putalpha(sheet.getchannel('A').point(lambda a: 255 if a > 127 else 0))
     f = f'{dst}/{who}.webp'; q.save(f, lossless=True, quality=100, method=6); total += os.path.getsize(f)
     every[who] = meta; print(who, len(fr), sheet.size, os.path.getsize(f) // 1024, 'KB')
 def calm(im, dim=1):  # real leaves are duller and darker than drawn ones
@@ -30,7 +30,7 @@ def calm(im, dim=1):  # real leaves are duller and darker than drawn ones
 if len(sys.argv) > 3 and sys.argv[3] != '-':  # the land: one ground, and one sheet with everything that stands on it
     L = sys.argv[3]; M = json.load(open(L + '/meta.json')); [Image.open(f'{L}/{n}.png').convert('RGB').save(f'{dst}/{n}.webp', lossless=True, method=6) for n in ('map', 'grass', 'soil')]  # map.png comes from map.html
     ims = [(n, Image.open(f'{L}/{n}.png').convert('RGBA'), M[n]) for n in M] + [(n + '_lit', Image.open(f'{L}/{n}_lit.png').convert('RGBA'), M[n]) for n in M if os.path.exists(f'{L}/{n}_lit.png')]
-    ims.sort(key=lambda q: -q[1].height); x = y = row = 0; land = {}; sheet = Image.new('RGBA', (1024, 2600))
+    ims.sort(key=lambda q: -q[1].height); x = y = row = 0; land = {}; sheet = Image.new('RGBA', (1024, 5200))
     for n, im, m in ims:
         b = im.getbbox(); im = im.crop(b)
         if x + im.width > 1024: x, y, row = 0, y + row + 1, 0

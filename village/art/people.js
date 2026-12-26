@@ -91,6 +91,7 @@ const TOOLS = { // d: along the shaft, e: the way the edge points
   hammer(m, h, d, e) { m.limb([V.add(h, d, -.05), V.add(h, d, .16)], [.01, .009], WOODC); m.limb([V.add(V.add(h, d, .17), e, -.035), V.add(V.add(h, d, .17), e, .04)], [.021, .021], STEEL); },
   club(m, h, d) { m.limb([-.06, .06, .18, .27, .3].map(k => V.add(h, d, k)), [.011, .013, .022, .026, .008], WOODC); },
   sickle(m, h, d, e) { m.limb([V.add(h, d, -.05), V.add(h, d, .08)], [.012, .012], WOODC); const c = V.add(V.add(h, d, .19), e, .06); m.limb(Array.from({ length: 11 }, (_, i) => { const a = 3.75 - i / 10 * 4.1; return V.add(V.add(c, e, Math.cos(a) * .1), d, Math.sin(a) * .12); }), Array.from({ length: 11 }, (_, i) => .013 - i * .0011), [186, 196, 206]); },
+  sword(m, h, d, e) { const n = V.norm(V.cross(d, e)); m.limb([V.add(h, d, -.09), V.add(h, d, -.07)], [.016, .013], STEEL); m.limb([V.add(h, d, -.07), V.add(h, d, .05)], [.011, .011], LEATHER); m.limb([V.add(V.add(h, d, .06), e, -.075), V.add(V.add(h, d, .06), e, .075)], [.011, .011], [128, 112, 78]); m.tube([[.07, .021], [.3, .019], [.46, .015], [.54, .002]].map(([k, w]) => ({ p: V.add(h, d, k), u: e, v: n, a: w, b: .006 })), [186, 194, 206], { n: 8 }); },
   torch(m, h, d) { m.limb([V.add(h, d, -.1), V.add(h, d, .2)], [.012, .013], WOODC); m.limb([.17, .2, .27].map(k => V.add(h, d, k)), [.014, .022, .02], [70, 46, 36]); },
   staff(m, h, d) { m.limb([-.52, -.2, .1, .22].map((k, i) => V.add(V.add(h, d, k), [1, 0, 0], i === 2 ? .008 : 0)), [.01, .011, .011, .015], WOODC); },
   shovel(m, h, d, e) { m.limb([V.add(h, d, -.2), V.add(h, d, .46)], [.0105, .0095], WOODC); m.tube([[.43, .014], [.47, .044], [.56, .046], [.63, .026], [.65, .002]].map(([k, r]) => ({ p: V.add(h, d, k), u: V.norm(V.cross(d, e)), v: e, a: r, b: .008 })), STEEL, { n: 10 }); },
@@ -98,7 +99,7 @@ const TOOLS = { // d: along the shaft, e: the way the edge points
   bow(m, h) { m.limb([-.36, -.3, -.14, 0, .14, .3, .36].map(z => [h[0], h[1] + .05 - Math.abs(z) ** 1.6 * .75, h[2] + z]), [.005, .008, .011, .012, .011, .008, .005], WOODC); m.limb([[h[0], h[1] - .096, h[2] - .36], [h[0], h[1] - .096, h[2] + .36]], [.0025, .0025], [170, 160, 140]); },
 };
 // where the working end begins and stops, along the shaft: what ki clings to
-const EDGE = { spear: [.5, .75], fork: [.5, .82], axe: [.12, .3], sickle: [.05, .34], shovel: [.42, .65], hoe: [.45, .6], club: [.05, .3] };
+const EDGE = { spear: [.5, .75], fork: [.5, .82], axe: [.12, .3], sword: [.08, .54], sickle: [.05, .34], shovel: [.42, .65], hoe: [.45, .6], club: [.05, .3] };
 function shieldOn(m, kind, at, n, col) {
   const up = Math.abs(n[2]) > .8 ? [0, 1, 0] : [0, 0, 1], u = V.norm(V.cross(up, n)), v = V.cross(n, u), c = V.add(at, n, .045);
   if (kind === 'round') { const board = a => col, R = .245; m.tube([[.0, .02], [.06, .018], [.16, .01], [R, 0], [R, -.012], [.0, -.012]].map(([r, z]) => ({ p: V.add(c, n, z), u, v, a: r + .0005, b: r + .0005 })), (a, i) => i === 3 ? P.mix(STEEL, [60, 50, 50], .5) : i >= 4 ? P.mix(col, [60, 44, 40], .3) : i === 2 ? col : P.mix(col, [40, 28, 26], .12), { n: 22, plank: [u, c, .055] }); m.ball(V.add(c, n, .02), .036, .036, .028, STEEL, [u, v, n]); }
@@ -163,7 +164,8 @@ function person(L, pose, yaw = 0, o = {}) {
   // wounds: where on the body, and how far the cloth has soaked
   const sore = (o.cuts || []).map((c, i) => { const j = i % 2 ? 1 : -1, bk = c.behind ? -1 : 1; return { at: c.part === 'head' ? hd(j * .026, .05 * bk, .955) : c.part === 'arm' ? V.add(V.lerp(arms[0].sh, arms[0].el, .55), FWD, .03 * bk) : c.part === 'leg' ? V.add(V.lerp(legs[1].hip, legs[1].kn, .82), FWD, .075 * bk) : sp(j * .035, .083 * F * bk, .67 + (i % 3) * .03), r: c.r }; });
   const marks = o.marks && [hd(0, 0, .935), V.add(arms[0].h, V.norm(V.sub(arms[0].h, arms[0].el)), .02), V.add(legs[1].ank, FWD, .03), V.add(V.lerp(arms[0].sh, arms[0].el, .55), FWD, .03), V.add(V.lerp(legs[1].hip, legs[1].kn, .82), FWD, .075), sp(.02, .083 * F, .68), sp(0, -.083 * F, .68), hd(0, 0, .862)];
-  return draw(m, pose, yaw * RAD, L, { hd, flame, face, sore, marks, blade: o.pull > 1 ? [g0, V.add(g1, V.norm(V.sub(g1, g0)), .07)] : o.held ? [V.add(g0, ax, EDGE[o.held]?.[0] ?? .1), V.add(g0, ax, EDGE[o.held]?.[1] ?? .3)] : null });
+  let keep; if (o.on) { keep = m.id; for (const t of o.on.t) m.t.push({ ...t, id: t.id + keep, q: t.q.map(v => ({ ...v, p: [v.p[0], v.p[1], v.p[2] - o.lift] })) }); } // in the saddle
+  return draw(m, pose, yaw * RAD, L, { ...(o.on ? { keep, low: -o.lift } : {}), hd, flame, face, sore, marks, blade: o.pull > 1 ? [g0, V.add(g1, V.norm(V.sub(g1, g0)), .07)] : o.held ? [V.add(g0, ax, EDGE[o.held]?.[0] ?? .1), V.add(g0, ax, EDGE[o.held]?.[1] ?? .3)] : null });
 }
 
 const n0 = (t, a, b, c) => t.q[0].s * a + t.q[1].s * b + t.q[2].s * c;
@@ -172,6 +174,7 @@ function draw(m, pose, yaw, L, X) {
   let low = 1e9; const cache = new Map(), tv = (p) => { let q = cache.get(p); if (!q) cache.set(p, q = turn(p)); return q; };
   for (const t of m.t) for (const v of t.q) low = Math.min(low, tv(v.p)[2]); if (X.flame || pose.tip) low = Math.max(low, -.2);
   low = Math.max(low, Math.min(...m.t.filter(t => t.id <= 6).flatMap(t => t.q.map(v => tv(v.p)[2])))); if (Math.abs(pose.tip) > 40) low = Math.min(...m.t.filter(t => t.id <= 16).flatMap(t => t.q.map(v => tv(v.p)[2])));
+  if (X.low !== undefined) low = X.low;
   const shift = pose.tip ? rz([0, -.32 * Math.sin(tp), 0], yaw) : [0, 0, 0], proj = q => [(FX + (q[0] + shift[0]) * K) * Q, (FY - (q[2] - low) * CT * K + (q[1] + shift[1]) * ST * K) * Q, ((q[1] + shift[1]) * CT + (q[2] - low) * ST) * K];
   for (const t of m.t) {
     const a = t.q.map(v => proj(tv(v.p))), n = t.q.map(v => rz(tp ? rx(v.n, tp) : v.n, yaw)), ar = (a[1][0] - a[0][0]) * (a[2][1] - a[0][1]) - (a[2][0] - a[0][0]) * (a[1][1] - a[0][1]); if (Math.abs(ar) < 1e-6) continue;
@@ -194,6 +197,7 @@ function draw(m, pose, yaw, L, X) {
     for (const s of [-1, 1]) { if (L.wrap) { dot(X.hd(s * .02, .055, .938), 5, 3, [26, 18, 20], .92); } else { dot(X.hd(s * .02, .054, .936), 3, 2, [22, 14, 18], .95); dot(X.hd(s * .021, .057, .949), 5, 2, P.mix(L.hair || [50, 36, 30], [22, 14, 16], .6), .92); } }
     if (!L.wrap && !L.beard) dot(X.hd(0, .058, .897), 4, 1, [84, 40, 40], .8); }
   for (const w of X.sore || []) { const q = proj(turn(w.at)), R = w.r * Q; for (let y = -R; y <= R * 1.7; y++) for (let x = -R; x <= R; x++) { const i = Math.round(q[1] + y) * N + Math.round(q[0] + x); if (i < 0 || i >= N * N || zb[i] < -1e8 || Math.abs(zb[i] - q[2]) > 5) continue; if (Math.hypot(x, y > 0 ? y / 1.7 : y) / R + (P.noise(x * .13 + 5, y * .1, 9) - .5) * .8 > .85) continue; for (let j = 0; j < 3; j++) rgb[i * 3 + j] = P.lerp(rgb[i * 3 + j], [112, 16, 20][j], .82); } }
+  if (X.keep) for (let i = 0; i < N * N; i++) if (idb[i] !== 250 && idb[i] > X.keep) zb[i] = -1e9; // the horse has its own picture
   // light on the forms, contact shade and ink
   const b = new P.Buf(N, N), at = (x, y) => (x < 0 || y < 0 || x >= N || y >= N ? -1 : y * N + x);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
