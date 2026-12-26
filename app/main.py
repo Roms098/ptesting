@@ -577,6 +577,17 @@ async def api_btc_ai_do(body: dict, cu=Depends(current_user)):
     return btc_ai.state()
 
 
+@app.get("/api/btc/prompt")
+async def api_btc_prompt(coin: str = "BTC", cu=Depends(current_user)):
+    if coin not in _btcdesk.COINS:
+        raise HTTPException(400, "Pick BTC, ETH or SOL")
+    try:
+        return {"text": await btc_ai.prompt(coin)}
+    except Exception as e:  # noqa: BLE001
+        log.warning("btc prompt: %s", type(e).__name__)
+        raise HTTPException(502, "Binance did not answer. Try again soon.")
+
+
 @app.get("/api/btc/news")
 async def api_btc_news(coin: str = "BTC", cu=Depends(current_user)):
     return await btc_desk.news(coin)

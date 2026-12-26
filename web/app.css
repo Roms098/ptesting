@@ -1935,6 +1935,8 @@ body:has(#view-agent.on .ag-savebar) :is(.gd-fab, .gd-tab) { bottom: calc(var(--
 .bt-aibar button { min-height: 40px; padding: 0 14px; border: 1px solid #263045; border-radius: 6px; background: #232c3f; color: #e4e9f3; font-weight: 600; }
 .bt-aibar button[aria-pressed="true"] { background: var(--up); color: #04150e; }
 .bt-aibar button:disabled { opacity: .6; }
+.bt-aibar .bt-copy { background: var(--up); color: #04150e; }
+.bt-ai textarea { width: 100%; margin: 4px 0 10px; padding: 8px; border: 1px solid #263045; border-radius: 6px; background: #0d111b; color: #cfd6e4; font-size: 12px; }
 .bt .bt-aierr { margin: 0 0 8px; color: #f0c54a; }
 .bt-aicall { display: grid; grid-template-columns: 96px 1fr; gap: 12px; align-items: start; margin-bottom: 10px; }
 .bt-aicall .bt-call { height: 46px; border-radius: 6px; font-size: 19px; }

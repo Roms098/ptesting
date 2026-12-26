@@ -8,7 +8,7 @@
   var TOOLS = [["cross", "Crosshair", "M12 3v18M3 12h18"], ["line", "Trend line", "M4 20L20 4"], ["level", "Price level", "M3 12h18M3 12v.01M21 12v.01"],
     ["box", "Box", "M5 5h14v14H5z"], ["clear", "Clear drawings", "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"], ["in", "Zoom in", "M11 5a6 6 0 1 0 0 12a6 6 0 0 0 0-12M16 16l5 5M8.500 11h5M11 8.500v5"], ["out", "Zoom out", "M11 5a6 6 0 1 0 0 12a6 6 0 0 0 0-12M16 16l5 5M8.500 11h5"]];
   var NAMES = { BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana" }, coin = load("coin", "BTC"); if (!NAMES[coin]) coin = "BTC";
-  var ai = null, aiErr = "", brk = null, brkErr = "", d = null, tf = load("tf", "15m"), overlays = load("ind", "1") === "1", alertOn = load("alert", "0") === "1";
+  var copyText = "", ai = null, aiErr = "", brk = null, brkErr = "", d = null, tf = load("tf", "15m"), overlays = load("ind", "1") === "1", alertOn = load("alert", "0") === "1";
   var at = 0, replay = false, playing = false, speed = 4, playT = null, span = window.innerWidth < 700 ? 52 : 76, right = 0, phase = "", holdT = 0, tool = "cross", draft = null, hover = null;
   var news = null, newsErr = "", err = "", drawings = [], lastSignal = null, busy = false, built = false, raf = 0, stampT = 0, seq = 0;
   try { drawings = JSON.parse(load("draw", "[]")) || []; } catch (e) { drawings = []; }
@@ -78,7 +78,7 @@
       '<section class="bt-p bt-bo" id="btBo" aria-label="4h breakout test"></section>' +
       '<p class="bt-foot">Play money, separate from your SOL balance. The score is five fixed rules, not a prediction. <b>Do not trade real money on it:</b> over the year to Dec 26, 2026 it lost on every candle size after 0.1% fees per side. On BTC, $10,000 became about $5,300 on 1h, $230 on 15m and nothing on 5m. On 15m, ETH ended at about $130 and SOL at $360.</p>';
     $("btTf").value = tf; $("btCoin").value = coin;
-    $("btCoin").addEventListener("change", function () { coin = this.value; save("coin", coin); live(); d = null; news = null; newsErr = ""; lastSignal = null; hover = draft = null; say("Loading candles…"); paintNews(); drawSoon(); pull(true); pullNews(); });
+    $("btCoin").addEventListener("change", function () { coin = this.value; save("coin", coin); copyText = ""; live(); d = null; news = null; newsErr = ""; lastSignal = null; hover = draft = null; say("Loading candles…"); paintNews(); drawSoon(); pull(true); pullNews(); });
     $("btTf").addEventListener("change", function () { tf = this.value; save("tf", tf); live(); d = null; lastSignal = null; say("Loading candles…"); drawSoon(); pull(true); });
     $("btInd").addEventListener("click", function () { overlays = !overlays; save("ind", overlays ? "1" : "0"); paint(); });
     $("btAlert").addEventListener("click", function () {
@@ -94,6 +94,7 @@
     $("btSeek").addEventListener("input", function () { var v = Number(this.value); play(false); at = v; right = 0; paint(); }   /* read it first: play() repaints the slider */);
     $("btcRoot").addEventListener("click", function (e) {
       var q = e.target.closest("[data-btai]");
+      if (q && q.dataset.btai === "copy") { copyAsk(); return; }
       if (q) { pullAi(q.dataset.btai === "ask" ? { ask: coin } : { on: !ai.on }); return; }
       var t = e.target.closest("[data-bttool]"); if (!t) return;
       var k = t.dataset.bttool;
@@ -440,18 +441,28 @@
     if (!a) { $("btAi").innerHTML = "<h2>Claude decides</h2><p class=\"bt-empty\">" + esc(aiErr || "Loading…") + "</p>"; return; }
     var head = "<h2>" + (a.key ? esc(a.model) : "Claude") + " decides <small>paper only</small></h2>";
     if (!a.key) {
-      $("btAi").innerHTML = head + '<p class="bt-empty">Needs your own Anthropic API key. Get one at platform.claude.com, put ANTHROPIC_API_KEY in the .env file, and restart the desk. A Claude app subscription does not include it. Never paste the key in a chat.</p>';
+      $("btAi").innerHTML = head + '<div class="bt-aibar"><button type="button" class="bt-copy" data-btai="copy">Copy ' + coin + ' for Claude</button></div>' + copyBox() +
+        '<p class="bt-empty">Copies the live chart, score and news as a question. Paste it into the Claude app: it uses your Claude plan, no API key. For automatic decisions the desk needs your own ANTHROPIC_API_KEY in the .env file, which is paid separately.</p>';
       return;
     }
     var live = a.log[0], x = a.test && (!live || a.test.t >= live.t) ? a.test : live, c = x && (x.call === "LONG" ? "up" : x.call === "SHORT" ? "dn" : "");
     var rec = function (n, r) { return n ? n + ", average " + signed(r, 2) + "R" : "none yet"; };
-    $("btAi").innerHTML = head + '<div class="bt-aibar"><button type="button" data-btai="on" aria-pressed="' + a.on + '">' + (a.on ? "On: decides each new signal" : "Off: switch on") + '</button><button type="button" data-btai="ask"' + (a.busy ? " disabled" : "") + ">" + (a.busy ? "Thinking…" : "Ask about " + coin) + "</button></div>" +
+    $("btAi").innerHTML = head + '<div class="bt-aibar"><button type="button" data-btai="on" aria-pressed="' + a.on + '">' + (a.on ? "On: decides each new signal" : "Off: switch on") + '</button><button type="button" data-btai="ask"' + (a.busy ? " disabled" : "") + ">" + (a.busy ? "Thinking…" : "Ask about " + coin) + '</button><button type="button" data-btai="copy">Copy for Claude</button></div>' + copyBox() +
       (a.error || aiErr ? '<p class="bt-aierr">' + esc(a.error || aiErr) + "</p>" : "") +
       (x ? '<div class="bt-aicall"><em class="bt-call ' + c + '">' + esc(x.call) + "</em><div><p><b>" + esc(x.by) + "</b> on " + esc(x.coin) + ", " + when(x.t) + (x === a.test ? ", test, not traded" : "") + "</p><p>" + esc(x.reason) + '</p><p class="bt-hint">Could fail because: ' + esc(x.risk) + "</p></div></div>"
         : '<p class="bt-empty">' + (a.on ? "Waiting for the next 15m signal on BTC, ETH or SOL." : "Switch it on, or tap Ask for one opinion on this coin.") + "</p>") +
       '<dl class="bt-kv"><div><dt>Trades it took</dt><dd>' + rec(a.taken, a.taken_r) + "</dd></div><div><dt>Signals it skipped</dt><dd>" + rec(a.skipped, a.skipped_r) + "</dd></div><div><dt>Paper balance</dt><dd>$" + px(a.bal) + "</dd></div><div><dt>Spent on Claude, about</dt><dd>$" + px(a.spent, 2) + "</dd></div></dl>" +
       (a.log.length ? '<div class="bt-trades">' + a.log.map(function (l) { return '<span class="' + (l.r == null ? "" : l.r > 0 ? "up" : "dn") + '" title="' + when(l.t) + '">' + esc(l.coin + " " + l.call) + " " + (l.r == null ? "open" : signed(l.r, 1) + "R") + "</span>"; }).join("") + "</div>" : "") +
       '<p class="bt-hint">Works while the desk is running. Uses your Anthropic credit, ' + a.left + " of " + a.cap + " calls left today. It helps only if the trades it took do better than the ones it skipped, over 50 or more.</p>";
+  }
+  // The question as text for the Claude app. If the browser blocks copying, it is shown to copy by hand.
+  function copyBox() { return copyText ? '<label class="bt-hint" for="btCopy">Copying was blocked. Hold on the text, select all and copy.</label><textarea id="btCopy" readonly rows="4">' + esc(copyText) + "</textarea>" : ""; }
+  function copyAsk() {
+    if (!window.DD || !window.DD.api) return;
+    copyText = "";
+    window.DD.api("/api/btc/prompt?coin=" + coin).then(function (r) {
+      return (navigator.clipboard ? navigator.clipboard.writeText(r.text) : Promise.reject()).then(function () { window.DD.toast("Copied. Paste it into the Claude app."); }, function () { copyText = r.text; }).then(paintAi);
+    }).catch(function (e) { window.DD.toast(e.message); });
   }
   function pullAi(body) {
     if (!window.DD || !window.DD.api) return;

@@ -56,6 +56,9 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-26 · BTC tab: "Copy for Claude" (owner has a Claude plan, no API key)
+- GET `/api/btc/prompt?coin=` (`BtcAI.prompt`) returns the same question as text; the button copies it to paste into the Claude app. The desk sends nothing. Works without a key.
+
 ### 2026-12-26 · Crypto skills for Claude (owner said yes)
 - 17 folders `.claude/skills/crypto-*`, copied unchanged from github.com/syedishaq7262-svg/crypto-trader-skill (MIT, commit 614fc55). `crypto-setup` holds the shared code: keep it.
 - `crypto-broker` (the only part that can place orders) is left out on purpose. So `/crypto-journal` has no trades to read, and any "Next: /crypto-broker" line in the others does not apply.

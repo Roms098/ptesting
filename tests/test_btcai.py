@@ -131,3 +131,13 @@ def test_each_coin_is_asked_on_its_own_within_the_daily_limit(tmp_path, monkeypa
     asyncio.run(ai.step(now))
     assert [x["coin"] for x in ai.s["log"]] == ["BTC", "ETH"] and ai.left() == 0
     assert "ETHUSDT" in api.sent[1]["json"]["system"] and "0.37R" in api.sent[1]["json"]["system"]
+
+
+def test_the_question_can_be_copied_without_a_key(tmp_path, monkeypatch):
+    api = Api()
+    ai = make(tmp_path, monkeypatch, chart("S")[0], api)
+    ai.desk.live = B.COINS
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    text = asyncio.run(ai.prompt("SOL"))
+    assert "SOLUSDT" in text and "The score signals SHORT" in text and "Answer with SHORT or WAIT" in text and '"candles_15m"' in text
+    assert not api.sent and ai.s["calls"] == 0
