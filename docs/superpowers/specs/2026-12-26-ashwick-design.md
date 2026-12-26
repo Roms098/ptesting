@@ -1,0 +1,34 @@
+# Ashwick Stands: design
+
+**Why:** the user wants a phone game with the life of a village by day and Templar-time battles by night, with fights like real people, ki like in comics, wounds, and people you remember. The art and fight studies in `village/art/` were approved on 2026-12-26.
+
+**Story (original):** Wystan, the gravedigger's son, died the first night the raiders came, and got up again. Only he can see the Ledger, a cold blue page that pays for every life kept. Ten nights until the Red Captain comes himself.
+
+## One round
+1. **Day.** Tap a villager, give a job: field (food), wood, wall (uses wood), train (skill), rest (heals). "Work the day" plays it: people walk to work and do it. Everyone eats 1 food at dusk.
+2. **Ledger.** Points come from kept lives, spared raiders and one daily task. They buy: Wystan's ki rank 1 to 3, better iron, padded coats, bandages, a traveller who joins.
+3. **Dusk.** The Ledger says who comes. Drag people to their places, or take a ready line.
+4. **Night.** You are Wystan: thumb-stick to move, buttons for cut, dodge (still: parry) and ki. Orders to the line: hold, push, fall back. Everyone else thinks for themselves (`fight.js`).
+5. **Dawn.** Who fell (graves by the chapel, for good), who is hurt, points.
+
+## Rules that matter
+- The wall is a line with a gateway. Better walls make the gateway narrower: 6, 4.4, 3 m. Raiders who get through carry food out of the barn.
+- Raiders who lose heart run or kneel; kneeling ones are spared, and the Ledger pays 2 for each, 1 for each one killed or driven off.
+- Villagers who run live, but remember it (less nerve next night).
+- Three villagers carry a hidden spark. It wakes only when they would have broken. It cannot be bought.
+- Wystan's own ki wakes on night 1.
+- Lost when Wystan falls: try the same night again, or begin again. Saved every dawn and dusk.
+- Wounds last: health, a bad arm or leg, healed by rest.
+
+## Not in this version
+Romance and children, moving inside houses, more than one village, sound files, online play, other languages.
+
+## Must not happen
+A night that cannot end. A save that breaks the page. A villager with no way to be useful. Copying names, crosses, characters or art from Templar's Oath or the manhwa.
+
+## Approaches
+- **A. People drawn in advance as picture sheets, plain canvas (chosen).** One person takes 83 ms to draw, so live drawing is impossible on a phone. Costs a few MB of pictures and a build step for art only.
+- B. Draw on the phone in the background and keep the result: small download, but minutes of waiting on the first night.
+- C. Godot: the user chose plain web.
+
+Each villager has one weapon for life, so one picture sheet per person is enough.
