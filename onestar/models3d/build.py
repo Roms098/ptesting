@@ -42,6 +42,7 @@ def make(ch):
     size = ch.get('atlas', ATLAS); M, rect, used = pack({k: t for k, t in tiles.items() if k != 'head'}, size)
     ht = tiles['head']; g = np.gradient(gaussian_filter(ht.z, .8)); hn = norm(np.stack([-g[1] * 260, -g[0] * 260, np.ones_like(ht.z)], -1)) * .5 + .5
     glow = M['e'].max() > 0; mats = {'body': material(f'{name}_body', M, glow), 'face': material(f'{name}_face', dict(c=ht.c, r=ht.r, m=ht.m, e=ht.e, n=hn), ht.e.max() > 0)}
+    if any(p.mat == 'hair' for p in parts): mats['hair'] = mats['body'].copy(); mats['hair'].name = f'{name}_hair'
     if any(p.mat == 'wing' for p in parts): mats['wing'] = material(f'{name}_wing', M, glow, alpha=ch.get('wing', .5))
     # armature
     ar = bpy.data.armatures.new(name + '_rig'); rig = bpy.data.objects.new(name + '_rig', ar); bpy.context.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig
@@ -61,7 +62,8 @@ def make(ch):
         V = np.concatenate(V); UV = np.concatenate(UV); me = bpy.data.meshes.new(f'{name}_{group}'); me.from_pydata(V.tolist(), [], F); ob = bpy.data.objects.new(f'{name}_{group}', me); bpy.context.collection.objects.link(ob)
         for k in keys: me.materials.append(mats[k])
         me.polygons.foreach_set('material_index', MI); me.polygons.foreach_set('use_smooth', [True] * len(F))
-        li = np.zeros(len(me.loops), int); me.loops.foreach_get('vertex_index', li); me.uv_layers.new(name='UVMap').data.foreach_set('uv', UV[li].ravel())
+        li = np.zeros(len(me.loops), int); me.loops.foreach_get('vertex_index', li); me.uv_layers.new(name='UVMap').data.foreach_set('uv', UV[li].ravel()); soft = any(p.n is not None for p in ps)
+        if soft: me.attributes.new('soft', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', np.concatenate([np.zeros_like(p.v) if p.n is None else p.n for p in ps]).astype(np.float32).ravel())
         vg = {}; off = 0
         for p, (bn, w) in zip(ps, W):
             w = np.where(w < .02, 0, w); top = np.sort(w, 1)[:, -min(4, w.shape[1])][:, None]; w = np.where(w >= top, w, 0); w = w / w.sum(1, keepdims=True)
@@ -71,6 +73,8 @@ def make(ch):
                 for val in np.unique(q[q > 0]): g_.add((np.nonzero(q == val)[0] + off).tolist(), float(val), 'REPLACE')
             off += len(p.v)
         bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-5); bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=1e-6); bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS'); bm.to_mesh(me); bm.free()
+        if soft:                                                                                             # shade hair and fur as one smooth mass
+            q = np.zeros(len(me.vertices) * 3, np.float32); me.attributes['soft'].data.foreach_get('vector', q); me.normals_split_custom_set_from_vertices(q.reshape(-1, 3).tolist()); me.attributes.remove(me.attributes['soft'])
         md = ob.modifiers.new('rig', 'ARMATURE'); md.object = rig; ob.parent = rig; objs.append(ob)
     occlusion(objs, ch.get('ao', ('#5b4a78', .75)))
     n = sum(len(o.data.loop_triangles) or (o.data.calc_loop_triangles() or len(o.data.loop_triangles)) for o in objs)
@@ -92,8 +96,11 @@ def occlusion(objs, spec):
             for k in q:
                 c = k @ no[i]; h = tree.ray_cast(p, Vector(k), scale); t += c; s += c * (0 if h[0] is None else 1 - h[3] / scale)
             a[i] = s / max(t, 1e-6)
+        lid = o.vertex_groups.get('lids')                                                                  # eyelids hide inside the head at rest: no shadow on them
+        if lid: skip = np.array([any(g.group == lid.index and g.weight > .5 for g in v.groups) for v in me.vertices])
         # relax over neighbours
         E = np.array([e.vertices[:] for e in me.edges])
         for _ in range(3): z = np.zeros(n); k = np.zeros(n); np.add.at(z, E[:, 0], a[E[:, 1]]); np.add.at(z, E[:, 1], a[E[:, 0]]); np.add.at(k, E.ravel(), 1); a = a * .5 + z / np.maximum(k, 1) * .5
+        if lid: a[skip] = 0
         a = np.clip(a * spec[1] * 1.15, 0, .85)[:, None]; c = (1 - a) + tint * a; at = me.color_attributes.new('shade', 'BYTE_COLOR', 'CORNER'); li = np.zeros(len(me.loops), int); me.loops.foreach_get('vertex_index', li)
         at.data.foreach_set('color', np.concatenate([c, np.ones((n, 1))], 1)[li].ravel().astype(np.float32)); me.color_attributes.active_color = at; me.color_attributes.render_color_index = 0

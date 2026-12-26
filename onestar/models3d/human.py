@@ -1,7 +1,7 @@
 """The shared body: skeleton, head with a painted face, ears, neck, hands, shoes, hair cap."""
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
-from scipy.ndimage import map_coordinates
+from scipy.ndimage import map_coordinates, gaussian_filter1d
 from kit import *
 
 SEGS = 48
@@ -38,7 +38,7 @@ class Body:
         for n in [n for n in s.J if n.endswith('.L')]:
             a, b, p = s.J[n]; s.J[n[:-1] + 'R'] = ((-a[0], *a[1:]), (-b[0], *b[1:]), p[:-1] + 'R' if p.endswith('.L') else p)
         s.hc = np.array([0, .0, 1.535 + .105 * head - .024]); s.hip = hip
-        s.extra = {}
+        s.extra = {}; s.face_sh = None
 
     # ---- torso surface used by skin and every garment
     def torso(s, z0, z1, rows=40, off=0.0, seg=64, F=None, amp=.004, shape=None, a0=0., a1=1.):
@@ -91,6 +91,14 @@ class Body:
     # ---- head
     def skull(s, p):
         f = s.female
+        if getattr(s, 'anime', False):                                                          # round crown, full cheeks, small pointed chin, dot of a nose
+            cz = getattr(s, 'chin', -.082); d = ell(p, (0, .012, .040), (.080, .094, .086)); d = smin(d, ell(p, (0, -.022, -.016), (.0635, .066, .056)), .034)
+            d = smin(d, ell(p, (0, -.050, cz), (.010 if f else .013, .018, .012)), .058); d = smin(d, cone(p, (0, -.078, -.018), (0, -.0915, -.0385), .003, .0036), .012); return d
+        if getattr(s, 'webtoon', False):                                                        # long V-shaped face: high cheekbones, straight jaw line, fine straight nose
+            d = ell(p, (0, .014, .038), (.0775, .096, .088)); d = smin(d, ell(p, (0, -.024, -.018), (.0600, .0640, .056)), .034); d = smin(d, cone(p, (0, -.034, -.036), (0, -.0600, -.0860), .043, .0125), .020); d = smin(d, ell(p, (0, -.050, -.056), (.032, .0340, .022)), .024)
+            for x in (1, -1): d = smin(d, cone(p, (x * .0335, -.024, -.034), (x * .0055, -.0590, -.0865), .0225, .0115), .014)          # one straight line from cheek to chin
+            for x in (1, -1): d = smin(d, ell(p, (x * .032, -.010, -.040), (.013, .024, .018)), .028); d = smax(d, -ell(p, (x * .034, -.107, -.014), (.024, .0165, .016)), .016)
+            d = smin(d, cone(p, (0, -.0800, .004), (0, -.0925, -.0375), .0024, .0030), .013); d = smin(d, ell(p, (0, -.0805, -.0600), (.008, .0030, .0035)), .010); return d
         d = ell(p, (0, .014, .040), (.079, .097, .090))
         d = smin(d, ell(p, (0, -.022, -.022), (.057 if f else .0575, .064, .072 if f else .078)), .035)
         d = smin(d, ell(p, (0, -.050, -.077 if f else -.083), (.015 if f else .017, .018, .018)), .040)
@@ -104,13 +112,22 @@ class Body:
 
     def head_sdf(s, p): return s.skull((p - s.hc) / s.hs) * s.hs
 
+    def jaw(s, P):
+        """Bend the lower face onto drawn outlines: a straight jaw from the front, a straight lip-to-chin line from the side."""
+        x, y, z = P[..., 0], P[..., 1], P[..., 2]; zb = z.min(); g = np.linspace(zb, -.030, 60); near = lambda f, c: np.array([f(c[np.abs(z - v) < .0022]) for v in g])
+        W = gaussian_filter1d(near(lambda a: np.abs(a).max(), x), 1.5, mode='nearest'); F = gaussian_filter1d(near(lambda a: a.min(), y), 1.5, mode='nearest'); t = np.clip((-.036 - g) / (-.036 - zb), 0, 1); w0 = np.interp(-.036, g, W)
+        T = w0 * (1 - .80 * t + .09 * np.sin(np.pi * t)) * np.sqrt(np.clip(1 - t ** 9, 0, 1)); f0 = np.interp(-.062, g, F); u = np.clip((-.062 - g) / .030, 0, 1); G = np.where(g < -.062, f0 + .0105 * u, F); kx = np.where(t > 0, T / np.maximum(W, 1e-4), 1); kx = np.where(t > .95, np.minimum(kx, np.interp(.95, t[::-1], kx[::-1])), kx)
+        ky = np.clip((G + .020) / np.minimum(F + .020, -1e-3), .5, 1.4); ky[g < zb + .010] = np.interp(zb + .010, g, ky); kx = gaussian_filter1d(kx, 2.5, mode='nearest'); Q = P.copy(); Q[..., 2] = np.where(z < -.036, -.036 + (z + .036) * 1.00, z); Q[..., 0] = x * np.interp(z, g, kx); Q[..., 1] = np.where(y < -.020, -.020 + (y + .020) * np.interp(z, g, ky), y); return Q
+
     def head_part(s, face, skin, rows=64, cols=80, sdf=None, size=1024, paint=None):
         sdf = sdf or s.skull
         u = np.linspace(0, 1, cols + 1); c = u * 2 - 1; ph = np.pi * (.42 * c + .58 * c ** 3)   # dense at the front
         v = np.linspace(0, 1, rows); th = np.pi * (1 - (.02 + .96 * v)); d = np.stack([np.sin(th)[:, None] * np.sin(ph)[None], -np.sin(th)[:, None] * np.cos(ph)[None], np.cos(th)[:, None] * np.ones_like(ph)[None]], -1)
         o = np.array([0, -.012, -.006]); lo = np.full(d.shape[:2], .01); hi = np.full(d.shape[:2], .30)
         for _ in range(34): m = (lo + hi) / 2; ins = sdf(o + d * m[..., None]) < 0; lo = np.where(ins, m, lo); hi = np.where(ins, hi, m)
-        P = o + d * lo[..., None]; P[:, -1] = P[:, 0]; s.hgrid = P
+        P = o + d * lo[..., None]
+        if getattr(s, 'webtoon', False) and sdf == s.skull: P = s.jaw(P)
+        P[:, -1] = P[:, 0]; s.hgrid = P
         t = Tile(size, size, skin, rough=.62); gy = t.V * (rows - 1); gx = t.U * cols
         X = np.stack([map_coordinates(P[..., i], [gy, gx], order=1, mode='nearest') for i in range(3)], -1)
         paint(s, t, X, face, skin); s.headtile = t
@@ -129,15 +146,23 @@ class Body:
 
     def lids(s, face, skin):
         """Eyelids: rest hidden inside the head, slide out along the face for a blink."""
-        out = []; z0, z1 = face['ez'] + face['eh'] * .62, face['ez'] - face['eh'] * .60; w = face['ew'] * .60
+        out = []; up = .62 if not face.get('anime') else .56; z0, z1 = face['ez'] + face['eh'] * up, face['ez'] - face['eh'] * (up - .04); w = face['ew'] * .60
         X, Z = np.meshgrid(np.linspace(face['ex'] - w, face['ex'] + w, 15), np.linspace(z0, z1, 10)); arch = np.clip(1 - ((X - face['ex']) / w) ** 2, 0, 1)
         Z = lerp(face['ez'] + face['tilt'] * (X - face['ex']) * .5, Z, arch ** .6)
         y = np.full(X.shape, -.14)
         for _ in range(40): y += np.maximum(s.skull(np.stack([X, y, Z], -1)), 0) * .9
         P = np.stack([X, y - .0016, Z], -1)
-        p = grid(s.hc + P * s.hs + [0, .016, .010], 'lid', ['lids'], center=s.hc); return [p, p.mirror()]
+        p = grid(s.hc + P * s.hs + [0, .016, .010], 'lid', ['lids'], center=s.hc); m = p.mirror()
+        for k in (p, m): k.n = np.broadcast_to(norm(np.array([-.45, -.75, .62])), k.v.shape).copy()                  # always lit, like the face
+        return [p, m]
 
-    def neck_part(s, tile, z0=1.36): return grid(s.torso(z0, 1.575, 20, seg=40), tile, ['chest', 'neck', 'head'])
+    def neck_part(s, tile, z0=1.36):
+        P = s.torso(z0, 1.575, 20, seg=40)
+        if getattr(s, 'anime', False): c = P.mean(1, keepdims=True); k = 1 - .16 * smooth(1.43, 1.49, P[..., 2:3]); P = np.concatenate([(c + (P - c) * k)[..., :2], P[..., 2:]], -1)
+        if s.__dict__.get('necktile'):
+            t = s.necktile; z = z0 + (1.575 - z0) * t.V; x = np.abs(t.U - .5); t.mix(smooth(-.0006, .0006, z - 1.472 - .50 * np.minimum(x, .16)), s.face_sh or '#0d0b12'); tile = 'neckskin'
+            return grid(P, tile, s.TOR + ['head'])                                                    # same bones as the shirt, so the skin never slides out over it
+        return grid(P, tile, ['chest', 'neck', 'head'])
 
     # ---- hand
     def hand_sdf(s, off=0.0, claw=0.0, fat=1.0):
@@ -200,6 +225,11 @@ class Body:
             if s.head_sdf((o + d * m)[None])[0] < off: lo = m
             else: hi = m
         return o + d * lo
+
+    def on_heads(s, az, el, off):
+        a, e, off = (np.asarray(x, float) for x in (np.radians(az), np.radians(el), off)); d = np.stack([np.cos(e) * np.sin(a), -np.cos(e) * np.cos(a), np.sin(e)], -1); o = s.hc + np.array([0, .008, .025]) * s.hs; lo, hi = np.full(a.shape, .02), np.full(a.shape, .34)
+        for _ in range(28): m = (lo + hi) / 2; q = s.head_sdf(o + d * m[..., None]) < off; lo = np.where(q, m, lo); hi = np.where(q, hi, m)
+        return o + d * lo[..., None]
 
     def body_sdf(s, off=.012):
         def f(p):
@@ -270,13 +300,61 @@ def face_image(F, skin, W=1700):
     return np.asarray(im, float)[::-1] / 255, .19
 
 
+def anime_face(F, skin, W=1900):
+    """Large drawn eyes, thick lids, a dot of a nose and a short mouth. ew, eh = full width and height of the eye."""
+    sc = W / .19; H = W; im = Image.new('RGBA', (W, H), (0, 0, 0, 0)); rgb = lambda c: tuple(int(v * 255) for v in (hexc(c) if isinstance(c, str) else c))
+    def lay(l, c): im.alpha_composite(Image.merge('RGBA', [Image.new('L', (W, H), v) for v in rgb(c)] + [l])); return l
+    def poly(P, c, a=255, blur=0, clip=None):
+        l = Image.new('L', (W, H), 0); ImageDraw.Draw(l).polygon([((x + .095) * sc, (.065 - z) * sc) for x, z in P], fill=a)
+        if blur: l = l.filter(ImageFilter.GaussianBlur(blur * sc))
+        return lay(ImageChops.multiply(l, clip) if clip is not None else l, c)
+    T = np.linspace(0, TAU, 72); oval = lambda x, z, ra, rb, c, **k: poly(np.stack([x + ra * np.cos(T), z + rb * np.sin(T)], 1), c, **k)
+    def bez(*p, n=60): t = np.linspace(0, 1, n)[:, None]; p = np.array(p, float); return (1 - t) ** 3 * p[0] + 3 * t * (1 - t) ** 2 * p[1] + 3 * t * t * (1 - t) * p[2] + t ** 3 * p[3]
+    def band(q, up, dn, c, **k): t = np.linspace(0, 1, len(q)); d = np.gradient(q, axis=0); n = np.stack([-d[:, 1], d[:, 0]], 1); n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9); n *= np.sign(n[:, 1:].sum() or 1); return poly(np.concatenate([q + n * up(t)[:, None], (q - n * dn(t)[:, None])[::-1]]), c, **k)
+    ex, ez, ew, eh, tilt = (F[k] for k in ('ex', 'ez', 'ew', 'eh', 'tilt')); w = ew / 2; line = F.get('line', '#2a1a20'); c1, c2, c3 = F['eye']; sharp = F.get('sharp', 0.); sh = F.get('shadow', '#e3a598'); lw = F.get('lash', .0040)
+    for s in (1, -1):
+        A = lambda x, z: (s * (ex + x * w), ez + z * eh / 2 + tilt * x * w * .5)
+        inn, out = A(-1, -.10 - .1 * sharp), A(1, .16 + .1 * sharp); top = bez(inn, A(-.78, 1.10 - .25 * sharp), A(.35, 1.42 - .28 * sharp), out); bot = bez(out, A(.80, -1.02 + .2 * sharp), A(-.45, -1.30 + .15 * sharp), inn)
+        m = poly(np.concatenate([top, bot]), F.get('white', '#fffdfd')); poly(np.concatenate([top, (top - [0, eh * .24])[::-1]]), '#a9a3c8', a=170, blur=.0008, clip=m)
+        ix, iz = A(-.06, .02); rx, ry = ew * F.get('irisw', .345), eh * F.get('iris', .53); dark = tuple(hexc(c1) * .55)
+        oval(ix, iz, rx, ry, dark, clip=m); g = oval(ix, iz, rx * .90, ry * .92, c1, clip=m); g = ImageChops.multiply(g, m)
+        oval(ix, iz - ry * .42, rx * 1.0, ry * .82, c2, blur=.0022, clip=g); oval(ix, iz - ry * .80, rx * .74, ry * .46, c3, blur=.0016, clip=g)                   # dark above, glowing below
+        oval(ix, iz + ry * .02, rx * .40, ry * .42, dark, blur=.0003, clip=m); poly(np.concatenate([top, (top - [0, eh * .17])[::-1]]), dark, a=150, blur=.0009, clip=g)
+        oval(ix - rx * .34, iz + ry * .40, rx * .30, ry * .24, '#ffffff', blur=.0001, clip=m); oval(ix + rx * .40, iz - ry * .40, rx * .15, ry * .13, '#ffffff', a=235, clip=m); oval(ix + rx * .10, iz - ry * .74, rx * .30, ry * .08, '#ffffff', a=110, blur=.0004, clip=g)
+        e = np.array(out); wing = np.array([s * ew * .11, -eh * .03 + ew * .05 * sharp]); q = np.concatenate([top, bez(e, e + wing * .4, e + wing * .8, e + wing, n=10)[1:]])                     # one heavy lid line that ends in a point
+        band(q, lambda t: lw * (.30 + 1.05 * smooth(0, .55, t)) * np.where(t > .86, np.clip((1 - t) / .14, 0, 1), 1), lambda t: lw * .35 * np.where(t > .86, np.clip((1 - t) / .14, 0, 1), 1), line)
+        n = int(len(bot) * .52); band(bot[:n], lambda t: .0009 * (1 - t), lambda t: .0010 * (1 - t), F.get('lower', '#6b3f48'), a=235)
+        cr = top + [0, eh * .155]; band(cr[8:50], lambda t: .0007 * np.sin(np.pi * t), lambda t: .0007 * np.sin(np.pi * t), F.get('crease', '#b87468'), a=190)
+        bz, bt, bw = F['brow'], F.get('browtilt', .1), F.get('browth', .0030) / 2; B = lambda x, z: (s * (ex + x * w), ez + bz + z * w); br = bez(B(-1.02, -bt), B(-.40, .16 - bt * .3), B(.35, .30), B(1.12, -.02 + bt * .3))
+        band(br, lambda t: bw * np.minimum(1, t * 7 + .5) * (1 - t ** 2.4 * .92), lambda t: bw * np.minimum(1, t * 7 + .5) * (1 - t ** 2.4 * .92), F['browc'])
+        if F.get('blush'): oval(s * (ex + .010), ez - eh * .5 - .011, .013, .0062, F['blush'], a=105, blur=.0042)
+    if F.get('adult') and not F.get('soft'):
+        nz = F.get('nz', -.0430); mz, mw = F.get('mz', -.0690), F.get('mouth', .0150); k = '#8a4a48'
+        band(bez((.0014, nz + .0125), (.0030, nz + .0080), (.0052, nz + .0040), (.0056, nz + .0016)), lambda t: .0002 + .0003 * t, lambda t: .0002 + .0003 * t, k, a=220)
+        for x, d in ((-.0050, 1), (.0056, -1)): q = bez((x, nz - .0006), (x + d * .0006, nz - .0022), (x + d * .0014, nz - .0026), (x + d * .0026, nz - .0022)); band(q, lambda t: .0005 + 0 * t, lambda t: .0005 + 0 * t, k, a=230)
+        up = bez((-mw, mz - .0032), (-mw * .45, mz + .0034), (mw * .2, mz + .0030), (mw * 1.0, mz + .0020)); lo_ = bez((mw * 1.0, mz + .0020), (mw * .4, mz - .0004), (-mw * .3, mz - .0010), (-mw, mz - .0032)); m_ = poly(np.concatenate([up, lo_]), '#d9cdd0'); poly(np.concatenate([up, (up - [0, .0009])[::-1]]), '#8d6f78', a=200, clip=m_)
+        band(up, lambda t: .0004 + .0005 * np.sin(np.pi * t), lambda t: .0003 + 0 * t, '#40151b'); band(lo_, lambda t: .0002 + 0 * t, lambda t: .0004 * np.sin(np.pi * t), '#6e3034'); oval(-.0005, mz - .0072, mw * .42, .0013, sh, a=190, blur=.0006); oval(-.001, mz - .0050, mw * .34, .0010, '#ffffff', a=120, blur=.0006)
+        return np.asarray(im, float)[::-1] / 255, .19
+    if F.get('soft'):                                                                              # small drawn shadow beside the nose tip
+        poly([(.0004, -.0225), (.0052, -.0350), (.0040, -.0385), (.0006, -.0372)], sh, a=235)
+    nz = -.0385; oval(.0008, nz - .0026, .0030, .0011, '#c9776a', a=190, blur=.0005); oval(0, nz - .0045, .0060, .0022, sh, a=70, blur=.0014)
+    mz, mw, mc = F.get('mz', -.0590), F.get('mouth', .0095), F.get('mouthc', .0012); q = bez((-mw, mz + mc), (-mw * .4, mz - mc), (mw * .4, mz - mc), (mw, mz + mc)); band(q, lambda t: .0007 + .0004 * np.sin(np.pi * t), lambda t: .0007 + .0004 * np.sin(np.pi * t), '#8c3f42'); oval(0, mz - .0052, mw * .45, .0012, sh, a=95, blur=.0009)
+    return np.asarray(im, float)[::-1] / 255, .19
+
+
 def paint_face(b, t, X, F, skin):
-    img, span = face_image(F, skin); H, W = img.shape[:2]; k = 1
+    img, span = (anime_face if F.get('anime') else face_image)(F, skin); H, W = img.shape[:2]; k = 1
     gx = (X[..., 0] + .095) / span * W; gz = (X[..., 2] + .125) / span * H; a = [map_coordinates(img[..., i], [gz, gx], order=1, mode='constant') for i in range(4)]
     front = smooth(-.005, -.03, X[..., 1]); sh = hexc(F.get('shadow', '#d98f86'))
-    under = smooth(-.085, -.108, X[..., 2]); t.mix(under * .55, sh); t.mix(smooth(.03, .075, X[..., 2]) * .35, sh)                               # under the chin, under the fringe
-    t.mix(smooth(.045, .075, np.abs(X[..., 0])) * front * .28, sh)
-    t.mix(bump(X[..., 2], -.008, .02) * bump(np.abs(X[..., 0]), .034, .02) * front * .15, '#fff3ea')
+    an = .35 if F.get('anime') else 1.; under = an * smooth(-.085, -.108, X[..., 2]); t.mix(under * .55, sh); t.mix(smooth(.03, .075, X[..., 2]) * .35, sh)                               # under the chin, under the fringe
+    t.mix(an * smooth(.045, .075, np.abs(X[..., 0])) * front * .28, sh)
+    t.mix(bump(X[..., 2], -.008, .02) * bump(np.abs(X[..., 0]), .034, .02) * front * .15 * an, '#fff3ea')
+    if F.get('adult'):                                                                            # hard-edged shadow the fringe throws on the brow and temples
+        x = X[..., 0]; z = X[..., 2]; st = lambda v: smooth(-.0005, .0005, v); tooth = np.abs(((x + .1) * 24) % 1 - .5) * 2
+        cast = st(z - .0030 + .0125 * tooth - .05 * x)                                              # what the fringe throws on the brow
+        cheek = st(x - .0450 - .36 * (z + .060) * (z > -.060) - .85 * (z + .060) * (z <= -.060)) * st(.004 - z)     # one side of the face, ending in a point at the chin
+        nose = st(np.minimum(np.minimum((x - .0012) * 1.0, .0092 * np.clip((-.012 - z) / .024, 0, 1) - x + .0012), z + .0372)) * (0 if F.get('soft') else 1)
+        t.mix(np.maximum.reduce([cast, cheek, nose]) * front * .80, sh)
     m = a[3] * front; rgb = np.stack(a[:3], -1) / np.maximum(a[3], 1e-3)[..., None]; t.c = t.c * (1 - m[..., None]) + np.clip(rgb, 0, 1) * m[..., None]
     t.r = np.where(m > .5, .42, t.r)
     if F.get('dirt'): n = fbm(t.h, t.w, (10, 14), 4, 5); t.mix(smooth(.58, .76, n) * .28 * front * smooth(.02, .04, np.abs(X[..., 0])), '#8a5b48')

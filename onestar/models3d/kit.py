@@ -86,7 +86,7 @@ class Part:
     """verts, faces, per-vertex uv in its tile, a paint key and bone names."""
     def __init__(s, P, faces, uv, tile, bones, mat='body', weights=None, group='body'):
         s.v = np.asarray(P, float).reshape(-1, 3); s.f = faces; s.uv = np.asarray(uv, float).reshape(-1, 2)
-        s.tile = tile; s.bones = bones; s.mat = mat; s.w = weights; s.group = group
+        s.tile = tile; s.bones = bones; s.mat = mat; s.w = weights; s.group = group; s.n = None
 
     def mirror(s):
         v = s.v * [-1, 1, 1]; sw = lambda n: n.replace('.L', '.#').replace('.R', '.L').replace('.#', '.R')
@@ -224,10 +224,10 @@ def march(sdf, root, d0, length, n=14, grav=.6, stiff=.75, off=.006, curl=None, 
     return np.array(pts)
 
 
-def lock(path, w, th, sdf_n, tile, bones, tip=.04, root=.55, peak=.35, seg=7, twist=0.0, **kw):
+def lock(path, w, th, sdf_n, tile, bones, tip=.04, root=.55, peak=.35, seg=7, twist=0.0, pw=1.7, **kw):
     """A tapered, ridged clump of hair along a path. sdf_n gives the outward normal at a point."""
     path = np.asarray(path); n = len(path); t = np.linspace(0, 1, n)
-    prof = np.where(t < peak, lerp(root, 1, smooth(0, peak, t)), lerp(1, tip, np.clip((t - peak) / (1 - peak), 0, 1) ** 1.7))
+    prof = np.where(t < peak, lerp(root, 1, smooth(0, peak, t)), lerp(1, tip, np.clip((t - peak) / (1 - peak), 0, 1) ** pw))
     T = norm(np.gradient(path, axis=0)); N = sdf_n(path); N = norm(N - (N * T).sum(-1, keepdims=True) * T); B = np.cross(T, N)
     if twist: c, s_ = np.cos(twist * t)[:, None], np.sin(twist * t)[:, None]; N, B = N * c + B * s_, B * c - N * s_
     a = np.linspace(0, 1, seg + 1) * TAU

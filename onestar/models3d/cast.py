@@ -28,6 +28,7 @@ class Char:
     def head(s, sdf=None, paint=paint_face, ears=True):
         s.add(s.b.head_part(s.face, s.skin, sdf=sdf, paint=paint)); s.tiles['head'] = s.b.headtile
         if ears: s.add(s.b.ears('skin'))
+        if s.face.get('adult'): s.b.face_sh = s.face['shadow'] if s.face.get('soft') else None; s.tiles['neckskin'] = s.b.necktile = Tile(512, 512, s.skin, rough=.62)
         s.add(s.b.lids(s.face, s.skin), s.b.neck_part('skin')); return s
 
     def chain(s, name, pts, parent, **k):
@@ -130,6 +131,60 @@ def messy(c):
     for az, el, t, ln in ((-140, 60, 60, .10), (120, 56, -70, .10), (170, 62, 40, .09), (-100, 46, 60, .10), (92, 46, -50, .10), (-150, 20, 40, .09), (150, 16, -40, .09)): L.append((az, el, ln, .010, .006, t, dict(grav=.25, stiff=.86, rise=.45, out=.6, off0=.016, root=.8)))
     for az, t, k in ((-28, 120, 1), (34, -130, -1)): L.append((az, 82, .135, .0065, .005, t, dict(grav=.2, stiff=.86, rise=1.4, off0=.014, root=.8, curl=lambda t_, k=k: (k * .16 * t_, -.10 * t_, -.34 * t_))))
     c.locks(L, body=True)
+
+
+def ink_hair(c, black='#15141c', grey='#2a2934', hi='#3d3c4c', n=6):
+    """Comic hair: each lock is black with one big grey patch that ends in points, cut by a few tapered black strokes."""
+    for i in range(n):
+        t = c.tiles[f'hair{i}'] = Tile(128, 384, black, rough=.95); r = rng(40 + i); u = (t.U - .25) / .25; v = t.V; side = r.choice([-1, 1])           # u: -1..1 over the outer face
+        cen = side * (.16 + .10 * np.sin(v * 5 + i)); a, b = r.uniform(.05, .12), r.uniform(.66, .84); wd = .74 * np.sin(np.pi * np.clip((v - a) / (b - a), 0, 1)) ** .55
+        jag = .10 * np.abs(((u * 2.6 + r.random()) % 1) - .5) * 2; on = smooth(-.02, .02, wd - np.abs(u - cen)) * smooth(-.004, .004, v - a - jag) * smooth(-.004, .004, b - jag * 1.6 - v); t.mix(on, grey)
+        if i % 3 == 0: t.mix(on * smooth(-.02, .02, wd * .42 - np.abs(u - cen - side * .22)) * smooth(-.006, .006, v - a - .10 - jag) * smooth(-.006, .006, b - .26 - jag * 2 - v), hi)
+        t.r = np.clip(.35 + .5 * np.abs(((t.U * 4 + r.random()) % 1) - .5) * 2 * r.uniform(.6, 1), 0, 1)                   # breaks up the shine ring
+        for _ in range(2): x0, v0, ln = r.uniform(-.6, .6), r.uniform(.0, .45), r.uniform(.25, .45); q = np.clip((v - v0) / ln, 0, 1); t.mix(smooth(-.012, .012, .085 * np.sin(np.pi * q) - np.abs(u - x0 - .18 * side * q)) * (q > 0) * (q < 1), black)
+    c.tiles['cap'] = Tile(32, 32, black, rough=.95)
+
+
+# locks drawn over the cover: pixel paths, width in pixels, how far they sit off the scalp
+COVER = [
+    # lower layer first: his right side of the fringe
+    ([(330, 250), (200, 400), (150, 560), (150, 700), (212, 868)], 62, .000), ([(330, 255), (235, 410), (215, 580), (265, 725), (335, 822), (408, 836)], 70, .003),
+    ([(335, 255), (262, 400), (262, 560), (322, 690), (404, 768)], 68, .005), ([(340, 255), (300, 400), (330, 545), (388, 665), (432, 748)], 58, .004),
+    ([(320, 285), (215, 325), (145, 350), (100, 412)], 28, .010), ([(350, 250), (240, 325), (155, 312), (104, 216)], 66, .014),
+    # between and over the eyes
+    ([(355, 255), (385, 380), (455, 520), (522, 640), (536, 716), (508, 790)], 60, .007), ([(360, 250), (420, 360), (510, 500), (575, 610), (625, 668), (700, 700)], 58, .006),
+    ([(365, 248), (450, 345), (570, 480), (645, 590), (690, 650), (762, 690)], 62, .009), ([(370, 246), (480, 330), (625, 470), (735, 580), (800, 650), (826, 726)], 66, .008),
+    # his left, brushed outwards
+    ([(380, 245), (540, 290), (700, 445), (810, 600), (880, 725), (938, 852)], 74, .006), ([(385, 242), (570, 270), (750, 420), (862, 580), (960, 684), (1036, 772)], 76, .009), ([(390, 240), (600, 250), (785, 390), (905, 540), (1000, 626), (1082, 634)], 78, .012),
+    ([(395, 236), (610, 222), (805, 325), (935, 440), (1035, 520), (1128, 498)], 76, .013), ([(400, 232), (630, 190), (830, 285), (955, 350), (1062, 312)], 66, .015), ([(405, 226), (610, 150), (790, 185), (915, 262), (1035, 330), (1076, 256)], 72, .017),
+    ([(400, 222), (520, 135), (680, 108), (800, 142), (866, 92)], 56, .015), 
+    # crown loop and flyaways
+    ([(400, 226), (300, 218), (246, 186), (290, 128), (400, 88), (572, 104)], 62, .012), ([(398, 226), (408, 160), (500, 104), (592, 28)], 26, .010), ([(410, 200), (450, 110), (540, 40), (655, 20)], 11, .008),
+]
+
+
+def swept(c, seed=5):
+    """The cover's hair. The front is traced; sides and back carry the same sweep round the head."""
+    b = c.b; r = rng(seed); S = b.hs; O = np.array([0, .014, .036]); R = np.array([.0900, .1060, .1000]); out = []
+    def add(p, w, k=None, th=.10, root=.45, peak=.42, tip=.015, up=.018):
+        nf = lambda x: norm((x - b.hc - O * S - [0, 0, -up]) / R ** 2); q = lock(p, w, w * th + .0016, nf, f'hair{r.integers(6) if k is None else k}', ['head'], root=root, peak=peak, tip=tip, seg=8, pw=1.25, mat='hair', group='hair'); q.n = nf(q.v); c.add(q)
+    def spline(K, n=20): K = np.asarray(K, float); s_ = np.r_[0, np.cumsum(np.linalg.norm(np.diff(K, axis=0), axis=1))]; s_ /= s_[-1]; g = np.linspace(0, 1, 80); t = np.linspace(0, 1, n); return np.stack([np.interp(t, g, np.r_[y[:1], gaussian_filter(np.r_[2 * y[0] - y[12:0:-1], y, 2 * y[-1] - y[-2:-14:-1]], 5)[12:-12][1:-1], y[-1:]]) for y in (np.interp(g, s_, K[:, i]) for i in range(K.shape[1]))], 1)
+    def hull(x, z, off): k = R + off; zz = np.maximum(z - O[2], 0) / k[2]; s2 = 1 - (x / k[0]) ** 2 - zz ** 2; return O[1] - k[1] * np.sqrt(np.maximum(s2, 0)) + .05 * np.maximum(-s2, 0) + .10 * np.maximum(-.01 - z, 0) - .0
+    def around(a, z, off, drift=0):                                                                                     # azimuth, height -> point on the hair volume
+        k = R + off; zz = np.clip((z - O[2]) / k[2], -1, 1); rr = np.where(z > O[2], np.sqrt(np.maximum(1 - zz ** 2, 0)), 1 - .16 * np.clip((O[2] - z) / .10, 0, 1.4) ** 1.4); return np.stack([np.sin(a) * k[0] * rr, -np.cos(a) * k[1] * rr + O[1], z], -1)
+    wh = np.array([-.040, -.012])                                                                                      # the whorl every lock starts from
+    def side(a, z1, w, off, turn, flick, n=20, z0=.1335):
+        t = np.linspace(0, 1, n); a_ = np.radians(a) + np.radians(turn) * (t ** 1.3 - .75); z = z0 + (z1 - z0) * (.16 * t + .84 * t ** 1.7); P = around(a_, np.minimum(z, O[2] + .985 * (R[2] + off)), off); k = (1 - t)[:, None] ** 3; P[:, :2] = P[:, :2] * (1 - k) + wh * k
+        d = np.stack([np.sin(a_), -np.cos(a_), 0 * a_], 1); s_ = np.stack([np.cos(a_), np.sin(a_), 0 * a_], 1) * np.sign(turn); e = (smooth(.55, 1, t) ** 1.6)[:, None]; add((P + (d * flick + s_ * flick * .7 + np.array([0, 0, flick * .30])) * e) * S + b.hc, w * S)
+    J = lambda s_: r.normal() * s_
+    for a in np.linspace(64, 296, 12): side(a + J(3), -.054 + J(.008), .0330, .001, 16 * (1 if a < 180 else -1), .004)                   # under layer
+    for a in np.linspace(68, 292, 10): side(a + J(4), -.026 + J(.010), .0340, .008, 30 * (1 if a < 190 else -1), .018 + .008 * r.random())
+    for a in np.linspace(84, 276, 8): side(a + J(4), .006 + J(.012), .0330, .015, 38 * (1 if a < 200 else -1), .024 + .010 * r.random())
+    for a in np.linspace(105, 262, 5): side(a + J(5), .044 + J(.010), .0300, .021, 44 * (1 if a < 200 else -1), .022 + .010 * r.random())
+    for K, w, off in COVER:                                                                                            # pixels -> head space
+        p = spline(K); x = (p[:, 0] - 600) * .000262; z = -.112 + (1110 - p[:, 1]) * .000262; y = hull(x, z, off); y = gaussian_filter(y, 1.2, mode='nearest'); add(np.stack([x, y, z], 1) * S + b.hc, w * .000262 * .5 * (1.75 if w > 40 else 1.3) * S, th=.10, peak=.46)
+    # nape: black points that rest on the fur
+    for a in np.linspace(104, 256, 8): t = np.linspace(0, 1, 16); a_ = np.radians(a + 14 * np.sign(180 - a) * t ** 2); z = -.030 - (.092 + .016 * r.random()) * t; k = .80 - .10 * np.sin(np.pi * np.minimum(t * 1.2, 1)) + .16 * smooth(.6, 1, t); add(np.stack([np.sin(a_) * .080 * k, -np.cos(a_) * .092 * k + .016, z], 1) * S + b.hc, .0190 * S, 0, root=.9)
 
 
 # ---------------------------------------------------------------- 1. the summoned hero
@@ -474,15 +529,19 @@ def goblin():
 
 # ---------------------------------------------------------------- 6. the hero later on: fur-collared cloak
 def cloak():
-    b = Body(1.80, wide=1.04, head=1.09)
-    face = dict(ex=.0335, ez=-.013, ew=.0345, eh=.0112, tilt=.17, eye=('#4a1520', '#8f3440', '#e79a98'), iris=.74, brow=.0180, browtilt=.40, browth=.0050, browc='#141016', mouth=.0140, mouthc=-.0004, lash=.0038, flick=.5)
-    c = Char('cloak', b, face, '#f5d3c2', ('#0a090f', '#1b1a24', '#6a7090')); T = basics(c); c.head(); c.add(b.cap('cap', front=.060, side=-.004, back=-.080, temple=.030)); messy(c)
-    fw = T['fur0'] = hair_tile('#6f6880', '#c4c0cc', '#fbfaff', seed=3); T['fur1'] = hair_tile('#5f5a72', '#b4afc0', '#f1eff8', seed=8); T['fur2'] = hair_tile('#7d7690', '#d6d3dc', '#ffffff', seed=13)
-    for q in ('fur0', 'fur1', 'fur2'): T[q].r[:] = .85
+    b = Body(1.82, wide=1.0, head=1.10, waist=.88, hip=.90, leg=.90, arm=.93); b.webtoon = True
+    face = dict(anime=1, adult=1, sharp=1.0, ex=.0335, ez=-.0165, ew=.0425, eh=.0190, tilt=.27, soft=1, blush='#f4a696', line='#21141a', eye=('#6a1024', '#d8364a', '#ffb38c'), iris=.72, irisw=.215, brow=.0128, browtilt=.44, browth=.0048, browc='#141016', lash=.0054, mouth=.0095, mouthc=-.0008, mz=-.0625, crease='#a8655e', shadow='#efb4a2')
+    c = Char('cloak', b, face, '#ffeadf', ('#0a090f', '#1b1a24', '#6a7090')); T = basics(c); c.head(); ink_hair(c); c.add(b.cap('cap', off=.010, front=.058, side=-.004, back=-.080, temple=.028)); swept(c)
+    for i in range(3):                                                                                                  # fur: white flames with one soft grey shadow shape
+        t = T[f'fur{i}'] = Tile(96, 256, '#f4f1f6', rough=.95); u = (t.U - .25) / .25; s0 = (-1, 1, 1)[i]; t.mix(smooth(-.05, .05, .62 - .75 * t.V - np.abs(u + s0 * (.55 - .5 * t.V)) * .75) * (.95, .8, .55)[i], '#c3bccb'); t.mix(smooth(-.03, .03, .30 - .62 * t.V - np.abs(u + s0 * (.62 - .3 * t.V)) * .6) * (.9, .6, .0)[i], '#978fa3'); t.mix(smooth(.10, .0, t.V) * .5, '#b1aaba')
     # high-necked black shirt, sleeves rolled to the elbow
     bk = '#24232b'; t = T['shirt'] = Tile(512, 512, bk, rough=.75); Ft = lambda V, U: folds(U, V, 5, 6, 3, 2.4) * .8; t.weave(100, .015); t.fold(Ft(t.V, t.U), .5, '#0b0a12'); t.c += (np.clip(Ft(t.V, t.U), 0, 1) * .05)[..., None]; t.stitch(.5, '#4e4c5c', 90, .002, 'u')
-    c.add(grid(b.torso(.88, 1.46, 46, off=.008, F=Ft, amp=.005), 'shirt', b.TOR)); t = T['neckc'] = Tile(256, 64, '#1c1b22', rough=.6); t.edge(.08, .3); t.stitch(.85, '#5a586a', 60, .02); t.mix(smooth(.012, .008, np.abs(t.U - .5)), '#0a0910', z=-.006); [t.mix(1 - smooth(.006, .008, np.hypot((t.U - .5) * 1.0, (t.V - v) * .25)), '#8d8fa0', metal=.8, z=.006) for v in (.3, .7)]
-    c.add(grid(hem(b.torso(1.440, 1.512, 10, off=lambda z: .012 + .006 * smooth(1.46, 1.512, z), seg=48), .003, .012), 'neckc', ['chest', 'neck']))
+    
+    def notch(P, off, d, w, z0):                                                                                        # pull the front edge down into a V without sinking into the body
+        col = np.abs(np.linspace(0, 1, P.shape[1]) - .5); z = P[..., 2]; zt = z.max(); k = np.clip((z - z0) / (zt - z0), 0, 1); new = z - k * (d * np.clip(1 - col / w, 0, 1))[None]; q, q0 = b.t(new), b.t(z)
+        P[..., 0] *= (q[..., 0] + off) / (q0[..., 0] + off); P[..., 1] = (P[..., 1] - q0[..., 2]) * (q[..., 1] + off) / (q0[..., 1] + off) + q[..., 2]; P[..., 2] = new; return P
+    c.add(grid(notch(b.torso(.88, 1.445, 46, off=.008, F=Ft, amp=.005), .008, .028, .075, 1.33), 'shirt', b.TOR + ['head'])); t = T['neckc'] = Tile(256, 64, '#1c1b22', rough=.6); [t.mix(smooth(.05, .035, np.abs((t.U - u0) + .06 * (t.V - .5))) * smooth(.1, .2, t.V) * smooth(.9, .8, t.V), '#6a6878') for u0 in (.40, .62, .27, .76)]; t.edge(.08, .3); t.stitch(.85, '#5a586a', 60, .02); t.mix(smooth(.012, .008, np.abs(t.U - .5)), '#0a0910', z=-.006); [t.mix(1 - smooth(.006, .008, np.hypot((t.U - .5) * 1.0, (t.V - v) * .25)), '#8d8fa0', metal=.8, z=.006) for v in (.3, .7)]
+    c.add(grid(hem(notch(b.torso(1.418, 1.492, 10, off=lambda z: .012 + .008 * smooth(1.44, 1.492, z), seg=64), .016, .066, .075, 1.400), .003, .012), 'neckc', b.TOR + ['head']))
     t = T['sleeve'] = Tile(256, 256, bk, rough=.75); Fs = lambda V, U: folds(U, V, 12, 5, 2, 4); t.fold(Fs(t.V, t.U), .5, '#0b0a12'); t.c += (np.clip(Fs(t.V, t.U), 0, 1) * .06)[..., None]; c.both(grid(b.sleeve(-.045, .275, .008, 30, F=Fs, amp=.005), 'sleeve', b.ARM))
     for x0, o_ in ((.245, .013), (.262, .010)): c.both(grid(hem(hem(b.sleeve(x0, x0 + .030, lambda x, o_=o_: o_ + .004 * np.sin((x - x0) / .030 * np.pi), 7, F=Fs, amp=.003), .004, .006), .004, .006, 'start'), 'sleeve', ['forearm.L', 'upperarm.L']))
     c.both(grid(b.sleeve(.20, .485, 0, 32), 'skin', b.ARM[2:])); c.both(b.hand('skin'))
@@ -491,35 +550,39 @@ def cloak():
     c.both(mc(gl, w + [-.036, -.075, -.050], w + [.108, .050, .032], .0050, 'glove', ['hand.L', 'forearm.L'] + [f'f{i}a.L' for i in range(4)] + ['tha.L'], lambda v: np.stack([(v[:, 0] - w[0] + .035) / .14, (v[:, 1] - w[1] + .08) / .13], -1)))
     P = b.sleeve(.420, .470, .005, 6); c.both(shell(P, .003, 'leather', ['forearm.L', 'hand.L'], P.mean((0, 1)))); lt = T['leather'] = Tile(256, 128, '#2b2426', rough=.45); lt.grain((8, 14), .2, 4, .004); lt.edge(.06, .3); lt.stitch(.12, '#6f5f58', 40, .012); lt.stitch(.88, '#6f5f58', 40, .012)
     # crossed vest with steel edging and a segmented waist guard
-    t = T['vest'] = Tile(768, 512, '#302f39', rough=.55); t.grain((8, 12), .10); t.fold(folds(t.U, t.V, 9, 5, 2, 2) * .5, .4, '#0b0a12'); x = (t.U - .5); dg = np.abs(x - .13 * (t.V - .45)); t.mix(1 - smooth(.004, .007, dg), '#8d93a8', metal=.7, rough=.3, z=.006); t.mix((1 - smooth(.004, .008, np.abs(dg - .014))), '#121118', z=-.006); t.band(.215, .222, '#8d93a8', axis='u', z=.004); t.band(.778, .785, '#8d93a8', axis='u', z=.004)
-    P = b.torso(1.02, 1.405, 36, off=.018); col = np.abs(np.linspace(0, 1, 65) - .5); k = smooth(1.20, 1.405, P[..., 2]); P[..., 2] -= k * (.095 * bump(col, .25, .085) + .055 * smooth(.07, 0, col))[None]; c.add(shell(P, .004, 'vest', ['chest', 'spine', 'hips'], (0, 0, 1.2)), rim(P, .0028, 'steelm', ['chest', 'spine'], sides='t')); T['steelm'] = Tile(32, 32, '#9aa1b5', rough=.3, metal=.85)
-    g = T['guard'] = Tile(512, 96, '#3a3a46', rough=.35, metal=.55); g.edge(.05, .35); [g.mix(1 - smooth(.002, .004, np.abs(g.U - u)), '#0f0e15', z=-.008) for u in np.arange(.05, 1, .10)]; g.mix(bump(g.V, .8, .06) * .5, '#a9afc4')
-    for i in range(3): z1 = 1.105 - i * .040; P = ring(b, z1, z1 - .052, .024 + .003 * i, float(b.t(z1 - .05)[0]) + .032 + .004 * i, 6, 72, ry=.74); c.add(shell(P, .003, 'guard', ['spine', 'hips'], (0, 0, z1)))
+    t = T['vest'] = Tile(768, 512, '#302f39', rough=.55); t.grain((8, 12), .10); t.fold(folds(t.U, t.V, 9, 5, 2, 2) * .5, .4, '#0b0a12'); x = (t.U - .5); dg = np.abs(x - .13 * (t.V - .45)); [t.mix(1 - smooth(.0022, .004, np.abs(np.abs(x) - q0 - q1 * (t.V - .5) ** 2)), '#0c0b11', z=-.006) for q0, q1 in ((.060, .20), (.150, -.10))]; [t.mix(1 - smooth(.0012, .0026, np.abs(np.abs(x) - q0 - q1 * (t.V - .5) ** 2 - .005)), '#c39a52', z=.003) for q0, q1 in ((.060, .20), (.150, -.10))]; t.mix(1 - smooth(.002, .0035, np.abs(x)), '#0c0b11', z=-.005); [t.mix((np.abs(t.V - v) < .010) * (np.abs(x) < .045), '#15141b', z=.007) for v in (.25, .45, .65)]; [t.mix(1 - smooth(.55, .8, np.hypot((x - s0 * .030) * 90, (t.V - v) * 62)), '#d9b56a', metal=.7, z=.006) for v in (.25, .45, .65) for s0 in (1, -1)]
+    P = b.torso(1.02, 1.405, 36, off=.018); col = np.abs(np.linspace(0, 1, 65) - .5); k = smooth(1.20, 1.405, P[..., 2]); P[..., 2] -= k * (.095 * bump(col, .25, .085) + .150 * np.clip(1 - col / .080, 0, 1))[None]; c.add(shell(P, .004, 'vest', ['chest', 'spine', 'hips'], (0, 0, 1.2)), rim(P, .0024, 'leather', ['chest', 'spine'], sides='t')); T['steelm'] = Tile(32, 32, '#c9a45c', rough=.3, metal=.85)
+    g = T['guard'] = Tile(512, 96, '#25242c', rough=.6, metal=0.); g.edge(.05, .35); [g.mix(1 - smooth(.002, .004, np.abs(g.U - u)), '#0f0e15', z=-.008) for u in np.arange(.05, 1, .10)]; g.mix(bump(g.V, .85, .035) * .6, '#6b6878')
+    for i in range(3): z1 = 1.105 - i * .040; P = ring(b, z1, z1 - .052, .020 + .002 * i, float(b.t(z1 - .05)[0]) + .022 + .003 * i, 6, 72, ry=.74); c.add(shell(P, .003, 'guard', ['spine', 'hips'], (0, 0, z1)))
     P = ring(b, .985, .940, .026, .196, 5, 72, ry=.74); c.add(shell(P, .005, 'leather', ['hips'], (0, 0, .96))); y = P[2, 36, 1] - .007; c.add(grid(tube(np.array([[np.sign(np.cos(a)) * abs(np.cos(a)) ** .5 * .028, y, .962 + np.sign(np.sin(a)) * abs(np.sin(a)) ** .5 * .024] for a in np.linspace(0, TAU, 28)]), .0045, 8, (0, 1, 0), cap=False), 'steelm', ['hips']))
     P = ring(b, .960, .895, .034, .206, 5, 72, ry=.76); a_ = np.linspace(-1, 1, 73); P[..., 2] -= .030 * np.sin(a_ * np.pi)[None]; c.add(shell(P[1:3], .005, 'leather', ['hips'], (0, 0, .92))); pc = np.array([-.155, -.110, .880]); T['pouch'] = q = Tile(96, 96, '#3a2c28', rough=.55); q.grain((8, 8), .25); q.band(.60, .64, '#1a1212', z=-.008); q.stitch(.68, '#8a7060', 14, .01)
     for o in ((0, 0, 0), (-.045, .070, .008)): e = pc + o; v = np.linspace(-1, 1, 9); c.add(grid(capped(rings(np.stack([0 * v + e[0], 0 * v + e[1], e[2] + v * .034], 1), np.outer(1 - .12 * v ** 4, [.030, .014, 0]), np.outer(1 - .12 * v ** 4, [-.010, .019, 0]), 24, 4)), 'pouch', ['hips', 'thigh.R']))
     # coat skirts under the belt, trousers, tall boots with shin guards
-    t = T['coat'] = Tile(768, 256, '#28272f', rough=.72); t.fold(np.sin(t.U * TAU * 9 + np.sin(t.U * 12)) * (.3 + .7 * t.V), .5, '#0b0a12', .003); t.band(.945, 1.1, '#6f7488', z=.004, rough=.4); P = ring(b, .975, .60, .020, .245, 22, 108, 26, 334, waves=9, amp=.014, ry=.92, bell=.85, cy1=.02); bn, W = hang(c, 'coat', b, P, 7, 3, closed=False, stiff=.18, damp=.87); c.add(grid(P, 'coat', bn, weights=(bn, W), center=(0, 0, .8)))
+    t = T['coat'] = Tile(768, 256, '#28272f', rough=.72); t.fold(np.sin(t.U * TAU * 9 + np.sin(t.U * 12)) * (.3 + .7 * t.V), .5, '#0b0a12', .003); t.band(.945, .962, '#c39a52', z=.004); P = ring(b,   .975, .62, .020, .228, 22, 108, 20, 340, waves=7, amp=.020, ry=.92, bell=.85, cy1=.02); bn, W = hang(c, 'coat', b, P, 7, 3, closed=False, stiff=.18, damp=.87); c.add(grid(P, 'coat', bn, weights=(bn, W), center=(0, 0, .8)))
     Fl = lambda V, U: folds(U, V, 31, 7, 2, 5) * (bump(V, .55, .10) + bump(V, .95, .08) + .2); t = T['trouser'] = Tile(256, 512, '#26252e', rough=.86); t.fold(Fl(t.V, t.U), .5, '#0e0d15'); t.c += (np.clip(Fl(t.V, t.U), 0, 1) * .08)[..., None]; c.both(grid(b.leg(.965, .34, .006, 48, F=Fl, amp=.006), 'trouser', b.LEG)); c.add(grid(b.torso(.85, .985, 12, off=.006), 'trouser', ['hips', 'thigh.L', 'thigh.R']))
-    t = T['boot'] = Tile(256, 384, '#2a2327', rough=.42); t.grain((12, 8), .2, 6, .004); t.fold(folds(t.U, t.V, 8, 6, 2, 3) * smooth(.4, .9, t.V), .5, '#0b080b'); t.band(-.1, .09, '#1a1518', z=.006); [t.band(v0, v0 + .045, '#4a3c3a', z=.008) for v0 in (.24, .52, .80)]; [t.mix(1 - smooth(.012, .016, np.hypot(t.U - .97, (t.V - v0 - .022) * 1.5)), '#b9bfce', metal=.8, z=.008) for v0 in (.24, .52, .80)]
-    c.both(grid(hem(b.leg(.455, .060, lambda z: .012 + .012 * smooth(.40, .455, z), 44, F=lambda V, U: folds(U, V, 8, 6, 2, 3) * smooth(.4, .9, V), amp=.004), .004, .02, 'start'), 'boot', b.LEG[1:]), b.shoe('bootf', high=.10, off=.004, heel=.018)); T['bootf'] = t = Tile(192, 192, '#2a2327', rough=.4); t.grain((8, 8), .2, 6, .004); t.band(.64, .66, '#0f0b0d', z=-.006); t.mix(smooth(.80, .84, t.V) * .8, '#6f7488', metal=.7, rough=.3)
-    P = np.concatenate([b.leg(.430, .160, .020, 20)[:, 17:32]]); c.both(shell(P, .004, 'guard', ['shin.L'], P.mean((0, 1)) + [0, .06, 0]), rim(P, .003, 'steelm', ['shin.L']))
+    t = T['boot'] = Tile(256, 384, '#25222b', rough=.42); t.grain((12, 8), .2, 6, .004); t.fold(folds(t.U, t.V, 8, 6, 2, 3) * smooth(.4, .9, t.V), .5, '#0b080b'); t.band(-.1, .09, '#1a1518', z=.006); [t.band(v0, v0 + .045, '#4a3c3a', z=.008) for v0 in ()]; [t.band(v0, v0 + .035, '#15121a', z=.008) for v0 in (.24, .52, .80)]; [t.band(v0 + .036, v0 + .042, '#b8924e', z=.004) for v0 in (.24, .52, .80)]; [t.mix(1 - smooth(.012, .016, np.hypot(t.U - .97, (t.V - v0 - .022) * 1.5)), '#b9bfce', metal=.8, z=.008) for v0 in (.24, .52, .80)]
+    c.both(grid(hem(b.leg(.455, .060, lambda z: .004 + .016 * smooth(.40, .455, z), 44, F=lambda V, U: folds(U, V, 8, 6, 2, 3) * smooth(.4, .9, V), amp=.004), .004, .02, 'start'), 'boot', b.LEG[1:]), b.shoe('bootf', high=.10, off=.004, heel=.018)); T['bootf'] = t = Tile(192, 192, '#25222b', rough=.4); t.grain((8, 8), .2, 6, .004); t.band(.64, .66, '#0f0b0d', z=-.006); t.mix(smooth(.80, .84, t.V) * .8, '#6f7488', metal=.7, rough=.3)
+    pass
     # the cloak: a mantle over the shoulders and a long fall down the back
-    gr = T['cloak'] = Tile(768, 768, '#1f4a40', rough=.82); gr.fold(np.sin(gr.U * TAU * 6.5 + 1.1 * np.sin(gr.U * 9 + gr.V * 2)) * (.35 + .65 * gr.V), .55, '#081a1a', .004); gr.weave(150, .015); gr.mix(smooth(.55, 1, gr.V) * .45, '#0f2726'); gr.band(.965, 1.1, '#4f9c86', z=.004); gr.band(-.1, .018, '#4f9c86', axis='u', z=.004); gr.band(.982, 1.1, '#4f9c86', axis='u', z=.004); gr.mix(smooth(.60, .74, fbm(768, 768, (6, 9), 5, 4)) * smooth(.5, 1, gr.V) * .4, '#46564c')
-    P = ring(b, 1.350, .135, .030, .345, 40, 96, 84, 276, waves=9, amp=.034, amp0=.004, bell=.8, seed=1, ry=.95, cy1=.09, hemf=lambda d: 1 - .05 * np.abs(np.cos(np.radians(d * 4)))); bn, W = hang(c, 'cloak', b, P, 6, 5, closed=False, parent='chest', stiff=.10, damp=.90); c.add(grid(P, 'cloak', bn, weights=(bn, W), center=(0, -.3, .8))); n = grid_normals(P); n *= np.sign((n * (P - [0, -.3, .8])).sum()); I = grid(P - n * .005, 'inner', bn, weights=(bn, W), center=(0, -.3, .8)); I.f = [q_[::-1] for q_ in I.f]; c.add(I); T['inner'] = t = Tile(256, 256, '#14201f', rough=.9); t.fold(np.sin(t.U * TAU * 6.5), .4, '#060a0c')
+    gr = T['cloak'] = Tile(768, 768, '#1d5749', rough=.82); gr.fold(np.sin(gr.U * TAU * 6.5 + 1.1 * np.sin(gr.U * 9 + gr.V * 2)) * (.35 + .65 * gr.V), .55, '#081a1a', .004); gr.weave(150, .015); gr.mix(smooth(.55, 1, gr.V) * .45, '#0f2726'); gr.band(.955, 1.1, '#2f7d69', z=.004); gr.band(.948, .957, '#d3ab62', z=.005); gr.band(-.1, .018, '#3c7f6d', axis='u', z=.004); gr.band(.982, 1.1, '#3c7f6d', axis='u', z=.004); gr.mix(smooth(.60, .74, fbm(768, 768, (6, 9), 5, 4)) * smooth(.5, 1, gr.V) * .4, '#46564c')
+    P = ring(b, 1.350, .135, .030, .345, 40, 96, 84, 276, waves=9, amp=.034, amp0=.004, bell=.8, seed=1, ry=.95, cy1=.09, hemf=lambda d: 1 - .05 * np.abs(np.cos(np.radians(d * 4)))); bn, W = hang(c, 'cloak', b, P, 6, 5, closed=False, parent='chest', stiff=.10, damp=.90); c.add(grid(P, 'cloak', bn, weights=(bn, W), center=(0, -.3, .8))); n = grid_normals(P); n *= np.sign((n * (P - [0, -.3, .8])).sum()); I = grid(P - n * .009, 'inner', bn, weights=(bn, W), center=(0, -.3, .8)); I.f = [q_[::-1] for q_ in I.f]; c.add(I); T['inner'] = t = Tile(256, 256, '#14201f', rough=.9); t.fold(np.sin(t.U * TAU * 6.5), .4, '#060a0c')
     a = np.radians(np.linspace(24, 336, 97))[None]; t_ = np.linspace(0, 1, 16)[:, None]; sd = np.abs(np.sin(a)) ** 1.5; rx = lerp(.080, .285, t_ ** .85); ry = lerp(.075, .150, t_ ** .7); z = 1.478 - (.010 * t_ + (.085 * sd + .215 * (1 - sd)) * t_ ** 1.9) + .006 * np.sin(a * 11) * t_; P = np.stack([np.sin(a) * rx, -np.cos(a) * ry * (1 + .04 * np.sin(a * 11) * t_) + .014 - .02 * t_ * np.clip(np.cos(a), 0, 1), z], -1)
-    sb = ['chest', 'shoulder.L', 'shoulder.R', 'upperarm.L', 'upperarm.R']; c.add(shell(P, .005, 'mantle', sb, (0, .01, 1.25))); T['mantle'] = t = Tile(512, 192, '#1f4a40', rough=.82); t.fold(np.sin(t.U * TAU * 9.5) * t.V, .45, '#081a1a'); t.band(.93, 1.1, '#4f9c86', z=.004)
+    sb = ['chest', 'shoulder.L', 'shoulder.R', 'upperarm.L', 'upperarm.R']; rx2 = lerp(.080, .400, t_ ** .9); ry2 = lerp(.075, .190, t_ ** .6); z2 = 1.470 - (.012 * t_ + (.085 * sd + .300 * (1 - sd)) * t_ ** 1.7) + .010 * np.sin(a * 13) * t_ ** 2; P2 = np.stack([np.sin(a) * rx2, -np.cos(a) * ry2 * (1 + .06 * np.sin(a * 13) * t_) + .014, z2], -1); c.add(shell(P2, .004, 'mantle', sb, (0, .01, 1.20))); c.add(shell(P, .005, 'mantle', sb, (0, .01, 1.25))); T['mantle'] = t = Tile(512, 192, '#1d5749', rough=.82); t.fold(np.sin(t.U * TAU * 9.5) * t.V, .45, '#081a1a'); t.band(.93, 1.1, '#2f7d69', z=.004); t.band(.915, .935, '#d3ab62', z=.005)
     # fur: four overlapping rows of pale tufts from the collar bones round the back
-    r = rng(9)
-    for row, (rt_, ln, wd, dz) in enumerate(((.88, .105, .026, .2), (.66, .110, .027, .35), (.42, .105, .026, .5), (.18, .085, .022, .8))):
-        for i in range(34 - row * 4):
-            u_ = np.clip((i + .5 * (row % 2) + r.uniform(-.25, .25)) / (33 - row * 4), 0, 1); j = u_ * 96; j0 = int(min(j, 95)); k0 = rt_ * 15; p = P[int(k0), j0] * (1 - (j - j0)) + P[int(k0), j0 + 1] * (j - j0); aa = np.radians(24 + 312 * u_); o_ = np.array([np.sin(aa), -np.cos(aa), 0]); up_ = np.array([0, 0, 1.]); L_ = ln * r.uniform(.75, 1.2); q = np.linspace(0, 1, 9)[:, None]; sw = np.array([np.cos(aa), np.sin(aa), 0]) * r.normal() * .35
-            path = p + (o_ + sw * q) * L_ * q * .75 + up_ * (.012 + L_ * (dz * .9 * np.sin(q * 1.9) * .6 - .55 * q ** 2.2)); c.add(lock(path, wd * r.uniform(.8, 1.15), .013, lambda x_, o_=o_: np.broadcast_to(norm(o_ * .5 + up_), x_.shape), f'fur{r.integers(3)}', sb, root=.8, peak=.35, tip=.03))
-    cl = np.array([0, P[0, 0, 1] * 1.0 - .045, 1.405]); x0 = P[5, 0]; q = np.linspace(-1, 1, 15); ch = np.stack([q * abs(x0[0]), np.full(15, x0[1] - .010), x0[2] - .022 * (1 - q ** 2)], 1); c.add(grid(tube(ch, .0042, 7, (0, 1, 0)), 'steelm', ['chest'])); c.both(ball(x0 * [1, 1, 1] + [0, -.012, 0], (.014, .008, .014), 'steelm', ['chest'], 8))
+    r = rng(9); nf = lambda x: norm((x - np.array([0, .012, 1.335])) / np.array([.30, .19, .20]) ** 2)
+    for row, (rt_, ln, wd) in enumerate(((.98, .088, .0225), (.84, .100, .0240), (.70, .104, .0245), (.56, .104, .0245), (.42, .100, .0235), (.28, .092, .0220), (.14, .082, .0200), (.02, .074, .0180))):
+        m = 27 - row
+        for i in range(m):
+            u_ = np.clip((i + .5 * (row % 2) + r.uniform(-.25, .25)) / (m - 1), 0, 1); j = u_ * 96; j0 = int(min(j, 95)); k0 = int(rt_ * 15); p = P[k0, j0] * (1 - (j - j0)) + P[k0, j0 + 1] * (j - j0); aa = np.radians(24 + 312 * u_); o_ = np.array([np.sin(aa), -np.cos(aa), 0]); up_ = np.array([0, 0, 1.]); fr = max(np.cos(aa), 0); ed = smooth(0, .07, min(u_, 1 - u_)); L_ = ln * 1.38 * r.uniform(.85, 1.3) * (.62 + .38 * ed); q = np.linspace(0, 1, 13)[:, None]
+            tg = np.array([np.cos(aa), np.sin(aa), 0]); bend = .55 * np.sin(aa * 5 + row * 1.9) + r.normal() * .25 + .35 * np.sign(np.sin(aa)); inn = 1 - rt_                 # neighbours lean together, tips curl up and round
+            path = p + up_ * .010 + (o_ * (.62 - .22 * fr + .10 * inn) + tg * bend * q * .75) * L_ * q + up_ * L_ * (.34 * np.sin(q * 2.2) * (.7 + .8 * inn) - (.62 + .45 * fr) * q ** 1.3 + .60 * q ** 4)
+            z_ = lock(path, wd * 1.95 * r.uniform(.8, 1.2) * (.65 + .35 * ed), 0.0130, nf, f'fur{r.integers(3)}', sb, root=.80, peak=.26, tip=.01, seg=8, pw=1.0, mat='hair', group='fur'); z_.n = nf(z_.v); c.add(z_)
+    gc = np.array([.112, -.178, 1.318]); T['gem'] = t = Tile(64, 64, '#1fae93', rough=.15); t.mix(smooth(.55, 0, np.hypot(t.U - .4, t.V - .6)), '#c8fff0'); t.e += smooth(.7, 0, np.hypot(t.U - .5, t.V - .5))[..., None] * np.array([.05, .45, .36]); T['gold'] = Tile(32, 32, '#d3ab62', rough=.3, metal=.8)          # clasp with a green stone on the cloak
+    q = np.linspace(0, TAU, 33); c.add(ball(gc, (.0215, .0085, .0215), 'gem', ['chest'], 12), grid(tube(gc + np.stack([np.cos(q) * .0245, 0 * q, np.sin(q) * .0245], 1), .0050, 8, (0, 1, 0), cap=False), 'gold', ['chest'])); c.add([grid(capped(rings(gc + np.outer(np.linspace(0, 1, 6), [np.cos(k) * .022, 0, np.sin(k) * .022]) + [np.cos(k) * .025, 0, np.sin(k) * .025], np.outer(np.linspace(1, .05, 6), [-np.sin(k) * .008, 0, np.cos(k) * .008]), np.outer(np.linspace(1, .05, 6), [0, .005, 0]), 8, 2)), 'gold', ['chest']) for k in np.arange(4) * np.pi / 2])
     # long sword in a dark scabbard across the back; the drawn one goes in the hand
     T['metal'] = m = Tile(96, 96, '#3d3f4c', rough=.3, metal=.85); m.grain((8, 8), .15); T['blade'] = t = Tile(96, 512, '#8f98ad', rough=.18, metal=.95); t.mix(bump(t.U, .25, .10) + bump(t.U, .75, .10), '#3b4157', z=-.004); t.e += (bump(t.U, .25, .035) + bump(t.U, .75, .035))[..., None] * np.array([.10, .55, .50]) * .8
-    d = norm(np.array([.50, .02, -.86])); s_ = np.array([-.215, .205, 1.560]); q = np.linspace(0, 1, 14); c.add(grid(tube(s_ + np.outer(.02 + q * .84, d), .0235 * (1 - .25 * q), 12, (0, 1, 0), .5), 'leather', ['chest'])); c.add([grid(tube(s_ + np.outer([v0, v0 + .02, v0 + .04], d), .0265, 12, (0, 1, 0), .55), 'metal', ['chest']) for v0 in (.02, .30, .80)])
-    hl = dict(group='sheathed'); e1 = np.cross(d, [0, 1., 0]); c.add(grid(tube(s_ + np.outer(-np.linspace(.0, .20, 10), d), .0125, 10, (0, 1, 0)), 'grip', ['chest'], **hl), grid(tube(s_ + np.outer(np.linspace(-.075, .075, 9), e1), .0085, 8, (0, 1, 0)), 'metal', ['chest'], **hl), ball(s_ - d * .215, .017, 'metal', ['chest'], 8, **hl))
+    d = norm(np.array([.46, .20, -.86])); s_ = np.array([-.215, .200, 1.560]); q = np.linspace(0, 1, 14); c.add(grid(tube(s_ + np.outer(.02 + q * .84, d), .0235 * (1 - .25 * q), 12, (0, 1, 0), .5), 'leather', ['chest'])); c.add([grid(tube(s_ + np.outer([v0, v0 + .02, v0 + .04], d), .0265, 12, (0, 1, 0), .55), 'metal', ['chest']) for v0 in (.02, .30, .80)])
+    b.J['hilt'] = (tuple(s_), tuple(s_ - d * .20), 'chest'); hl = dict(group='sheathed'); e1 = np.cross(d, [0, 1., 0]); c.add(grid(tube(s_ + np.outer(-np.linspace(.0, .20, 10), d), .0125, 10, (0, 1, 0)), 'grip', ['hilt'], **hl), grid(tube(s_ + np.outer(np.linspace(-.075, .075, 9), e1), .0085, 8, (0, 1, 0)), 'metal', ['hilt'], **hl), ball(s_ - d * .215, .017, 'metal', ['hilt'], 8, **hl))
     c.add(sword(c, 'blade', 'grip', L=.95, w=.024, guard=.085)); return c.done()
 
 

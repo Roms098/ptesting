@@ -8,12 +8,12 @@ GOLD, INKY = '#d8a944', '#15131c'
 # ---------------------------------------------------------------- shared pieces
 def girl(name, face, skin, hair, h=1.60, head=1.26, bust=.016, **k):
     b = Body(h, female=True, head=head, bust=bust, arm=.90, leg=.88, hip=.84, waist=.96, **k)
-    f = dict(ex=.0345, ez=-.0225, ew=.0415, eh=.0240, tilt=.07, iris=.62, irisw=.86, brow=.0290, browtilt=.10, browth=.0032, mouth=.0085, mouthc=.0010, lash=.0042, flick=.9, blush='#f0a79c', lip='#e29a94', white='#fdf9f9'); f.update(face); c = _Char(name, b, f, skin, hair); basics(c); return c
+    b.anime = True; b.hc = b.hc - np.array([0, 0, .020]); f = dict(anime=1, ex=.0335, ez=-.0140, ew=.0450, eh=.0410, tilt=.06, brow=.0300, browtilt=.02, browth=.0028, mouth=.0085, mouthc=.0014, blush='#f5a79c'); f.update(face); c = _Char(name, b, f, skin, hair); basics(c); return c
 
 
 def boy(name, face, skin, hair, h=1.70, head=1.22, wide=.93, **k):
     b = Body(h, wide=wide, head=head, arm=k.pop('arm', .88), leg=k.pop('leg', .88), hip=k.pop('hip', .84), waist=k.pop('waist', .92), **k)
-    f = dict(ex=.0340, ez=-.0185, ew=.0375, eh=.0185, tilt=.13, iris=.64, brow=.0245, browtilt=.30, browth=.0040, mouth=.0110, mouthc=.0002, lash=.0038, flick=.6, white='#fdf9f9'); f.update(face); c = _Char(name, b, f, skin, hair); basics(c); return c
+    b.anime = True; b.chin = -.086; b.hc = b.hc - np.array([0, 0, .014]); f = dict(anime=1, sharp=.7, ex=.0330, ez=-.0140, ew=.0420, eh=.0310, tilt=.16, brow=.0235, browtilt=.22, browth=.0040, mouth=.0100, mouthc=.0004, mz=-.0610); f.update(face); c = _Char(name, b, f, skin, hair); basics(c); return c
 
 
 def stamp(t, u, v, s, kind, color, asp=1.0, rot=0.0, amt=1.0, glow=None, **k):
@@ -134,6 +134,44 @@ def bangs(c, n=11, w=.0175, ln=.150, span=50, side=.24, sw=.017, turn=.06, gap=N
     return L
 
 
+def helm(c, hem, off=.018, ridge=.005, n=30, notch=.030, seed=1, tile='helm', a0=-180, a1=180, cols=300, rows=44, flare=0., jag=.25, wave=0., bones=('head',), body=False, top=88, sharp=1.0, th=.0035, crown=.006):
+    """One solid mass of hair running from the crown to a hem of pointed locks.
+    hem(azimuth) = height of the lock tips above the head centre, in metres."""
+    b = c.b; r = rng(seed); az = np.linspace(a0, a1, cols + 1); edge = np.linspace(a0, a1, n + 1); edge[1:-1] += r.uniform(-jag, jag, n - 1) * (a1 - a0) / n
+    i = np.clip(np.searchsorted(edge, az, 'right') - 1, 0, n - 1); f = (az - edge[i]) / (edge[i + 1] - edge[i]); mid = (edge[i] + edge[i + 1]) / 2; lean = np.clip(.5 + r.uniform(-.28, .28, n)[i], .15, .85); d = np.where(f < lean, 1 - f / lean, (f - lean) / (1 - lean))
+    z1 = np.vectorize(hem)(mid) * (1 + 0 * d) + r.uniform(-.006, .006, n)[i] + notch * d ** sharp
+    El = np.radians(np.concatenate([np.linspace(top, 4, 46), [4] * 70])); A = np.radians(az); o = b.hc + np.array([0, .008, .025]) * b.hs; D = np.stack([np.cos(El)[:, None] * np.sin(A), -np.cos(El)[:, None] * np.cos(A), np.sin(El)[:, None] + 0 * A], -1)[:46]
+    lo, hi = np.full(D.shape[:2], .02), np.full(D.shape[:2], .32); q = np.linspace(0, 1, 46)[:, None]; O = off * (.55 + .45 * smooth(0, .3, q)) + crown * (1 - smooth(0, .5, q)) + ridge * (1 - d ** 2)[None] * smooth(.10, .55, q)
+    for _ in range(26): m = (lo + hi) / 2; inside = b.head_sdf(o + D * m[..., None]) < O; lo = np.where(inside, m, lo); hi = np.where(inside, hi, m)
+    S = o + D * lo[..., None]; dz = np.linspace(.004, 1.0, 70) ** 1.35 * 1.0; F = np.repeat(S[-1:], 70, 0); F[..., 2] -= dz[:, None]; S = np.concatenate([S, F]); P = np.zeros((rows, cols + 1, 3)); t = np.linspace(0, 1, rows) ** .9
+    for j in range(cols + 1): z = np.minimum.accumulate(S[:, j, 2]) - np.arange(len(S)) * 1e-6; arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(S[:, j], axis=0), axis=1))]; L = np.interp(-(b.hc[2] + z1[j]), -z, arc); P[:, j] = np.stack([np.interp(t * L, arc, S[:, j, k]) for k in range(3)], -1)
+    rad = np.stack([np.sin(A), -np.cos(A), 0 * A], -1)[None]; T_ = t[:, None, None]; tipin = (d ** 1.5)[None, :, None]; P = P + rad * (flare * smooth(.55, 1, T_) * (1 - tipin) + wave * np.sin(T_ * 15 + i[None, :, None] * .9) * smooth(.3, .6, T_)) - rad * (.004 * smooth(.8, 1, T_))
+    if body:
+        B = b.body_sdf(.016)
+        for _ in range(5): k = B(P); g = grad(B, P.reshape(-1, 3)).reshape(P.shape); P = P + g * np.clip(.006 - k, 0, .03)[..., None]
+        P[:, :, :2] = gaussian_filter(P[:, :, :2], (2.0, 0, 0)) * smooth(.3, .5, T_) + P[:, :, :2] * (1 - smooth(.3, .5, T_))
+    g = shell(P, th, tile, list(bones), b.hc); c.add(g); return P
+
+
+def helm_tile(c, dark, mid, light, w=1024, h=512, tips=None, name='helm'):
+    """Clean strands with one soft band of shine, as on painted models."""
+    t = c.tiles[name] = Tile(w, h, mid, rough=.55); n = gaussian_filter(rng(4).random((1, w)), (0, 1.2), mode='wrap'); n = (n - n.min()) / np.ptp(n); m = gaussian_filter(rng(5).random((1, w)), (0, 5), mode='wrap'); m = (m - m.min()) / np.ptp(m)
+    t.mix(smooth(.50, .80, n) * .30 + 0 * t.V, dark); t.mix(smooth(.55, .9, m) * .22 + 0 * t.V, dark); t.mix(smooth(.6, .9, 1 - m) * .20 + 0 * t.V, light); t.mix(smooth(.16, 0, t.V) * .35, dark); t.mix(bump(t.V + .05 * (m - .5), .36, .07) * (.22 + .35 * smooth(.35, .8, n)), light)
+    if tips: t.mix(smooth(.50, 1, t.V) * .75, tips)
+    return t
+
+
+def fringe(low, side, back, face=52, s1=100):
+    """Hem heights: low over the eyes, side beside the face, back behind the ears."""
+    return lambda a: low + .004 * np.cos(np.radians(a * 5)) if abs(a) < face else side if abs(a) < s1 else back
+
+
+def hairbones(c, length, spread=0.):
+    b = c.b; bn = ['head']; z0 = b.hc[2] - .05
+    for i, x in enumerate((-.075, 0, .075)): bn += c.chain(f'hair{i}_', [(x * (1 + spread * q), .118 * b.hs + .012 * q, z0 - (length - .16) * q) for q in np.linspace(0, 1, 6)], 'head', stiff=.12, damp=.9)
+    return bn
+
+
 def longhair(c, length, n=26, w=.023, wavy=0.0, seed=3, tip=.05, front=62, spread=0.0, chain=True):
     """Hair falling down the back over the shoulders, on two layers of long locks with spring bones."""
     b = c.b; r = rng(seed); body = b.body_sdf(.022); out = []; bn = ['head']
@@ -149,7 +187,18 @@ def longhair(c, length, n=26, w=.023, wavy=0.0, seed=3, tip=.05, front=62, sprea
     c.add(out)
 
 
-def scalp(c, **k): c.add(c.b.cap('cap', **{**dict(front=.062, side=.000, back=-.085, temple=.034), **k}))
+def scalp(c, dome=.017, **k):
+    """Hair-coloured skull cap, plus a thicker dome that fills the crown between the fringe and the back hair."""
+    c.add(c.b.cap('cap', **{**dict(front=.062, side=.000, back=-.085, temple=.034), **k})); dome and c.add(c.b.cap('hair1', off=dome, front=.104, temple=.092, side=.080, back=.070))
+
+
+def comb(c, rows, w=.018, th=.009, off=.010, puff=.010, seed=1, **k):
+    """Locks laid along the skull through (azimuth, elevation) keys: slicked, parted or tied-back hair."""
+    r = rng(seed); L = []
+    for keys in rows:
+        K = np.asarray(keys, float); t = np.linspace(0, 1, 18); q = np.linspace(0, 1, len(K)); az, el = (gaussian_filter(np.interp(np.linspace(-.2, 1.2, 40), q, K[:, i]), 3) for i in (0, 1)); g = np.linspace(-.2, 1.2, 40); o = off + r.uniform(0, .005) + puff * np.sin(t * np.pi)
+        P = np.array([c.b.on_head(np.interp(x, g, az), np.interp(x, g, el), o_) for x, o_ in zip(t, o)]); L.append(lock(P, w * r.uniform(.9, 1.15), th, c.b.nrm, f'hair{r.integers(3)}', ['head'], **{**dict(root=.7, peak=.45, tip=.2), **k}))
+    c.add(L)
 
 
 def ribbon(c, tile, o, size, bones, ax=(1, .1, .25), tails=.0, fwd=(0, -1, 0)):
@@ -185,7 +234,8 @@ def buttons(c, tile, u, zs, off, r=.006, bones=('chest', 'spine')):
 
 # ---------------------------------------------------------------- 1 frost
 def frost():
-    c = girl('frost', dict(eye=('#232a5e', '#5468b8', '#b9c9f5'), browc='#8f92c4', line='#23213c'), '#fbe6de', ('#8c90cc', '#b9bcec', '#eef0ff'), h=1.60); b, T = c.b, c.tiles; c.head(); scalp(c); c.locks(bangs(c, 12, side=.34), body=True); longhair(c, .72, 28)
+    c = girl('frost', dict(eye=('#232a5e', '#5468b8', '#b9c9f5'), browc='#8f92c4', line='#23213c'), '#fbe6de', ('#8c90cc', '#b9bcec', '#eef0ff'), h=1.60); b, T = c.b, c.tiles; c.head(); scalp(c, 0); helm_tile(c, '#8f92cf', '#b4b6ea', '#e6e8ff', tips='#dfe6fb'); bn = hairbones(c, .72); helm(c, lambda a: -.56 - .05 * np.cos(np.radians(a - 180)), off=.020, n=22, notch=.055, a0=68, a1=292, body=True, bones=bn, seed=3, cols=220, rows=60); helm(c, fringe(.004, -.02, -.02, 60), off=.026, n=15, notch=.014, a0=-78, a1=78, seed=2, cols=200, sharp=1.6)
+    for s in (1, -1): helm(c, lambda a: -.33, off=.028, n=3, notch=.10, a0=s * 70 - 12, a1=s * 70 + 12, body=True, seed=5, cols=36, rows=50)
     blue = '#2b46b4'; fur_tiles(c)
     t = T['top'] = cloth(768, 384, blue, 5); x = np.abs(t.U - .5); t.mix(smooth(.066, .062, x), '#f4f6fc'); t.mix(1 - smooth(.0025, .0045, np.abs(x - .064)), '#cfd8f4', z=.005); t.mix(1 - smooth(.002, .0035, np.abs(x - .078)), GOLD, metal=.6, z=.004); t.fold(np.sin(t.U * TAU * 46) * (x < .06), .16, '#9fb0dc', .002)
     for v in np.arange(.12, .85, .12): stamp(t, .5, v, .0055, 'dot', '#8ea4e0', .55)
@@ -200,7 +250,7 @@ def frost():
     t = T['coat'] = cloth(768, 640, blue, 6, .30); t.fold(np.sin(t.U * TAU * 5 + .6) * t.V, .30, '#1a2466'); t.mix(smooth(.62, 1.0, t.V + .10 * (fbm(640, 768, (5, 9), 4, 4) - .5)) * .75, '#7fa6ee'); t.mix(smooth(.90, 1.02, t.V) * .8, '#dbe7ff')
     for i, (u, v, s) in enumerate(((.15, .74, .050), (.40, .82, .066), (.66, .74, .052), (.86, .84, .062), (.28, .58, .034), (.54, .62, .036), (.76, .56, .034), (.93, .66, .034))): stamp(t, u, v, s, 'flake', '#d9e6ff', 1.05, rot=i * .3)
     for i in range(40): r = rng(i + 7); stamp(t, r.random(), r.uniform(.35, .97), r.uniform(.004, .009), 'star' if i % 2 else 'dot', '#e4edff', 1.05, amt=.85)
-    t.band(-.1, .014, '#e4e9fa', axis='u', z=.005); t.band(.020, .025, GOLD, axis='u', metal=.6, z=.004); t.band(.986, 1.1, '#e4e9fa', axis='u', z=.005); T['line'] = cloth(256, 256, '#b8c8ea', 6, .35); coat(c, 'coat', 1.055, .52, .40, .345, 12, 54, 1, 7, 'coat', 'line', waves=5, amp=.020)
+    t.band(-.1, .014, '#e4e9fa', axis='u', z=.005); t.band(.020, .025, GOLD, axis='u', metal=.6, z=.004); t.band(.986, 1.1, '#e4e9fa', axis='u', z=.005); T['line'] = cloth(256, 256, '#b8c8ea', 6, .35); coat(c, 'coat', 1.055, .53, .39, .435, 12, 58, 1, 8, 'coat', 'line', waves=5, amp=.020)
     for s in (1, -1):                                                                                 # lace on the coat hem
         pass
     y = belt(c, 'navy', 1.055, .022, .016); [c.add(ball((x_, float(b.t(1.055)[2]) - (float(b.t(1.055)[1]) + .024) * np.sqrt(1 - (x_ / .17) ** 2), 1.055 - .006 * abs(x_) * 9), (.008, .006, .008), 'silver', ['hips', 'spine'], 6)) for x_ in (-.10, -.066, -.033, 0, .033, .066, .10)]; T['silver'] = Tile(32, 32, '#dfe6f6', rough=.25, metal=.7)
@@ -214,8 +264,7 @@ def frost():
 
 # ---------------------------------------------------------------- 2 flame
 def flame():
-    c = boy('flame', dict(eye=('#5a1410', '#c4362a', '#ffab6a'), browc='#7a1418', line='#2c1016'), '#fbe2d4', ('#6e0d14', '#c01f28', '#ff7a5c')); b, T = c.b, c.tiles; c.head(); scalp(c, back=-.078)
-    spiky(c, seed=21); q = b.hc + np.array([0, .085, -.080]) * b.hs; pts = q + np.array([(0, 0, 0), (0, .030, -.030), (0, .036, -.095), (0, .030, -.165), (0, .028, -.215)]); bn = c.chain('tail', pts, 'head', stiff=.12, damp=.9); tail(c, pts, 8, .013, .007, .014, bn, 4)
+    c = boy('flame', dict(eye=('#5a1410', '#c4362a', '#ffab6a'), browc='#7a1418', line='#2c1016'), '#fbe2d4', ('#6e0d14', '#c01f28', '#ff7a5c')); b, T = c.b, c.tiles; c.head(); scalp(c, 0, back=-.078); helm_tile(c, '#861018', '#c4212a', '#ff7f66'); spiky(c, seed=21); q = b.hc + np.array([0, .085, -.080]) * b.hs; pts = q + np.array([(0, 0, 0), (0, .030, -.030), (0, .036, -.095), (0, .030, -.165), (0, .028, -.215)]); bn = c.chain('tail', pts, 'head', stiff=.12, damp=.9); tail(c, pts, 8, .013, .007, .014, bn, 4)
     bk = '#241f26'; red = '#c3271f'; t = T['top'] = cloth(768, 512, bk, 5, .4, '#0a0810'); x = np.abs(t.U - .5); t.mix(smooth(.060, .056, x), '#3a2b26'); lap = smooth(.004, -.004, np.abs(x - .085 - .02 * (t.V - .6)) - .042 * smooth(.42, .85, t.V)) * smooth(.40, .44, t.V); t.mix(lap, red); t.mix(smooth(.62, .8, np.abs(np.abs(x - .085 - .02 * (t.V - .6)) / np.maximum(.042 * smooth(.42, .85, t.V), .001) - .35)) * 0 + lap * bump(np.abs(x - .085), .036 * smooth(.42, .85, t.V), .003), GOLD, metal=.8, z=.006); t.mix(1 - smooth(.0022, .004, np.abs(x - .058)), GOLD, metal=.8, rough=.3, z=.006)
     for v in np.arange(.10, .92, .095): stamp(t, .5, v, .0075, 'dot', GOLD, .62, metal=.8, rough=.3); t.mix((np.abs(t.V - v) < .003) & (x < .05), GOLD, metal=.7, z=.004)
     back = np.minimum(t.U, 1 - t.U); t.mix((1 - smooth(.002, .004, np.abs(back - .085 - .03 * np.sin(t.V * 4)))), GOLD, metal=.7, z=.005); fl = smooth(.02, -.02, back - .040 * np.abs(np.sin(t.V * 13)) * smooth(.95, .5, t.V)) * smooth(.12, .2, t.V) * smooth(.95, .8, t.V); t.mix(fl, red); t.mix(smooth(.012, .0, back) * smooth(.2, .3, t.V) * smooth(.8, .7, t.V), '#ff8a3c')
@@ -234,7 +283,7 @@ def flame():
     for s_ in (1, -1): h_ = so + np.array([s_ * .034, .006, .012]) + np.array([s_ * .050, .012, 0]) * np.sin(q * 1.9) + np.array([-s_ * .010, -.020, .085]) * q ** 1.5; c.add(grid(tube(h_, .0115 * (1 - q[:, 0] * .93), 9, (0, 1, 0)), 'bone', ['shoulder.L', 'upperarm.L'])); c.add(ball(so + [s_ * .021 + .004, -.026, .004], .009, 'dark', ['shoulder.L', 'upperarm.L'], 6))
     # long coat with flames climbing from the hem
     t = T['coat'] = cloth(768, 768, bk, 6, .4, '#0a0810'); n = fbm(768, 768, (4, 12), 5, 5); lick = np.abs(((t.U * 9 + .5 * np.sin(t.V * 9) + n) % 1) - .5) * 2; h_ = t.V + .20 * (n - .5) + .16 * lick; t.mix(smooth(.60, .74, h_), '#8c1a14'); t.mix(smooth(.74, .84, h_), '#d3341c'); t.mix(smooth(.90, 1.02, h_) * .75, '#f98a2e'); t.mix(smooth(.62, .70, fbm(768, 768, (7, 16), 8, 5)) * smooth(.62, .8, t.V) * .8, '#5a0f10'); t.fold(np.sin(t.U * TAU * 4 + .6) * t.V, .25, '#2a0a10')
-    t.band(-.1, .016, GOLD, axis='u', metal=.7, rough=.4, z=.005); t.band(.984, 1.1, GOLD, axis='u', metal=.7, rough=.4, z=.005); t.band(.982, 1.1, GOLD, metal=.7, rough=.4, z=.005); T['line'] = cloth(256, 256, '#6e1418', 6, .4, '#1c0508'); coat(c, 'coat', 1.030, .44, .30, .350, 14, 50, 1, 5, 'coat', 'line', waves=4, amp=.018, edge='gold', hem_=lambda w: -.045 * bump(w, .12, .10) + .03 * bump(w, .5, .2))
+    t.band(-.1, .016, GOLD, axis='u', metal=.7, rough=.4, z=.005); t.band(.984, 1.1, GOLD, axis='u', metal=.7, rough=.4, z=.005); t.band(.982, 1.1, GOLD, metal=.7, rough=.4, z=.005); T['line'] = cloth(256, 256, '#6e1418', 6, .4, '#1c0508'); coat(c, 'coat', 1.030, .45, .30, .430, 14, 52, 1, 5, 'coat', 'line', waves=4, amp=.018, edge='gold', hem_=lambda w: -.045 * bump(w, .12, .10) + .03 * bump(w, .5, .2))
     leather(c, 'belt', '#4a2c1c', 384, 64); belt(c, 'belt', 1.030, .034, .018, 'gold'); belt(c, 'belt', .985, .026, .024, 'gold', tilt=.16, size=.8); T['pouch'] = t = Tile(96, 96, '#4a2c1c', rough=.5); t.grain((8, 8), .25); t.band(.58, .62, GOLD, metal=.7, z=.006); pouch(c, 'pouch', (-.178, -.010, .985), bones=('hips',))
     t = T['sash'] = cloth(96, 384, red, 4, .4, '#4a0a10'); t.band(.92, .945, GOLD, metal=.7, z=.004); t.band(-.1, .10, GOLD, axis='u', metal=.6, z=.004); t.band(.90, 1.1, GOLD, axis='u', metal=.6, z=.004); v = np.linspace(0, 1, 18)[:, None]; u = np.linspace(-1, 1, 7)[None]; o = np.array([.085, -.112, 1.035]); P = o + np.stack([.030 * v + u * .021, -.050 * v - .006 * np.sin(v * 7) + 0 * u, -.36 * v + 0 * u], -1); bn = c.chain('sash', [P[int(i), 3] for i in np.linspace(0, 17, 5)], 'hips', stiff=.16, damp=.88); c.add(shell(P, .003, 'sash', bn, (0, .3, .85)))
     leggings(c, '#2a262f', shade='#0b0a12', painter=lambda t: t.stitch(.5, '#5a5364', 90, .002, 'u'))
@@ -243,21 +292,25 @@ def flame():
 
 
 def spiky(c, seed=21, wild=1.0, w=.022, up=0.0):
-    """Short, layered boys' hair."""
-    r = rng(seed); L = flow(4, 17, lambda a: .235 if a > 110 else .185 if a > 60 else .155, w=w, turn=20, out=.28 * wild, stiff=.70) + flow(7, 14, lambda a: .165, w=w * .95, el=68, lift=.018, turn=30, off=.015, out=.5 * wild, stiff=.74) + flow(3, 8, lambda a: .115, w=w, el=86, lift=.02, turn=40, off=.016, out=.45 * wild, stiff=.76)
+    """Short layered hair: two solid layers with pointed tips, then loose tufts on top."""
+    r = rng(seed); helm(c, fringe(-.01, -.050, -.088, 50, 78), off=.014, n=24, notch=.034, seed=seed, flare=.012 * wild, jag=.35); helm(c, fringe(.004, -.012, -.030, 56, 100), off=.024, n=19, notch=.046, seed=seed + 1, flare=.022 * wild, jag=.4)
+    L = [(az, el, ln * r.uniform(.8, 1.2), .017, .011, r.uniform(-25, 25), dict(grav=.35, stiff=.80, out=.8 * wild, off=.020, off0=.014, rise=.7, root=.9, peak=.25, n=12)) for ln, el, m in ((.085, 58, 9), (.085, 30, 11), (.070, 4, 9)) for az in np.linspace(75, 285, m)] + [(az, 82, .080, .018, .012, r.uniform(-40, 40), dict(grav=.3, stiff=.85, rise=1.1, off=.022, off0=.016, root=.9, peak=.25)) for az in np.linspace(-150, 170, 8)]
+    if up: L += [(r.uniform(-180, 180), r.uniform(40, 88), .085 * r.uniform(.8, 1.25) * up, .018, .012, r.uniform(-50, 50), dict(grav=0, stiff=.99, rise=2.6, off0=.014, root=.9, peak=.2)) for _ in range(26)]
+    c.locks(L); return
+    L = flow(4, 17, lambda a: .235 if a > 110 else .185 if a > 60 else .155, w=w, turn=20, out=.28 * wild, stiff=.70) + flow(7, 14, lambda a: .165, w=w * .95, el=68, lift=.018, turn=30, off=.015, out=.5 * wild, stiff=.74) + flow(3, 8, lambda a: .115, w=w, el=86, lift=.02, turn=40, off=.016, out=.45 * wild, stiff=.76)
+    L += flow(5, 11, lambda a: .125, w=w, el=36, a0=88, a1=272, turn=16, off=.010, out=.4 * wild, stiff=.68) + flow(6, 10, lambda a: .100, w=w, el=10, a0=95, a1=265, turn=16, off=.009, out=.45 * wild, stiff=.66)
     for az in np.linspace(112, 248, 9): L.append((az, -14, .080, .016, .008, r.uniform(-14, 14), dict(grav=.7, stiff=.6, out=.45 * wild, root=.8)))
-    for az in np.linspace(-58, 58, 12): L.append((az, 58, .143 + .012 * r.random(), .0185, .009, r.uniform(-13, 13), dict(grav=.78, stiff=.70, lift=.013, rise=.3, off=.009, root=.8, peak=.28)))
+    for az in np.linspace(-60, 60, 15): L.append((az, 60, .150 + .014 * r.random(), .0205, .009, r.uniform(-13, 13), dict(grav=.78, stiff=.70, lift=.013, rise=.3, off=.009, root=.8, peak=.28)))
     for s in (1, -1): L += [(s * 72, 26, .125, .015, .008, s * 6, dict(grav=.8, stiff=.6, root=.8, out=.25)), (s * 88, 20, .118, .014, .007, 0, dict(grav=.8, stiff=.6, root=.8, out=.3))]
     if up:
-        for i in range(22): az = r.uniform(-180, 180); el = r.uniform(52, 88); L.append((az, el, .105 * r.uniform(.8, 1.2) * up, .017, .011, r.uniform(-60, 60), dict(grav=.05, stiff=.96, rise=1.5, off0=.012, root=.9, peak=.2)))
+        for i in range(22): az = r.uniform(-180, 180); el = r.uniform(46, 88); L.append((az, el, .080 * r.uniform(.8, 1.25) * up, .017, .011, r.uniform(-50, 50), dict(grav=.0, stiff=.99, rise=2.6, off0=.012, root=.9, peak=.2)))
     c.locks(L, body=True)
 
 
 # ---------------------------------------------------------------- 3 aqua
 def aqua():
-    c = girl('aqua', dict(eye=('#0f4a66', '#2fa6c8', '#b6f4ff'), browc='#2f93a8', line='#12303c'), '#fdeae0', ('#1c8fa8', '#45cadb', '#d2fbff'), h=1.58); b, T = c.b, c.tiles; c.head(); scalp(c)
-    for i in range(3): h = T[f'hair{i}']; h.mix(smooth(.60, 1.0, h.V) * .55, '#c9f4fb')
-    c.locks(bangs(c, 13, side=.36, sw=.018), body=True); longhair(c, .66, 26, .025, wavy=.30)
+    c = girl('aqua', dict(eye=('#0f4a66', '#2fa6c8', '#b6f4ff'), browc='#2f93a8', line='#12303c'), '#fdeae0', ('#1c8fa8', '#45cadb', '#d2fbff'), h=1.58); b, T = c.b, c.tiles; c.head(); scalp(c, 0); helm_tile(c, '#2aa6bd', '#4fd2e2', '#c8fbff', tips='#d9f8fc'); bn = hairbones(c, .66); helm(c, lambda a: -.50 - .04 * np.cos(np.radians(a - 180)), off=.020, n=18, notch=.06, a0=66, a1=294, body=True, bones=bn, seed=3, cols=220, rows=70, wave=.008); helm(c, fringe(.004, -.02, -.02, 60), off=.026, n=13, notch=.016, a0=-78, a1=78, seed=6, cols=200, sharp=1.5)
+    for s in (1, -1): helm(c, lambda a: -.34, off=.028, n=3, notch=.10, a0=s * 70 - 12, a1=s * 70 + 12, body=True, seed=5, cols=36, rows=56, wave=.007)
     t = T['top'] = cloth(768, 384, '#f7fbff', 5, .22, '#8fb6de'); x = np.abs(t.U - .5); s_ = smooth(.055, .085, x - .05 * np.abs(t.V - .55)); t.mix(s_, '#2f74c8'); t.mix(bump(x - .05 * np.abs(t.V - .55), .066, .004), '#d8c79a', metal=.5, z=.005); [stamp(t, .5 + s * .20, v, .018, 'flower', '#a9d4f7', .55) for s in (1, -1) for v in (.25, .5, .75)]; torso(c, 'top', 1.02, 1.40, F=fold_fn(5), amp=.003)
     T['silver'] = Tile(48, 48, '#c5d3e4', rough=.28, metal=.7); T['gold'] = Tile(48, 48, '#e6cf8a', rough=.3, metal=.7); t = T['collar'] = Tile(512, 96, '#eaf4ff', rough=.6); t.band(.86, 1.1, '#5a9ad8', z=.004); t.band(-.1, .10, '#e6cf8a', metal=.6, z=.004); [stamp(t, u, .5, .02, 'moon', '#e0b850', .30, metal=.6) for u in np.arange(.1, 1, .2)]
     P = b.torso(1.365, 1.470, 14, off=lambda z: .012 + .016 * smooth(1.42, 1.365, z), seg=64); P[..., 2] -= .022 * (1 - np.abs(np.cos(np.linspace(0, 1, 65) * TAU * 3)))[None] * smooth(1.42, 1.365, P[..., 2]); c.add(shell(P, .003, 'collar', ['chest', 'neck'], (0, 0, 1.38))); y = P[3, 32, 1] - .004
@@ -271,12 +324,12 @@ def aqua():
     t = T['sash'] = Tile(768, 96, '#2f5fae', rough=.7); wave(t, .30, '#cfe6ff', 24, .30, .03); t.band(-.1, .10, '#e6cf8a', metal=.6, z=.004); t.band(.90, 1.1, '#e6cf8a', metal=.6, z=.004); belt(c, 'sash', 1.065, .060, .014); y = float(b.t(1.065)[2] - b.t(1.065)[1]) - .022; v = np.linspace(0, 1, 7)[:, None]; u = np.linspace(-1, 1, 7)[None]; c.add(shell(np.stack([u * .022 * np.sin(np.pi * np.clip(v * .9 + .05, 0, 1)), y - .006 * (1 - u ** 2) + 0 * v, 1.110 - .095 * v + 0 * u], -1), .004, 'gold', ['hips', 'spine'], (0, .2, 1.06)))
     # tiered skirt: sheer base, blue diamonds, white petals on top
     t = T['sk0'] = cloth(1024, 256, '#cfeafb', 8, .2, '#6fa0d4'); t.fold(np.sin(t.U * TAU * 18) * t.V, .3, '#5f9ad0', .003); t.mix(smooth(.55, 1, t.V) * .8, '#4db4e6'); t.band(.94, 1.1, '#eafaff', z=.004); t.band(.90, .915, '#eafaff')
-    P, w = skirt(c, 'dress', 1.045, .665, .275, 'sk0', waves=18, amp=.012, bell=.66, stiff=.24, ry=.95)
-    t = T['sk1'] = cloth(1024, 256, '#2f6fc4', 9, .3, '#173a80'); t.band(.93, 1.1, '#e6cf8a', metal=.5, z=.004); [stamp(t, r_.random(), r_.uniform(.45, .95), .006, 'star', '#e6f6ff', .3) for r_ in [rng(i) for i in range(50)]]; pet = lambda k, ph, d: (lambda a: 1 + d * np.abs(np.cos(np.radians(a) * k / 2 + ph)) ** .9); skirt(c, '', 1.045, .800, .232, 'sk1', waves=0, bell=.66, off=.018, reuse=w, hemf=pet(8, 0, .36), ry=.95, seg=112)
-    t = T['sk2'] = cloth(1024, 256, '#ffffff', 10, .16, '#8fb6de'); t.mix(smooth(.60, 1.0, t.V) * .75, '#8fd4f7'); t.band(.95, 1.1, '#3f86d0', z=.004); skirt(c, '', 1.047, .850, .212, 'sk2', waves=0, bell=.62, off=.024, reuse=w, hemf=pet(8, np.pi / 2, .24), ry=.95, seg=112)
+    P, w = skirt(c, 'dress', 1.045, .665, .315, 'sk0', waves=18, amp=.012, bell=.66, stiff=.24, ry=.95)
+    t = T['sk1'] = cloth(1024, 256, '#2f6fc4', 9, .3, '#173a80'); t.band(.93, 1.1, '#e6cf8a', metal=.5, z=.004); [stamp(t, r_.random(), r_.uniform(.45, .95), .006, 'star', '#e6f6ff', .3) for r_ in [rng(i) for i in range(50)]]; pet = lambda k, ph, d: (lambda a: 1 + d * np.abs(np.cos(np.radians(a) * k / 2 + ph)) ** .9); skirt(c, '', 1.045, .800, .262, 'sk1', waves=0, bell=.66, off=.018, reuse=w, hemf=pet(8, 0, .36), ry=.95, seg=112)
+    t = T['sk2'] = cloth(1024, 256, '#ffffff', 10, .16, '#8fb6de'); t.mix(smooth(.60, 1.0, t.V) * .75, '#8fd4f7'); t.band(.95, 1.1, '#3f86d0', z=.004); skirt(c, '', 1.047, .850, .238, 'sk2', waves=0, bell=.62, off=.024, reuse=w, hemf=pet(8, np.pi / 2, .24), ry=.95, seg=112)
     # fin-like tail panels
     t = T['fin'] = Tile(512, 512, '#3f92dc', rough=.6); t.mix(smooth(.15, 1.0, t.V) * .92, '#e2f3fb'); ray = np.abs(((t.U * 9) % 1) - .5) * 2; t.mix(smooth(.86, .97, ray) * .8, '#2a6cb4', z=.004); t.fold(np.cos(t.U * 9 * TAU), .18, '#2a5a9c'); t.band(.965, 1.1, '#d9cfa0', metal=.4, z=.004); [stamp(t, .5 + .1 * np.sin(i * 2), .2 + .02 * i, .008, 'star', '#ffffff', 1) for i in range(4)]; T['finl'] = Tile(64, 64, '#b9d0e4', rough=.8)
-    coat(c, 'fin', 1.050, .60, .50, .350, 98, 74, 1, 4, 'fin', 'finl', waves=0, amp=.0, m=4, n=3, bell=.95, cy1=.10, hem_=lambda w: .075 * np.abs(np.sin(w * np.pi * 3)) ** .8 - .11 * bump(w, 0, .10) - .04 * bump(w, 1, .1), edge='gold', stiff=.12)
+    coat(c, 'fin', 1.050, .58, .47, .455, 98, 74, 1, 4, 'fin', 'finl', waves=0, amp=.0, m=4, n=3, bell=.95, cy1=.10, hem_=lambda w: .075 * np.abs(np.sin(w * np.pi * 3)) ** .8 - .11 * bump(w, 0, .10) - .04 * bump(w, 1, .1), edge='gold', stiff=.12)
     leggings(c, '#f3f8ff', shade='#9fb8dc')
     def bp(t): t.mix(smooth(.25, 1, t.V) * .3, '#8fd4f7'); [stamp(t, .75, v, .05, 'star', '#eaf8ff', 1.5) for v in (.25, .5)]; stamp(t, .25, .35, .06, 'star', '#eaf8ff', 1.5); t.mix(smooth(.66, .74, t.V - .35 * np.abs(((t.U - .75 + .5) % 1) - .5)), '#fbfdff')
     boots(c, '#3b8fd8', .40, toe='#f0cf52', painter=bp, foot='#fbfdff', sole='#d8a944', heel=.034); P = b.leg(.415, .385, .020, 4, 40); fur_tiles(c, '#8fb0d4', '#e2eef8', '#ffffff'); c.both(fluff(c, P[1], 20, .026, .011, 'fur', ['shin.L', 'thigh.L'], (0, 0, 1), 3, .1))
@@ -287,8 +340,8 @@ def aqua():
 
 # ---------------------------------------------------------------- 4 storm
 def storm():
-    c = boy('storm', dict(eye=('#2c1a5a', '#6a48c0', '#e6b0ff'), browc='#2c1c58', line='#1a1030'), '#fbe2d6', ('#1f1248', '#43289a', '#9a7cf0')); b, T = c.b, c.tiles; c.head(); scalp(c, back=-.078); spiky(c, seed=33, wild=1.1, up=1.0)
-    T['amber0'] = T['amber1'] = T['amber2'] = hair_tile('#b8641a', '#f0a030', '#ffe09a'); c.add(lock(march(b.head_sdf, b.on_head(-12, 62, .014), (-.1, -1, .3), .165, n=13, grav=.8, stiff=.70, off=.017, lift=.012), .013, .008, b.nrm, 'amber0', ['head'], root=.8)); s0 = b.on_head(-88, -8, .010); bn = c.chain('lockt', [s0 + np.array([-.006, -.004, -.045 * i]) for i in range(5)], 'head', stiff=.1, damp=.9); c.add(braid([s0 + np.array([-.006, -.004, -.045 * i]) for i in range(5)], .0060, 'hair1', bn, 7), ball(s0 + [-.006, -.004, -.185], .007, 'gold', bn[-1:], 6)); T['gold'] = g = Tile(48, 48, '#e2a93c', rough=.28, metal=.85); g.grain((6, 6), .1)
+    c = boy('storm', dict(eye=('#2c1a5a', '#6a48c0', '#e6b0ff'), browc='#2c1c58', line='#1a1030'), '#fbe2d6', ('#1f1248', '#43289a', '#9a7cf0')); b, T = c.b, c.tiles; c.head(); scalp(c, 0, back=-.078); helm_tile(c, '#261654', '#46299c', '#8f70ea'); spiky(c, seed=33, wild=1.1, up=1.0)
+    T['amber0'] = T['amber1'] = T['amber2'] = hair_tile('#b8641a', '#f0a030', '#ffe09a'); c.add(lock(march(b.head_sdf, b.on_head(-12, 62, .014), (-.1, -1, .3), .175, n=15, grav=.8, stiff=.70, off=.036, lift=.012), .015, .009, b.nrm, 'amber0', ['head'], root=.8)); s0 = b.on_head(-88, -8, .010); bn = c.chain('lockt', [s0 + np.array([-.006, -.004, -.045 * i]) for i in range(5)], 'head', stiff=.1, damp=.9); c.add(braid([s0 + np.array([-.006, -.004, -.045 * i]) for i in range(5)], .0060, 'hair1', bn, 7), ball(s0 + [-.006, -.004, -.185], .007, 'gold', bn[-1:], 6)); T['gold'] = g = Tile(48, 48, '#e2a93c', rough=.28, metal=.85); g.grain((6, 6), .1)
     pu = '#4a2c98'; dk = '#241a44'; t = T['top'] = cloth(768, 512, pu, 5, .4, '#150c34'); x = t.U - .5; sl = np.abs(x + .03 * np.sin(t.V * 5) - .03); t.mix(1 - smooth(.002, .004, sl), '#f0c060', metal=.7, z=.006); [stamp(t, .53 - .03 * np.sin(v * 5), v, .010, 'dot', '#f0c060', .62, metal=.8, rough=.3) for v in (.2, .36, .52, .68, .84)]
     for u, v, s, r_ in ((.38, .45, .055, .2), (.64, .40, .050, -.2), (.12, .5, .06, .1), (.88, .5, .06, -.1), (.30, .72, .04, .5), (.70, .72, .04, -.5), (.5 - .20, .2, .035, 0)): stamp(t, u, v, s, 'bolt', '#f4d27a', .62, rot=r_, metal=.4)
     t.band(.045, .06, '#f0c060', metal=.7, z=.004); torso(c, 'top', 1.02, 1.458, off=.010, F=fold_fn(5), amp=.004); c.add(grid(hem(b.torso(1.448, 1.514, 10, off=lambda z: .009 + .008 * smooth(1.45, 1.514, z), seg=48), .003, .012), 'neck', ['chest', 'neck'])); t = T['neck'] = Tile(256, 48, dk, rough=.7); t.band(.80, 1.1, '#f0c060', metal=.8, rough=.35, z=.005)
@@ -313,31 +366,28 @@ def storm():
 
 # ---------------------------------------------------------------- 5 sage
 def sage():
-    c = boy('sage', dict(eye=('#26344a', '#5c7894', '#c4dcec'), browc='#c9ccd8', line='#3a3440', eh=.0125, iris=.72, browth=.0052, browtilt=.05, blush=None, marks=[]), '#f6dccc', ('#8f94ac', '#d3d7e4', '#ffffff'), h=1.74, head=1.18, wide=.98); b, T = c.b, c.tiles; c.head(); scalp(c, front=.066, temple=.04, side=.006, back=-.070)
-    L = []
-    for i in range(30):                                                                                # combed straight back
-        az = -112 + 224 * i / 29; el = 40 - 26 * smooth(50, 112, abs(az)); p = b.on_head(az, el, .004); q = b.on_head(180 + az * .42, 4 - 20 * (i % 3) / 2, .012); t = np.linspace(0, 1, 16)[:, None]; P = p * (1 - t) + q * t
-        for _ in range(4): d = b.head_sdf(P)[:, None]; P = P + b.nrm(P) * np.maximum(.008 + .012 * np.sin(t * np.pi) - d, 0)
-        L.append(lock(P, .0175, .010, b.nrm, f'hair{i % 3}', ['head'], root=.8, peak=.6, tip=.12))
-    c.add(L); c.locks([(s * az, el, ln, .010, .007, s * tt, dict(grav=.4, stiff=.8, out=.5, rise=.4, root=.8)) for s in (1, -1) for az, el, ln, tt in ((82, 24, .075, -40), (90, 12, .070, -30), (96, 0, .06, -20))]); beard(c, .165, .015, 15)
+    c = boy('sage', dict(eye=('#26344a', '#5c7894', '#c4dcec'), browc='#c9ccd8', line='#3a3440', eh=.0200, ew=.036, sharp=.9, tilt=.02, irisw=.30, browth=.0050, browtilt=.05, lash=.0026), '#f6dccc', ('#8f94ac', '#d3d7e4', '#ffffff'), h=1.74, head=1.18, wide=.98); b, T = c.b, c.tiles; c.head(); scalp(c, front=.074, temple=.05, side=.006, back=-.070)
+    comb(c, [((az, 47 - 20 * smooth(35, 90, abs(az)) - 14 * smooth(80, 112, abs(az))), (az * 1.02, 74 - 46 * smooth(30, 100, abs(az))), (180 * np.sign(az) - (180 * np.sign(az) - az) * .62, 44 - 34 * smooth(20, 100, abs(az))), (180 * np.sign(az) - (180 * np.sign(az) - az) * .22, -8 - 14 * (i % 2))) for i, az in enumerate(np.linspace(-114, 114, 34))], w=.0165, off=.007, puff=.013, tip=.10, seed=2)
+    comb(c, [((s * (100 + j * 9), 26 - j), (s * (128 + j * 6), 8), (s * (150 + j * 3), -14), (s * (162 + j * 2), -30)) for s in (1, -1) for j in range(6)], w=.016, puff=.006, tip=.10, seed=3)
+    c.locks([(s * az, el, ln, .010, .007, s * tt, dict(grav=.4, stiff=.8, out=.5, rise=.4, root=.8)) for s in (1, -1) for az, el, ln, tt in ((82, 24, .075, -40), (90, 12, .070, -30), (96, 0, .06, -20))]); beard(c, .165, .015, 15)
     for i in range(3): T[f'hair{i}'].mix(np.ones_like(T['hair0'].U) * .25, '#ffffff')
     nv = '#24357e'; t = T['robe'] = cloth(512, 384, nv, 5, .35, '#0f1544'); x = np.abs(t.U - .5); torso(c, 'robe', .98, 1.462, off=.006, vneck=.055, vw=.07)
     t = T['sleeve'] = cloth(384, 256, nv, 12, .35, '#0f1544'); [t.band(v, v + .012, '#c9d2ee', z=.003) for v in (.76, .955)]; [stamp(t, u, .86, .035, 'moon' if i % 2 else 'eye', '#f0d890' if i % 2 else '#c9d2ee', 1.4) for i, u in enumerate(np.arange(.06, 1, .125))]; sleeves(c, 'sleeve', x1=.44, off=.010, flare=.030, droop=.012); arms(c, .20); t = T['under'] = cloth(128, 96, '#e9e4d6', 3, .25); c.both(grid(hem(b.sleeve(.36, .452, .018, 10), .004, .03), 'under', b.ARM[3:]))
     cr = '#efe5c8'; t = T['vest'] = cloth(768, 512, cr, 7, .22, '#a08a78'); t.mix(smooth(.60, .74, fbm(512, 768, (5, 8), 5, 4)) * .22, '#cdb98a')
     P = b.torso(1.0, 1.452, 44, off=.017, F=fold_fn(7), amp=.004, a0=.5 + .085, a1=1.5 - .085, seg=60); x = np.abs(((np.linspace(.585, 1.415, 61) + .5) % 1) - .5); arm = bump(np.abs(((np.linspace(.585, 1.415, 61)) % 1) - .5), .25, .05); P[..., 2] -= (smooth(1.25, 1.452, P[..., 2])) * (.030 * arm)[None]; c.add(shell(P, .005, 'vest', ['chest', 'spine', 'hips', 'shoulder.L', 'shoulder.R'], (0, 0, 1.22)), rim(P, .0032, 'piping', ['chest', 'spine', 'hips'], sides='lrt')); T['piping'] = Tile(16, 16, '#2a2c4c', rough=.7)
     [t.mix(1 - smooth(.0022, .004, np.abs(q - .035)), '#2a2c4c', z=.004) for q in (t.U, 1 - t.U)]; stamp(t, .5, .62, .045, 'moon', '#d8a944', .62, rot=1.4, metal=.5); [stamp(t, .5 + dx, .52, .012, 'star', '#d8a944', .62) for dx in (-.05, 0, .05)]
-    t = T['vsk'] = cloth(768, 512, cr, 9, .2, '#a08a78'); t.fold(np.sin(t.U * TAU * 4) * t.V, .22, '#a08a78', .003); [t.band(v, v + .008, '#2a2c4c', z=.003) for v in (.945, .97)]; t.band(.030, .038, '#2a2c4c', axis='u', z=.003); [stamp(t, u, .84, .014, 'dot', '#d9a07a', 1.0, amt=.6) for u in (.35, .55, .75)]; T['line'] = cloth(128, 128, '#cbbfa6', 6, .3); coat(c, 'vest', 1.030, .50, .46, .262, 20, 26, 0, 0, 'vsk', 'line', waves=3, amp=.012, off=.020, edge='piping')
+    t = T['vsk'] = cloth(768, 512, cr, 9, .2, '#a08a78'); t.fold(np.sin(t.U * TAU * 4) * t.V, .22, '#a08a78', .003); [t.band(v, v + .008, '#2a2c4c', z=.003) for v in (.945, .97)]; t.band(.030, .038, '#2a2c4c', axis='u', z=.003); [stamp(t, u, .84, .014, 'dot', '#d9a07a', 1.0, amt=.6) for u in (.35, .55, .75)]; T['line'] = cloth(128, 128, '#cbbfa6', 6, .3); coat(c, 'vest', 1.030, .50, .46, .318, 17, 22, 0, 0, 'vsk', 'line', waves=3, amp=.012, off=.020, edge='piping')
     t = T['skirt'] = cloth(1024, 512, nv, 8, .3, '#0f1544'); t.fold(np.sin(t.U * TAU * 9) * t.V, .30, '#0f1544', .003)
     for v in (.735, .92, .945): t.band(v, v + .007, '#aebbe8', z=.003)
     wave(t, .895, '#8fa2de', 60, -.018, .003); [stamp(t, (i + .5) / 9, .825, .022, 'moon', '#f2dc92', .52, metal=.2) for i in range(9)]; [stamp(t, i / 9, .825, .016, 'eye', '#b9c6ee', .52) for i in range(9)]; [stamp(t, (i + .72) / 9, .78, .006, 'star', '#f2dc92', .52) for i in range(9)]
-    P, w = skirt(c, 'robe', 1.035, .165, .315, 'skirt', waves=9, amp=.014, off=.010, bell=.92, m=4, stiff=.18, ry=.92); belt(c, 'belt', 1.030, .062, .026); leather(c, 'belt', '#94683a', 512, 96, '#d8b070')
+    P, w = skirt(c, 'robe', 1.035, .165, .385, 'skirt', waves=9, amp=.014, off=.010, bell=.92, m=4, stiff=.18, ry=.92); belt(c, 'belt', 1.030, .062, .026); leather(c, 'belt', '#94683a', 512, 96, '#d8b070')
     q = np.linspace(-1, 1, 21); zz = 1.335 + .105 * q ** 2; X = q * .062; qq = b.t(zz); T['cord'] = Tile(16, 16, '#2a1f24', rough=.8); c.add(grid(tube(np.stack([X, qq[:, 2] - (qq[:, 1] + .024) * np.sqrt(1 - (X / (qq[:, 0] + .024)) ** 2), zz], 1), .0028, 6), 'cord', ['chest'])); y = float(b.t(1.33)[2] - b.t(1.33)[1]) - .030; T['gold'] = Tile(32, 32, GOLD, rough=.3, metal=.8); a = np.linspace(0, TAU, 25); c.add(grid(tube(np.stack([.016 * np.sin(a), 0 * a + y, 1.315 + .020 * np.cos(a)], 1), .0034, 7, (0, 1, 0), cap=False), 'gold', ['chest']), ball((0, y, 1.315), (.009, .006, .012), 'gem', ['chest'], 7), grid(tube([(0, y, 1.292), (0, y - .002, 1.270), (0, y, 1.235)], [.004, .006, .0006], 7), 'gold', ['chest'])); T['gem'] = Tile(16, 16, '#7fc4ff', rough=.08)
     leggings(c, '#2a2f55'); boots(c, '#23222e', .32); return c.done()
 
 
 # ---------------------------------------------------------------- 6 ranger
 def ranger():
-    c = girl('ranger', dict(eye=('#3c2010', '#8a5228', '#f0c080'), browc='#6e3a22', line='#2c1812'), '#fbe0d0', ('#5a2a16', '#8f4a28', '#e09a62'), h=1.55); b, T = c.b, c.tiles; c.head(); scalp(c); c.locks(bangs(c, 13, side=.20, sw=.018, tip=.16, jag=2) + flow(4, 19, lambda a: .20 if a > 90 else .19, w=.026, turn=4, stiff=.58, skip=52, off=.013), body=True)
+    c = girl('ranger', dict(eye=('#3c2010', '#8a5228', '#f0c080'), browc='#6e3a22', line='#2c1812'), '#fbe0d0', ('#5a2a16', '#8f4a28', '#e09a62'), h=1.55); b, T = c.b, c.tiles; c.head(); scalp(c, 0); helm_tile(c, '#6e361e', '#93502e', '#d9935c'); helm(c, lambda a: -.074 if abs(a) > 100 else -.052, off=.016, n=16, notch=.008, a0=62, a1=298, seed=3, cols=200); helm(c, fringe(.003, -.060, -.05, 58), off=.025, n=15, notch=.012, a0=-88, a1=88, seed=8, cols=220, sharp=1.6)
     s0 = b.on_head(112, -26, .010); y = -float(b.t(1.3)[1]); pts = np.array([s0, s0 + [.018, -.020, -.055], [.112, -.052, 1.420], [.112, y - .016, 1.345], [.106, y - .036, 1.265], [.104, y - .034, 1.195]]); bn = c.chain('plait.L', pts, 'head', stiff=.12, damp=.88)
     for nm in bn: A, B, p = b.J[nm]; b.J[nm.replace('.L', '.R')] = ((-A[0], *A[1:]), (-B[0], *B[1:]), p.replace('.L', '.R'))
     c.chains['plait.R'] = dict(c.chains['plait.L'], bones=[n.replace('.L', '.R') for n in bn]); c.both(braid(pts, .0135, 'hair1', bn, 6.5, up=(1, -1, 0))); e = pts[-1]
@@ -348,7 +398,7 @@ def ranger():
     torso(c, 'top', 1.02, 1.458, off=.009, F=fold_fn(5), amp=.004, vneck=.085, vw=.10); c.add(grid(b.torso(1.33, 1.462, 14, off=.003), 'blouse', ['chest', 'neck'])); T['blouse'] = cloth(256, 192, '#f3ead2', 3, .25, '#a89478')
     a = np.linspace(-np.pi, np.pi, 41); zc = 1.452 - .075 * np.clip(np.cos(a), 0, 1) ** 1.5; q = b.t(zc); path = np.stack([np.sin(a) * (q[:, 0] + .014), -np.cos(a) * (q[:, 1] + .016) + q[:, 2], zc], 1); path[-1] = path[0]; c.add(grid(tube(path, .0125 + .002 * np.sin(a * 6), 9, (0, 0, 1), cap=False), 'orange', ['chest', 'neck'])); ribbon(c, 'orange', path[20] + [0, -.010, -.008], .036, ['chest'], tails=.045)
     t = T['puff'] = cloth(256, 192, gr, 12, .34, '#1c4a2c'); t.band(.88, .90, '#e8f0d0', z=.004); sleeves(c, 'puff', x1=.115, off=.008, puff=.016, rows=22); t = T['sleeve'] = cloth(256, 256, '#f3ead2', 14, .3, '#a89478'); sleeves(c, 'sleeve', x0=.08, x1=.345, off=.008, puff=.008, bones=b.ARM[1:]); arms(c, .28); leather(c); cuff(c, 'leather', .445, .474, .006); cuff(c, 'cufft', .330, .352, .012); T['cufft'] = cloth(128, 48, '#e6d8b8', 2, .25)
-    t = T['skirt'] = cloth(1024, 256, gr, 8, .3, '#1c4a2c'); t.fold(np.sin(t.U * TAU * 9) * t.V, .30, '#1c4a2c', .003); t.band(.925, 1.1, '#f5f3e2', z=.005); [stamp(t, u, .962, .004, 'dot', '#c0503a', .24) for u in np.arange(0, 1, .025)]; P, w = skirt(c, 'dress', 1.045, .790, .222, 'skirt', waves=9, amp=.012, bell=.72, stiff=.26, m=2, ry=.92); T['lace'] = l = Tile(512, 48, '#ffffff', rough=.9); l.fold(np.sin(l.U * TAU * 60), .25, '#a89478'); frill(c, P, w, 'lace', .014, .004)
+    t = T['skirt'] = cloth(1024, 256, gr, 8, .3, '#1c4a2c'); t.fold(np.sin(t.U * TAU * 9) * t.V, .30, '#1c4a2c', .003); t.band(.925, 1.1, '#f5f3e2', z=.005); [stamp(t, u, .962, .004, 'dot', '#c0503a', .24) for u in np.arange(0, 1, .025)]; P, w = skirt(c, 'dress', 1.045, .790, .255, 'skirt', waves=9, amp=.012, bell=.72, stiff=.26, m=2, ry=.92); T['lace'] = l = Tile(512, 48, '#ffffff', rough=.9); l.fold(np.sin(l.U * TAU * 60), .25, '#a89478'); frill(c, P, w, 'lace', .014, .004)
     leather(c, 'belt', '#6b4024', 384, 64); T['gold'] = Tile(32, 32, '#e0b04a', rough=.3, metal=.8); belt(c, 'belt', 1.050, .026, .016, 'gold', size=.9); strap(c, 'belt', 1.225, .205, .0095, .019, side=-1); pouch(c, 'bag', (.182, -.018, .960), (.040, .024, .052)); t = T['bag'] = Tile(160, 128, '#74452a', rough=.5); t.grain((8, 8), .25, 3, .004); t.band(.46, .50, '#3a2014', z=-.008); t.stitch(.54, '#d2a06a', 24, .008); t.stitch(.08, '#d2a06a', 24, .008); [stamp(t, u, .44, .022, 'dot', '#e0b04a', .8, metal=.8) for u in (.0, .5)]; T['green'] = Tile(32, 32, '#8fc04a', rough=.6)
     q = np.linspace(0, 1, 6)[:, None]; c.add([lock(np.array([.176 + dx, -.03 + dx, 1.005]) + np.array([dx, -.01, .05]) * q, .008, .003, lambda x: np.broadcast_to([0, -1., 0], x.shape), 'green', ['hips']) for dx in (-.008, .004, .014)])
     leggings(c, '#ecdfc0', shade='#a89478', painter=lambda t: t.stitch(.0, '#b89c74', 60, .003, 'u')); boots(c, '#9a5c30', .455, lace='#e8c890', cuff='#6b3c20', trim='#e8c890', foot='#6e4024', flare=.012); o = b.on_head(52, 52, .018); [c.add(shell(o + np.array([np.cos(a_), -.4, np.sin(a_)]) * (np.linspace(0, 1, 6)[:, None] * .034)[..., None] + np.array([-np.sin(a_), 0, np.cos(a_)]) * (np.linspace(-1, 1, 5)[None] * .010 * np.sin(np.linspace(.15, 1, 6)[:, None] * np.pi * .95))[..., None], .002, 'green', ['head'], o + [-.1, .2, -.1])) for a_ in (.3, 1.3, 2.4)]; return c.done()
@@ -356,22 +406,19 @@ def ranger():
 
 # ---------------------------------------------------------------- 7 baker
 def baker():
-    c = girl('baker', dict(eye=('#2c3818', '#6a7c34', '#dce89a'), browc='#2a2028', line='#241a22', mouth=.0105, mouthc=.0022, eh=.0215), '#fbe2d4', ('#140f18', '#2b2330', '#6f6480'), h=1.62, bust=.024); b, T = c.b, c.tiles; c.head(); scalp(c, front=.062, side=.0, back=-.078)
-    L = []; pt = -14
-    for i in range(26):                                                                                # parted and swept into a low bun
-        az = -118 + 236 * i / 25; s = 1 if az > pt else -1; p = b.on_head(pt + (az - pt) * .45, 62, .010) if abs(az) < 70 else b.on_head(az, 40, .008); mid = b.on_head(pt + s * max(abs(az - pt), 34) * (1 if abs(az) < 70 else 1), 30 - 8 * (abs(az) > 70), .012); q = b.on_head(180 - s * 16, -18, .016); t = np.linspace(0, 1, 18)[:, None]; mid = b.on_head(s * (62 + abs(az) * .30), 34 - abs(az) * .18, .014); P = p * (1 - t) ** 2 + 2 * mid * 1.0 * t * (1 - t) + q * t ** 2
-        for _ in range(5): d = b.head_sdf(P)[:, None]; P = P + b.nrm(P) * (.011 + .008 * np.sin(t * np.pi) - d) * np.where(d > .02, .8, 1)
-        L.append(lock(P, .0205, .009, b.nrm, f'hair{i % 3}', ['head'], root=.7, peak=.5, tip=.35))
-    c.add(L); bun = b.hc + np.array([0, .128, -.030]) * b.hs; c.add(ball(bun, .046, 'hair0', ['head'], 12))
+    c = girl('baker', dict(eye=('#2c3818', '#6a7c34', '#dce89a'), browc='#2a2028', line='#241a22', mouth=.0095, mouthc=.0024, eh=.0360, sharp=.3), '#fbe2d4', ('#140f18', '#2b2330', '#6f6480'), h=1.62, bust=.024); b, T = c.b, c.tiles; c.head(); scalp(c, 0, front=.064, side=.0, back=-.078)
+    helm_tile(c, '#120e18', '#2b2430', '#7a7090'); helm(c, lambda a: -.074, off=.014, n=12, notch=.004, a0=70, a1=290, seed=3, cols=180); pt = -14
+    for s, a, e in ((1, pt, 100), (-1, -100, pt)): helm(c, lambda a, s=s: lerp(.062, -.052, np.clip(s * (a - pt) / 78, 0, 1) ** .85), off=.021, n=7, notch=.003, a0=a, a1=e, seed=5, cols=110, ridge=.0035, jag=.1)
+    bun = b.hc + np.array([0, .128, -.030]) * b.hs; c.add(ball(bun, .046, 'hair0', ['head'], 12))
     for i in range(9): a = TAU * i / 9; q = np.linspace(0, 1, 16); P = bun + np.stack([np.cos(a + q * 3.2) * .040 * np.sin(q * np.pi * .9 + .25), .012 + .034 * np.cos(q * np.pi), np.sin(a + q * 3.2) * .040 * np.sin(q * np.pi * .9 + .25)], 1); c.add(lock(P, .015, .009, lambda x: norm(x - bun), f'hair{i % 3}', ['head'], root=.6))
-    c.locks([(s * az, 34, ln, .0085, .006, 0, dict(grav=.9, stiff=.6, off=.010, root=.8, curl=lambda t, s=s: (s * .12 * np.sin(t * 9), 0, 0))) for s in (1, -1) for az, ln in ((64, .235), (72, .20))], body=True); T['teal'] = cloth(96, 96, '#2f8c98', 3, .35, '#0f3c48'); ribbon(c, 'teal', b.hc + np.array([.074, .075, .0]) * b.hs, .045, ['head'], ax=(.3, .5, .6), fwd=(1, .2, 0), tails=.12); v = np.linspace(0, 1, 24); hb = np.array([b.on_head(a_, e_, .024) for a_, e_ in zip(np.concatenate([np.full(12, 96.), np.full(12, 264.)]), np.concatenate([np.linspace(0, 86, 12), np.linspace(86, 0, 12)]))]); c.add(grid(tube(hb, .0075, 8, (0, 1, 0), .5), 'teal', ['head']))
+    c.locks([(s * az, 34, ln, .0085, .006, 0, dict(grav=.9, stiff=.6, off=.010, root=.8, curl=lambda t, s=s: (s * .12 * np.sin(t * 9), 0, 0))) for s in (1, -1) for az, ln in ((64, .235), (72, .20))], body=True); T['teal'] = cloth(96, 96, '#2f8c98', 3, .35, '#0f3c48'); ribbon(c, 'teal', b.hc + np.array([.074, .075, .0]) * b.hs, .045, ['head'], ax=(.3, .5, .6), fwd=(1, .2, 0), tails=.12); v = np.linspace(0, 1, 24); hb = np.array([b.on_head(a_, e_, .030) for a_, e_ in zip(np.concatenate([np.full(12, 96.), np.full(12, 264.)]), np.concatenate([np.linspace(0, 86, 12), np.linspace(86, 0, 12)]))]); c.add(grid(tube(hb, .0075, 8, (0, 1, 0), .5), 'teal', ['head']))
     ru = '#b0482a'; T['skin']; t = T['top'] = cloth(768, 384, ru, 5, .32, '#521c1c'); [stamp(t, r.uniform(0, 1), r.uniform(.1, .9), .010, 'sprig', '#f0d8b0', .55, rot=r.uniform(-.5, .5)) for r in [rng(i + 3) for i in range(34)]]; P = torso(c, 'top', 1.02, 1.445, off=.008, F=fold_fn(5), amp=.003, vneck=.050, vw=.15, scoop=.018); T['trim'] = cloth(192, 48, '#f6ecd8', 3, .2, '#a89478'); c.add(grid(tube(P[-1], .0052, 8, (0, 0, 1), cap=False), 'trim', ['chest', 'shoulder.L', 'shoulder.R']))
     q = np.linspace(-1, 1, 23); zz = 1.378 + .080 * q ** 2; X = q * .072; qq = b.t(zz); T['gold'] = Tile(32, 32, '#d8a944', rough=.3, metal=.8); c.add([ball((x_, y2 - (y1 + .006) * np.sqrt(max(1 - (x_ / (x0 + .006)) ** 2, .04)), z_), .0052, 'gold', ['chest'], 5) for x_, z_, (x0, y1, y2, _) in zip(X, zz, qq)])
     t = T['puff'] = cloth(256, 192, ru, 12, .32, '#521c1c'); [stamp(t, u, v, .030, 'sprig', '#f0d8b0', .9) for u, v in ((.2, .3), (.45, .6), (.7, .35), (.95, .65))]; sleeves(c, 'puff', x1=.140, off=.009, puff=.014, rows=22); cuff(c, 'trim', .130, .172, .014); arms(c, .05)
     t = T['skirt'] = cloth(1024, 640, ru, 8, .30, '#521c1c'); t.fold(np.sin(t.U * TAU * 10) * t.V, .30, '#521c1c', .003); t.band(.905, .955, '#f6ecd8', z=.004); [stamp(t, i / 30, .930, .007, 'diamond' if i % 2 else 'dot', '#b0482a', .58) for i in range(30)]; [stamp(t, (i + .5) / 14, .81, .020, 'flower' if i % 2 else 'sprig', '#f6ecd8', .58) for i in range(14)]; [stamp(t, r.random(), r.uniform(.2, .72), .007, 'sprig', '#e8b890', .58, amt=.6) for r in [rng(i + 60) for i in range(24)]]
-    P, w = skirt(c, 'dress', 1.050, .165, .310, 'skirt', waves=10, amp=.016, off=.010, bell=1.05, m=4, stiff=.18, ry=.95)
+    P, w = skirt(c, 'dress', 1.050, .165, .375, 'skirt', waves=10, amp=.016, off=.010, bell=1.05, m=4, stiff=.18, ry=.95)
     ap = '#fbf6e4'; t = T['apron'] = cloth(512, 768, ap, 9, .16, '#b8a888'); t.fold(np.sin(t.U * TAU * 3) * t.V, .14, '#b8a888'); [stamp(t, u, .86, .026, 'sprig', '#a08a5c', 1.7) for u in (.14, .32, .5, .68, .86)]; [stamp(t, u, .33, .022, 'sprig', '#a08a5c', 1.7) for u in (.32, .68)]; [t.mix(1 - smooth(.004, .007, np.abs(q - .03)), '#d8c8a0') for q in (t.U, 1 - t.U, 1 - t.V)]
-    A = ring(b, 1.052, .270, .020, .318, 26, 32, -46, 46, waves=0, bell=1.05, ry=.95, hemf=lambda d: 1 + .06 * np.cos(np.radians(d * 1.9))); A[..., 1] -= .012 * np.linspace(0, 1, 26)[:, None]; sc = np.clip(np.linspace(.50, 1, 26) ** .7, 0, 1)[:, None]; A[..., 0] *= sc; bn, W = hang(c, 'apron', b, A, 3, 4, closed=False, stiff=.18); c.add(grid(A, 'apron', bn, weights=(bn, W), center=(0, .3, .7)))
+    A = ring(b, 1.052, .270, .020, .352, 26, 32, -46, 46, waves=0, bell=1.05, ry=.95, hemf=lambda d: 1 + .06 * np.cos(np.radians(d * 1.9))); A[..., 1] -= .012 * np.linspace(0, 1, 26)[:, None]; sc = np.clip(np.linspace(.50, 1, 26) ** .7, 0, 1)[:, None]; A[..., 0] *= sc; bn, W = hang(c, 'apron', b, A, 3, 4, closed=False, stiff=.18); c.add(grid(A, 'apron', bn, weights=(bn, W), center=(0, .3, .7)))
     t = T['bib'] = cloth(256, 192, ap, 4, .14, '#b8a888'); [stamp(t, u, .55, .045, 'sprig', '#a08a5c', .8) for u in (.35, .65)]; t.edge(.05, .12); P = b.torso(1.05, 1.335, 20, off=.015)[:, 23:42]; P[..., 1] = np.minimum(P[..., 1], P[..., 1].min(1, keepdims=True) * .35 + P[..., 1] * .65); c.add(shell(P, .003, 'bib', ['chest', 'spine'], (0, .2, 1.2))); belt(c, 'trim', 1.052, .036, .020)
     top = P[-1]; 
     for s, e_ in ((1, top[-1]), (-1, top[0])):                                                        # straps over the shoulders, crossed at the back
@@ -383,10 +430,10 @@ def baker():
 
 # ---------------------------------------------------------------- 8 smith
 def smith():
-    c = boy('smith', dict(eye=('#2a180e', '#6a4024', '#c89058'), browc='#1d1412', line='#1d1210', eh=.0145, browth=.0062, browtilt=.12, brow=.0225, blush=None), '#eebf9e', ('#0f0a0a', '#2c1e1a', '#6e5040'), h=1.74, head=1.17, wide=1.08, arm=1.12, leg=1.0, waist=1.02, hip=.95); b, T = c.b, c.tiles; c.head(); scalp(c, back=-.078)
+    c = boy('smith', dict(eye=('#2a180e', '#6a4024', '#c89058'), browc='#1d1412', line='#1d1210', eh=.0235, ew=.038, irisw=.31, browth=.0066, browtilt=.10, brow=.0215, lash=.0032), '#eebf9e', ('#0f0a0a', '#2c1e1a', '#6e5040'), h=1.74, head=1.17, wide=1.08, arm=1.12, leg=1.0, waist=1.02, hip=.95); b, T = c.b, c.tiles; c.head(); scalp(c, back=-.078)
     r = rng(8); L = []
-    for i in range(86): u_ = (i + .5) / 86; el = np.degrees(np.arcsin(1 - u_ * 1.22)); az = (i * 137.508) % 360 - 180; k = .9 + .2 * r.random(); (abs(az) > 62 or el > 40) and L.append((az, el, .072 * k, .0185, .013, r.uniform(-90, 90), dict(grav=.35, stiff=.70, rise=1.0, root=.9, off=.012, off0=.004, n=11, curl=lambda t, p=r.uniform(0, TAU): (.55 * np.sin(t * 8 + p), .55 * np.cos(t * 8 + p), -.1))))
-    c.locks(L); beard(c, .060, .017, 17); T['band'] = t = cloth(384, 48, '#b8301f', 4, .35, '#4a0f0c'); wave(t, .35, '#f0c060', 30, .25, .05); hb = np.array([b.on_head(a_, e_, .012) for a_, e_ in zip(np.linspace(-180, 180, 49), 40 - 34 * smooth(50, 150, np.abs(np.linspace(-180, 180, 49))))]); hb[-1] = hb[0]; nr = b.nrm(hb); up = np.array([0, 0, 1.]); c.add(shell(np.stack([hb + up * h_ + nr * .002 for h_ in (-.014, -.005, .005, .014)]), .004, 'band', ['head'], b.hc + [0, .01, .04])); ribbon(c, 'band', hb[0] + [0, .014, 0], .032, ['head'], fwd=(0, 1, 0), tails=.085)
+    for i in range(86): u_ = (i + .5) / 86; el = np.degrees(np.arcsin(1 - u_ * 1.22)); az = (i * 137.508) % 360 - 180; k = .9 + .2 * r.random(); (abs(az) > 62 or el > 34) and L.append((az, el, .072 * k, .0185, .013, r.uniform(-90, 90), dict(grav=.35, stiff=.70, rise=1.0, root=.9, off=.012, off0=.004, n=11, curl=lambda t, p=r.uniform(0, TAU): (.55 * np.sin(t * 8 + p), .55 * np.cos(t * 8 + p), -.1))))
+    c.locks(L); beard(c, .060, .017, 17); T['band'] = t = cloth(384, 48, '#b8301f', 4, .35, '#4a0f0c'); wave(t, .35, '#f0c060', 30, .25, .05); hb = np.array([b.on_head(a_, e_, .015) for a_, e_ in zip(np.linspace(-180, 180, 49), 27 - 22 * smooth(50, 150, np.abs(np.linspace(-180, 180, 49))))]); hb[-1] = hb[0]; nr = b.nrm(hb); up = np.array([0, 0, 1.]); c.add(shell(np.stack([hb + up * h_ + nr * .002 for h_ in (-.014, -.005, .005, .014)]), .004, 'band', ['head'], b.hc + [0, .01, .04])); ribbon(c, 'band', hb[0] + [0, .014, 0], .032, ['head'], fwd=(0, 1, 0), tails=.085)
     t = T['shirt'] = cloth(768, 512, '#8f9bb0', 5, .34, '#3c4462'); t.fold(np.sin(t.U * TAU * 40) * .4, .15, '#3c4462'); x = np.abs(t.U - .5); t.mix(smooth(.012, .008, x) * smooth(.6, .7, t.V), '#6d7890'); torso(c, 'shirt', 1.0, 1.458, off=.010, F=fold_fn(5, 6, 3, 2.6), amp=.006, vneck=.05, vw=.07); T['trim'] = cloth(64, 64, '#6d7890', 3); T['collar'] = cloth(256, 48, '#a4b0c4', 3, .25); c.add(grid(hem(b.torso(1.435, 1.480, 8, off=lambda z: .014 + .008 * smooth(1.44, 1.48, z), seg=48), .003, .012), 'collar', ['chest', 'neck']))
     sleeves(c, 'shirt', x1=.030, off=.009, rows=10, amp=.002); arms(c, -.03); T['red'] = cloth(96, 32, '#a02a20', 3, .3, '#3c0c0c'); cuff(c, 'red', .070, .098, .005); leather(c, 'gaunt', '#7a4c28', 256, 160); P = cuff(c, 'gaunt', .365, .492, lambda x: .009 + .026 * smooth(.45, .365, x)); T['belt'] = leather(c, 'belt', '#4a2e1c', 384, 64)
     ap = '#83532c'; le = lambda w, h, s: (lambda t: (t.grain((9, 7), .42, s, .006), t.mix(smooth(.55, .75, fbm(h, w, (6, 5), s + 4, 5)) * .5, '#4a2c18'), t.mix(smooth(.64, .74, fbm(h, w, (12, 9), s + 9, 4)) * .3, '#b8834c'), t)[-1])(Tile(w, h, ap, rough=.6)); t = T['apron'] = le(512, 512, 3); [t.stitch(v, '#d8b078', 50, .004, a_) for v, a_ in ((.03, 'u'), (.97, 'u'), (.965, 'v'))]; t.mix((np.abs(np.abs(t.U - .5) - .16) < .004) * (t.V > .25) * (t.V < .50) + (np.abs(t.V - .5) < .004) * (np.abs(t.U - .5) < .16) + (np.abs(t.V - .25) < .008) * (np.abs(t.U - .5) < .16), '#4a2c18', z=-.008); t.splat(5, 16, '#2c1a10', (0, 1, .4, 1), .03, .4)
@@ -403,7 +450,8 @@ def smith():
 
 # ---------------------------------------------------------------- 9 captain
 def captain():
-    c = girl('captain', dict(eye=('#2c3a1c', '#6d8a3c', '#dcf0a0'), browc='#7a3420', line='#2c1614'), '#fbe2d4', ('#6a2412', '#b04a24', '#ffa468'), h=1.62); b, T = c.b, c.tiles; c.head(); scalp(c); c.locks(bangs(c, 12, side=.30, jag=8), body=True); longhair(c, .56, 24, .024, wavy=.16)
+    c = girl('captain', dict(eye=('#2c3a1c', '#6d8a3c', '#dcf0a0'), browc='#7a3420', line='#2c1614'), '#fbe2d4', ('#6a2412', '#b04a24', '#ffa468'), h=1.62); b, T = c.b, c.tiles; c.head(); scalp(c, 0); helm_tile(c, '#8a3418', '#bf5a2e', '#ffb27c'); bn = hairbones(c, .56); helm(c, lambda a: -.40 - .05 * np.cos(np.radians(a - 180)), off=.016, n=16, notch=.06, a0=64, a1=296, body=True, bones=bn, seed=3, cols=220, rows=64, wave=.008, crown=0); helm(c, fringe(.006, -.02, -.02, 60), off=.020, n=10, notch=.022, a0=-78, a1=78, seed=9, cols=200, jag=.35, crown=0)
+    for s in (1, -1): helm(c, lambda a: -.25, off=.022, n=3, notch=.09, a0=s * 70 - 13, a1=s * 70 + 13, body=True, seed=5, cols=36, rows=50, wave=.006, crown=0)
     bl = '#274a9e'; t = T['top'] = cloth(768, 512, bl, 5, .34, '#101f56'); x = np.abs(t.U - .5); t.mix(smooth(.052, .048, x), '#fbf8f0'); t.fold(np.sin(t.U * TAU * 40) * (x < .05), .14, '#a8a0b8'); t.band(.0, 0, bl) if False else None; t.mix(1 - smooth(.0025, .0045, np.abs(x - .052)), GOLD, metal=.7, z=.006); t.mix(smooth(.004, -.004, np.abs(x - .072) - .013) * smooth(.15, .2, t.V), '#b83224'); t.mix(1 - smooth(.002, .0035, np.abs(np.abs(x - .072) - .014)), GOLD, metal=.7, z=.005); [stamp(t, .5 + s * .098, v, .0085, 'dot', GOLD, .62, metal=.8, rough=.3) for s in (1, -1) for v in np.arange(.12, .9, .11)]
     bk = np.minimum(t.U, 1 - t.U); t.mix(1 - smooth(.002, .0035, np.abs(bk - .075 - .03 * np.sin(t.V * 4))), '#a9b4cc', z=.005); stamp(t, 0, .30, .028, 'moon', '#dfe6f4', .62, rot=1.6); torso(c, 'top', 1.02, 1.455, off=.010, F=fold_fn(5), amp=.003, vneck=.04, vw=.09); T['gold'] = Tile(48, 48, GOLD, rough=.3, metal=.8)
     T['white'] = cloth(192, 128, '#fdfaf2', 3, .28, '#a8a0b8'); y = float(b.t(1.42)[2] - b.t(1.42)[1]) - .018; c.add(grid(hem(b.torso(1.44, 1.505, 10, off=.007, seg=48), .003, .010), 'white', ['chest', 'neck'])); q = np.linspace(0, 1, 8)[:, None]; u = np.linspace(-1, 1, 23)[None]
@@ -417,13 +465,13 @@ def captain():
     a = np.linspace(.30, 1.70, 41) * np.pi; zc = np.full(41, 1.448); Q = [np.stack([np.sin(a) * (b.t(1.45)[0] + d_), -np.cos(a) * (b.t(1.45)[1] + d_) + b.t(1.45)[2], zc + z_], 1) for d_, z_ in ((.012, .0), (.014, .026), (.022, .034), (.034, .022), (.046, -.004))]; c.add(shell(np.stack(Q), .003, 'lapel', ['chest', 'neck'], (0, .01, 1.42)))
     t = T['sleeve'] = cloth(384, 256, bl, 12, .34, '#101f56'); sleeves(c, 'sleeve', x1=.375, off=.009, flare=.004); t = T['cuffb'] = cloth(384, 128, '#223f8a', 3, .25, '#101f56'); [t.band(v, v + .05, '#c9d2e8', z=.004) for v in (.12, .42, .72)]; [stamp(t, u, .30, .022, 'dot', GOLD, .33, metal=.8) for u in np.arange(.05, 1, .125)]; cuff(c, 'cuffb', .335, .432, .020); arms(c, .30); c.both(grid(hem(b.sleeve(.40, .455, .012, 8, F=lambda V, U: np.sin(U * TAU * 9), amp=.003), .003, .02), 'white', b.ARM[3:]))
     t = T['coat'] = cloth(768, 640, bl, 6, .30, '#101f56'); t.fold(np.sin(t.U * TAU * 5 + .6) * t.V, .30, '#101f56', .003); [stamp(t, u, .85, s, k_, '#e4eaf6', 1.05, rot=r_) for u, s, k_, r_ in ((.14, .038, 'moon', 0), (.36, .052, 'anchor', .1), (.60, .034, 'moon', 0), (.80, .052, 'anchor', -.1), (.93, .026, 'moon', 0))]; wave(t, .93, '#8fa2cc', 40, -.012, .003)
-    [t.mix(1 - smooth(.004, .007, np.abs(q_ - w_)), '#b9a878', metal=.4, z=.004) for q_, w_ in ((t.U, .035), (1 - t.U, .035), (1 - t.V, .035))]; t.band(-.1, .012, '#8f96a8', axis='u', z=.004); t.band(.988, 1.1, '#8f96a8', axis='u', z=.004); T['line'] = cloth(256, 256, '#a5302a', 6, .4, '#3c0c10'); coat(c, 'coat', 1.045, .46, .40, .300, 14, 40, 1, 6, 'coat', 'line', waves=5, amp=.016, edge='gold')
+    [t.mix(1 - smooth(.004, .007, np.abs(q_ - w_)), '#b9a878', metal=.4, z=.004) for q_, w_ in ((t.U, .035), (1 - t.U, .035), (1 - t.V, .035))]; t.band(-.1, .012, '#8f96a8', axis='u', z=.004); t.band(.988, 1.1, '#8f96a8', axis='u', z=.004); T['line'] = cloth(256, 256, '#a5302a', 6, .4, '#3c0c10'); coat(c, 'coat', 1.045, .47, .39, .375, 14, 44, 1, 6, 'coat', 'line', waves=5, amp=.016, edge='gold')
     leather(c, 'belt', '#5a3622', 384, 64); belt(c, 'belt', 1.045, .032, .018, 'gold'); belt(c, 'belt', 1.010, .020, .022, None, tilt=-.14)
     leggings(c, '#f0e6d0', shade='#a89a90', z1=.40, seed=5); boots(c, '#4a2e24', .560, foot='#3c241c', off=.007, flare=.004, sole='#241612', painter=lambda t: (stamp(t, .75, .80, .05, 'dot', GOLD, 1.7, metal=.8), t.band(.785, .80, '#2c1a14', z=.006)))
     # tricorn with braid and a plume
     hc = b.hc + np.array([0, .010, .090]) * b.hs; T['hat'] = t = cloth(512, 256, '#2a4fa6', 7, .25, '#101f56', rough=.75); t.band(.955, 1.1, '#c9d2e8', z=.005); T['hatc'] = cloth(256, 128, '#274a9e', 7, .25, '#101f56'); a = np.linspace(0, TAU, 73)[None]; v = np.linspace(0, 1, 14)[:, None]; tri = (.5 + .5 * np.cos(3 * (a + np.pi / 6 * 0 + np.pi / 2 * 0) + np.pi)); fr = -np.cos(a); sd = np.sin(a)
-    rad = lerp(.101 * b.hs, .150 * b.hs + .040 * np.cos(3 * a) , v ** .9); lift = (.078 * (1 - (.5 + .5 * np.cos(3 * a)) ** .8)) * v ** 1.4 - .012 * v * (.5 + .5 * np.cos(3 * a)); P = hc + np.stack([sd * rad, fr * rad * 1.02, lift + 0 * a], -1); P[:, -1] = P[:, 0]; c.add(shell(P, .005, 'hat', ['head'], hc + [0, 0, -.5]), grid(tube(P[-1], .0045, 7, (0, 0, 1), cap=False), 'gold', ['head']))
-    th = np.linspace(0, 1, 12)[:, None]; R_ = .103 * b.hs * np.cos(th * np.pi / 2) ** .55; Q = hc + np.stack([sd * R_, fr * R_ * 1.03, .082 * np.sin(th * np.pi / 2) - .004 + 0 * a], -1); c.add(grid(Q, 'hatc', ['head'], center=hc)); o = hc + np.array([.085, -.035, .030]) * b.hs; T['plume'] = t = hair_tile('#a8b4d0', '#f4f7ff', '#ffffff', 96, 192); T['plume'].r[:] = .85
+    rad = lerp(.120 * b.hs, .172 * b.hs + .042 * np.cos(3 * a) , v ** .9); lift = (.078 * (1 - (.5 + .5 * np.cos(3 * a)) ** .8)) * v ** 1.4 - .012 * v * (.5 + .5 * np.cos(3 * a)); P = hc + np.stack([sd * rad, fr * rad * 1.02, lift + 0 * a], -1); P[:, -1] = P[:, 0]; c.add(shell(P, .005, 'hat', ['head'], hc + [0, 0, -.5]), grid(tube(P[-1], .0045, 7, (0, 0, 1), cap=False), 'gold', ['head']))
+    th = np.linspace(0, 1, 12)[:, None]; R_ = .123 * b.hs * np.cos(th * np.pi / 2) ** .55; Q = hc + np.stack([sd * R_, fr * R_ * 1.03, .108 * np.sin(th * np.pi / 2) - .004 + 0 * a], -1); c.add(grid(Q, 'hatc', ['head'], center=hc)); o = hc + np.array([.104, -.045, .036]) * b.hs; T['plume'] = t = hair_tile('#a8b4d0', '#f4f7ff', '#ffffff', 96, 192); T['plume'].r[:] = .85
     q = np.linspace(0, 1, 18)[:, None]; sp_ = o + np.array([.055, .11, 0]) * q + np.array([.030, -.02, .125]) * np.sin(q * 2.5) * .9; c.add([lock(sp_[i] + np.array([s * .7, .25, .15]) * np.linspace(0, 1, 6)[:, None] * .036 * np.sin(np.pi * min(i / 17 * .85 + .12, 1)) + np.array([0, .4, -.2]) * np.linspace(0, 1, 6)[:, None] ** 2 * .02, .0085, .0025, lambda x: np.broadcast_to([.3, -.8, .5], x.shape), 'plume', ['head'], root=.8) for i in range(1, 18) for s in (1, -1)], grid(tube(sp_, .0026, 6), 'white', ['head'])); c.add(ball(o, .013, 'gold', ['head'], 8)); return c.done()
 
 
