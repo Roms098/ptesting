@@ -11,7 +11,7 @@ Rules of the look: cold light belongs to the System only. Bright spots are cloth
 
 ## Pictures for the game
 
-- `node art/bakeall.js <folder>` paints everybody in every movement and direction (about 10 s a person, two at a time). `node art/shot.js art/land.html <folder>` paints ground, houses and small things.
+- `node art/bakeall.js <folder>` paints everybody in every movement and direction (about 25 s a person; which moments it paints stands in `../moves.js`). `node art/shot.js art/land.html <folder>` paints ground, houses and small things.
 - `python3 -I art/pack.py <people folder> pics <land folder>` packs them into `pics/`. Use `-` for the people folder to renew only the land.
 
 ## The fight

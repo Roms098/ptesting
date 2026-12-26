@@ -169,12 +169,12 @@
     }
     // Puts the garrison in place when Wystan comes near, starts the fight, runs it, ends it.
     front(dt) {
-      const w = this.body('wystan'), s = this.s; for (const B of this.old) if (B.f.some(f => f.state !== 'dead' && f.state !== 'gone') || B.t < B.till) for (let i = 0; i < 2; i++) B.step(); if (!w) return;
+      const w = this.body('wystan'), s = this.s; this.due = (this.due || 0) + dt; let go = 0; while (this.due > 1 / 60 - 1e-6) { this.due -= 1 / 60; go++; } for (const B of this.old) if (B.f.some(f => f.state !== 'dead' && f.state !== 'gone') || B.t < B.till) for (let i = 0; i < go; i++) B.step(); if (!w) return;
       if (this.field && !this.field.on) { const id = this.foe(w.x, w.y, SEEN); if (id && id !== this.field.id) this.field = null; } if (!this.field) { const id = this.foe(w.x, w.y, SEEN); if (!id) return; const p = T.place(id), [X, Y] = SPOT[id]; this.field = new Battle({ seed: s.seed * 977 + s.turn * 13 + 5 + (this.tries = (this.tries || 0) + 1) * 101, level: p.level, fort: p.fort, men: s.men[id], ki: s.ki, mercy: s.mercy, folk: [], open: CAMP[id], shut: (x, y) => this.land.shut(X + x, Y + y) }); Object.assign(this.field, { id, at: [X, Y] }); }
       const B = this.field, [X, Y] = B.at, d = County.dist(B.id, w.x, w.y); if (!B.on && d > SEEN + 10) { this.field = null; return; }
       if (!B.on && this.lead && w.inside === undefined && d < MEET) { B.on = 1; this.lead.path = null; this.say('front', { id: B.id }); this.enter(w); }
       if (B.on) for (const p of this.people) if (!p.f && p.task && p.task.k === 'follow' && p.inside === undefined && dist(p, w) < 18) { if (T.canFight(T.get(s, p.id))) this.enter(p); else { p.task = null; p.way = []; } }
-      if (B.on) { B.input.x = this.lead ? this.lead.x : 0; B.input.y = this.lead ? this.lead.y : 0; } for (let i = 0; i < 2; i++) B.step(); if (!B.on) return;
+      if (B.on) { B.input.x = this.lead ? this.lead.x : 0; B.input.y = this.lead ? this.lead.y : 0; } for (let i = 0; i < go; i++) B.step(); if (!B.on) return;
       for (const p of this.people) if (p.f) { p.x = X + p.f.x; p.y = Y + p.f.y; p.face = p.f.face; p.v = p.f.moved || 0; } const r = B.result(); if (r) this.end(B, r);
     }
     enter(p) { const B = this.field, q = T.get(this.s, p.id); this.drop(p); p.act = null; p.way = []; if (p.id !== 'wystan') p.task = { k: 'follow' }; else p.task = null; p.f = B.enlist(T.fighter(this.s, q, p.x - B.at[0], p.y - B.at[1])); p.f.face = p.face; }

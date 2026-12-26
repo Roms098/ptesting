@@ -24,6 +24,7 @@ A small county, four seasons a year. You are Wystan, the gravedigger's son. The 
 
 - `fight.js` how one person fights, `battle.js` one attack on a camp, `town.js` seasons, map, points and the saved game, `folk.js` people, enemies and places
 - `county.js` where everything in the county stands, `land.js` the land (trees, water, finding a way), `village.js` the village, the march and the fights in real time, `view.js` its picture, `icons.js` the signs on the buttons
+- `moves.js` which picture shows each moment of a body, and where bodies are drawn between two steps of the clock (60 a second in a fight). `art/bake.js` reads the same lists, so after changing them paint everybody again
 - `draw.js` the picture of the county map and of fighters, `sound.js` sound, `main.js` screens and hands
 - `pics/` pictures made by the tools in `art/`, `sound/` recorded sounds, `fonts/` IM Fell English and VT323 with licences
 - `pack.sh` puts the game files into `dist/`

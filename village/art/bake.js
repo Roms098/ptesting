@@ -20,15 +20,15 @@ const KIT = id => { const p = FOLK.find(q => q.id === id) || RAIDERS[id]; return
 // name of the frame -> a fighter in that moment, or a day pose
 function moments(id) {
   const k = KIT(id), W = ARMS[k.held], out = [], town = FOLK.some(p => p.id === id), add = (n, f, clockAt = 0) => out.push([n, () => { clock = clockAt; const [p, g] = poseOf({ id: 0, kind: undefined, who: 1, held: k.held, shield: k.shield, stam: 1, leg: 1, arm: 1, vx: 0, vy: 0, moved: 0, step: 0, face: 0, chase: 0, state: 'fight', a: null, ...f }); g.shieldCol = k.col; return [p, g]; }]);
-  add('g0', {}); add('g1', { moved: 1.2, vy: 1.2, step: 0 }); add('g2', { moved: 1.2, vy: 1.2, step: .25 }); add('g3', { moved: 1.2, vy: 1.2, step: .5 }); add('g4', { moved: 1.2, vy: 1.2, step: .75 });
-  for (let i = 0; i < 6; i++) add('r' + i, { chase: 1, moved: 3.5, vy: 3.5, step: i / 6 }); for (let i = 0; i < 6; i++) add('f' + i, { state: 'flee', ran: 1, moved: 3.5, vy: 3.5, step: i / 6 });
+  add('g0', {}); for (let i = 0; i < Moves.WALK; i++) add('g' + (i + 1), { moved: 1.2, vy: 1.2, step: (i + .5) / Moves.WALK }); [1, -1].forEach((k, i) => add('e' + i, { stam: .05 }, k * Math.PI / 2 / (2.2 + .95 * 4)));
+  for (let i = 0; i < Moves.RUN; i++) { const o = { moved: 3.5, vy: 3.5, step: (i + .5) / Moves.RUN }; add('r' + i, { chase: 1, ...o }); add('f' + i, { state: 'flee', ran: 1, ...o }); }
   const hit = (n, ph, t, w = W, x = {}) => add(n, { a: { w, phase: ph, t: t * (w[ph] || w.wind), wind: w.wind, hit: w.hit, back: w.back, n: w.move, ...x } });
-  hit('w0', 'wind', .35); hit('w1', 'wind', .7); hit('w2', 'wind', 1); hit('h0', 'hit', .3); hit('h1', 'hit', .65); hit('h2', 'hit', 1); hit('b0', 'back', .35); hit('b1', 'back', .75);
-  hit('p0', 'wind', 1, PUSH); hit('p1', 'hit', 1, PUSH);
-  for (const n of ['hurt', 'back', 'side', k.shield ? 'block' : 'parry']) add(n, { a: { n, t: .15, T: .4, q: 1 } }); add('tired', { rest: 1, stam: .2 }); add('y0', { state: 'yield', kneel: .5 }); add('y1', { state: 'yield', kneel: 1 });
-  [.18, .4, .62, 1].forEach((u, i) => { add('d' + i, { state: 'dead', a: { back: 0, t: u * 1.05 } }); add('t' + i, { state: 'dead', a: { back: 1, t: u * 1.05 } }); });
+  for (const [L, ph, x] of [[Moves.WIND, 'wind'], [Moves.HIT, 'hit'], [Moves.BACK, 'back'], [W.move === 'shoot' ? [] : Moves.STOP, 'back', { stop: 1 }]]) for (const [n, u] of L) hit(n, ph, u, W, x);
+  hit('p0', 'wind', 1, PUSH); hit('p1', 'hit', 1, PUSH); hit('p2', 'back', .5, PUSH);
+  for (const n of ['hurt', 'back', 'side', k.shield ? 'block' : 'parry']) { add(n, { a: { n, t: .15, T: .4, q: 1 } }); add(n + 'h', { a: { n, t: .15, T: .4, q: 1, e: Moves.HALF } }); } add('tired', { rest: 1, stam: .2 }); add('yh', { state: 'yield', kneel: .3 }); add('y0', { state: 'yield', kneel: .55 }); add('y1', { state: 'yield', kneel: 1 });
+  Moves.FALL.forEach((u, i) => { add('d' + i, { state: 'dead', a: { back: 0, t: u * 1.05 } }); add('t' + i, { state: 'dead', a: { back: 1, t: u * 1.05 } }); });
   add('c0', { done: 2 }, 0); add('c1', { done: 2 }, .35);
-  if (id === 'wystan' || id === 'captain' || id === 'marshal') { hit('l0', 'wind', 1, LEAP, { w: LEAP }); hit('l1', 'hit', .4, LEAP); hit('l2', 'hit', .85, LEAP); add('k0', { a: { n: 'awaken', t: .6 } }); add('k1', { a: { n: 'awaken', t: 1.2 } }); add('k2', { a: { n: 'charge', t: .4 } }); add('dash', { a: { n: 'dash', t: .1, T: .2 } }); }
+  if (id === 'wystan' || id === 'captain' || id === 'marshal') { hit('lh', 'wind', .3, LEAP); hit('l0', 'wind', 1, LEAP); hit('l1', 'hit', .4, LEAP); hit('l2', 'hit', .76, LEAP); hit('l3', 'hit', 1, LEAP); add('k0', { a: { n: 'awaken', t: .6 } }); add('k1', { a: { n: 'awaken', t: 1.2 } }); add('k2', { a: { n: 'charge', t: .4 } }); add('dash', { a: { n: 'dash', t: .1, T: .2 } }); }
   if (town) { const day = (n, p, g = {}, dirs) => out.push([n, () => [full(p), g], dirs]); day('i', DO.idle(0)); for (let i = 0; i < 8; i++) day('m' + i, DO.walk(i / 8)); const some = [1, 6]; [0, .34, .5, .8].forEach((t, i) => { day('s' + i, DO.hoe(t), { held: 'hoe', two: 1 }, some); day('x' + i, DO.chop(t), { held: 'axe' }, some); day('n' + i, DO.hammer(t), { held: 'hammer' }, some); }); day('z', DO.sit(0), {}, some); }
   return out;
 }

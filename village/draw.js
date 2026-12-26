@@ -21,28 +21,14 @@
       else { const L = (R + G + B) / 765, road = R > G * 1.13, k = Math.min(.94, (road ? .2 : .56) + noise(X * .045, Y * .08, 13) * (road ? .3 : .42)), v = .5 + L * 1.05; d[i] += (190 * v - R) * k; d[i + 1] += (200 * v - G) * k; d[i + 2] += (218 * v - B) * k; } }
     x.putImageData(D, 0, 0); lands.set(id, c); if (lands.size > 7) lands.delete(lands.keys().next().value); return c;
   }
+  // Opens these people's pictures before they are needed, so the first moment of a fight does not wait for them.
+  function warm(names) { for (const k of new Set(names)) if (img[k] && img[k].decode) img[k].decode().catch(() => {}); }
   function fit(canvasEl, h) { cv = canvasEl; view.h = h; cv.width = W; cv.height = h; g = cv.getContext('2d'); g.imageSmoothingEnabled = false; }
 
   // ---- people ----
   const stock = new Map(), masks = new Map(), [tiny, tg] = canvas(160, 160, { willReadFrequently: true });
   const dirOf = face => ((Math.round(face / (Math.PI / 4)) % 8) + 8) % 8;
-  function has(who, n) { return P[who][n + '_1']; }
-  // Which picture shows this moment?
-  function frameOf(f, t) {
-    const a = f.a, who = f.who || f.kind, v = f.moved || 0, W4 = Math.floor((f.step % 1 + 1) % 1 * 4), W6 = Math.floor((f.step % 1 + 1) % 1 * 6), or = (n, m) => has(who, n) ? n : m;
-    if (f.state === 'dead') { const u = a ? a.t / 1.05 : 1; return (a && a.back ? 't' : 'd') + (u < .26 ? 0 : u < .5 ? 1 : u < .8 ? 2 : 3); }
-    if (f.state === 'yield') return (f.kneel || 0) > .7 ? 'y1' : 'y0';
-    if (f.state === 'flee') return (f.ran > .25 ? 'f' : 'r') + W6;
-    if (!a) { if (f.rest && v < 1.2) return 'tired'; if (f.done > 1) return 'c' + (Math.floor(t * 3 + f.id * .4) % 2); if (f.chase > 0 && v > 2.4 || v > 2.2) return 'r' + W6; return v > .22 ? 'g' + (1 + W4) : 'g0'; }
-    if (a.w) {
-      const u = a.t / (a[a.phase] || .14); if (a.w.move === 'shove') return a.phase === 'wind' ? 'p0' : a.phase === 'hit' || u < .5 ? 'p1' : 'g0';
-      if (a.w.leap && a.phase !== 'back') return a.phase === 'wind' ? or('l0', 'w1') : u < .62 ? or('l1', 'h0') : or('l2', 'h1');
-      return a.phase === 'wind' ? 'w' + (u < .4 ? 0 : u < .75 ? 1 : 2) : a.phase === 'draw' ? 'w1' : a.phase === 'hit' ? 'h' + (u < .4 ? 0 : u < .8 ? 1 : 2) : u < .3 ? 'h2' : u < .6 ? 'b0' : u < .88 ? 'b1' : 'g0';
-    }
-    if (a.n === 'bind') return a.t < .2 || a.t > a.T - .15 ? 'y0' : 'y1';
-    if (a.n === 'awaken') return a.t < .85 ? or('k0', 'y0') : or('k1', 'c1'); if (a.n === 'charge') return or('k2', 'w1'); if (a.n === 'dash') return or('dash', 'r1'); if (a.t > a.T * .8) return 'g0';
-    return a.n === 'block' || a.n === 'parry' ? or('block', 'parry') : has(who, a.n) ? a.n : 'g0';
-  }
+  const can = {}, has = who => can[who] ||= n => !!P[who][n + '_1'], minds = new WeakMap(), mind = f => minds.get(f) || (minds.set(f, {}), minds.get(f)); // mind: what a body showed last
   const mark = (m, i) => [m[10 + i * 3], m[11 + i * 3], m[12 + i * 3]];
   // The picture with this person's own wounds on it. Kept, because wounds change seldom.
   function worn(who, key, cuts, lost, old) {
@@ -53,7 +39,7 @@
       if (lost) { const i = { head: 0, hand: 1, foot: 2 }[lost], [X, Y, on] = mark(m, i), cx = X + m[4], cy = Y + m[5], R = { head: 7, hand: 3.6, foot: 4.2 }[lost], n = mark(m, 7), s = mark(m, 5), over = lost === 'hand' && Math.hypot(X - s[0], Y - s[1]) < 7;
         if (on || lost !== 'hand') { if (over) { x.fillStyle = `rgb(${[...x.getImageData(cl(Math.round(s[0] + m[4]), 0, m[2] - 1), cl(Math.round(s[1] + m[5]) + 3, 0, m[3] - 1), 1, 1).data].slice(0, 3)})`; x.beginPath(); x.arc(cx, cy, R - 1, 0, TAU); x.fill(); } else { x.globalCompositeOperation = 'destination-out'; x.beginPath(); x.arc(cx, cy, R, 0, TAU); x.fill(); x.globalCompositeOperation = 'source-over'; }
           const col = old ? '#d2c6a8' : '#a01e20', back = lost === 'head' ? [n[0] + m[4], n[1] + m[5]] : [cx + (s[0] - X) * .12, cy + (s[1] - Y) * .14]; if (old && lost === 'foot') { px(back[0] - 1, back[1] - 1, 3, 2, '#d2c6a8'); px(back[0], back[1] + 1, 1, 6, '#7a5638'); px(back[0] + 1, back[1] + 1, 1, 6, '#54382a'); } else { px(back[0] - 1, back[1] - 1, 3, 3, col); if (!old) { px(back[0], back[1], 1, 1, '#e8c8b0'); px(back[0] - 1, back[1] + 2, 1, 2, '#6e1218'); } } } }
-      stock.set(id, c); if (stock.size > 700) stock.delete(stock.keys().next().value);
+      stock.set(id, c); if (stock.size > 1000) stock.delete(stock.keys().next().value);
     }
     return [c, 0, 0, m, c.width, c.height];
   }
@@ -109,7 +95,7 @@
   }
 
   function drawFighter(f, t, F) {
-    const who = f.who || f.kind, d = dirOf(f.face), X = sx(f.x), Y = sy(f.y), a = f.a, up = a && a.w && a.w.leap && a.phase === 'hit' ? Math.sin(Math.min(1, a.t / a.hit) * Math.PI) * 26 : 0, n = frameOf(f, t);
+    const who = f.who || f.kind, M0 = mind(f), d = Moves.side(M0, f.face), X = sx(f.x), Y = sy(f.y), a = f.a, up = a && a.w && a.w.leap && a.phase === 'hit' ? Math.sin(Math.min(1, a.t / a.hit) * Math.PI) * 26 : 0, n = Moves.frame(f, t, has(who), M0);
     const lost = view.blood && f.lost ? f.lost : '', [m, key] = person(who, n, d, X, Y, { cuts: cutsOf(f, t), lost, up, flat: f.state === 'dead' && a && a.t > .5, mark: f.player && f.state === 'fight' ? 'rgba(150,210,255,.55)' : null });
     const C = kiOf(f), Xi = Math.round(X), Yi = Math.round(Y - up), k = f.flare; let trail = trails.get(F); if (!trail) trails.set(F, trail = new Map());
     if (a && a.n === 'dash') { const L = trail.get(f.id) || []; L.forEach((q, i) => { g.globalCompositeOperation = 'screen'; person(who, q[2], q[3], q[0], q[1], { ghost: .18 + i * .1, flat: 1 }); g.globalCompositeOperation = 'source-over'; }); } const Q = trail.get(f.id) || []; Q.push([X, Y, n, d]); if (Q.length > 9) Q.shift(); trail.set(f.id, Q);
@@ -142,5 +128,5 @@
   function face(cnv, who, o = {}) { const c = cnv.getContext('2d'), key = (P[who].i_0 ? 'i' : 'g0') + '_1', [src, x, y, m] = worn(who, key, '', ''), h = mark(m, 0), s = cnv.width; c.imageSmoothingEnabled = false; c.clearRect(0, 0, s, s); c.save(); c.beginPath(); c.rect(0, 0, s, s); c.clip(); c.drawImage(src, x, y, m[2], m[3], Math.round(s / 2 - h[0] - m[4]), Math.round(s * .42 - h[1] - m[5]), m[2], m[3]); c.restore(); if (o.gone) { c.globalCompositeOperation = 'saturation'; c.fillStyle = '#777'; c.fillRect(0, 0, s, s); c.globalCompositeOperation = 'source-over'; } }
   // lets the valley (view.js) draw with the same hand on its own canvas
   function on(ctx, s) { g = ctx; sheet = s; } const back = f => (...a) => { if (cv) { g = cv.getContext('2d'); sheet = null; } return f(...a); };
-  window.Draw = { load, fit, map: back(map), on, begin, fighters, loose, shine, end, stains, post, put, person, flame, shade, land, hash, noise, canvas, dirOf, MAPH: 600, face, view, M, MY, names: () => [...Object.keys(window.PICS).filter(k => k !== 'land'), 'grass', 'soil', 'map', 'land'] };
+  window.Draw = { load, warm, fit, map: back(map), on, begin, fighters, loose, shine, end, stains, post, put, person, flame, shade, land, hash, noise, canvas, dirOf, MAPH: 600, face, view, M, MY, names: () => [...Object.keys(window.PICS).filter(k => k !== 'land'), 'grass', 'soil', 'map', 'land'] };
 })();
