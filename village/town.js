@@ -1,11 +1,13 @@
 // The seasons: work, food, the map of the county, the Ledger's points, wounds healing, graves, saving. Plain data in, plain data out. No drawing, no clock.
 (function (root) {
-  const M = typeof module !== 'undefined' ? require('./folk.js') : root, { FOLK, START, PLACES } = M, V = 2, cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const M = typeof module !== 'undefined' ? require('./folk.js') : root, { FOLK, START, PLACES } = M, V = 2, cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), num = Number.isFinite;
   const JOBS = { field: 'Field', wood: 'Wood', forge: 'Forge', train: 'Train', rest: 'Rest', march: 'March' }, SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'], CROP = [3, 4, 6, 0], TAX = 4, BOSS = { captain: 1, marshal: 1 };
   const LIFE = { eat: { half: [.5, -12], full: [1, 0], feast: [2, 12] }, tax: { none: [0, 6], fair: [1, 0], hard: [1.5, -8] } }; // [how much, hearts]
+  // wood: what it costs. work: seconds for one pair of hands. many: as many as you like.
   const BUILD = {
-    granary: { name: 'Granary', wood: 10, say: 'Locked and dry. Nobody steals from it.' }, yard: { name: 'Training yard', wood: 12, say: 'People who train learn twice as fast.' }, healer: { name: 'Healer\'s house', wood: 12, say: 'Everyone at home heals faster, whatever their work.' },
-    workshop: { name: 'Workshop', wood: 14, say: 'The forge makes half as much iron again.' }, longhouse: { name: 'Longhouse', wood: 18, say: 'Room for one more person, who comes at once. Everyone is glad of it.' },
+    house: { name: 'House', wood: 8, work: 45, many: 1, say: 'Two beds. A free bed, food and good hearts bring someone new at dawn.' }, store: { name: 'Storehouse', wood: 6, work: 26, many: 1, say: 'People carry food and wood to the nearest one. Put it close to the work.' }, field: { name: 'Field', wood: 2, work: 20, many: 1, say: 'Room for more people to grow food.' },
+    granary: { name: 'Granary', wood: 10, work: 40, say: 'Locked and dry. Nobody steals from it.' }, yard: { name: 'Training yard', wood: 12, work: 48, say: 'People who train learn twice as fast.' }, healer: { name: 'Healer\'s house', wood: 12, work: 48, say: 'Everyone at home heals faster, whatever their work.' },
+    workshop: { name: 'Workshop', wood: 14, work: 56, say: 'The forge makes half as much iron again.' }, longhouse: { name: 'Longhouse', wood: 18, work: 72, say: 'Room for one more person, who comes at once. Everyone is glad of it.' },
   }, GEAR = { blade: { name: 'Blade', iron: 2, say: 'cuts deeper' }, helm: { name: 'Helmet', iron: 1, say: 'keeps the head on' }, mail: { name: 'Mail', iron: 3, say: 'softens every blow' } };
   const def = id => FOLK.find(p => p.id === id), person = (id, job = 'rest') => ({ id, hp: 1, leg: 1, arm: 1, skill: def(id).skill, nerve: 0, job, state: 'well' }), at = s => s.turn % 4, year = s => 1 + Math.floor(s.turn / 4), place = id => PLACES[id];
 
@@ -13,7 +15,7 @@
   const living = s => s.folk.filter(p => p.state === 'well'), get = (s, id) => s.folk.find(p => p.id === id);
   const canFight = p => p.state === 'well' && !p.lost && p.hp > .22, marchers = s => living(s).filter(p => p.id === 'wystan' || (p.job === 'march' && canFight(p)));
   // Wystan always leads. Someone without a hand or foot can work the field at half pace, teach, or rest.
-  const jobsFor = p => p.id === 'wystan' ? ['march'] : p.lost ? ['field', 'train', 'rest'] : Object.keys(JOBS).filter(k => k !== 'march' || p.hp > .22), pace = p => (p.lost ? .5 : 1) * (p.hp < .45 ? .5 : 1) * (p.hungry ? .75 : 1);
+  const jobsFor = p => p.lost ? ['field', 'train', 'rest'] : Object.keys(JOBS).filter(k => k !== 'march' || p.hp > .22), pace = p => (p.lost ? .5 : 1) * (p.hp < .45 ? .5 : 1) * (p.hungry ? .75 : 1);
   function setJob(s, id, job) { const p = get(s, id); if (!p || p.state !== 'well' || s.phase !== 'map' || !jobsFor(p).includes(job)) return false; p.job = job; return true; }
 
   // ---- the map ----
@@ -27,21 +29,26 @@
   // ---- how we live, what we build, what we carry ----
   const cheer = (s, n) => { s.heart = Math.round(cl(s.heart + n, 0, 100)); }, will = s => s.heart < 25 ? .7 : s.heart < 45 ? .85 : s.heart >= 85 ? 1.15 : 1, has = (s, b) => s.built.includes(b);
   function setLife(s, k, v) { if (s.phase !== 'map' || !LIFE[k] || !Object.hasOwn(LIFE[k], v)) return false; s.life[k] = v; return true; }
-  function build(s, id) { if (s.phase !== 'map' || s.site || !Object.hasOwn(BUILD, id) || has(s, id) || s.wood < BUILD[id].wood) return false; s.wood -= BUILD[id].wood; s.site = id; return true; }
+  function build(s, id) { if (s.phase !== 'map' || s.site || !Object.hasOwn(BUILD, id) || BUILD[id].many || has(s, id) || s.wood < BUILD[id].wood) return false; s.wood -= BUILD[id].wood; s.site = id; return true; }
+  // It stands: what changes now. Gives back who moves in, if someone does.
+  function raise(s, id) { if (!BUILD[id].many && !has(s, id)) s.built.push(id); if (id !== 'longhouse') return null; cheer(s, 10); return join(s); }
   // gives a thing to a person, or takes it back
   function arm(s, id, k) { const p = get(s, id); if (!p || p.state !== 'well' || s.phase !== 'map' || !Object.hasOwn(GEAR, k)) return false; p.gear ||= []; const i = p.gear.indexOf(k); if (i >= 0) { p.gear.splice(i, 1); s.work += GEAR[k].iron; return true; } if (s.work < GEAR[k].iron || (p.lost && !p.gear)) return false; p.gear.push(k); s.work -= GEAR[k].iron; return true; }
   function armAll(s) { let n = 0; for (const k of ['blade', 'helm', 'mail']) for (const p of marchers(s)) if (!p.gear?.includes(k) && s.work >= GEAR[k].iron && arm(s, p.id, k)) n++; return n; }
 
   // One season of work at home. away: the people on the march.
-  function work(s, away) {
-    const R = { food: 0, wood: 0, work: 0, trained: 0, ate: 0, burnt: 0, stolen: 0, tax: 0, hungry: [], lines: [] }, L = living(s), out = p => away.includes(p), teacher = L.some(p => p.lost && p.job === 'train'), forge = (s.held.includes('pit') ? 2 : 1) * (has(s, 'workshop') ? 1.5 : 1), w = will(s), [eat, eh] = LIFE.eat[s.life.eat], [tax, th] = LIFE.tax[s.life.tax]; let mood = eh + (s.held.length > 1 ? th : 0);
+  // live: the village has worked in real time (village.js), so only eating, healing and hearts are left. Otherwise what is left of the season counts.
+  const learn = (s, p, k) => { const teacher = living(s).some(q => q.lost && q.job === 'train'); p.skill = cl(p.skill + (teacher ? .07 : .05) * (has(s, 'yard') ? 2 : 1) * k * (1.2 - p.skill), 0, .92); p.nerve = Math.min(.15, p.nerve + .05 * k); }, train = (s, p, share) => { if (!p.lost) learn(s, p, share * (p.job === 'march' ? .5 : 1)); };
+  const rest = s => { const v = s.valley; return v && v.turn === s.turn && num(v.clock) ? cl(1 - v.clock / 84) : 1; };
+  function work(s, away, live) {
+    const R = { food: 0, wood: 0, work: 0, trained: 0, ate: 0, burnt: 0, stolen: 0, tax: 0, hungry: [], lines: [] }, L = living(s), out = p => away.includes(p), forge = (s.held.includes('pit') ? 2 : 1) * (has(s, 'workshop') ? 1.5 : 1), w = will(s), [eat, eh] = LIFE.eat[s.life.eat], [tax, th] = LIFE.tax[s.life.tax]; const part = live ? 0 : rest(s); let mood = eh + (s.held.length > 1 ? th : 0);
     for (const p of L) if (!out(p)) { if (p.job === 'field') R.food += CROP[at(s)] * pace(p) * w; else if (p.job === 'wood') R.wood += 3 * pace(p) * w; }
-    for (const id of s.held) { R.food += (place(id).gives.food || 0) * tax; R.wood += (place(id).gives.wood || 0) * tax; }
+    R.food *= part; R.wood *= part; for (const id of s.held) { R.food += (place(id).gives.food || 0) * tax; R.wood += (place(id).gives.wood || 0) * tax; }
     R.food = Math.round(R.food); R.wood = Math.round(R.wood); s.food += R.food; s.wood += R.wood;
     for (const p of L) {
       if (out(p)) continue; const drill = p.job === 'march';
-      if (p.job === 'forge') { if (s.wood >= 1) { s.wood--; R.work += (pace(p) >= 1 ? 1 : .5) * forge; } else R.idle = 1; }
-      if ((p.job === 'train' && !p.lost) || drill) { p.skill = cl(p.skill + (teacher ? .07 : .05) * (has(s, 'yard') ? 2 : 1) * (drill ? .5 : 1) * (1.2 - p.skill), 0, .92); p.nerve = Math.min(.15, p.nerve + .05); R.trained++; }
+      if (live) { /* done in real time */ } else if (p.job === 'forge') { if (s.wood >= 1) { s.wood--; R.work += (pace(p) >= 1 ? 1 : .5) * forge; } else R.idle = 1; }
+      if (!live && ((p.job === 'train' && !p.lost) || drill)) { learn(s, p, (drill ? .5 : 1) * part); R.trained++; }
       p.hp = cl(p.hp + (p.job === 'rest' ? .5 : .2) + (has(s, 'healer') ? .25 : 0)); if (p.job === 'rest') { if (p.nerve < 0) p.nerve = Math.min(0, p.nerve + .1); if (p.hp > .7) p.leg = p.arm = 1; } else if (p.hp > .9) p.leg = p.arm = 1;
     }
     s.work += R.work; if (R.idle) R.lines.push('Not enough wood for the forge.');
@@ -51,7 +58,7 @@
     if (R.hungry.length) R.lines.push((R.hungry.length === 1 ? def(R.hungry[0]).name + ' goes' : R.hungry.length + ' people go') + ' hungry. They grow weak and fight badly.');
     mood -= R.hungry.length * 3; if (!mood) mood = Math.sign(60 - s.heart) * 2 * (Math.abs(60 - s.heart) > 1 ? 1 : 0); const h0 = s.heart; cheer(s, mood); R.heart = s.heart - h0; // nothing pulls either way: back towards the middle
     if (s.heart < 25 && h0 >= 25) R.lines.push('People stop talking when you come in. They work slowly and will not fight hard.');
-    if (s.site) { R.built = s.site; s.built.push(s.site); s.site = null; R.lines.push(`The ${BUILD[R.built].name.toLowerCase()} stands.`); if (R.built === 'longhouse') { cheer(s, 10); const q = join(s); if (q) R.lines.push(`${def(q).name} moves in.`); } }
+    if (s.site) { R.built = s.site; s.site = null; R.lines.push(`The ${BUILD[R.built].name.toLowerCase()} stands.`); const q = raise(s, R.built); if (q) R.lines.push(`${def(q).name} moves in.`); }
     return R;
   }
   // What the others do while a season passes.
@@ -64,6 +71,7 @@
     if (spring && year(s) <= 4) R.lines.push('Spring. New men have come to every camp that is not ours.');
   }
   function stay(s) { if (s.phase !== 'map') return null; const R = work(s, []); tick(s, R); return R; }
+  const dawn = s => { const R = work(s, [], 1); tick(s, R); return R; };
   function march(s, id) { if (s.phase !== 'map' || !targets(s).includes(id)) return null; const R = work(s, marchers(s)); s.goal = id; s.phase = 'camp'; s.spots = {}; s.home = { food: R.food, wood: R.wood, work: R.work, lines: R.lines }; return R; }
 
   // ---- the Ledger ----
@@ -99,7 +107,7 @@
     s.goal = null; s.home = null; s.phase = id === 'varn' && r.won ? 'won' : 'map'; tick(s, R); return R;
   }
 
-  const save = s => JSON.stringify(s), num = Number.isFinite, known = M.RAIDERS;
+  const save = s => JSON.stringify(s), known = M.RAIDERS;
   function load(text) { try { const s = JSON.parse(text); if (!s || s.v !== V || !['map', 'camp', 'won'].includes(s.phase) || ['turn', 'food', 'wood', 'work', 'points', 'ki', 'mercy', 'seed'].some(k => !num(s[k])) || !Array.isArray(s.folk) || !Array.isArray(s.graves) || !Array.isArray(s.held) || !s.held.includes('ashwick') || !s.held.every(id => PLACES[id]) || !s.men || !Object.entries(PLACES).every(([id, p]) => !p.men || (Array.isArray(s.men[id]) && s.men[id].every(k => known[k]))) || !s.folk.every(p => p && def(p.id) && num(p.hp) && num(p.skill)) || !get(s, 'wystan') || (s.phase === 'camp' && !(s.men[s.goal] || []).length)) return null; s.spots ||= {}; s.heart = num(s.heart) ? s.heart : 60; s.life = { eat: LIFE.eat[s.life?.eat] ? s.life.eat : 'full', tax: LIFE.tax[s.life?.tax] ? s.life.tax : 'fair' }; s.built = Array.isArray(s.built) ? s.built.filter(b => BUILD[b]) : []; s.site = BUILD[s.site] ? s.site : null; if (s.phase === 'camp') s.home ||= { food: 0, wood: 0, work: 0, lines: [] }; return s; } catch { return null; } }
-  const out = { Town: { create, living, get, def, place, at, year, LIFE, BUILD, GEAR, setLife, build, arm, armAll, canFight, marchers, jobsFor, setJob, targets, beside, who, price, feed, join, stay, march, WARES, buy, muster, ready, after, save, load, JOBS, SEASONS, CROP } }; if (typeof module !== 'undefined') module.exports = out; else Object.assign(root, out);
+  const out = { Town: { create, living, get, def, place, at, year, LIFE, BUILD, GEAR, setLife, build, raise, dawn, train, pace, will, arm, armAll, canFight, marchers, jobsFor, setJob, targets, beside, who, price, feed, join, stay, march, WARES, buy, muster, ready, after, save, load, JOBS, SEASONS, CROP } }; if (typeof module !== 'undefined') module.exports = out; else Object.assign(root, out);
 })(typeof window !== 'undefined' ? window : global);

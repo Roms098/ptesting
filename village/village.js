@@ -1,0 +1,172 @@
+// The village in real time: people walk to their work, carry things home, build, eat at the fire and sleep. No drawing here. Seasons, hunger and healing are in town.js.
+(function (root) {
+  const M = typeof module !== 'undefined' ? { ...require('./land.js'), ...require('./town.js'), ...require('./folk.js') } : root, { Land, FLAT, Town: T, FOLK } = M;
+  const DAY = 84, DUSK = 14, SLEEP = 22, SEASON = DAY + DUSK + SLEEP, WALK = 2.2, CROP = [19, 13, 7.5], CUT = 14, FORGE = 52, SEE = 9, cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), num = Number.isFinite;
+  const BEDS = { hall: 4, house1: 2, house2: 2, house: 2, longhouse: 4 }, STORE = { barn: 1, store: 1, granary: 1 }, MANY = { house: 1, store: 1, field: 1 }, FIX = 4;
+  // What people say when nothing presses. Each has their own.
+  const TALK = { wystan: ['I was dead for an hour. It was quiet.', 'The page says we need more wood.'], garrick: ['Iron does not lie.', 'Hold it lower, boy.'], hild: ['Deer at the stream this morning.', 'Twenty-one arrows. Yesterday it was twenty-two.'], tam: ['I am not afraid. I said so.', 'Father hits harder than he talks.'], marta: ['He would have liked this evening.', 'I sharpen it every night.'], oswin: ['My knees say rain.', 'In the army we had worse soup.'], bram: ['Good straight ash, that one.', 'I sing so I do not think.'], joss: ['I hit a pear at forty steps!', 'Is there more bread?'], edda: ['I dug a well once. I dug other things too.', 'Do not ask.'], corin: ['I left too early once.', 'This place can hold.'], sib: ['Smile. It annoys the Empire.', 'What a year. Ha!'], dunstan: ['Smell that soil.', 'Beans next to the wheat. Trust me.'], rafe: ['I was with the raiders one week. One!', 'Their soup was worse.'], nell: ['The lord never counted his deer.', 'I sleep better here.'] };
+  const FOUND = { cart: s => { s.wood += 6; return 'A cart without a driver. We take 6 wood.'; }, sacks: s => { s.food += 8; return 'Someone hid 8 sacks of food here.'; }, hive: s => { s.heart = cl(s.heart + 8, 0, 100); return 'Honey for everyone. Hearts rise.'; }, chest: s => { s.work += 4; return 'A soldier\'s chest: 4 iron.'; }, stone: s => { s.points += 4; return 'An old name on a stone. The Ledger knows it: 4 points.'; }, spring: s => { for (const p of T.living(s)) { p.hp = cl(p.hp + .3); if (p.hp > .7) p.leg = p.arm = 1; } return 'Clean water out of the rock. The hurt feel better.'; } };
+
+  // What there is to do first. Each pays once.
+  const TASKS = [
+    { id: 'walk', name: 'Stretch your legs', say: 'Drag on the left side to walk.', done: v => (v.s.walked || 0) > 6, gives: { food: 1 } },
+    { id: 'work', name: 'Give someone work', say: 'Tap a person, then a tree or a field.', done: v => (v.s.tips || 0) > 0, gives: { wood: 2 } },
+    { id: 'roof', name: 'Mend the broken house', say: 'It stands in the west. Go to it and press Build. It takes 4 wood.', done: v => !v.land.builds.some(b => b.broken), gives: { food: 3 } },
+    { id: 'find', name: 'Look into the dark', say: 'Old things lie where nobody has been. Walk out and find one.', done: v => v.land.finds.some(f => f.open), gives: { points: 1 } },
+    { id: 'night', name: 'See the morning', say: 'Everyone eats and sleeps. Each morning a new season starts.', done: v => v.s.turn > 0, gives: { food: 2 } },
+    { id: 'store', name: 'Build a storehouse', say: 'Put it close to the trees. Then nobody carries wood far.', done: v => v.land.builds.some(b => b.k === 'store' && b.done >= 1), gives: { wood: 4 } },
+    { id: 'nine', name: 'Nine at the fire', say: 'A free bed, food for all and good hearts bring someone new at dawn.', done: v => T.living(v.s).length > 8, gives: { heart: 5 } },
+    { id: 'mill', name: 'Take Low Mill', say: 'Give people the work March, open the map, and go.', done: v => v.s.held.length > 1, gives: { points: 3 } },
+    { id: 'all', name: 'Know the whole valley', say: 'Seven things lie hidden in it.', done: v => v.land.finds.every(f => f.open), gives: { iron: 5 } },
+  ];
+
+  class Village {
+    constructor(s) {
+      this.s = s; const o = s.valley && typeof s.valley === 'object' ? s.valley : null; this.land = new Land(o || {}); this.events = []; this.lead = null; this.breath = 1; this.t = 0; this.seed = s.seed * 7919 + s.turn * 131 + 1; this.clock = 0; const back = o && num(o.clock) && o.turn === s.turn; if (back) this.clock = cl(o.clock, 0, SEASON - .1);
+      // buildings the old game knew only by name
+      for (const k of s.built) if (T.BUILD[k] && !MANY[k] && !this.land.builds.some(b => b.k === k)) this.put(k); if (s.site) { if (!this.land.builds.some(b => b.k === s.site)) this.put(s.site, .01); s.site = null; }
+      if (o && num(o.turn) && o.turn !== s.turn) { for (const b of this.land.builds) if (b.done < 1 || b.fix) this.finish(b, 1); if (Math.floor(o.turn / 4) !== Math.floor(s.turn / 4)) this.grow(); }
+      this.people = []; this.muster(o && back && o.people && typeof o.people === 'object' ? o.people : {}); this.land.block();
+    }
+    rnd() { this.seed = this.seed + 0x6D2B79F5 | 0; let t = Math.imul(this.seed ^ this.seed >>> 15, 1 | this.seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+    put(k, done = 1) { const at = this.room(k); if (at) this.land.builds.push({ k, x: at[0], y: at[1], done }); this.land.block(); }
+    // Everybody who lives here has a body here; the dead and the taken have none.
+    muster(at = {}) { const L = T.living(this.s); this.people = this.people.filter(p => L.some(q => q.id === p.id)); L.forEach((q, i) => { if (this.people.some(p => p.id === q.id)) return; const a = at[q.id], fresh = !(Array.isArray(a) && num(a[0]) && num(a[1])), an = i * 2.4, [x, y] = this.land.free(...(fresh ? this.from || [this.land.fire.x + Math.cos(an) * (2 + i * .25), this.land.fire.y + 1 + Math.sin(an) * (1.6 + i * .2)] : a)) || [0, 6]; this.people.push({ id: q.id, x, y, face: this.rnd() * 6.28, step: this.rnd(), v: 0, way: [], task: null, act: null, carry: null, wait: this.rnd() * 2 }); }); }
+    body(id) { return this.people.find(p => p.id === id); }
+    say(k, o = {}) { this.events.push({ k, ...o }); if (this.events.length > 400) this.events.splice(0, 200); }
+    get part() { return this.clock < DAY ? 'day' : this.clock < DAY + DUSK ? 'dusk' : 'night'; }
+    fields() { return this.land.builds.filter(b => b.k === 'field'); } stands(b) { return b.done >= 1 && !b.broken; } beds() { return this.land.builds.reduce((n, b) => n + (this.stands(b) ? BEDS[b.k] || 0 : 0), 0); }
+
+    // ---- building ----
+    fits(k, x, y) {
+      const L = this.land, b = { k, x, y }, B = T.BUILD[k]; if (!B) return 'Nobody knows how to build that.'; if (!MANY[k] && L.builds.some(q => q.k === k)) return 'We have one.'; if (this.s.wood < B.wood) return `It needs ${B.wood} wood. We have ${this.s.wood}.`;
+      const C = L.corners(b, .5); if (!C.every(c => L.known(...c))) return 'Nobody has been there yet.'; const xs = C.map(c => c[0]), ys = C.map(c => c[1]);
+      for (let Y = Math.min(...ys); Y <= Math.max(...ys); Y += .4) for (let X = Math.min(...xs); X <= Math.max(...xs); X += .4) if (L.inside(b, X, Y, .45)) { if (L.shut(X, Y)) return 'Something is in the way.'; if (L.builds.some(q => L.inside(q, X, Y, .3))) return 'Something is in the way.'; if (Math.hypot(X - L.fire.x, Y - L.fire.y) < 3.2) return 'Not on top of the fire.'; if (Math.abs(X) < 2.4 && Math.abs(Y + 28) < 6) return 'The bridge must stay free.'; }
+      return L.shut(...L.door(b)) ? 'The door must stay free.' : null;
+    }
+    // a good free spot near a point
+    room(k, x = 0, y = 5) { const w = this.s.wood; this.s.wood = 999; try { for (let r = 0; r < 34; r += .8) for (let i = 0, n = Math.max(1, Math.round(r * 5)); i < n; i++) { const a = i / n * 6.2832 + r, p = [x + Math.cos(a) * r, y + Math.sin(a) * r].map(v => Math.round(v * 4) / 4); if (this.land.known(...p) && M.VALLEY.road(...this.land.middle({ k, x: p[0], y: p[1] })) > (k === 'field' ? 3.4 : 1.8) && Math.hypot(p[0] - this.land.fire.x, p[1] - this.land.fire.y) > 6 && !this.land.builds.some(b => this.land.corners({ k, x: p[0], y: p[1] }, 1.2).some(c => this.land.inside(b, ...c, .8))) && !this.fits(k, ...p)) return p; } return null; } finally { this.s.wood = w; } }
+    place(k, x, y, ids) { if (this.fits(k, x, y)) return false; this.s.wood -= T.BUILD[k].wood; this.land.builds.push({ k, x, y, done: 0 }); this.land.block(); this.shove(); this.send(this.land.builds.length - 1, ids); return true; }
+    send(i, ids) { const b = this.land.builds[i], [x, y] = this.land.middle(b); if (!ids || !ids.length) ids = this.people.filter(p => { const q = T.get(this.s, p.id); return !q.lost && !p.task && q.hp > .45 && !(p.id === 'wystan' && this.lead); }).sort((a, c) => (T.get(this.s, c.id).job === 'rest') - (T.get(this.s, a.id).job === 'rest') || Math.hypot(a.x - x, a.y - y) - Math.hypot(c.x - x, c.y - y)).slice(0, 2).map(p => p.id); this.order(ids, { k: 'b', i }); }
+    finish(b, quiet) { if (b.broken) { delete b.broken; delete b.fix; b.done = 1; } else b.done = 1; if (T.BUILD[b.k]) { const q = T.raise(this.s, b.k); if (q) { this.from = [2, 30]; if (this.people) this.muster(); this.from = null; if (!quiet) this.say('comes', { id: q }); } } if (!quiet) this.say('built', { b: b.k, x: b.x, y: b.y }); this.land.block(); this.shove(); }
+    shove() { for (const p of this.people || []) if (p.inside === undefined && this.land.shut(p.x, p.y)) { const f = this.land.free(p.x, p.y); if (f) [p.x, p.y] = f; p.way = []; p.act = null; } }
+    grow() { for (const t of this.land.trees) if (t.wood < t.full && !this.land.builds.some(b => this.land.inside(b, t.x, t.y, 1))) t.wood = Math.min(t.full, t.wood + 1); }
+
+    // ---- orders ----
+    // What a tap at this point means.
+    hit(x, y) {
+      const L = this.land; let best = null, d = .75; for (const p of this.people) if (p.inside === undefined) { const q = Math.hypot(p.x - x, y > p.y ? (y - p.y) * 1.4 : Math.max(0, p.y - 2.7 - y)); if (q < d) { d = q; best = p; } } if (best) return { k: 'who', id: best.id }; if (!L.known(x, y)) return { k: 'go', x, y };
+      const fi = L.finds.findIndex(f => !f.open && Math.hypot(f.x - x, (f.y - .6 - y) * .7) < 1.1); if (fi >= 0) return { k: 'find', i: fi };
+      const in3 = b => [0, .8, 1.6, 2.4].some(h => L.inside(b, x, y + h, .1)); let bi = -1; L.builds.forEach((b, i) => { if (!FLAT[b.k] && in3(b) && (bi < 0 || b.y > L.builds[bi].y)) bi = i; }); if (bi >= 0) return { k: 'b', i: bi };
+      const ti = L.near(L.trees, x, y, t => t.wood > 0 && Math.abs(t.x - x) < (y < t.y - 2.5 ? 1.3 : .7) && y < t.y + .5 && y > t.y - 6.5); if (ti >= 0) return { k: 'tree', i: ti };
+      const an = L.props.find(p => p.k === 'anvil'); if (Math.hypot(an.x - x, an.y - .5 - y) < 1.4) return { k: 'forge' }; if (L.props.some(p => p.k === 'dummy' && Math.abs(p.x - x) < .9 && y < p.y + .7 && y > p.y - 2.8)) return { k: 'train' }; if (Math.hypot(L.fire.x - x, L.fire.y - y) < 1.1) return { k: 'fire' };
+      const F = this.fields().findIndex(b => L.inside(b, x, y)); if (F >= 0) { const b = this.fields()[F]; return b.done >= 1 ? { k: 'field', i: F } : { k: 'b', i: L.builds.indexOf(b) }; } const Y = L.builds.findIndex(b => b.k === 'yard' && L.inside(b, x, y)); if (Y >= 0) return { k: 'b', i: Y }; return { k: 'go', x, y };
+    }
+    // Sends people to do something. Says how many can.
+    order(ids, o) {
+      const L = this.land; let n = 0; if (o.k === 'b') { const b = L.builds[o.i]; if (!b) return 0; if (b.broken && !b.fix) { if (this.s.wood < FIX) { this.say('no', { x: b.x, y: b.y, text: `It needs ${FIX} wood` }); return 0; } } else if (this.stands(b)) o = b.k === 'yard' ? { k: 'train' } : b.k === 'workshop' ? { k: 'forge' } : b.k === 'healer' || BEDS[b.k] ? { k: 'rest', b: o.i } : { k: 'go', x: L.door(b)[0], y: L.door(b)[1] }; }
+      const spots = o.k === 'go' ? this.spots(o.x, o.y, ids.length) : null, JOB = { tree: 'wood', field: 'field', forge: 'forge', train: 'train', rest: 'rest', fire: 'rest' }[o.k];
+      ids.forEach((id, i) => { const q = T.get(this.s, id), p = this.body(id); if (!q || !p) return; if (JOB) { if (!T.setJob(this.s, id, JOB)) return; this.drop(p); q.at = o.k === 'tree' ? [L.trees[o.i].x, L.trees[o.i].y] : o.k === 'field' ? [this.fields()[o.i].x, this.fields()[o.i].y] : null; p.task = null; if (o.k === 'tree') p.want = o.i; } else { if (o.k === 'b' && q.lost) return; this.drop(p); p.task = o.k === 'go' ? { k: 'go', x: spots[i][0], y: spots[i][1] } : { ...o }; } p.act = null; p.way = []; p.wait = 0; n++; });
+      if (n && o.k === 'b') { const b = L.builds[o.i]; if (b.broken && !b.fix) { this.s.wood -= FIX; b.fix = .001; } } return n;
+    }
+    setJob(ids, job) { let n = 0; for (const id of ids) { const p = this.body(id), q = T.get(this.s, id); if (p && T.setJob(this.s, id, job)) { this.drop(p); q.at = null; p.task = null; p.act = null; p.way = []; p.wait = 0; n++; } } return n; }
+    spots(x, y, n) { const out = [], L = this.land; for (let r = 0; out.length < n && r < 9; r += .9) for (let i = 0, m = r ? Math.round(r * 6.2) : 1; i < m && out.length < n; i++) { const a = i / m * 6.2832, p = [x + Math.cos(a) * r, y + Math.sin(a) * r]; if (!L.shut(...p)) out.push(p); } while (out.length < n) out.push(L.free(x, y) || [0, 6]); return out; }
+    // Whatever is in someone's hands goes to the store, so nothing is lost.
+    drop(p) { if (p.carry === 'food') this.s.food++; else if (p.carry) this.s.wood++; if (p.act && p.act.k === 'forge') this.s.wood++; p.carry = null; }
+
+    // ---- one step ----
+    step(dt) {
+      this.t += dt; const L0 = this.lead, moves = L0 && Math.hypot(L0.x, L0.y) > .15; if (!(moves && L0.run && !this.blown)) this.breath = Math.min(1, this.breath + dt * .1); if (this.breath > .35) this.blown = 0; const was = this.part, s = this.s; this.clock += dt; const now = this.part; if (was !== now) this.turn(now); if (this.clock >= SEASON) this.dawn();
+      for (const p of this.people) { if (p.inside !== undefined) continue; const q = T.get(s, p.id); if (p.id === 'wystan' && this.lead) this.led(p, q, dt); else this.live(p, q, dt); if ((p.n = (p.n || 0) + 1) % 10 === 0) this.land.look(p.x, p.y, SEE); }
+      const L = this.people; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) { const a = L[i], b = L[j]; if (a.inside !== undefined || b.inside !== undefined) continue; const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || .01, m = .56 - d; if (m > 0) { const k = m * Math.min(1, dt * 7) / 2, ux = d > .02 ? dx / d : 1, uy = d > .02 ? dy / d : 0; this.nudge(a, -ux * k, -uy * k); this.nudge(b, ux * k, uy * k); } }
+    }
+    nudge(p, x, y) { if (!this.land.shut(p.x + x, p.y)) p.x += x; if (!this.land.shut(p.x, p.y + y)) p.y += y; }
+    turn(part) {
+      if (part === 'dusk') { this.say('dusk'); this.people.forEach((p, i) => { if (p.id === 'wystan' && this.lead) return; this.drop(p); p.act = null; p.back = p.task && p.task.k === 'b' ? p.task : null; const a = i / this.people.length * 6.2832 + .4, r = 1.7 + (i % 2) * .8, f = this.land.fire, at = this.land.free(f.x + Math.cos(a) * r * 1.2, f.y + Math.sin(a) * r) || [f.x, f.y + 2]; p.task = { k: 'sit', x: at[0], y: at[1] }; p.way = []; p.wait = 0; }); }
+      else if (part === 'night') { this.say('night'); const H = this.land.builds.map((b, i) => [b, i]).filter(([b]) => this.stands(b) && BEDS[b.k]).flatMap(([b, i]) => Array(BEDS[b.k]).fill(i)); this.people.forEach((p, i) => { if (p.id === 'wystan' && this.lead) return; const h = H[i]; p.act = null; p.way = []; p.wait = this.rnd() * 3; p.task = h === undefined ? { k: 'sleep' } : { k: 'bed', i: h }; }); }
+    }
+    dawn() {
+      this.clock = 0; const s = this.s, R = T.dawn(s), free = this.beds() - T.living(s).length; for (const p of this.people) { if (p.inside !== undefined) { [p.x, p.y] = this.land.free(...this.land.door(this.land.builds[p.inside])); delete p.inside; } p.task = p.back || null; p.back = null; p.act = null; p.way = []; p.wait = this.rnd() * 1.6; this.drop(p); }
+      if (free > 0 && s.heart >= 50 && s.food >= T.living(s).length) { this.from = [this.rnd() * 2 - 1, 34]; const id = T.join(s); if (id) { this.muster(); this.say('comes', { id }); R.lines.push(`${T.def(id).name} saw our smoke and asks for the free bed.`); } this.from = null; }
+      if (T.at(s) === 0) this.grow(); this.muster(); this.land.block(); this.shove(); this.say('dawn', { R });
+    }
+    // one step along the way; true when there
+    go(p, q, x, y, dt, near = .3, run = 1) {
+      if (Math.hypot(p.x - x, p.y - y) <= near) { p.v = 0; p.way = []; return true; } if (!p.way.length || p.to?.[0] !== x || p.to?.[1] !== y) { p.way = this.land.way(p.x, p.y, x, y) || []; p.to = [x, y]; if (!p.way.length) return true; }
+      const [X, Y] = p.way[0], dx = X - p.x, dy = Y - p.y, d = Math.hypot(dx, dy) || .001, v = WALK * run * (q.leg < 1 ? .6 : 1) * (q.lost === 'foot' ? .5 : 1) * (q.hp < .45 ? .75 : 1) * (p.carry ? .85 : 1), m = Math.min(d, v * dt), ox = p.x, oy = p.y; this.nudge(p, dx / d * m, dy / d * m); p.face = Math.atan2(dx, dy); p.v = v; p.step += m / 1.45;
+      if (Math.hypot(p.x - ox, p.y - oy) < m * .3) { if ((p.stuck = (p.stuck || 0) + dt) > .6) { p.stuck = 0; p.way = []; } } else p.stuck = 0; if (d < .12) { p.way.shift(); if (!p.way.length) { p.v = 0; return true; } } return false;
+    }
+    face(p, x, y) { p.face = Math.atan2(x - p.x, y - p.y); }
+    store(p) { const b = this.land.builds[this.land.near(this.land.builds.map(b => { const [x, y] = this.land.door(b); return { x, y, b }; }), p.x, p.y, o => STORE[o.b.k] && this.stands(o.b))]; return b || this.land.builds[0]; }
+    pace(q) { return T.pace(q) * T.will(this.s); }
+    gain(p, what, n, x = p.x, y = p.y) { if (what === 'iron') this.s.work += n; else this.s[what] += n; this.say('gain', { what, n, x, y }); }
+    chat(p, line) { this.say('say', { id: p.id, text: line || TALK[p.id][Math.floor(this.rnd() * TALK[p.id].length)] }); }
+
+    live(p, q, dt) {
+      const L = this.land, o = p.task; p.v = 0; if (p.wait > 0) { p.wait -= dt; return; }
+      if (o) {
+        if (o.k === 'go') { if (this.go(p, q, o.x, o.y, dt)) p.wait = .5; return; }
+        if (o.k === 'sit') { if (this.go(p, q, o.x, o.y, dt, .3, 1.25)) { this.face(p, L.fire.x, L.fire.y); p.act = { k: 'sit' }; if (this.rnd() < dt * .05) this.chat(p); } return; }
+        if (o.k === 'sleep') { p.act = { k: 'sleep' }; return; }
+        if (o.k === 'bed') { const [x, y] = L.door(L.builds[o.i]); if (this.go(p, q, x, y, dt, .6, 1.3)) p.inside = o.i; return; }
+        if (o.k === 'follow') return this.lead ? this.follow(p, q, o, dt) : (p.task = null); if (o.k === 'find') return this.open(p, q, o, dt); if (o.k === 'b') return this.raise(p, q, o, dt); p.task = null; return;
+      }
+      const job = q.job; if (p.carry && job !== 'forge') return this.carryHome(p, q, dt); if (job === 'field' && T.at(this.s) !== 3) return this.farm(p, q, dt); if (job === 'wood' || job === 'field' && !q.lost) return this.cut(p, q, dt); if (job === 'forge') return this.smith(p, q, dt); if (job === 'train' || job === 'march') return this.drill(p, q, dt); return this.idle(p, q, dt);
+    }
+    carryHome(p, q, dt) { const b = this.store(p), [x, y] = L2(this.land.door(b), p.id); if (!this.go(p, q, x, y, dt, .7)) return; const w = p.carry; p.carry = null; this.gain(p, w, 1); }
+    farm(p, q, dt) {
+      const F = this.fields().filter(b => b.done >= 1); if (!F.length) return this.idle(p, q, dt); if (!p.act || p.act.k !== 'field') { const mine = f => this.people.filter(o => o !== p && o.act && o.act.k === 'field' && o.act.f === f).length, at = q.at || [p.x, p.y], f = F.slice().sort((a, b) => Math.hypot(a.x - at[0], a.y - at[1]) + mine(a) * 5 - Math.hypot(b.x - at[0], b.y - at[1]) - mine(b) * 5)[0]; p.act = { k: 'field', f, t: 0, x: f.x + (this.rnd() - .5) * 4.6, y: f.y + (this.rnd() - .5) * 2.6 }; }
+      const a = p.act; if (!this.go(p, q, a.x, a.y, dt)) return; p.face = a.side ||= this.rnd() < .5 ? 1.57 : -1.57; a.on = 1; a.t += dt * this.pace(q); if (a.t >= CROP[T.at(this.s)]) { p.act = null; p.carry = 'food'; }
+    }
+    cut(p, q, dt) {
+      const L = this.land; if (!p.act || p.act.k !== 'tree') { const at = q.at || (() => { const b = this.store(p); return [b.x, b.y]; })(); let i = p.want ?? -1; delete p.want; if (!L.trees[i]?.wood) i = L.near(L.trees, at[0], at[1], t => t.wood > 0 && L.known(t.x, t.y) && this.people.filter(o => o !== p && o.act && o.act.k === 'tree' && L.trees[o.act.i] === t).length < Math.min(2, t.wood)); if (i < 0) return this.idle(p, q, dt); const t = L.trees[i], s = p.x < t.x ? -1 : 1, spot = L.free(t.x + s * .85, t.y + .1) || [t.x, t.y + 1]; p.act = { k: 'tree', i, t: 0, x: spot[0], y: spot[1] }; }
+      const a = p.act, t = L.trees[a.i]; if (!t.wood) { p.act = null; return; } if (!this.go(p, q, a.x, a.y, dt, .35)) return; this.face(p, t.x, t.y); a.on = 1; const beat = Math.floor(a.t); a.t += dt * this.pace(q); if (Math.floor(a.t) !== beat) { t.hit = this.t; this.say('chop', { x: t.x, y: t.y }); } if (a.t >= CUT) { t.wood--; p.act = null; p.carry = 'wood'; if (!t.wood) { t.fell = this.t; this.say('fell', { x: t.x, y: t.y }); L.block(); } }
+    }
+    smith(p, q, dt) {
+      const L = this.land, W = L.builds.find(b => b.k === 'workshop' && this.stands(b)), an = W ? { x: L.door(W)[0] - .3, y: L.door(W)[1] + .9 } : L.props.find(o => o.k === 'anvil'), a = p.act; if (p.carry === 'food') return this.carryHome(p, q, dt);
+      if (a && a.k === 'forge') { if (!this.go(p, q, a.x, a.y, dt, .35)) return; this.face(p, an.x, an.y); a.on = 1; const beat = Math.floor(a.t / 1.3); a.t += dt * this.pace(q); if (Math.floor(a.t / 1.3) !== beat) this.say('hammer', { x: an.x, y: an.y }); if (a.t >= FORGE) { p.act = null; this.gain(p, 'iron', (this.s.held.includes('pit') ? 2 : 1) * (this.s.built.includes('workshop') ? 1.5 : 1)); } return; }
+      if (!p.carry) { const [x, y] = L2(L.door(this.store(p)), p.id); if (!this.go(p, q, x, y, dt, .7)) return; if (this.s.wood < 1) { if (!p.told) { p.told = 1; this.chat(p, 'No wood for the forge.'); } p.wait = 3; return; } p.told = 0; this.s.wood--; p.carry = 'wood'; return; }
+      const i = this.people.filter(o => o !== p && o.act && o.act.k === 'forge').length, spot = L.free(an.x + (i % 2 ? .95 : -.95), an.y + .15 + (i >> 1) * .7); if (this.go(p, q, spot[0], spot[1], dt, .5)) { p.carry = null; p.act = { k: 'forge', t: 0, x: p.x, y: p.y }; }
+    }
+    drill(p, q, dt) {
+      const L = this.land, yard = L.builds.find(b => b.k === 'yard' && this.stands(b)), D = q.job === 'train' ? [...L.props.filter(o => o.k === 'dummy'), ...(yard ? [{ x: yard.x - 1.4, y: yard.y }, { x: yard.x + 1.4, y: yard.y }] : [])] : null, L1 = this.people.filter(o => T.get(this.s, o.id).job === q.job && !o.task), i = L1.indexOf(p);
+      if (!p.act || p.act.k !== 'drill') { const c = D ? D[i % D.length] : { x: 2.4, y: -13 }, want = D ? [c.x + (i % 2 ? .95 : -.95), c.y + .1 + Math.floor(i / D.length / 2) * .8] : [c.x - 2.4 + (i % 5) * 1.1, c.y + 1 + Math.floor(i / 5) * 1.1], s = L.free(...want) || [p.x, p.y]; p.act = { k: 'drill', x: s[0], y: s[1], c: D ? c : null }; }
+      const a = p.act; if (!this.go(p, q, a.x, a.y, dt)) return; a.on = 1; if (a.c) this.face(p, a.c.x, a.c.y); else p.face = Math.PI; T.train(this.s, q, dt / DAY);
+    }
+    // Free time: a hurt person sits down, others help on a building site, go to the well, or stop and talk.
+    idle(p, q, dt) {
+      const L = this.land; if (q.hp > .6 && !q.lost && p.id !== 'wystan') { const i = L.near(L.builds, p.x, p.y, b => (b.done < 1 || b.fix) && this.people.filter(o => o.task && o.task.k === 'b' && L.builds[o.task.i] === b).length < 3); if (i >= 0) { p.task = { k: 'b', i }; p.act = null; return; } }
+      if (!p.act || p.act.k !== 'idle') { const hurt = q.hp < .85, h = L.builds.find(b => b.k === 'healer' && this.stands(b)), S = hurt ? [h ? L.door(h) : [3.6, 4.6]] : [[-3.4, 2.6], [3.2, 4.4], [5.6, 4.4], [-1.4, 4.6], [6, 1], [-6.6, 2.2], [10.4, 7], [1.2, 9]], c = S[Math.floor(this.rnd() * S.length)], s = L.free(c[0] + this.rnd() * 1.6 - .8, c[1] + this.rnd() * 1.2 - .4) || c; p.act = { k: 'idle', x: s[0], y: s[1], t: hurt ? 20 : 5 + this.rnd() * 9, hurt }; }
+      const a = p.act; if (!this.go(p, q, a.x, a.y, dt, .3, .7)) return; if (!a.on) { a.on = 1; const o = this.people.find(o => o !== p && o.inside === undefined && dist(o, p) < 2.4 && o.v === 0); if (o) { this.face(p, o.x, o.y); if (this.rnd() < .5) this.chat(p); } } if ((a.t -= dt) < 0) p.act = null;
+    }
+    // On a building site: more hands, faster.
+    raise(p, q, o, dt) {
+      const L = this.land, b = L.builds[o.i]; if (!b || this.stands(b)) { p.task = null; p.act = null; return; } if (!p.act || p.act.k !== 'b') { const C = L.corners(b, .5), e = Math.floor(this.rnd() * 2) ? [C[3], C[0]] : [C[0], C[1]], u = .15 + this.rnd() * .7, s = L.free(e[0][0] + (e[1][0] - e[0][0]) * u, e[0][1] + (e[1][1] - e[0][1]) * u + .3); p.act = { k: 'b', x: s[0], y: s[1], t: 0 }; }
+      const a = p.act; if (!this.go(p, q, a.x, a.y, dt, .5)) return; const [mx, my] = L.middle(b); this.face(p, mx, my); a.on = 1; const beat = Math.floor(a.t / .9); a.t += dt; if (Math.floor(a.t / .9) !== beat) this.say('hammer', { x: p.x, y: p.y, soft: 1 }); const k = dt * this.pace(q); if (b.broken) { if ((b.fix = (b.fix || 0) + k / 22) >= 1) this.finish(b); } else if ((b.done = Math.min(.999, b.done) + k / T.BUILD[b.k].work) >= 1) this.finish(b);
+    }
+    open(p, q, o, dt) {
+      const f = this.land.finds[o.i]; if (!f || f.open) { p.task = null; return; } const s = this.land.free(f.x, f.y + 1); if (!this.go(p, q, s[0], s[1], dt, .9)) return; this.face(p, f.x, f.y); f.open = true; p.task = { k: 'go', x: p.x, y: p.y }; let text; if (f.k === 'camper') { this.from = [f.x + 1, f.y]; const id = T.join(this.s); this.muster(); this.from = null; text = id ? `${T.def(id).name} sleeps rough here, and comes with us.` : 'A cold fire. Whoever slept here is gone.'; } else text = FOUND[f.k](this.s); this.say('found', { f: f.k, x: f.x, y: f.y, text });
+    }
+
+    // ---- led by the hand ----
+    // Everyone near comes along; a second call sends them back to work.
+    call() { const F = this.people.filter(p => p.task && p.task.k === 'follow'); if (F.length) { for (const p of F) { p.task = null; p.act = null; p.way = []; } return 0; } const w = this.body('wystan'); return this.order(this.people.filter(p => p !== w && p.inside === undefined && dist(p, w) < 16 && !T.get(this.s, p.id).lost && !(p.task && p.task.k === 'b')).map(p => p.id), { k: 'follow' }); }
+    follow(p, q, o, dt) { const w = this.body('wystan'), i = this.people.indexOf(p), a = i * 2.4, x = w.x + Math.cos(a) * 1.5, y = w.y + Math.sin(a) * 1.3; if (o.x === undefined || Math.hypot(o.x - x, o.y - y) > 1.1) { const f = this.land.free(x, y); if (f) [o.x, o.y] = f; } if (this.go(p, q, o.x, o.y, dt, .5, 1.4)) this.face(p, w.x, w.y); }
+    unstick() { const p = this.body('wystan'); [p.x, p.y] = this.land.free(this.land.fire.x + 2.4, this.land.fire.y + 1.6); delete p.inside; p.task = null; p.act = null; p.way = []; }
+    // ---- tasks ----
+    ready(i) { return !(this.s.paid || []).includes(TASKS[i].id) && TASKS[i].done(this); }
+    claim(i) { if (!TASKS[i] || !this.ready(i)) return null; const s = this.s, g = TASKS[i].gives; (s.paid ||= []).push(TASKS[i].id); for (const [k, n] of Object.entries(g)) { if (k === 'iron') s.work += n; else s[k] += n; } s.heart = cl(s.heart, 0, 100); return g; }
+
+    led(p, q, dt) {
+      const { x, y } = this.lead, m = Math.hypot(x, y); if (m > .15) { if (p.act || p.task) { p.act = null; p.task = null; } const hurry = this.lead.run && !this.blown && q.lost !== 'foot'; if (hurry && (this.breath = Math.max(0, this.breath - dt * .15)) <= 0) this.blown = 1; const v = (hurry ? 4.7 : 2.9) * Math.min(1, m) * (q.leg < 1 ? .6 : 1) * (q.lost === 'foot' ? .6 : 1) * dt; this.s.walked = Math.min(99, (this.s.walked || 0) + v); this.nudge(p, x / m * v, y / m * v); p.v = v / dt; p.step += v / 1.6; p.face = Math.atan2(x, y); p.way = []; return; }
+      p.v = 0; if (p.carry) { const b = this.store(p), [X, Y] = this.land.door(b); if (Math.hypot(X - p.x, Y - p.y) < 1.8) { const w = p.carry; p.carry = null; this.gain(p, w, 1); } } if (p.task || p.act) { if (p.act && p.act.k === 'tree') this.cut(p, q, dt); else if (p.act && p.act.k === 'field') this.farm(p, q, dt); else if (p.task) this.live(p, q, dt); if (p.carry) p.act = null; }
+    }
+    // What the one button would do here.
+    nearest(p) { const L = this.land, c = []; L.finds.forEach((f, i) => { if (!f.open) c.push([dist(f, p) - .5, { k: 'find', i }]); }); if (!p.carry) { const t = L.near(L.trees, p.x, p.y, t => t.wood > 0); if (t >= 0) c.push([dist(L.trees[t], p), { k: 'tree', i: t }]); if (T.at(this.s) !== 3) this.fields().forEach((b, i) => { if (b.done >= 1 && L.inside(b, p.x, p.y, .4)) c.push([.6, { k: 'field', i }]); }); } L.builds.forEach((b, i) => { if ((b.done < 1 || b.broken) && L.inside(b, p.x, p.y, 1.5)) c.push([.3, { k: 'b', i }]); }); for (const o of this.people) if (o !== p && o.inside === undefined) c.push([dist(o, p) + .2, { k: 'who', id: o.id }]); c.sort((a, b) => a[0] - b[0]); return c[0] && c[0][0] < 1.7 ? c[0][1] : null; }
+    use() { const p = this.body('wystan'), o = p && this.nearest(p); if (!o || !this.lead) return null; if (o.k === 'who') { const w = this.body(o.id); this.face(p, w.x, w.y); if (!w.act || !w.act.on || w.act.k === 'idle') this.face(w, p.x, p.y); this.chat(w); return o; } if (o.k === 'tree') { const t = this.land.trees[o.i], s = this.land.free(t.x + (p.x < t.x ? -.85 : .85), t.y + .1); p.act = { k: 'tree', i: o.i, t: CUT * .5, x: s[0], y: s[1] }; } else if (o.k === 'field') p.act = { k: 'field', f: this.fields()[o.i], t: CROP[T.at(this.s)] * .4, x: p.x, y: p.y }; else return this.order(['wystan'], o) ? o : null; return o; }
+
+    keep() { this.s.valley = { ...this.land.pack(), turn: this.s.turn, clock: +this.clock.toFixed(2), people: Object.fromEntries(this.people.map(p => [p.id, [+p.x.toFixed(2), +p.y.toFixed(2)]])) }; }
+  }
+  const L2 = ([x, y], id) => [x + (id.length % 3 - 1) * .35, y + (id.charCodeAt(0) % 3 - 1) * .2]; // not all on one stone
+  const out = { Village, TASKS, DAY, DUSK, SLEEP, SEASON, BEDS, FIX }; if (typeof module !== 'undefined') module.exports = out; else Object.assign(root, out);
+})(typeof window !== 'undefined' ? window : global);

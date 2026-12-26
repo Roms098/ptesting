@@ -33,19 +33,30 @@
     <div class="sheet">
       <div id="spot"></div>
       <button id="go2" class="main"></button>
-      <div class="row"><button id="home">People and work</button><button id="pass">Let the season pass</button></div>
+      <div class="row"><button id="home">To the village</button><button id="pass">Let the season pass</button></div>
     </div>
   </section>
 
   <section id="day" hidden>
-    <header><h2 class="season"></h2><p class="stores"></p><button class="cold ledgerbtn">Ledger <b class="pts">0</b></button></header>
-    <div class="sheet">
-      <div id="faces" role="listbox" aria-label="People"></div>
-      <div id="card"></div>
-      <p id="guess"></p>
-      <div class="three"><button id="living">Food and tax</button><button id="building">Build</button><button id="arming">Armoury</button></div>
-      <button id="tomap" class="main">To the map</button>
+    <div id="tl">
+      <div id="life" class="iron">
+        <div class="gauge red" data-i="heart"><div class="bar"><i></i></div><b id="hpn">100</b></div>
+        <div class="gauge gold" data-i="wind"><div class="bar"><i></i></div><small>Breath</small></div>
+        <div id="needs"><span data-i="bread" title="Food"><b></b><i></i></span><span data-i="axe" title="Wood"><b></b><i></i></span><span data-i="iron" title="Iron"><b></b><i></i></span><span data-i="fire" title="Hearts"><b></b><i></i></span></div>
+      </div>
+      <button id="goal" class="iron"><small></small><strong></strong><span></span></button>
+      <button id="morning" class="iron" hidden></button>
     </div>
+    <div id="tr">
+      <div id="hour" class="iron" data-i="sun"><span class="season"></span><b></b></div>
+      <div id="tools"><button id="folk" class="iron" data-i="people" aria-label="People" aria-pressed="false"></button><button id="building" class="iron" data-i="hammer" aria-label="Build"></button><button id="faster" class="iron" data-i="fast" aria-label="Speed"><b>1</b></button><button id="menu" class="iron" data-i="pause" aria-label="Pause"></button><button id="bag" class="iron" data-i="bag"><span>Stores</span></button></div>
+      <button id="disc" aria-label="The map of the county"><canvas id="mini" width="96" height="96"></canvas><span>Map</span></button>
+    </div>
+    <div id="stick2"><i></i></div>
+    <div id="deeds"><button id="call" data-i="horn"><span>Call</span></button><button id="run" data-i="boot" aria-pressed="false"><span>Run</span></button><button id="use" data-i="hand"><span>Act</span></button></div>
+    <div id="held" class="iron"><canvas width="28" height="28"></canvas><div><small></small><strong></strong><span></span></div><button id="swap" data-i="people" aria-label="Command people"></button></div>
+    <div class="iron" id="work" hidden><button id="done" data-i="cross" aria-label="Close"></button><div id="faces" role="listbox" aria-label="People"></div><div id="card"></div></div>
+    <div class="iron" id="placing" hidden><p id="placesay" aria-live="polite"></p><div class="row"><button id="noput">Cancel</button><button id="put" class="main">Put it here</button></div></div>
   </section>
 
   <section id="camp" hidden>
@@ -72,7 +83,11 @@
 <script src="fight.js"></script>
 <script src="battle.js"></script>
 <script src="town.js"></script>
+<script src="land.js"></script>
+<script src="village.js"></script>
+<script src="icons.js"></script>
 <script src="draw.js"></script>
+<script src="view.js"></script>
 <script src="sound.js"></script>
 <script src="main.js"></script>
 </body>
