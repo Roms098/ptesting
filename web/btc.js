@@ -7,7 +7,7 @@
   var CHECKS = ["Trend", "Momentum", "Strength", "Volume", "4h chart"];
   var TOOLS = [["cross", "Crosshair", "M12 3v18M3 12h18"], ["line", "Trend line", "M4 20L20 4"], ["level", "Price level", "M3 12h18M3 12v.01M21 12v.01"],
     ["box", "Box", "M5 5h14v14H5z"], ["clear", "Clear drawings", "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"], ["in", "Zoom in", "M11 5a6 6 0 1 0 0 12a6 6 0 0 0 0-12M16 16l5 5M8.500 11h5M11 8.500v5"], ["out", "Zoom out", "M11 5a6 6 0 1 0 0 12a6 6 0 0 0 0-12M16 16l5 5M8.500 11h5"]];
-  var d = null, tf = load("tf", "15m"), overlays = load("ind", "1") === "1", alertOn = load("alert", "0") === "1";
+  var brk = null, brkErr = "", d = null, tf = load("tf", "15m"), overlays = load("ind", "1") === "1", alertOn = load("alert", "0") === "1";
   var at = 0, replay = false, playing = false, speed = 4, playT = null, span = window.innerWidth < 700 ? 52 : 76, right = 0, phase = "", holdT = 0, tool = "cross", draft = null, hover = null;
   var news = null, newsErr = "", err = "", drawings = [], lastSignal = null, busy = false, built = false, raf = 0, stampT = 0, seq = 0;
   try { drawings = JSON.parse(load("draw", "[]")) || []; } catch (e) { drawings = []; }
@@ -72,6 +72,7 @@
       '<label class="sr" for="btSpeed">Speed</label><select id="btSpeed"><option value="2">Slow</option><option value="4" selected>Normal</option><option value="12">Fast</option></select>' +
       '<label class="sr" for="btSeek">Position</label><input type="range" id="btSeek" min="0" value="0">' + b("btLive", "Back to live") + "</div>" +
       '<div class="bt-panels"><section class="bt-p bt-score" id="btScore" aria-label="Score"></section><section class="bt-p" id="btNews" aria-label="News"></section><section class="bt-p" id="btPaper" aria-label="Paper trading"></section></div>' +
+      '<section class="bt-p bt-bo" id="btBo" aria-label="4h breakout test"></section>' +
       '<p class="bt-foot">Play money, separate from your SOL balance. The score is five fixed rules, not a prediction. <b>Do not trade real money on it:</b> over the year to Dec 26, 2026 it lost on every candle size after 0.1% fees per side. $10,000 became about $5,300 on 1h, $230 on 15m and nothing on 5m.</p>';
     $("btTf").value = tf;
     $("btTf").addEventListener("change", function () { tf = this.value; save("tf", tf); live(); d = null; lastSignal = null; say("Loading candles…"); drawSoon(); pull(true); });
@@ -104,7 +105,7 @@
     $("btInd").setAttribute("aria-pressed", overlays); $("btAlert").setAttribute("aria-pressed", alertOn); $("btReplay").setAttribute("aria-pressed", replay);
     document.querySelectorAll("[data-bttool]").forEach(function (b) { b.classList.toggle("on", b.dataset.bttool === tool); });
     $("btRp").hidden = !replay; $("btPlay").textContent = playing ? "Pause" : "Play";
-    paintNews();
+    paintNews(); paintBreakout();
     if (!d) { $("btCard").hidden = true; $("btScore").innerHTML = '<h2>Score</h2><p class="bt-empty">' + esc(err || "Loading…") + "</p>"; $("btPaper").innerHTML = "<h2>Paper trading</h2>"; $("btClock").textContent = ""; drawSoon(); return; }
     var i = at, b = d.bars[i], s = sideOf(i), t = openTrade(i), texts = why(i), best = s.s > s.l ? "S" : "L", score = Math.max(s.l, s.s);
     $("btSeek").max = d.bars.length - 1; $("btSeek").value = i;
@@ -180,6 +181,27 @@
       return '<a href="' + esc(n.link) + '" target="_blank" rel="noopener noreferrer"><small><span>' + day(n.ts) + " " + clock(n.ts) + "</span><span>" + esc(n.source) + "</span></small><strong>" + esc(n.title) + "</strong>" +
         (n.note ? "<q>" + esc(n.note) + '</q><em class="' + (n.tag === "Helps longs" ? "up" : n.tag === "Helps shorts" ? "dn" : "warn") + '">' + esc(n.tag) + "</em>" : "") + "</a>";
     }).join("") + "</div>" : '<p class="bt-empty">' + (old ? "The news feeds only keep recent days, so there is none for this moment." : esc(newsErr || (news ? "No Bitcoin news right now." : "Loading news…"))) + "</p>");
+  }
+
+  // The 4h breakout test (app/breakout.py). Always live, also during a replay.
+  function paintBreakout() {
+    var b = brk, p = function (v) { return "$" + px(v, v < 1000 ? 2 : 0); }, kv = function (k, v, c) { return "<div><dt>" + k + '</dt><dd class="' + (c || "") + '">' + v + "</dd></div>"; };
+    var head = "<h2>4h breakout, unproven <small>paper only</small></h2>";
+    if (!b) { $("btBo").innerHTML = head + '<p class="bt-empty">' + esc(brkErr || "Loading…") + "</p>"; return; }
+    var began = day(b.begin) + " " + clock(b.begin), avg = b.closed ? ", average " + signed(b.avg, 2) + "R after fees" : "";
+    $("btBo").innerHTML = head +
+      '<p class="bt-bosum"><b>' + (b.verdict === "passed" ? "Passed" : b.verdict === "failed" ? "Failed" : Math.min(b.closed, b.need) + " of " + b.need + " trades closed") + "</b>" +
+      (b.verdict === "collecting" ? avg : ": first " + b.need + " trades averaged " + signed(b.avg, 2) + "R after fees, random entries " + signed(b.random, 2) + "R") + "</p>" +
+      '<progress max="' + b.need + '" value="' + Math.min(b.closed, b.need) + '" aria-label="Closed trades in the test"></progress><div class="bt-coins">' +
+      b.coins.map(function (c) {
+        var o = c.open, side = o && (o.side > 0 ? "up" : "dn");
+        return '<article><header><strong>' + esc(c.coin) + "</strong><span>" + p(c.price) + '</span><em class="bt-call ' + (side || "") + '">' + (o ? (o.side > 0 ? "LONG" : "SHORT") : "WAIT") + '</em></header><dl class="bt-kv">' +
+          (o ? kv("Entry", p(o.entry)) + kv("Stop, follows price", p(o.stop), "dn") + kv("Open result", signed(o.r, 2) + "R", o.r >= 0 ? "up" : "dn")
+            : kv("Long if 4h closes above", p(c.above), "up") + kv("Short if 4h closes below", p(c.below), "dn")) + kv("Paper balance", p(c.bal)) + "</dl>" +
+          (c.trades.length ? '<div class="bt-trades">' + c.trades.map(function (t) { return '<span class="' + (t.r > 0 ? "up" : "dn") + '" title="' + (t.side > 0 ? "Long " : "Short ") + day(t.t) + '">' + signed(t.r, 1) + "R</span>"; }).join("") + "</div>" : "") + "</article>";
+      }).join("") + "</div>" +
+      '<p class="bt-hint">Counts candles from ' + began + ". Each coin has its own play $10,000 and risks 1% (1R) a trade. Checked when a 4h candle closes. In past data it broke even on BTC from 2024, so do not use real money. It passes only if the first " + b.need + " trades make money by more than luck explains and beat random entries. Expect about a year." +
+      (b.age_s > 600 ? ' <b class="dn">' + Math.round(b.age_s / 60) + " min old.</b>" : "") + "</p>";
   }
 
   // ---------- replay
@@ -339,7 +361,7 @@
   function legend(i) {
     var b = d.bars[i], c = b[4] >= b[1] ? "up" : "dn", v = function (n) { return '<b class="' + c + '">' + px(n) + "</b>"; };
     $("btLegend").innerHTML = "<strong>Bitcoin / TetherUS</strong> <span>" + d.tf + ", Binance</span> " + (hover ? "O " + v(b[1]) + " H " + v(b[2]) + " L " + v(b[3]) + " " : "") + "C " + v(b[4]) +
-      (d.age_s > 90 ? ' <span class="dn">' + Math.round(d.age_s / 60) + " min old</span>" : "");
+      (d.age_s > 90 ? ' <span class="dn">' + Math.round(d.age_s / 60) + " min old</span>" : "") + "<small>Real prices, simulated trades</small>";
   }
   function shape(g, q, s, plotW) {
     if (s.tf && s.k !== "level" && s.tf !== d.tf) return;     // lines and boxes belong to the candle size they were drawn on
@@ -404,9 +426,14 @@
     window.DD.api("/api/btc/news").then(function (r) { news = r; newsErr = r.items.length || !r.failed.length ? "" : "The news sites did not answer. Trying again soon."; if (built) paintNews(); })
       .catch(function (e) { newsErr = e.message; if (built) paintNews(); });
   }
-  function open() { if (!on()) return; build(); paint(); pull(); if (!news || newsErr) pullNews(); }
+  function pullBreakout() {
+    if (!window.DD || !window.DD.api) return;
+    window.DD.api("/api/btc/breakout").then(function (r) { brk = r; brkErr = ""; if (built) paintBreakout(); })
+      .catch(function (e) { brkErr = e.message; if (built) paintBreakout(); });
+  }
+  function open() { if (!on()) return; build(); paint(); pull(); if (!news || newsErr) pullNews(); if (!brk || brkErr) pullBreakout(); }
   setInterval(function () { if (!document.hidden && (on() || alertOn)) pull(); }, POLL_MS);
-  setInterval(function () { if (!document.hidden && on()) pullNews(); }, NEWS_MS);
+  setInterval(function () { if (!document.hidden && on()) { pullNews(); pullBreakout(); } }, NEWS_MS);
   document.addEventListener("visibilitychange", function () { if (!document.hidden && on()) pull(); });
   window.addEventListener("hashchange", open);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", open); else open();

@@ -541,6 +541,15 @@ async def api_btc(tf: str = "15m", cu=Depends(current_user)):
         raise HTTPException(502, "Binance did not answer. Trying again soon.")
 
 
+@app.get("/api/btc/breakout")
+async def api_btc_breakout(cu=Depends(current_user)):
+    try:
+        return await btc_desk.breakout()
+    except Exception as e:  # noqa: BLE001
+        log.warning("btc breakout: %s", e)
+        raise HTTPException(502, "Binance did not answer. Trying again soon.")
+
+
 @app.get("/api/btc/news")
 async def api_btc_news(cu=Depends(current_user)):
     return await btc_desk.news()

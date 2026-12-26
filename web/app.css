@@ -1928,6 +1928,17 @@ body:has(#view-agent.on .ag-savebar) :is(.gd-fab, .gd-tab) { bottom: calc(var(--
 .bt-wl span { margin-right: auto; color: var(--muted); }
 .bt-trades { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 8px; }
 .bt-trades span { height: 26px; display: grid; place-items: center; border: 1px solid var(--edge); border-radius: 3px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bt-legend small { display: block; font-size: 11px; }
+.bt-bo { margin: 0 8px 8px; }
+.bt .bt-bosum { margin: 0 0 6px; font-size: 13px; }
+.bt-bo progress { display: block; width: 100%; height: 6px; appearance: none; border: 0; border-radius: 3px; background: #2a3346; overflow: hidden; }
+.bt-bo progress::-webkit-progress-bar { background: #2a3346; } .bt-bo progress::-webkit-progress-value { background: #6aa0ff; } .bt-bo progress::-moz-progress-bar { background: #6aa0ff; }
+.bt-coins { display: grid; gap: 8px; margin-top: 10px; }
+.bt-coins article { border: 1px solid #263045; border-radius: 6px; padding: 10px; }
+.bt-coins header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+.bt-coins .bt-call { margin-left: auto; padding: 3px 10px; border-radius: 5px; font-size: 13px; }
+.bt-coins .bt-kv > div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; }
+@media (min-width: 700px) { .bt-coins { grid-template-columns: repeat(3, 1fr); } }
 .bt-foot b { color: #f0c54a; }
 .bt .bt-foot { padding: 0 12px; color: var(--muted); font-size: 12px; }
 @media (min-width: 700px) {

@@ -25,6 +25,7 @@ transactions. Every trade is simulated against live public prices.
 ## BTC tab
 - Live BTCUSDT chart (Binance), a 0-100 score from five fixed rules, replay, news and play-money trades of that score.
 - Not a money maker: over the year to 2026-12-26 the rules lost on 5m, 15m and 1h candles after fees.
+- 4h breakout panel: an unproven rule on BTC, ETH and SOL, tested with play money from 2026-12-26 until 90 trades have closed.
 
 ## Orderflow (Footprint)
 - **Footprint view** (Trade screen, Chart | Footprint switch): per-candle price ladder of **sold × bought** swap USD

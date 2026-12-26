@@ -217,11 +217,12 @@ class BtcDesk:
         self._c: dict = {}
         self._lock = asyncio.Lock()
 
-    async def _klines(self, tf: str, limit: int) -> list[list[float]]:
+    async def _klines(self, tf: str, limit: int, coin: str = "BTC", since: int = 0) -> list[list[float]]:
         err = None
         for host in HOSTS:
             try:
-                r = await self.client.get(host + "/api/v3/klines", params={"symbol": "BTCUSDT", "interval": tf, "limit": limit}, timeout=8)
+                r = await self.client.get(host + "/api/v3/klines", timeout=8, params={
+                    "symbol": coin + "USDT", "interval": tf, "limit": limit, **({"startTime": since * 1000} if since else {})})
                 r.raise_for_status()
                 return [[int(k[0]) // 1000] + [float(x) for x in k[1:6]] for k in r.json()]
             except Exception as e:  # noqa: BLE001
@@ -248,6 +249,25 @@ class BtcDesk:
                 return await asyncio.to_thread(analyse, await self._klines(tf, LIMIT), h4, TFS[tf], time.time())
             d, age = await self._cached(tf, CACHE_S, make)
         return {**d, "tf": tf, "tf_s": TFS[tf], "age_s": round(age)}
+
+    async def breakout(self) -> dict:
+        from . import breakout as bo
+
+        async def candles(coin):
+            bars, since = [], bo.BEGIN - bo.WARM * bo.TF_S
+            while True:
+                page = await self._klines("4h", LIMIT, coin, since)
+                bars += page
+                if len(page) < LIMIT:
+                    return bars
+                since = page[-1][0] + bo.TF_S
+
+        async def make():
+            got = await asyncio.gather(*(candles(c) for c in bo.COINS))
+            return await asyncio.to_thread(bo.report, dict(zip(bo.COINS, got)), time.time())
+        async with self._lock:
+            d, age = await self._cached("breakout", H4_CACHE_S, make)
+        return {**d, "age_s": round(age)}
 
     async def news(self) -> dict:
         async def one(source, url):
