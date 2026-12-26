@@ -1,0 +1,4 @@
+<!doctype html><meta charset=utf-8><body><script src="/codixel/pixel.js"></script><script src="ink.js"></script><script src="people.js"></script><script src="world.js"></script><script src="fight.js"></script><script src="scenes.js"></script><script>
+// Fights played by fight.js, drawn frame by frame. ?s=duel or ?s=wake or ?s=sheet
+const M=TALL/1.75,DEEP=.52,FPS=20,q0=new URLSearchParams(location.search),S=q0.get('s')||'duel',url=b=>{const c=document.createElement('canvas');c.width=b.w;c.height=b.h;c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.px.buffer.slice(0)),b.w,b.h),0,0);return c.toDataURL()};
+</script><script src="ki.js"></script><script src="stage.js"></script>

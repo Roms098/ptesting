@@ -1,0 +1,58 @@
+<!doctype html><meta charset=utf-8><body><script src="/codixel/pixel.js"></script><script src="ink.js"></script><script src="people.js"></script><script src="world.js"></script><script>
+// One village, twice: the first night, and the same ground some months later.
+const W=540,H=1170,cache={},url=b=>{const c=document.createElement('canvas');c.width=b.w;c.height=b.h;c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.px.buffer.slice(0)),b.w,b.h),0,0);return c.toDataURL()};
+const spr=(k,a,t,y,x)=>cache[[k,a,t,y,JSON.stringify(x||0)]]||=show(k,a,t,y,x);
+const trail=y=>270+Math.sin(y*.006+.6)*46,FL=[[120,40,18],[208,84,24],[248,148,44],[255,206,96],[255,244,196]];
+function paint(first){
+ const w=new World(W,H),r=P.rng(first?21:77),R=(a,b)=>a+r()*(b-a),pick=a=>a[r()*a.length|0],things=[],flames=[],add=(y,f)=>things.push([y,f]);
+ let folk=first?100:100; // the same people live here in both pictures
+ const body=()=>{const q=someone(5000+things.length,{woman:false,age:20+r()*30|0});return{big:q.look.big*1.02,fat:q.look.fat,wide:q.look.wide}};
+ const one=(id,doing,t,x,y,yaw,o,s)=>add(y,()=>w.sprite(cache[['v',id,doing,t,yaw,JSON.stringify(o||0)]]||=act(someone(id,o&&o.who),doing,t,yaw,o),x,y,s));
+ const field=(x,y)=>!first&&y>70+Math.sin(x*.03)*14&&y<372+Math.sin(x*.045)*12&&Math.abs(x-trail(y))>46+P.noise(x*.05,y*.05,3)*26;
+ w.ground((x,y)=>{const d=Math.abs(x-trail(y));return first?1.15-d/(y>560?150:y>430?125:98)+(y<390?.12:0):Math.max(1.02-d/(y>560?88:64),field(x,y)?.8:0,(Math.hypot((x-300)/120,(y-915)/60)<1?1:0))},{dull:first?.35:0,flowers:first?.0015:.006});
+ const man=(k,a,t,x,y,yaw,o,s)=>add(y,()=>{const b=spr(k,a,t,yaw,o);w.sprite(b,x,y,s);if(b.flame&&first){const f=[x+b.flame[0],y+b.flame[1]];flames.push(f);w.lamps.push({x:f[0],y:y+3,z:y-f[1],r:135,k:1.25,c:[255,150,58]})}});
+ const prp=(k,x,y,a,s)=>add(y,()=>w.sprite(cache[k+a]||=PROPS[k](a),x,y,s)),brand=(x,y,h,rad)=>{prp('post',x,y,h,{sw:4});if(first)add(y+.1,()=>{flames.push([x,y-h-1]);w.lamps.push({x,y:y+4,z:h,r:rad,k:1.25,c:[255,150,58]})})};
+ if(first){
+  const tun=[[98,80,66],[86,72,66],[110,86,66],[80,72,68],[102,72,58]],spots=[];
+  for(let n=0;n<6000&&spots.length<165;n++){const y=R(48,326),x=R(-8,548);if(r()>(y<130?.35:1)||Math.abs(x-trail(y))>150+y*.62||spots.some(s=>Math.abs(s[0]-x)<14&&Math.abs(s[1]-y)<9.5))continue;spots.push([x,y])}
+  spots.sort((a,b)=>a[1]-b[1]).forEach(([x,y],i)=>{const near=y>272,k=i%14===6?'torcher':r()<(near?.35:.14)?'doorman':r()<.05?'reaver':'raider',c=pick(tun),B=body(),o=k==='reaver'?undefined:{gait:{stride:.8+r()*.4,arms:r()*1.2},look:{...B,tunic:c,...(k==='doorman'?{}:{hood:dark(c,.2)})}},yaw=pick([-24,-10,8,22])+(270-x)*.06;
+   if(near&&k==='raider')man(k,'chop',pick([.1,.34,.44,.52,.64]),x,y,yaw,o);else man(k,'walk',(r()*8|0)/8,x,y,yaw,o)});
+  man('reaver','chop',.34,trail(330)+6,342,-12);
+  for(let i=0;i<13;i++){const q=someone(200+i,{woman:i%6===4,age:17+i*7%45}).look;man('shield','brace',(i*37%100)/100,76+i*32+R(-2,2),404+Math.sin(i*1.3)*4,180+R(-9,9),{look:{big:q.big,fat:q.fat,wide:q.wide,skin:q.skin,hair:q.hair,long:q.long,cap:i%3===1?undefined:i%3?[112,82,56]:[122,124,130],sleeve:q.sleeve||DYES[i%9],tunic:P.mix([186,168,132],q.tunic,i%4*.22),hose:q.hose===q.skin?[92,82,72]:q.hose}})}
+  [[104,446,{}],[160,456,{tunic:[128,98,72]}],[212,448,{tunic:[96,114,82]}],[340,454,{}],[394,446,{tunic:[122,74,70]}],[446,456,{tunic:[128,112,92]}]].forEach(([x,y],i)=>one(300+i,'thrust',[.2,.32,.48,.6][i%4],x,y,172+i*5,{who:{woman:i===3,age:18+i*9},gear:{held:'fork'},look:{gown:0}}));
+  man('archer','idle',0,58,476,170);man('smith','chop',.34,276,452,176);
+  brand(28,436,60,165);brand(514,440,60,165);
+  for(const [x,y,yaw,k] of [[196,376,40,'farmer'],[340,384,-50,'raider'],[112,372,-30,'raider'],[424,380,120,'raider']])add(y-26,()=>w.sprite(spr(k,'fall',1,yaw),x,y,{flat:1}));
+  man('hero','idle',0,284,548,188);w.lamps.push({x:262,y:556,z:26,r:120,k:1.15,c:[90,205,255],keep:1});
+  for(let j=0;j<2;j++)for(let i=0;i<5;i++)prp('dead',222+i*32+j*7+R(-2,2),682+j*58+R(-2,2),(i+j*4)%6,{sw:10,tall:9,sh:5});
+  one(401,'idle',0,252,786,170,{who:{woman:true,age:34},rest:{hands:[[-.03,.13,.6],[.03,.13,.59]],head:[4,14]}});one(402,'idle',0,276,790,176,{who:{age:8}});man('elder','idle',0,338,806,-40);man('smith','idle',0,378,812,-70,{gear:{held:undefined}});one(403,'idle',0,218,798,160,{who:{woman:true,age:66}});one(404,'idle',0,300,802,186,{who:{woman:false,age:24}});
+  brand(408,776,58,165);one(405,'walk',.1,392,984,-30);
+ }else{
+  for(let y=60;y<392;y+=3)add(y,()=>w.wheat(y,0,W,field));
+  for(const [x,y,t,yaw,look] of [[150,214,.36,70,{}],[398,262,.52,-60,{tunic:[122,74,70]}],[196,318,.2,50,{tunic:[96,114,82],beard:undefined}]])one(300+(x|0)%6,'hoe',t,x,y,yaw,{who:{woman:false,age:20+(x|0)%30},gear:{held:'sickle'}});
+  one(404,'walk',.12,trail(330)+4,338,8,{who:{woman:false,age:24}});one(402,'walk',.5,trail(360)+26,368,-14,{who:{age:8}});one(401,'walk',.3,trail(250)-6,258,190,{who:{woman:true,age:34}});
+  for(let i=0;i<6;i++){const q=someone(200+i,{woman:i===4,age:17+i*7%45}).look;man(i%2?'pike':'shield','idle',0,116+i*31,470+i*3,R(-14,14),{look:{big:q.big,fat:q.fat,wide:q.wide,skin:q.skin,hair:q.hair,beard:q.beard,long:q.long}})};man('smith','idle',0,322,478,-70);
+  man('hero','idle',0,284,560,-14);man('elder','idle',0,330,566,-60);
+  for(const [x,y,v] of [[250,724,1],[326,716,1],[272,772,0],[348,764,1]])prp('rows',x,y,v,{sw:1,sh:1,tall:2});one(406,'hoe',.72,214,770,74,{who:{woman:false,age:44},gear:{held:'hoe'}});one(407,'walk',.6,396,800,-80,{who:{woman:true,age:27}});
+  one(403,'idle',0,372,964,-60,{who:{woman:true,age:66}});one(408,'walk',.2,262,868,60,{who:{age:7}});one(409,'walk',.7,292,874,60,{who:{age:12}});one(405,'walk',.4,402,1004,-110);one(410,'idle',0,440,846,-30);one(411,'idle',0,462,852,40);
+  prp('sheaf',60,404);prp('sheaf',76,410);prp('sheaf',46,414);prp('logs',418,1066);prp('stump',226,640);prp('stump',480,800);brand(408,776,58,0);
+ }
+ const f=first;
+ add(706,()=>w.house([88,706],{a:62,b:60,wall:28,roof:31,seed:3,frame:1,shingle:!f,ruin:f?.66:0,worn:f?.8:0,patch:1}));
+ add(712,()=>w.house([482,712],{a:60,b:82,wall:28,roof:31,seed:12,frame:1,shingle:!f,ruin:f?.34:0,worn:f?.7:0,lit:f,glowR:125}));
+ add(1052,()=>w.house([112,1052],{k:1.7,dh:36,a:68,b:92,wall:44,roof:44,seed:7,stone:1,slate:1,lit:f,belfry:1,glowR:170,door:10}));
+ add(1150,()=>w.house([504,1150],{a:74,b:84,wall:30,roof:35,seed:22,frame:f?0:1,shingle:!f,ruin:f?.44:0,lit:f,glowR:130,lime:[214,190,146]}));
+ prp('well',326,952,0,{sw:22,sh:9,tall:46});prp('barrel',424,934);prp('crate',392,1112);prp('crate',372,1124);prp('barrel',398,1136);prp('sheaf',346,1092);prp('sheaf',360,1102);
+ for(const [k,x,y] of [['cross',40,1080],['stone',78,1100],['cross',112,1086],['cross',30,1130],['stone',70,1148],['cross',110,1136],['stone',152,1122],['cross',196,1146]])prp(k,x,y,0,{sw:7,tall:26});
+ one(412,'idle',0,250,1112,200,{who:{woman:false,age:72}});one(413,'idle',0,278,1118,190,{who:{age:9}});
+ for(const [x,y,s] of f?[[20,520,3],[524,520,11],[14,830,5],[524,872,9],[16,150,14],[528,170,17]]:[])prp('tree',x,y,s,{sw:12,tall:80});
+ if(!f)for(const [x,y,s] of [[26,826,5],[520,880,9],[8,520,3],[534,520,11]])add(y,()=>{const b=new P.Buf(190,230);P.branchTree(b,{x:95,base:224,trunk:52,width:7,depth:5,spread:.55,up:.15,clumpR:[7,12],cell:2.6,midLeaves:2,tipClumps:4,seed:s,cols:[[28,40,36],[46,66,42],[72,94,48],[108,126,64],[150,158,92]],bark:[[52,38,38],[88,66,54],[122,96,74]]});Object.assign(b,{ax:95,ay:224});w.sprite(b,x,y,{sw:26,sh:9,tall:60})});
+ for(let i=0;i<9;i++)if(!f||(i!==2&&i!==6))for(const s of [0,1])prp('post',s?536-i*9:4+i*9,506+i*6,f?30-(i*7%5):30,{sw:4,tall:26});
+ things.sort((a,b)=>a[0]-b[0]).forEach(t=>t[1]());
+ const fire=b=>{for(const [x,y] of flames)new P.Flame({height:18,width:5,rough:1.2,swayAmp:3,bits:0,cols:FL,seed:3}).draw(b,Math.round(x),Math.round(y)+3,x*.13+y);for(let q=0;q<flames.length*4;q++){const p=pick(flames);b.pset(p[0]+R(-14,14),p[1]-R(8,48),pick([[255,170,70],[220,110,40]]))}return b};
+ const pane=b=>{const x0=220,y0=490,cw=36,ch=32;for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){const e=x===0||y===0||x===cw-1||y===ch-1,c=P.unpack(b.get(x0+x,y0+y));b.pset(x0+x,y0+y,e?[120,220,255]:P.mix(c,[34,110,160],.62))}for(const [y,l] of [[4,15],[10,26],[14,20],[18,24]])b.rect(x0+4,y0+y,x0+4+l,y0+y+(y===4?2:1),y===4?[214,246,255]:[126,204,236]);b.rect(x0+4,y0+24,x0+32,y0+27,[24,72,104]);b.rect(x0+4,y0+24,x0+11,y0+27,[150,232,255]);return b};
+ if(f){out0.night=url(pane(fire(w.light([.4,.45,.64],{vignette:.24}))));w.done=0;out0.dusk=url(pane(fire(w.light([.76,.52,.42],{vignette:.45,sun:[-.8,.4],sunShadow:[.93,-.2,1.1]}))))}
+ else out0.revived=url(w.light([1.08,1.03,.9],{glow:.35,sun:[-.6,.6],sunShadow:[.8,.28,.5]}));
+}
+const t0=performance.now();window.out0={};paint(!location.search);console.log(location.search,performance.now()-t0|0);window.out=out0;
+</script>
