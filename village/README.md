@@ -23,3 +23,7 @@ A village by day, a gate by night. You are Wystan, the gravedigger's son. The ra
 Tests: `node --test` in this folder. `node robot.js 6 sensible 1` plays whole games: a plain player wins about two in three; one who does nothing dies on night 4 to 6.
 
 The sounds in `sound/` were made with [ElevenLabs](https://elevenlabs.io) on a free plan, which asks for this credit and is not for commercial use. Everything else you hear is made in code, and the game also runs without the files. Art made with the [Codixel](https://github.com/mankidev/codixel) skill (MIT).
+
+## Binding wounds
+
+Open wounds bleed until someone ties cloth round them. It takes two seconds or more (longer with a hurt arm), so nobody starts with a raider within 4.5 m, and one who comes within 2.8 m breaks it off. Villagers go to the worst wound near them, their own or a comrade's; a person who lost a foot needs help. Raiders bind only their own. Wystan carries two strips a night, everyone else one. The player gets a Bind button (key B) when it is possible; moving stops it.

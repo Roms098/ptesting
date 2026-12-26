@@ -2,6 +2,7 @@
 const { Battle } = require('./battle.js'), { Town: T } = require('./town.js');
 // a plain player: goes to the nearest raider, cuts when close, steps back when a blow comes, uses ki when he has it
 function hand(B, r) { const f = B.me, i = B.input; i.x = i.y = 0; if (!f || f.state !== 'fight') return; const foes = B.foes(f).filter(e => e.state === 'fight'); let T0 = null, d = 99; for (const e of foes) { const q = Math.hypot(e.x - f.x, e.y - f.y); if (q < d) { d = q; T0 = e; } }
+  if (f.a && f.a.n === 'bind') return; if (f.bleed > .004 && B.toBind(f)) { i.bind = 1; return; }
   const weak = f.hp < .4 || f.stam < .25; if (!T0 || d > 7) { const p = B.through(f, { x: 0, y: .8 }), q = Math.hypot(p.x - f.x, p.y - f.y); if (q > .4) { i.x = (p.x - f.x) / q; i.y = (p.y - f.y) / q; } return; }
   const ux = (T0.x - f.x) / d, uy = (T0.y - f.y) / d, near = foes.filter(e => Math.hypot(e.x - f.x, e.y - f.y) < 2).length; const threat = foes.find(e => e.a && e.a.w && e.a.phase === 'wind' && e.a.on === f.id && e.a.t > .16 && Math.hypot(e.x - f.x, e.y - f.y) < 2.1);
   if (threat && r() < .12) { i.x = -ux; i.y = -uy; i.dodge = 1; return; } if (f.kiMax && !f.empty && (f.lit ? d > 5 : f.ki > .4 && d < 2.4) && r() < .05) i.ki = 1; if (weak && d < 2.6) { i.x = -ux; i.y = -uy; return; }

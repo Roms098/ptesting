@@ -47,3 +47,4 @@ test('a lit weapon takes half of a blow from the front, not from behind', () => 
   const hit = (lit, dir) => { const B = new Battle({ seed: 4, night: 1, ki: 1, folk: [{ id: 'wystan', x: 0, y: 0 }] }); while (!B.f.some(q => q.side)) B.step(); const f = B.me; f.face = Math.PI; f.lit = lit; f.ki = 1; f.hp = 1; B.wound(f, B.f.find(q => q.side), .4, dir, false, 'body'); return 1 - f.hp; };
   assert.ok(hit(1, 0) < hit(0, 0) * .6); assert.equal(hit(1, Math.PI), hit(0, Math.PI));
 });
+test('first light ends the raid, and not before', () => { const B = new Battle({ seed: 4, night: 1, folk: [{ id: 'wystan', x: 4, y: 12 }] }); B.waiting = [[1, 'raider']]; B.think = () => {}; while (B.t < 2) B.step(); const e = B.f.find(f => f.side); e.y = -10; assert.ok(!B.morning); while (B.t < 199) B.step(); assert.ok(!B.n.light); while (B.t < 201) B.step(); assert.ok(B.morning); assert.equal(B.n.light, 1); assert.equal(e.state, 'flee'); });
