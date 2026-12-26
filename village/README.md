@@ -11,7 +11,14 @@ A small county, four seasons a year. You are Wystan, the gravedigger's son. The 
 - **Work:** field, wood, forge, train, rest or march. Everybody eats, and whoever is on the road at dawn eats double and brings nothing in. Autumn gives most, winter gives nothing and burns wood. Bandits next door steal, and the Empire takes a tax every autumn until you hold Stoneford.
 - **Hearts:** half food, enough or a feast; nothing, fair or hard dues from your places. Low hearts mean slow work and people who run early, high hearts the reverse.
 - **Building:** you choose the place and people build it. Houses, storehouses and fields as many as you like; granary, training yard, healer's house, workshop and longhouse once.
-- **The armoury:** iron from the forge and from beaten camps becomes a blade, a helmet or mail for one person. The Iron Pit doubles the forge.
+- **Building takes time.** A house needs 80 seconds from one pair of hands, a longhouse 140; more hands make it shorter. Stones, posts, beams, scaffold, walls, rafters and roof go up one after the other, and a sign shows how long it still takes.
+- **The smithy** makes blades, helmets, mail, boots, a sword, an axe, a spear, a bow and a battering ram, each from its own iron, wood and hides. Wystan can carry what was made for him.
+- **The army:** pitchfork men, spearmen and bowmen can be hired. Spears and bows need a training yard. Everyone who fights is a recruit, a soldier or a veteran. The next tier asks for battles lived through, a bigger town, iron and wood (`TIERS` in `realm.js`).
+- **Squads:** in a fight, tap Spears, Blades, Forks or Bows and then the ground. They go there and hold it. The four orders go to the chosen squad, or to everyone. Forts with a strong wall have a gate that must be broken.
+- **The horse** comes when Wystan whistles. On it he is almost three times as fast, and can ride people down.
+- **Raids** come to Ashwick at any hour from the third season on. The bell rings, they plunder and set roofs on fire. Press Douse beside a burning house; a burnt one can be mended.
+- **From village to city:** market town, walled town, city. Each step asks for people, buildings, places, wood and iron, and changes what Ashwick looks like: paving and stalls, a palisade, stone.
+- **The family:** Wystan can marry. Children take a talent from a parent or are born with another one, and grow up in six seasons. If he falls, a grown heir can lead. After Caer Varn falls, an heir can go on eighteen years later.
 - **The battle** begins about 20 metres from an enemy camp, where you stand. The sun waits while an enemy is awake. Walk with the left thumb; Cut, Dodge and Aura on the right; Follow, Charge, Hold line or Fall back for the others. In a closed line blows do less, and near Wystan people keep their nerve. The enemy stands at his posts and wakes when you come near, so draw him out a few at a time. When half are gone, a horn calls the rest. Every camp has a gate in the south and one at the back, for whoever walks round. Walk 25 metres away, or use the pause menu, to retreat. Keys: WASD or arrows, J or space, K, L, B, 1 2 3 4, Escape.
 - **After it:** whoever kneels in a lost battle is a prisoner until you take that place. Beaten camps get one man back each season.
 - **The Ledger:** a cold blue page only Wystan sees. Lives, beaten men, spared men and places are points. Points buy aura, linen, grain, people who join, and, for a high price, the last of the dead.
@@ -23,6 +30,7 @@ A small county, four seasons a year. You are Wystan, the gravedigger's son. The 
 ## Files
 
 - `fight.js` how one person fights, `battle.js` one attack on a camp, `town.js` seasons, map, points and the saved game, `folk.js` people, enemies and places
+- `kin.js` families and talents, `realm.js` soldiers, tiers, the hero's skills and the town's steps, `raid.js` raids, fire, children and the horse
 - `county.js` where everything in the county stands, `land.js` the land (trees, water, finding a way), `village.js` the village, the march and the fights in real time, `view.js` its picture, `icons.js` the signs on the buttons
 - `rooms.js` the inside of every house: what stands where, what blocks the way, what can be done there. `art/rooms.html` paints from the same lists. Tap a house, press Enter beside it, or walk against its door to go in; people sleep in the beds at night
 - `moves.js` which picture shows each moment of a body, and where bodies are drawn between two steps of the clock (60 a second in a fight). `art/bake.js` reads the same lists, so after changing them paint everybody again
@@ -30,7 +38,7 @@ A small county, four seasons a year. You are Wystan, the gravedigger's son. The 
 - `pics/` pictures made by the tools in `art/`, `sound/` recorded sounds, `fonts/` IM Fell English and VT323 with licences
 - `pack.sh` puts the game files into `dist/`
 
-Tests: `node --test` in this folder. `node robot.js 6 sensible 1` plays whole games. In 16 test games a plain player took Caer Varn 15 times, in 8 to 18 seasons; in the other one too few people were left, and the player only waited.
+Tests: `node --test` in this folder. `node robot.js 6 sensible 1` plays whole games. In four test games of version 4 a plain player took Caer Varn four times, in 9 to 12 seasons.
 
 The sounds in `sound/` were made with [ElevenLabs](https://elevenlabs.io) on a free plan, which asks for this credit and is not for commercial use. Everything else you hear is made in code, and the game also runs without the files. Art made with the [Codixel](https://github.com/mankidev/codixel) skill (MIT).
 

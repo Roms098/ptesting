@@ -108,7 +108,7 @@
     // ---- horses ----
     // Whoever rides is fast and high; at full speed he rides people down. Close to a line of men a raider jumps off.
     gallop() {
-      for (const f of this.f) { if (!f.mount) continue; if (f.state === 'dead' || f.state === 'yield') { f.mount = 0; this.note('falls from the horse', f); continue; } if (f.side && f.state === 'fight') { const T = this.foes(f).find(e => dist(e, f) < 2.4); if (T && !(f.rode > 0)) { f.mount = 0; f.stam = cl(f.stam + .1); this.note('dismounts', f); continue; } }
+      for (const f of this.f) { if (!f.mount) continue; f.hoof = (f.hoof || 0) + (f.moved || 0) / 60 / ((f.moved || 0) > 5.5 ? 3.4 : (f.moved || 0) > 2.4 ? 2.5 : 1.7); if (f.state === 'dead' || f.state === 'yield') { f.mount = 0; this.note('falls from the horse', f); continue; } if (f.side && f.state === 'fight') { const T = this.foes(f).find(e => dist(e, f) < 2.4); if (T && !(f.rode > 0)) { f.mount = 0; f.stam = cl(f.stam + .1); this.note('dismounts', f); continue; } }
         const v = Math.hypot(f.vx, f.vy); f.rode = Math.max(0, (f.rode || 0) - DT); if (v < 4.2) continue; for (const e of this.foes(f)) if (e.state === 'fight' && !e.mount && dist(e, f) < 1 && !(e.down > this.t)) { e.down = this.t + 1.4; e.a = null; this.start(e, 'hurt', { T: .7, soft: 1 }); const k = 3.2 / v; e.vx = f.vx * k; e.vy = f.vy * k; e.nerve -= .1; this.note('ridden down', e, f); this.wound(e, f, .13 + this.r() * .12, Math.atan2(f.vx, f.vy), true, 'body'); f.vx *= .8; f.vy *= .8; } }
     }
     // ---- squads ----
