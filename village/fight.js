@@ -5,6 +5,7 @@
 const ARMS = { // reach from the middle of the body in m; wind, hit and back in s; line = half width of the blow
   axe: { move: 'chop', reach: 1.12, wind: .42, hit: .2, back: .58, line: .2, hurt: 1, cost: .1, step: .5 },
   club: { move: 'chop', reach: 1.08, wind: .4, hit: .2, back: .52, line: .2, hurt: .72, cost: .09, step: .5 },
+  sword: { move: 'chop', reach: 1.2, wind: .34, hit: .17, back: .44, line: .2, hurt: .95, cost: .08, step: .5 },
   sickle: { move: 'chop', reach: .95, wind: .34, hit: .17, back: .42, line: .2, hurt: .7, cost: .07, step: .5 },
   hoe: { move: 'chop', reach: 1.45, wind: .52, hit: .24, back: .7, line: .18, hurt: .75, cost: .12, step: .4 },
   spear: { move: 'thrust', reach: 1.65, wind: .34, hit: .16, back: .46, line: .07, hurt: .95, cost: .08, step: .5 },
@@ -44,7 +45,7 @@ class Fight {
 
   // a cut that leaves the blade and flies on, low over the ground
   fly() {
-    for (const o of this.arrows) { o.t += DT; if (o.stuck) continue; const L = o.v * DT, sx = Math.sin(o.dir), sy = Math.cos(o.dir); let hit = null; for (const q of this.f) { if (q.side === o.side || ['dead', 'gone', 'yield'].includes(q.state)) continue; const dx = q.x - o.x, dy = q.y - o.y, al = dx * sx + dy * sy, off = Math.abs(dx * sy - dy * sx); if (al > -.1 && al < L + .1 && off < .27) { hit = q; break; } }
+    for (const o of this.arrows) { o.t += DT; if (o.stuck) continue; const L = o.v * DT, sx = Math.sin(o.dir), sy = Math.cos(o.dir); let hit = null; for (const q of this.f) { if (q.side === o.side || ['dead', 'gone', 'yield'].includes(q.state)) continue; const dx = q.x - o.x, dy = q.y - o.y, al = dx * sx + dy * sy, off = Math.abs(dx * sy - dy * sx); if (al > -.1 && al < L + .1 && off < .27) { hit = q; break; } } if (hit && this.covered && this.covered(hit, o) && this.r() < .65) { this.note('cover', hit); o.stuck = 1; o.t = 0; continue; }
       o.x += sx * L; o.y += sy * L; if (!hit) { if (o.t > .32) { o.stuck = 1; if (o.ki) this.dust(o.x, o.y, .6); } continue; }
       const front = Math.abs(turnTo(hit.face, o.dir + Math.PI)) < 1.1, cover = hit.shield && front && (hit.a && hit.a.n === 'block' ? 1 : .55) > this.r(); o.t = 9; if (o.ki) { this.dust(hit.x, hit.y, .8); }
       if (cover) { this.note('shield takes arrow', hit, this.f[o.by]); hit.vx = sx * (o.ki ? 4 : .8); hit.vy = sy * (o.ki ? 4 : .8); if (o.ki) this.start(hit, 'hurt', { T: .5, soft: 1 }); } else { this.note('arrow hits', hit, this.f[o.by]); this.wound(hit, this.f[o.by], (o.ki ? .24 : .1) + this.r() * .26, o.dir, false); } }

@@ -42,7 +42,7 @@
       o = o && typeof o === 'object' ? o : {}; const [T0, R, N0] = plant(), T = copy(T0); this.home = N0; this.trees = T; this.stream = STREAM; this.bridge = BRIDGE; this.bridges = BRIDGES; this.things = County.things; this.roads = ROADS; this.fire = { x: 1.2, y: 2 }; this.props = [...PROPS.map(([k, x, y]) => ({ k, x, y })), ...copy(R)];
       const ok = b => b && (SIZE[b.k] || FLAT[b.k]) && num(b.x) && num(b.y) && num(b.done); this.builds = Array.isArray(o.builds) && o.builds.length >= START.length && o.builds.every(ok) ? o.builds.map(b => ({ ...b })) : START.map(([k, x, y, broken]) => ({ k, x, y, done: 1, ...(broken ? { broken } : {}) }));
       if (typeof o.trees === 'string' && o.trees.length === N0) T.slice(0, N0).forEach((t, i) => { t.wood = cl(+o.trees[i] || 0, 0, t.full); }); if (o.cut && typeof o.cut === 'object') for (const i in o.cut) if (T[i]) T[i].wood = cl(+o.cut[i] || 0, 0, T[i].full); this.finds = [...FINDS, ...County.FINDS].map(([k, x, y], i) => ({ k, x, y, open: typeof o.finds === 'string' && o.finds[i] === '1' }));
-      this.seen = new Uint8Array(SX * SY); if (!this.recall(o.seen)) this.look(0, 2, 19); this.grid = new Uint8Array(NX * NY); this.block();
+      this.seen = new Uint8Array(SX * SY); if (!this.recall(o.seen)) this.look(0, 2, 19); this.grid = new Uint8Array(NX * NY); this.wall = 0; this.ring = []; this.block();
     }
     // What was seen: four squares in one letter. Games from before the county opened know only the valley, one letter a square.
     recall(t) {
@@ -64,7 +64,13 @@
         for (const id in County.CAMP) { const c = County.CAMP[id], [X, Y] = County.SPOT[id]; for (const [y, g] of [[Y, c.gap], [Y - c.d, c.back]]) { box(X - c.hw - .3, y - .3, X - g / 2, y + .3); box(X + g / 2, y - .3, X + c.hw + .3, y + .3); } for (const s of [-1, 1]) box(X + s * c.hw - .3, Y - c.d - .3, X + s * c.hw + .3, Y + .3); }
         for (const o of County.things) if (SOLID[o.k]) disc(o.x, o.y - .15, SOLID[o.k]); else if (SIZE[o.k]) this.stand(o); still = G.slice(); } else G.set(still);
       for (const b of this.builds) if (SIZE[b.k]) this.stand(b);
+      this.ring = this.fence(); for (const p of this.ring) if (!p.gate) disc(p.x, p.y, .36);
       for (const t of this.trees) if (t.wood) disc(t.x, t.y, .42); for (const p of this.props) if (SOLID[p.k]) disc(p.x, p.y - .15, SOLID[p.k]); for (const f of this.finds) if (SOLID[f.k]) disc(f.x, f.y - .15, SOLID[f.k]);
+    }
+    // The wall of a walled town (wall 2: stakes, 3: stone), post by post round the village. Every road goes out through a gate, and where a house or water is in the way there is none.
+    fence() {
+      if (!(this.wall > 1)) return []; const L = [], F = this.fire, RX = 21.6, RY = 18; let n = 0, was = null; for (let a = 0; a < 6.2832;) { const x = F.x + Math.cos(a) * RX, y = F.y + Math.sin(a) * RY, dx = Math.abs(Math.sin(a) * RX), dy = Math.abs(Math.cos(a) * RY), open = road(x, y) < 1.75, no = !open && (water(x, y) > -.4 || this.builds.some(b => this.inside(b, x, y, .9) || b.done >= 0 && Math.hypot(this.door(b)[0] - x, this.door(b)[1] - y) < 1.3)); if (open !== was && was !== null) { const q = was ? null : L.at(-1); L.push({ x: q ? q.x : x, y: q ? q.y : y, gate: 1, tower: 1, n: n++ }); } was = open; if (!open && !no) L.push({ x, y, n: n++, side: dy > dx * 1.6 ? 1 : 0 }); a += Math.min(.17 / Math.max(.01, dx), .3 / Math.max(.01, dy)); }
+      return L;
     }
     stand(b) { const G = this.grid; for (let j = Math.max(0, Math.floor((b.y - 9 - Y0) / C)); j < Math.min(NY, (b.y + 1 - Y0) / C); j++) for (let i = Math.max(0, Math.floor((b.x - 5 - X0) / C)); i < Math.min(NX, (b.x + 6 - X0) / C); i++) if (this.inside(b, X0 + (i + .5) * C, Y0 + (j + .5) * C, .2)) G[j * NX + i] = 1; }
     cell(x, y) { const i = Math.floor((x - X0) / C), j = Math.floor((y - Y0) / C); return i < 0 || j < 0 || i >= NX || j >= NY ? -1 : j * NX + i; }
