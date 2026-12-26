@@ -76,12 +76,12 @@ def make(ch):
         if soft:                                                                                             # shade hair and fur as one smooth mass
             q = np.zeros(len(me.vertices) * 3, np.float32); me.attributes['soft'].data.foreach_get('vector', q); me.normals_split_custom_set_from_vertices(q.reshape(-1, 3).tolist()); me.attributes.remove(me.attributes['soft'])
         md = ob.modifiers.new('rig', 'ARMATURE'); md.object = rig; ob.parent = rig; objs.append(ob)
-    occlusion(objs, ch.get('ao', ('#5b4a78', .75)))
+    occlusion(objs, ch.get('ao', ('#5b4a78', .75)), ch.get('drawn'))
     n = sum(len(o.data.loop_triangles) or (o.data.calc_loop_triangles() or len(o.data.loop_triangles)) for o in objs)
     print(f'{name}: {n} tris, {len(J)} bones, atlas {used:.0%}, {time.time() - t0:.0f}s', flush=True); return rig, objs
 
 
-def occlusion(objs, spec):
+def occlusion(objs, spec, clean=False):
     """Shade each vertex by how boxed-in it is: soft painted shadows that travel with the mesh."""
     r = rng(1); d = norm(r.normal(size=(26, 3))); tint = hexc(spec[0]) ** 2.2
     body = [o for o in objs]; V, F, off = [], [], 0
@@ -102,5 +102,8 @@ def occlusion(objs, spec):
         E = np.array([e.vertices[:] for e in me.edges])
         for _ in range(3): z = np.zeros(n); k = np.zeros(n); np.add.at(z, E[:, 0], a[E[:, 1]]); np.add.at(z, E[:, 1], a[E[:, 0]]); np.add.at(k, E.ravel(), 1); a = a * .5 + z / np.maximum(k, 1) * .5
         if lid: a[skip] = 0
+        if clean:                                                                                          # a drawn face keeps its drawn shadows only
+            for q in me.polygons:
+                if me.materials[q.material_index].name.endswith('_face'): a[list(q.vertices)] = 0
         a = np.clip(a * spec[1] * 1.15, 0, .85)[:, None]; c = (1 - a) + tint * a; at = me.color_attributes.new('shade', 'BYTE_COLOR', 'CORNER'); li = np.zeros(len(me.loops), int); me.loops.foreach_get('vertex_index', li)
         at.data.foreach_set('color', np.concatenate([c, np.ones((n, 1))], 1)[li].ravel().astype(np.float32)); me.color_attributes.active_color = at; me.color_attributes.render_color_index = 0

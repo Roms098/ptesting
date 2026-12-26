@@ -120,6 +120,7 @@ class Body:
         ky = np.clip((G + .020) / np.minimum(F + .020, -1e-3), .5, 1.4); ky[g < zb + .010] = np.interp(zb + .010, g, ky); kx = gaussian_filter1d(kx, 2.5, mode='nearest'); Q = P.copy(); Q[..., 2] = np.where(z < -.036, -.036 + (z + .036) * 1.00, z); Q[..., 0] = x * np.interp(z, g, kx); Q[..., 1] = np.where(y < -.020, -.020 + (y + .020) * np.interp(z, g, ky), y); return Q
 
     def head_part(s, face, skin, rows=64, cols=80, sdf=None, size=1024, paint=None):
+        if face.get('soft'): size = 2048                                                             # fine ink lines need the pixels
         sdf = sdf or s.skull
         u = np.linspace(0, 1, cols + 1); c = u * 2 - 1; ph = np.pi * (.42 * c + .58 * c ** 3)   # dense at the front
         v = np.linspace(0, 1, rows); th = np.pi * (1 - (.02 + .96 * v)); d = np.stack([np.sin(th)[:, None] * np.sin(ph)[None], -np.sin(th)[:, None] * np.cos(ph)[None], np.cos(th)[:, None] * np.ones_like(ph)[None]], -1)
@@ -300,6 +301,40 @@ def face_image(F, skin, W=1700):
     return np.asarray(im, float)[::-1] / 255, .19
 
 
+def drawn_face(F, im, poly, oval, bez, band):
+    """Hand-drawn adult face. Each character sets its own lid shape, gaze, brow and mouth, so no two share a face.
+    lid / low: how far the upper and lower lid open. gaze: iris shift. smirk: how far one mouth corner lifts. raise_: one brow higher."""
+    ex, ez, ew, eh, tilt = (F[k] for k in ('ex', 'ez', 'ew', 'eh', 'tilt')); w = ew / 2; line = F.get('line', '#2a1a20'); c1, c2, c3 = (hexc(c) for c in F['eye']); lw = F.get('lash', .0050); sh = F.get('shadow', '#efb4a2'); warm = F.get('crease', '#a8655e')
+    lid, low = F.get('lid', 1.), F.get('low', .9); pk = F.get('peak', -.15); deep = c1 * .42; one = np.ones(1)
+    for s in (1, -1):
+        A = lambda x, z: np.array([s * (ex + x * w), ez + z * eh / 2 + tilt * x * w * .5])
+        inn, out = A(-1, -.42), A(1, .30); top = bez(inn, A(-.86, lid * .95), A(pk + .35, lid * 1.42), out); bot = bez(out, A(.86, -low * .95), A(-.25, -low * 1.32), inn)
+        m = poly(np.concatenate([top, bot]), F.get('white', '#fbf3f2')); ix, iz = A(F.get('gaze', -.04) * s - .05, F.get('irisz', .10)); rx, ry = ew * F.get('irisw', .25), eh * F.get('iris', .72)
+        d = lambda x, z, ra, rb, c, **k: oval(ix + x * rx, iz + z * ry, rx * ra, ry * rb, c, **k); from_ = lambda l: ImageChops.multiply(l, m)
+        rim_ = from_(d(0, 0, 1, 1, deep, clip=m)); g = from_(d(0, 0, .88, .90, c1, clip=m))
+        d(0, -.40, .92, .80, c2, clip=g); d(0, -.62, .66, .50, c2 * .45 + c3 * .55, clip=g); d(0, -.80, .50, .26, c3, clip=g)                               # three flat steps, brightest at the bottom
+        for q in np.radians((205, 232, 308, 335)): u = np.array([np.cos(q) * rx, np.sin(q) * ry]); n = np.array([-u[1], u[0]]) * .055; o = np.array([ix, iz]); poly(np.array([o + u * .42 - n * .4, o + u * .86 - n, o + u * .86 + n, o + u * .42 + n * .4]), c1, a=170, clip=g)
+        P = lambda k: np.array([[ix + a * rx * k, iz + b * ry * k] for a, b in ((0, .46), (.24, .30), (.33, .04), (.25, -.22), (0, -.44), (-.25, -.22), (-.33, .04), (-.24, .30))]); poly(P(1.20), c3 * .55 + c2 * .45, clip=g); poly(P(1.), deep * .55, clip=m)      # faceted pupil with a lit edge
+        sd = np.concatenate([top, (top - [0, eh * F.get('shade', .20)])[::-1]]); poly(sd, '#c3a7b8', a=215, clip=m); poly(sd, deep, a=200, clip=rim_)      # hard shadow the lid throws on the eye
+        poly(np.array([[ix - rx * .62, iz + ry * .52], [ix - rx * .16, iz + ry * .62], [ix - rx * .22, iz + ry * .16], [ix - rx * .58, iz + ry * .10]]), '#ffffff', clip=m); d(.46, -.34, .13, .11, '#ffffff', a=235, clip=m)
+        # upper lash: hairline at the nose, heavy over the outer half, two points at the end
+        e = out; wing = np.array([s * ew * .13, eh * F.get('wing', .10)]); q = np.concatenate([top, bez(e, e + wing * .35, e + wing * .7, e + wing, n=12)[1:]]); th = lambda t: (.16 + 1.0 * smooth(.08, .62, t)) * np.clip((1 - t) / .20, 0, 1) ** .8
+        band(q, lambda t: lw * th(t), lambda t: lw * .30 * th(t), line); k = top[46]; poly(np.array([k + [0, lw * .5], e + [s * ew * .085, eh * .02 - ew * .055], e + [0, -lw * .15]]), line)
+        band(top[6:30], lambda t: lw * .30 * np.sin(np.pi * t), lambda t: 0 * t, warm, a=150)
+        n = int(len(bot) * .46); band(bot[:n], lambda t: .0002 + 0 * t, lambda t: .0011 * (1 - t) ** .7, F.get('lower', '#8a4a4c')); band(bot[-9:], lambda t: .0004 * t, lambda t: .0004 * t, warm, a=220)
+        cr = top + [0, eh * F.get('fold', .20)]; band(cr[20:56], lambda t: .0006 * np.sin(np.pi * t), lambda t: .0005 * np.sin(np.pi * t), warm)
+        if F.get('tired'): band(bez(A(-.72, -low - .42), A(-.2, -low - .72), A(.2, -low - .72), A(.52, -low - .45), n=40), lambda t: .0005 * np.sin(np.pi * t), lambda t: .0004 * np.sin(np.pi * t), sh)
+        bz, bt, bw = F['brow'] + (F.get('raise_', 0) if s > 0 else 0), F.get('browtilt', .1), F.get('browth', .0030) / 2; B = lambda x, z: (s * (ex + x * w), ez + bz + z * w); br = bez(B(-1.04, -bt), B(-.35, .10 - bt * .25), B(.40, F.get('arch', .30)), B(1.18, -.02 + bt * .3)); f = lambda t: bw * np.minimum(1, t * 14 + .25) * (1 - smooth(.35, 1, t) * .96)
+        band(br, f, f, F['browc']); a_, b_ = br[5], br[13]; poly(np.array([a_ + [0, -bw * .7], b_ + [0, -bw * .8], a_ + [s * -.0022, bw * .75], a_ + [0, bw * .8]]), F['browc'])                     # slanted inner end
+    # nose: a wedge of shadow under a lit tip
+    x0, z0 = .0004, F.get('nz', -.0375); poly([(x0 - .0004, z0 + .0125), (x0 + .0044, z0 + .0012), (x0 + .0030, z0 - .0024), (x0 - .0022, z0 - .0018), (x0 + .0002, z0 + .0006)], sh); poly([(x0 - .0016, z0 + .0098), (x0 - .0006, z0 + .0098), (x0 - .0008, z0 + .0036), (x0 - .0022, z0 + .0036)], '#ffffff', a=225)
+    band(bez((x0 - .0022, z0 - .0019), (x0 - .0008, z0 - .0027), (x0 + .0012, z0 - .0028), (x0 + .0026, z0 - .0022), n=30), lambda t: .0004 * np.sin(np.pi * t), lambda t: .0004 * np.sin(np.pi * t), warm)
+    # mouth: an ink line that thickens at the corners, a little to one side
+    mz, mw, mc, up = F.get('mz', -.0620), F.get('mouth', .0100), F.get('mouthc', 0.), F.get('smirk', 0.); q = bez((-mw, mz + mc), (-mw * .35, mz - mc - .0003), (mw * .35, mz - mc * .6 - .0002), (mw * (1 + up * 30), mz + mc + up)); f = lambda t: .00038 + .00022 * np.abs(2 * t - 1) ** 3 + .00025 * np.exp(-((t - .5) / .12) ** 2); band(q, f, f, F.get('lipline', '#7c3a3c'))
+    band(bez((-mw * .42, mz - .0050), (-mw * .1, mz - .0060), (mw * .15, mz - .0060), (mw * .46, mz - .0048), n=30), lambda t: .0006 * np.sin(np.pi * t), lambda t: .0006 * np.sin(np.pi * t), sh)
+    return np.asarray(im, float)[::-1] / 255
+
+
 def anime_face(F, skin, W=1900):
     """Large drawn eyes, thick lids, a dot of a nose and a short mouth. ew, eh = full width and height of the eye."""
     sc = W / .19; H = W; im = Image.new('RGBA', (W, H), (0, 0, 0, 0)); rgb = lambda c: tuple(int(v * 255) for v in (hexc(c) if isinstance(c, str) else c))
@@ -311,6 +346,7 @@ def anime_face(F, skin, W=1900):
     T = np.linspace(0, TAU, 72); oval = lambda x, z, ra, rb, c, **k: poly(np.stack([x + ra * np.cos(T), z + rb * np.sin(T)], 1), c, **k)
     def bez(*p, n=60): t = np.linspace(0, 1, n)[:, None]; p = np.array(p, float); return (1 - t) ** 3 * p[0] + 3 * t * (1 - t) ** 2 * p[1] + 3 * t * t * (1 - t) * p[2] + t ** 3 * p[3]
     def band(q, up, dn, c, **k): t = np.linspace(0, 1, len(q)); d = np.gradient(q, axis=0); n = np.stack([-d[:, 1], d[:, 0]], 1); n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9); n *= np.sign(n[:, 1:].sum() or 1); return poly(np.concatenate([q + n * up(t)[:, None], (q - n * dn(t)[:, None])[::-1]]), c, **k)
+    if F.get('soft'): return drawn_face(F, im, poly, oval, bez, band), .19
     ex, ez, ew, eh, tilt = (F[k] for k in ('ex', 'ez', 'ew', 'eh', 'tilt')); w = ew / 2; line = F.get('line', '#2a1a20'); c1, c2, c3 = F['eye']; sharp = F.get('sharp', 0.); sh = F.get('shadow', '#e3a598'); lw = F.get('lash', .0040)
     for s in (1, -1):
         A = lambda x, z: (s * (ex + x * w), ez + z * eh / 2 + tilt * x * w * .5)

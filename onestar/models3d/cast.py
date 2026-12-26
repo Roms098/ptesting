@@ -533,7 +533,7 @@ def goblin():
 # ---------------------------------------------------------------- 6. the hero later on: fur-collared cloak
 def cloak():
     b = Body(1.82, wide=1.0, head=1.10, waist=.88, hip=.90, leg=.90, arm=.93); b.webtoon = True
-    face = dict(anime=1, adult=1, sharp=1.0, ex=.0335, ez=-.0165, ew=.0425, eh=.0190, tilt=.27, soft=1, blush='#f4a696', line='#21141a', eye=('#6a1024', '#d8364a', '#ffb38c'), iris=.72, irisw=.215, brow=.0128, browtilt=.44, browth=.0048, browc='#141016', lash=.0054, mouth=.0095, mouthc=-.0008, mz=-.0625, crease='#a8655e', shadow='#efb4a2')
+    face = dict(anime=1, adult=1, ex=.0332, ez=-.0165, ew=.0415, eh=.0185, tilt=.20, soft=1, lid=.86, low=.82, peak=-.05, tired=1, wing=.04, arch=.22, line='#1f1319', eye=('#7a1028', '#cf2b40', '#ff9a78'), iris=.78, irisw=.235, irisz=.14, brow=.0126, browtilt=.40, browth=.0046, browc='#141016', lash=.0046, mouth=.0112, mouthc=-.0009, mz=-.0625, crease='#a8655e', shadow='#efb4a2')
     c = Char('cloak', b, face, '#ffeadf', ('#0a090f', '#1b1a24', '#6a7090')); T = basics(c); c.head(); ink_hair(c); c.add(b.cap('cap', off=.010, front=.058, side=-.004, back=-.080, temple=.028)); swept(c)
     for i in range(3):                                                                                                  # fur: white flames with one soft grey shadow shape
         t = T[f'fur{i}'] = Tile(96, 256, '#f4f1f6', rough=.95); u = (t.U - .25) / .25; s0 = (-1, 1, 1)[i]; t.mix(smooth(-.05, .05, .62 - .75 * t.V - np.abs(u + s0 * (.55 - .5 * t.V)) * .75) * (.95, .8, .55)[i], '#c3bccb'); t.mix(smooth(-.03, .03, .30 - .62 * t.V - np.abs(u + s0 * (.62 - .3 * t.V)) * .6) * (.9, .6, .0)[i], '#978fa3'); t.mix(smooth(.10, .0, t.V) * .5, '#b1aaba')
@@ -586,7 +586,7 @@ def cloak():
     T['metal'] = m = Tile(96, 96, '#3d3f4c', rough=.3, metal=.85); m.grain((8, 8), .15); T['blade'] = t = Tile(96, 512, '#8f98ad', rough=.18, metal=.95); t.mix(bump(t.U, .25, .10) + bump(t.U, .75, .10), '#3b4157', z=-.004); t.e += (bump(t.U, .25, .035) + bump(t.U, .75, .035))[..., None] * np.array([.10, .55, .50]) * .8
     d = norm(np.array([.46, .20, -.86])); s_ = np.array([-.215, .200, 1.560]); q = np.linspace(0, 1, 14); c.add(grid(tube(s_ + np.outer(.02 + q * .84, d), .0235 * (1 - .25 * q), 12, (0, 1, 0), .5), 'leather', ['chest'])); c.add([grid(tube(s_ + np.outer([v0, v0 + .02, v0 + .04], d), .0265, 12, (0, 1, 0), .55), 'metal', ['chest']) for v0 in (.02, .30, .80)])
     b.J['hilt'] = (tuple(s_), tuple(s_ - d * .20), 'chest'); hl = dict(group='sheathed'); e1 = np.cross(d, [0, 1., 0]); c.add(grid(tube(s_ + np.outer(-np.linspace(.0, .20, 10), d), .0125, 10, (0, 1, 0)), 'grip', ['hilt'], **hl), grid(tube(s_ + np.outer(np.linspace(-.075, .075, 9), e1), .0085, 8, (0, 1, 0)), 'metal', ['hilt'], **hl), ball(s_ - d * .215, .017, 'metal', ['hilt'], 8, **hl))
-    c.add(sword(c, 'blade', 'grip', L=.95, w=.024, guard=.085)); return c.done()
+    c.add(sword(c, 'blade', 'grip', L=.95, w=.024, guard=.085)); c.opt = dict(drawn=1); return c.done()
 
 
 CAST = dict(cloak=cloak, hero=hero, fairy=fairy, knight=knight, archer=archer, goblin=goblin)
