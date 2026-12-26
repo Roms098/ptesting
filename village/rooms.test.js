@@ -16,6 +16,14 @@ test('at a door the one button says Enter, and Wystan goes in and comes out at t
 test('walking against a door opens it, and walking out through it leaves', () => {
   const v = fresh(), i = at(v, 'house1'); stand(v, i); v.lead.x = .5; v.lead.y = -.8; assert(run(v, 3, () => v.indoors), 'the door did not open'); v.lead.x = -.6; v.lead.y = .7; assert(run(v, 4, () => !v.indoors), 'he did not get out'); run(v, 1); assert(!v.indoors, 'went in again at once');
 });
+test('sent to a house from anywhere, he walks to its door and goes in', () => {
+  for (const k of ['hall', 'house1', 'barn']) for (const [dx, dy] of [[0, 9], [-6, -3], [7, 1], [1, -8]]) { const v = fresh(), i = at(v, k), [x, y] = v.land.middle(v.land.builds[i]); [me(v).x, me(v).y] = v.land.free(x + dx, y + dy); assert(v.visit(i)); assert(run(v, 20, () => v.indoors), `${k} from ${dx}, ${dy}: ${me(v).x}, ${me(v).y}`); assert.strictEqual(v.indoors.i, i); }
+});
+test('the stick breaks off the walk to a house', () => { const v = fresh(), i = at(v, 'hall'); v.visit(i); run(v, .3); v.lead.x = 1; run(v, .3); v.lead.x = 0; run(v, 8); assert(!v.indoors); });
+test('beside any wall of a house the button says Enter, and pressing it brings him in', () => {
+  const v = fresh(); v.people = [me(v)]; for (const k of ['hall', 'house1', 'barn']) { const i = at(v, k), b = v.land.builds[i], [mx, my] = v.land.middle(b); for (let a = 0; a < 6.28; a += .5) { let r = 0; while (v.land.inside(b, mx + Math.cos(a) * r, my + Math.sin(a) * r, .5)) r += .1; const x = mx + Math.cos(a) * r, y = my + Math.sin(a) * r; if (v.land.shut(x, y)) continue; [me(v).x, me(v).y] = [x, y]; assert.deepStrictEqual(v.nearest(me(v)), { k: 'door', i }, `${k} ${a}`); assert(v.use()); assert(run(v, 20, () => v.indoors), `${k} ${a} did not get in`); v.leave(); } }
+});
+test('a tap on a house of the county finds it', () => { const v = fresh(), n = v.land.homes.findIndex(h => h.id === 'fenwick'), [x, y] = v.land.middle(v.land.homes[n]); assert.strictEqual(v.homeAt(x, y - .5), 1000 + n); assert.strictEqual(v.homeAt(0, 6), -1); });
 test('pushing straight down at the door is enough to get out', () => { const v = fresh(); for (const k of ['hall', 'house1', 'barn']) for (const du of [-6, 0, 6]) { v.enterHouse(at(v, k)); v.indoors.u += du; v.lead.y = 1; assert(run(v, 2, () => !v.indoors), k + du); v.lead.y = 0; } });
 test('inside he walks about and never through walls or furniture', () => {
   const v = fresh(); for (const k of ['hall', 'house1', 'barn']) { v.enterHouse(at(v, k)); for (let n = 0; n < 40; n++) { const a = n * 2.4; v.lead.x = Math.cos(a); v.lead.y = Math.sin(a); if (v.lead.y > .3) v.lead.y = .3; for (let i = 0; i < 20; i++) { v.step(1 / 30); if (!v.indoors) { v.enterHouse(at(v, k)); continue; } assert(!R.shut(k, v.indoors.u, v.indoors.v)); } } v.lead.x = v.lead.y = 0; v.leave(); }
