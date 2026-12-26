@@ -1,68 +1,89 @@
-// The days: jobs, food, the Ledger's points, wounds healing, graves, saving. Plain data in, plain data out. No drawing, no clock.
+// The seasons: work, food, the map of the county, the Ledger's points, wounds healing, graves, saving. Plain data in, plain data out. No drawing, no clock.
 (function (root) {
-  const M = typeof module !== 'undefined' ? require('./folk.js') : root, { FOLK, START, NIGHTS } = M, V = 1, cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-  const JOBS = { field: 'Field', wood: 'Wood', wall: 'Wall', train: 'Train', rest: 'Rest' }, WALLS = [0, 5, 13], WALL_NAMES = ['Broken fence', 'Palisade', 'Strong wall and tower'];
-  const TASKS = { food: ['Bring in 9 food today', 4], wood: ['Cut 6 wood today', 4], train: ['Train 3 people today', 4], whole: ['Nobody falls tonight', 6], barn: ['No food is stolen tonight', 4], spare: ['Spare 2 men tonight', 5] }, ORDER = ['food', 'whole', 'wood', 'spare', 'train', 'barn', 'whole', 'food', 'spare', 'whole'];
-  const def = id => FOLK.find(p => p.id === id), person = id => ({ id, hp: 1, leg: 1, arm: 1, skill: def(id).skill, nerve: 0, job: 'rest', state: 'well' });
+  const M = typeof module !== 'undefined' ? require('./folk.js') : root, { FOLK, START, PLACES } = M, V = 2, cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const JOBS = { field: 'Field', wood: 'Wood', forge: 'Forge', train: 'Train', rest: 'Rest', march: 'March' }, SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'], CROP = [3, 4, 6, 0], ARMS = [4, 10, 17, 25, 34], ARMS_SAY = ['Better blades are ready.', 'Padded coats are ready.', 'The blades are better still.', 'Thicker coats are ready.', 'These are the best blades Garrick can make.'], TAX = 4, BOSS = { captain: 1, marshal: 1 };
+  const def = id => FOLK.find(p => p.id === id), person = (id, job = 'rest') => ({ id, hp: 1, leg: 1, arm: 1, skill: def(id).skill, nerve: 0, job, state: 'well' }), at = s => s.turn % 4, year = s => 1 + Math.floor(s.turn / 4), place = id => PLACES[id];
 
-  function create(seed = 1) { const s = { v: V, seed, day: 1, phase: 'day', food: 16, wood: 4, work: 0, points: 0, ki: 0, iron: 0, coats: 0, mercy: 0, stolen: 0, folk: FOLK.slice(0, START).map(p => person(p.id)), graves: [], task: 'food', done: {}, spots: {} }; const j = ['train', 'wall', 'field', 'field', 'field', 'train', 'wood', 'field']; s.folk.forEach((p, i) => { p.job = j[i]; }); return s; }
-  const living = s => s.folk.filter(p => p.state !== 'dead'), get = (s, id) => s.folk.find(p => p.id === id), wall = s => WALLS.filter(n => s.work >= n).length - 1;
-  const canFight = p => p.state !== 'dead' && !p.lost && p.hp > .22, fighters = s => living(s).filter(canFight);
-  // Someone without a hand or foot can work the field at half pace, teach, or rest.
-  const jobsFor = p => p.lost ? ['field', 'train', 'rest'] : Object.keys(JOBS), pace = p => (p.lost ? .5 : 1) * (p.hp < .45 ? .5 : 1) * (p.hungry ? .75 : 1);
-  function setJob(s, id, job) { const p = get(s, id); if (!p || p.state === 'dead' || s.phase !== 'day' || !jobsFor(p).includes(job)) return false; p.job = job; return true; }
+  function create(seed = 1) { const j = ['march', 'march', 'march', 'field', 'march', 'field', 'wood', 'field']; return { v: V, seed, turn: 0, phase: 'map', goal: null, food: 18, wood: 6, work: 0, points: 0, ki: 0, mercy: 0, held: ['ashwick'], men: Object.fromEntries(Object.entries(PLACES).filter(([, p]) => p.men).map(([id, p]) => [id, [...p.men]])), folk: FOLK.slice(0, START).map((p, i) => person(p.id, j[i])), graves: [], spots: {}, home: null }; }
+  const living = s => s.folk.filter(p => p.state === 'well'), get = (s, id) => s.folk.find(p => p.id === id), arms = s => { const n = ARMS.filter(k => s.work >= k).length; return { n, iron: Math.ceil(n / 2), coats: Math.floor(n / 2), next: ARMS[n] }; };
+  const canFight = p => p.state === 'well' && !p.lost && p.hp > .22, marchers = s => living(s).filter(p => p.id === 'wystan' || (p.job === 'march' && canFight(p)));
+  // Wystan always leads. Someone without a hand or foot can work the field at half pace, teach, or rest.
+  const jobsFor = p => p.id === 'wystan' ? ['march'] : p.lost ? ['field', 'train', 'rest'] : Object.keys(JOBS).filter(k => k !== 'march' || p.hp > .22), pace = p => (p.lost ? .5 : 1) * (p.hp < .45 ? .5 : 1) * (p.hungry ? .75 : 1);
+  function setJob(s, id, job) { const p = get(s, id); if (!p || p.state !== 'well' || s.phase !== 'map' || !jobsFor(p).includes(job)) return false; p.job = job; return true; }
 
-  // The whole day at once. The report says what each did, so the screen can show it.
-  function workDay(s) {
-    if (s.phase !== 'day') return null; const R = { food: 0, wood: 0, work: 0, trained: 0, lines: [], ate: 0, hungry: [] }, L = living(s), teacher = L.some(p => p.lost && p.job === 'train'), w0 = wall(s);
-    for (const p of L) if (p.job === 'field') R.food += 3 * pace(p); else if (p.job === 'wood') R.wood += 3 * pace(p);
+  // ---- the map ----
+  const beside = (s, id) => place(id).near.some(n => s.held.includes(n)), who = (s, id) => s.held.includes(id) ? 'ours' : place(id).who;
+  const targets = s => Object.keys(PLACES).filter(id => s.men[id] && !s.held.includes(id) && beside(s, id)), price = (s, id) => Math.max(Math.ceil(place(id).price / 2), place(id).price - Math.floor(s.mercy / 2));
+  const next = s => FOLK.find(q => !get(s, q.id));
+  function join(s) { const p = next(s); if (!p) return null; s.folk.push(person(p.id)); return p.id; }
+  function take(s, id) { s.held.push(id); const L = []; for (let i = 0; i < (place(id).join || 0); i++) { const p = join(s); if (p) L.push(p); } return L; }
+  function feed(s, id) { if (s.phase !== 'map' || !place(id) || who(s, id) !== 'free' || !beside(s, id) || s.food < price(s, id)) return null; s.food -= price(s, id); return { joined: take(s, id) }; }
+
+  // One season of work at home. away: the people on the march.
+  function work(s, away) {
+    const R = { food: 0, wood: 0, work: 0, trained: 0, ate: 0, burnt: 0, stolen: 0, tax: 0, hungry: [], lines: [] }, L = living(s), out = p => away.includes(p), teacher = L.some(p => p.lost && p.job === 'train'), a0 = arms(s).n, forge = s.held.includes('pit') ? 2 : 1;
+    for (const p of L) if (!out(p)) { if (p.job === 'field') R.food += CROP[at(s)] * pace(p); else if (p.job === 'wood') R.wood += 3 * pace(p); }
+    for (const id of s.held) { R.food += place(id).gives.food || 0; R.wood += place(id).gives.wood || 0; }
     R.food = Math.round(R.food); R.wood = Math.round(R.wood); s.food += R.food; s.wood += R.wood;
     for (const p of L) {
-      if (p.job === 'wall') { if (s.wood >= 1) { s.wood--; R.work += pace(p) >= 1 ? 1 : .5; } else R.idle = (R.idle || 0) + 1; }
-      if (p.job === 'train' && !p.lost) { p.skill = cl(p.skill + (teacher ? .065 : .045) * (1.2 - p.skill), 0, .92); p.nerve = Math.min(.15, p.nerve + .05); R.trained++; }
-      p.hp = cl(p.hp + (p.job === 'rest' ? .4 : .14)); if (p.job === 'rest') { p.nerve = Math.min(0, p.nerve + .1) || p.nerve; if (p.hp > .7) p.leg = p.arm = 1; } else if (p.hp > .9) p.leg = p.arm = 1;
+      if (out(p)) continue; const drill = p.job === 'march';
+      if (p.job === 'forge') { if (s.wood >= 1) { s.wood--; R.work += (pace(p) >= 1 ? 1 : .5) * forge; } else R.idle = 1; }
+      if ((p.job === 'train' && !p.lost) || drill) { p.skill = cl(p.skill + (teacher ? .07 : .05) * (drill ? .5 : 1) * (1.2 - p.skill), 0, .92); p.nerve = Math.min(.15, p.nerve + .05); R.trained++; }
+      p.hp = cl(p.hp + (p.job === 'rest' ? .5 : .2)); if (p.job === 'rest') { if (p.nerve < 0) p.nerve = Math.min(0, p.nerve + .1); if (p.hp > .7) p.leg = p.arm = 1; } else if (p.hp > .9) p.leg = p.arm = 1;
     }
-    s.work += R.work; if (wall(s) > w0) R.lines.push(WALL_NAMES[wall(s)] + ' is standing. The gateway is narrower now.'); if (R.idle) R.lines.push('Not enough wood for the wall.');
-    // supper: the hurt eat first
-    for (const p of [...L].sort((a, b) => a.hp - b.hp)) { p.hungry = false; if (s.food > 0) { s.food--; R.ate++; } else { p.hungry = true; p.hp = Math.max(.2, p.hp - .1); R.hungry.push(p.id); } }
-    if (R.hungry.length) R.lines.push((R.hungry.length === 1 ? def(R.hungry[0]).name + ' goes' : R.hungry.length + ' people go') + ' to bed hungry. They will fight badly.');
-    if (s.task === 'food' && R.food >= 9 || s.task === 'wood' && R.wood >= 6 || s.task === 'train' && R.trained >= 3) pay(s, R);
-    s.phase = 'dusk'; return R;
+    s.work += R.work; for (let n = a0; n < arms(s).n; n++) R.lines.push(ARMS_SAY[n]); if (R.idle) R.lines.push('Not enough wood for the forge.');
+    if (at(s) === 3) { const need = Math.ceil(L.length / 2); R.burnt = Math.min(need, s.wood); s.wood -= R.burnt; if (R.burnt < need) { for (const p of L) p.hp = Math.max(.2, p.hp - .25); R.lines.push('Not enough wood for the fires. Everyone is cold and weak.'); } }
+    // the hurt eat first; whoever marches eats double
+    for (const p of [...L].sort((a, b) => a.hp - b.hp)) { const n = out(p) ? 2 : 1; p.hungry = s.food < n; const e = Math.min(n, s.food); s.food -= e; R.ate += e; if (p.hungry) { p.hp = Math.max(.2, p.hp - .15); R.hungry.push(p.id); } }
+    if (R.hungry.length) R.lines.push((R.hungry.length === 1 ? def(R.hungry[0]).name + ' goes' : R.hungry.length + ' people go') + ' hungry. They grow weak and fight badly.');
+    return R;
   }
-  function pay(s, R) { s.points += TASKS[s.task][1]; R.task = TASKS[s.task]; R.lines.push('Ledger: ' + TASKS[s.task][0].toLowerCase() + '. Done. ' + TASKS[s.task][1] + ' points.'); s.task = null; }
+  // What the others do while a season passes.
+  function tick(s, R) {
+    if (s.phase === 'won') return; const thieves = targets(s).filter(id => place(id).who === 'bandit');
+    R.stolen = Math.min(s.food, thieves.length); s.food -= R.stolen; if (R.stolen) R.lines.push(`Bandits from ${thieves.map(id => place(id).name).join(' and ')} stole ${R.stolen} food in the night.`);
+    R.rent = s.held.length - 1; s.points += R.rent; R.tax = 0; if (at(s) === 2 && !s.held.includes('ford')) { R.tax = Math.min(s.food, TAX); s.food -= R.tax; R.lines.push(`The Empire's riders came for the tax: ${R.tax} food. They will come every autumn while they hold the bridge at Stoneford.`); }
+    s.turn++; const spring = at(s) === 0, full = id => place(id).men.length + Math.min(3, year(s) - 1);
+    for (const id in s.men) if (!s.held.includes(id)) { const m = s.men[id], plain = place(id).who === 'empire' ? 'footman' : 'raider'; if (m.length < full(id)) { const lost = place(id).men.slice(); for (const k of m) { const i = lost.indexOf(k); if (i >= 0) lost.splice(i, 1); } const boss = lost.findIndex(k => BOSS[k]); m.push(boss >= 0 ? lost[boss] : lost[0] || plain); } }
+    if (spring && year(s) <= 4) R.lines.push('Spring. New men have come to every camp that is not ours.');
+  }
+  function stay(s) { if (s.phase !== 'map') return null; const R = work(s, []); tick(s, R); return R; }
+  function march(s, id) { if (s.phase !== 'map' || !targets(s).includes(id)) return null; const R = work(s, marchers(s)); s.goal = id; s.phase = 'camp'; s.spots = {}; s.home = { food: R.food, wood: R.wood, work: R.work, lines: R.lines }; return R; }
 
-  const next = s => FOLK.find((p, i) => i >= START && !get(s, p.id));
+  // ---- the Ledger ----
   const WARES = {
-    ki: { name: s => ['Aura', 'Longer aura', 'Deep aura'][s.ki] || 'Aura', say: s => s.ki === 0 ? 'It is still asleep.' : s.ki === 1 ? 'Your blade holds it for 15 seconds, not 10. You can leap at a man.' : s.ki === 2 ? 'Your blade holds it for 21 seconds.' : 'There is nothing above this.', cost: s => [0, 12, 24][s.ki], can: s => s.ki > 0 && s.ki < 3, do: s => { s.ki++; } },
-    iron: { name: () => 'Better iron', say: () => 'Every blow of ours bites deeper.', cost: s => [8, 14, 20][s.iron], can: s => s.iron < 3, do: s => { s.iron++; } },
-    coats: { name: () => 'Padded coats', say: () => 'Every wound of ours is smaller.', cost: s => [8, 16][s.coats], can: s => s.coats < 2, do: s => { s.coats++; } },
-    linen: { name: () => 'Clean linen', say: () => 'Everyone hurt heals a good part, now.', cost: () => 4, can: s => living(s).some(p => p.hp < .95), do: s => { for (const p of living(s)) { p.hp = cl(p.hp + .35); if (p.hp > .7) p.leg = p.arm = 1; } } },
-    guest: { name: s => { const p = next(s); return p ? p.name + ' joins us' : 'No one on the road'; }, say: s => { const p = next(s); return p ? p.says : 'Everyone who would come has come.'; }, cost: () => 6, can: s => !!next(s), do: s => { s.folk.push(person(next(s).id)); } },
+    ki: { name: s => ['Aura', 'Longer aura', 'Deep aura'][s.ki] || 'Aura', say: s => s.ki === 0 ? 'It is still asleep.' : s.ki === 1 ? 'Your blade holds it for 15 seconds, not 10. You can leap at a man.' : s.ki === 2 ? 'Your blade holds it for 21 seconds.' : 'There is nothing above this.', cost: s => [0, 14, 28][s.ki], can: s => s.ki > 0 && s.ki < 3, do: s => { s.ki++; } },
+    linen: { name: () => 'Clean linen', say: () => 'Everyone hurt heals a good part, now.', cost: () => 5, can: s => living(s).some(p => p.hp < .95), do: s => { for (const p of living(s)) { p.hp = cl(p.hp + .35); if (p.hp > .7) p.leg = p.arm = 1; } } },
+    guest: { name: s => { const p = next(s); return p ? p.name + ' joins us' : 'No one on the road'; }, say: s => { const p = next(s); return p ? p.says : 'Everyone who would come has come.'; }, cost: () => 10, can: s => !!next(s), do: s => { join(s); } },
+    back: { name: s => s.graves.length ? def(s.graves.at(-1).id).name + ' gets up again' : 'One hour back', say: s => s.graves.length ? 'As you did. The grave will be empty in the morning.' : 'No one lies in the ground. Keep it so.', cost: () => 35, can: s => s.graves.length > 0, do: s => { const p = get(s, s.graves.pop().id); Object.assign(p, { state: 'well', hp: .5, leg: 1, arm: 1, job: 'rest', nerve: 0 }); delete p.lost; } },
+    grain: { name: () => 'Grain', say: () => 'Eight sacks stand by the barn in the morning. Nobody asks.', cost: () => 6, can: () => true, do: s => { s.food += 8; } },
   };
   function buy(s, k) { const w = WARES[k]; if (!w || !w.can(s) || s.points < w.cost(s)) return false; s.points -= w.cost(s); w.do(s); return true; }
 
-  // Everything the night needs. spots: {id: [x, y]} as placed by the player.
-  const chosen = s => ['tam', 'marta', 'hild'][Math.floor(s.seed * 7.31) % 3]; // aura is rare: besides Wystan, one person in each village has it, and nobody knows who
-  function dusk(s) { const F = fighters(s), n = F.length, spots = Object.fromEntries(F.map((p, i) => [p.id, s.spots[p.id] || ready(s, 'line', i)])); return { seed: s.seed * 977 + s.day * 13, night: s.day, wall: wall(s), ki: s.ki, iron: s.iron, coats: s.coats, mercy: s.mercy, food: s.food, folk: F.map(p => ({ id: p.id, x: spots[p.id][0], y: spots[p.id][1], hp: p.hp, leg: p.leg, arm: p.arm, skill: p.skill, nerve: p.nerve, hungry: p.hungry, woke: p.woke, chosen: p.id === chosen(s) })) }; }
-  // Ready places: a line before the gateway, wings on both sides, or a ring behind it.
+  // ---- before and after a battle ----
+  const chosen = s => ['tam', 'marta', 'hild'][Math.floor(s.seed * 7.31) % 3]; // aura is rare: besides Wystan, one person in each game has it, and nobody knows who
+  function muster(s) { const F = marchers(s), p = place(s.goal), A = arms(s); return { seed: s.seed * 977 + s.turn * 13 + 5, level: p.level, fort: p.fort, men: s.men[s.goal], ki: s.ki, iron: A.iron, coats: A.coats, mercy: s.mercy, folk: F.map((q, i) => { const [x, y] = s.spots[q.id] || ready(s, 'line', i); return { id: q.id, x, y, hp: q.hp, leg: q.leg, arm: q.arm, skill: q.skill, nerve: q.nerve, hungry: q.hungry, woke: q.woke, chosen: q.id === chosen(s) }; }) }; }
+  // Ready places south of the camp: a line, wings to go round them, or a wedge with Wystan at the point.
   function ready(s, how, i) {
-    const F = fighters(s), p = F[i], bow = def(p.id).held === 'bow', me = p.id === 'wystan', K = F.filter(q => (def(q.id).held === 'bow') === bow && q.id !== 'wystan'), k = K.indexOf(p), n = K.length, c = n > 1 ? k / (n - 1) * 2 - 1 : 0;
-    if (me) return how === 'ring' ? [0, 3.6] : [0, how === 'wings' ? -.6 : .9]; if (bow) return how === 'ring' ? [c * 2.4, 5.4] : [c * 1.6, 2.4];
-    const w = Math.min(3.4, n * .45); return how === 'ring' ? [Math.sin(c * 1.25) * 2.5, .9 + Math.cos(c * 1.25) * 1.5] : how === 'wings' ? [c * 3.5, -2.4 + (1 - Math.abs(c)) * 1.6] : [c * w, -1.3 + (k % 2) * .25];
+    const F = marchers(s), p = F[i], bow = def(p.id).held === 'bow', K = F.filter(q => (def(q.id).held === 'bow') === bow && q.id !== 'wystan'), k = K.indexOf(p), n = K.length, c = n > 1 ? k / (n - 1) * 2 - 1 : n ? .3 : 0;
+    if (p.id === 'wystan') return [0, how === 'wedge' ? 8.2 : 9.9]; if (bow) return [c * 1.9, 11.9];
+    const w = Math.min(3.6, n * .5); return how === 'wedge' ? [c * w * .85, 8.8 + Math.abs(c) * 1.8] : how === 'wings' ? [Math.sign(c || 1) * (1.7 + Math.abs(c) * 2.1), 8.4 + (k % 2) * .6 + (1 - Math.abs(c)) * .8] : [c * w, 8.7 + (k % 2) * .3];
+  }
+  function after(s, r) {
+    if (s.phase !== 'camp') return null; const id = s.goal, R = { place: id, fell: [], cut: [], woke: [], ran: [], taken: [], freed: [], joined: [], hurt: [], points: [], lines: [], home: s.home }, add = (n, t) => { if (n) { s.points += n; R.points.push([n, t]); } };
+    for (const q of r.folk) {
+      const p = get(s, q.id); if (!p) continue; if (q.fate === 'fell') { p.state = 'dead'; s.graves.push({ id: p.id, at: id }); R.fell.push(p.id); continue; }
+      p.hp = Math.max(.12, q.hp); p.leg = q.leg; p.arm = q.arm; p.skill = cl(p.skill + .03, 0, .92); if (q.lost) { p.lost = q.lost; p.leg = p.arm = 1; p.job = 'rest'; R.cut.push([p.id, q.lost]); } if (q.woke && !p.woke) { p.woke = true; R.woke.push(p.id); }
+      p.nerve = cl(p.nerve + (q.fate === 'ran' ? -.08 : q.fate === 'stood' ? .04 : -.05), -.25, .15); if (q.fate === 'ran') R.ran.push(p.id); else if (q.fate === 'knelt' && !r.won) { p.state = 'taken'; p.at = id; R.taken.push(p.id); continue; } if (q.hurt && !q.lost) R.hurt.push(p.id);
+    }
+    if (r.woke && !s.ki) { s.ki = 1; R.lines.push('Something woke in you. The Ledger calls it aura.'); }
+    for (const p of living(s)) if (R.fell.length) p.nerve = Math.max(-.25, p.nerve - .03 * R.fell.length);
+    s.mercy += r.spared; add(r.folk.length - R.fell.length - R.taken.length, 'lives brought home'); add(r.killed + r.fled, 'enemies killed or driven off'); add(r.spared * 2, 'men spared');
+    if (r.won) { R.took = id; for (const p of s.folk) if (p.state === 'taken' && p.at === id) { p.state = 'well'; delete p.at; p.hp = Math.max(p.hp, .4); p.job = 'rest'; R.freed.push(p.id); } R.joined = take(s, id); add(8 + place(id).level, place(id).name + ' taken'); s.men[id] = []; } else s.men[id] = r.men.slice();
+    s.goal = null; s.home = null; s.phase = id === 'varn' && r.won ? 'won' : 'map'; tick(s, R); return R;
   }
 
-  function dawn(s, r) {
-    const R = { night: s.day, fell: [], cut: [], woke: [], ran: [], points: [], lines: [], hurt: [] }; if (!r.won) return null;
-    const add = (n, t) => { if (n) { s.points += n; R.points.push([n, t]); } };
-    for (const q of r.folk) { const p = get(s, q.id); if (!p) continue; if (q.fate === 'fell') { p.state = 'dead'; s.graves.push({ id: p.id, night: s.day }); R.fell.push(p.id); continue; } p.hp = Math.max(.12, q.hp); p.leg = q.leg; p.arm = q.arm; p.skill = cl(p.skill + .025, 0, .92); if (q.lost) { p.lost = q.lost; p.leg = p.arm = 1; p.job = 'rest'; R.cut.push([p.id, q.lost]); } if (q.woke && !p.woke) { p.woke = true; R.woke.push(p.id); } p.nerve = cl(p.nerve + (q.fate === 'ran' ? -.08 : q.fate === 'stood' ? .04 : -.05), -.25, .15); if (q.fate === 'ran') R.ran.push(p.id); if (q.hurt && !q.lost) R.hurt.push(p.id); }
-    if (r.woke && !s.ki) { s.ki = 1; R.lines.push('Something woke in you last night. The Ledger calls it aura.'); }
-    s.food = Math.max(0, s.food - r.looted); s.stolen += r.looted; s.mercy += r.spared; if (r.looted) R.lines.push(r.looted + ' food carried off.'); for (const p of living(s)) if (R.fell.length) p.nerve = Math.max(-.25, p.nerve - .03 * R.fell.length);
-    add(living(s).length, 'lives kept'); add(r.killed + r.fled, 'raiders killed or driven off'); add(r.spared * 2, 'men spared');
-    if (s.task === 'whole' && !R.fell.length || s.task === 'barn' && !r.looted || s.task === 'spare' && r.spared >= 2) pay(s, R);
-    s.last = { killed: r.killed, spared: r.spared, fled: r.fled }; if (s.day >= NIGHTS.length) { s.phase = 'won'; return R; } s.day++; s.phase = 'day'; s.task = ORDER[s.day - 1]; return R;
-  }
-
-  const save = s => JSON.stringify(s);
-  function load(text) { try { const s = JSON.parse(text); if (!s || s.v !== V || !['day', 'dusk', 'won'].includes(s.phase) || !(s.day >= 1 && s.day <= NIGHTS.length) || !Array.isArray(s.folk) || !Array.isArray(s.graves) || !s.folk.every(p => p && def(p.id) && Number.isFinite(p.hp) && Number.isFinite(p.skill)) || !get(s, 'wystan') || ['food', 'wood', 'work', 'points', 'ki', 'iron', 'coats'].some(k => !Number.isFinite(s[k]))) return null; s.spots ||= {}; return s; } catch { return null; } }
-  const out = { Town: { create, living, get, def, wall, canFight, fighters, jobsFor, setJob, workDay, WARES, buy, dusk, ready, dawn, save, load, JOBS, WALLS, WALL_NAMES, TASKS } }; if (typeof module !== 'undefined') module.exports = out; else Object.assign(root, out);
+  const save = s => JSON.stringify(s), num = Number.isFinite, known = M.RAIDERS;
+  function load(text) { try { const s = JSON.parse(text); if (!s || s.v !== V || !['map', 'camp', 'won'].includes(s.phase) || ['turn', 'food', 'wood', 'work', 'points', 'ki', 'mercy', 'seed'].some(k => !num(s[k])) || !Array.isArray(s.folk) || !Array.isArray(s.graves) || !Array.isArray(s.held) || !s.held.includes('ashwick') || !s.held.every(id => PLACES[id]) || !s.men || !Object.entries(PLACES).every(([id, p]) => !p.men || (Array.isArray(s.men[id]) && s.men[id].every(k => known[k]))) || !s.folk.every(p => p && def(p.id) && num(p.hp) && num(p.skill)) || !get(s, 'wystan') || (s.phase === 'camp' && !(s.men[s.goal] || []).length)) return null; s.spots ||= {}; if (s.phase === 'camp') s.home ||= { food: 0, wood: 0, work: 0, lines: [] }; return s; } catch { return null; } }
+  const out = { Town: { create, living, get, def, place, at, year, arms, canFight, marchers, jobsFor, setJob, targets, beside, who, price, feed, join, stay, march, WARES, buy, muster, ready, after, save, load, JOBS, SEASONS, CROP, ARMS } }; if (typeof module !== 'undefined') module.exports = out; else Object.assign(root, out);
 })(typeof window !== 'undefined' ? window : global);

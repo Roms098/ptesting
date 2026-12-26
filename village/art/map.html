@@ -1,0 +1,47 @@
+<!doctype html><meta charset=utf-8><body><script src="/codixel/pixel.js"></script><script src="folk.js"></script><script>
+{
+// The county from above, 320 x 600. North is up. One painting; flags and the marching band are drawn by the game.
+const W = 320, H = 600, b = new P.Buf(W, H), R = P.rng(11), C = P.clamp, places = Object.values(PLACES), at = id => PLACES[id].at, col = c => P.col(c.map(v => C(Math.round(v), 0, 255)));
+const river = x => 268 + 14 * Math.sin(x * .02 + 1) + (P.noise(x * .05, 3, 2) - .5) * 9;
+const seg = (x, y, a, c) => { const dx = c[0] - a[0], dy = c[1] - a[1], u = C(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)); return Math.hypot(x - a[0] - dx * u, y - a[1] - dy * u); };
+const roads = []; for (const [id, p] of Object.entries(PLACES)) for (const q of p.near) if (id < q) roads.push([p.at, at(q)]);
+const road = (x, y) => { const wx = x + (P.noise(x * .06, y * .06, 5) - .5) * 9, wy = y + (P.noise(x * .06, y * .06, 6) - .5) * 9; let d = 99; for (const [a, c] of roads) d = Math.min(d, seg(wx, wy, a, c)); return d; };
+const near = (x, y) => Math.min(...places.map(p => Math.hypot(x - p.at[0], (y - p.at[1]) * 1.3)));
+const ridge = (x, y) => C(1.15 - y / 170) * C(Math.abs(x - 178) / 90 - .25) + C(1 - Math.hypot((x - 40) / 60, (y - 205) / 38)) * .8;
+const h = (x, y) => P.fbm(x * .022, y * .034, 4, 3) * 13 + ridge(x, y) * (12 + P.fbm(x * .06, y * .08, 4, 9) * 34);
+const G = P.palette ? [[40, 44, 36], [62, 66, 42], [86, 86, 52], [112, 106, 64], [138, 128, 80]] : 0, S = [[48, 44, 50], [78, 72, 74], [110, 102, 98], [142, 132, 120], [172, 162, 144]];
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  const sl = (h(x + 1.2, y) - h(x - 1.2, y)) * .42 + (h(x, y + 1.2) - h(x, y - 1.2)) * .42, rock = ridge(x, y) > .3 + (P.noise(x * .1, y * .1, 4) - .5) * .3, v = C(.46 + sl * (rock ? .34 : .4) + (P.fbm(x * .05, y * .09, 3, 21) - .5) * .5, 0, .999);
+  let c = (rock ? S : G)[P.band ? P.band(v, 5, x, y, .12) : Math.floor(v * 5)];
+  const ry = river(x), dr = Math.abs(y - ry), rw = 6 + 2 * Math.sin(x * .05); if (dr < rw + 2.5) c = dr < rw ? P.mix([38, 58, 72], [92, 118, 126], C(P.noise(x * .09, y * .5, 7) * 1.3 - .35)) : [54, 50, 42];
+  const d = road(x, y); if (d < 2.1 && dr >= rw) c = d < 1.3 ? [150, 126, 92] : [104, 86, 66]; else if (d < 3 && dr < rw + 3) c = (Math.round(x + y) & 1) ? [128, 98, 70] : [92, 68, 52];
+  b.pset(x, y, col(c));
+}
+// strips of field round every place where people live
+for (const [id, p] of Object.entries(PLACES)) if (['ashwick', 'mill', 'fenwick', 'saltreed', 'hollin'].includes(id)) for (let i = 0; i < 9; i++) { const a = i / 9 * 6.28 + 1, r0 = 25 + (i % 3) * 7, cx = p.at[0] + Math.cos(a) * r0 * 1.2, cy = p.at[1] + Math.sin(a) * r0 * .75, w = 9 + R() * 6, k = 6 + R() * 4, t = [[176, 142, 76], [104, 112, 62], [122, 90, 66], [158, 132, 80]][i % 4]; for (let y = -k; y <= k; y++) for (let x = -w; x <= w; x++) { const X = Math.round(cx + x + y * .5), Y = Math.round(cy + y - x * .16); if (road(X, Y) < 3.4 || Math.abs(Y - river(X)) < 11 || Math.hypot(X - p.at[0], (Y - p.at[1]) * 1.3) < 17) continue; const edge = Math.abs(y) > k - 1 || Math.abs(x) > w - 1; b.pset(X, Y, col(edge ? [66, 62, 44] : t.map(v => v * ((X + Y * 2) % 4 < 2 ? .92 : 1.06)))); } }
+// trees, one by one, back to front
+const px = (x, y, c) => b.pset(Math.round(x), Math.round(y), col(c));
+const pine = (x, y, s) => { for (let j = 0; j < s; j++) { const w = (j / s) * s * .36 + .5; for (let i = -w; i <= w; i++) px(x + i, y - s + j, P.mix([26, 40, 36], [78, 98, 62], C(.62 - i / w * .45 - (j % 3 === 2 ? .3 : 0)))); } px(x, y, [58, 42, 36]); for (let i = 0; i < 4; i++) px(x + 1 + i, y + 1, [40, 42, 34]); };
+const oak = (x, y, s) => { const r = s * .42; for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (Math.hypot(i, j) < r + P.hash(i | 0, j | 0, x | 0) * .7 - .3) px(x + i, y - r - 1 + j, P.mix([38, 48, 34], [142, 132, 72], C(.5 - (i + j) / r * .33 + (P.hash(i | 0, j | 0, (y | 0) + 3) - .5) * .3))); px(x, y, [62, 46, 38]); for (let i = 0; i < 4; i++) px(x + 1 + i, y + 1, [44, 44, 34]); };
+const L = []; for (let i = 0; i < 2600; i++) { const x = R() * W, y = R() * H, f = P.fbm(x * .018, y * .026, 3, 44) + (Math.hypot(x - 128, (y - 322) * 1.4) < 52 ? .16 : 0); if (f < .53 + R() * .08 || road(x, y) < 5 || near(x, y) < 25 || Math.abs(y - river(x)) < 12 || ridge(x, y) > .5) continue; L.push([y, () => (P.noise(x * .03, y * .03, 8) > .5 || y < 200 ? pine(x, y, 9 + R() * 5) : oak(x, y, 8 + R() * 5))]); }
+// buildings, small and plain
+const hut = (x, y, w, roof, wall) => { for (let j = 0; j < 4; j++) for (let i = 0; i < w; i++) px(x + i, y - j, i < w * .4 ? wall : wall.map(v => v * .7)); for (let j = 0; j < 5; j++) for (let i = -1 + (j >> 1); i < w + 1 - (j >> 1); i++) px(x + i, y - 4 - j, roof.map(v => v * (1.12 - j * .02 - (i > w * .5 ? .28 : 0)))); px(x + (w * .25 | 0), y, [36, 28, 28]); px(x + (w * .25 | 0), y - 1, [36, 28, 28]); for (let i = 0; i < w + 2; i++) px(x + i, y + 1, [44, 42, 34]); };
+const ST = [170, 138, 82], TI = [116, 72, 58], PL = [92, 76, 64], LM = [178, 164, 136], RK = [132, 128, 126];
+const stakes = (x, y, rx, ry, c = [104, 80, 60], front) => { for (let a = 0; a < 6.28; a += 1.6 / rx) { const s = Math.sin(a); if ((s > 0) !== !!front || (front && Math.abs(Math.cos(a)) < .2)) continue; for (let j = 0; j < 6; j++) px(x + Math.cos(a) * rx, y + s * ry - j, c.map(v => v * (Math.round(a * rx) % 3 ? 1 : .7) * (j > 4 ? 1.2 : 1))); } };
+const tower = (x, y, w, t, c) => { for (let j = 0; j < t; j++) for (let i = 0; i < w; i++) px(x + i, y - j, c.map(v => v * (i < w * .45 ? 1.06 : .72) * ((j % 3 === 0 && (i + (j / 3 | 0)) % 3) ? .88 : 1))); for (let i = -1; i <= w; i++) { px(x + i, y - t, c); if (i % 2) px(x + i, y - t - 1, c); } px(x + (w >> 1) - 1, y - t + 4, [40, 34, 38]); px(x + (w >> 1) - 1, y - t + 5, [40, 34, 38]); };
+const tnt = (x, y, c) => { for (let j = 0; j < 7; j++) for (let i = -j; i <= j; i++) px(x + i * .8, y - 7 + j, c.map(v => v * (i < 0 ? 1.1 : .75))); px(x - 1, y - 1, [36, 28, 28]); };
+const put = (p, f) => L.push([p.at[1] + 6, () => f(...p.at)]), Q = PLACES;
+put(Q.ashwick, (x, y) => { hut(x - 16, y - 5, 9, ST, PL); hut(x + 6, y - 7, 9, ST, PL); hut(x - 8, y + 4, 15, ST, PL); hut(x + 12, y + 5, 8, ST, PL); });
+put(Q.mill, (x, y) => { hut(x - 13, y, 9, ST, LM); tower(x + 2, y + 3, 7, 11, [150, 126, 98]); for (let i = -7; i <= 7; i++) { px(x + 5 + i, y - 8 + i * .8, [208, 194, 160]); px(x + 5 + i * .8, y - 8 - i, [186, 170, 138]); } tnt(x - 4, y + 9, [140, 120, 98]); });
+put(Q.harrow, (x, y) => { tnt(x - 9, y - 2, [150, 130, 104]); tnt(x + 8, y - 3, [132, 112, 92]); tnt(x, y + 7, [158, 136, 106]); });
+put(Q.fenwick, (x, y) => { hut(x - 15, y - 3, 10, ST, LM); hut(x + 3, y - 6, 9, ST, LM); hut(x - 5, y + 6, 11, ST, LM); });
+put(Q.saltreed, (x, y) => { hut(x - 12, y - 3, 8, [142, 126, 92], PL); hut(x + 3, y - 1, 8, [142, 126, 92], PL); hut(x - 5, y + 7, 9, [142, 126, 92], PL); });
+put(Q.ford, (x, y) => { stakes(x, y, 15, 8); hut(x - 8, y + 1, 9, TI, RK); tower(x + 4, y + 3, 6, 13, RK); stakes(x, y, 15, 8, undefined, 1); });
+put(Q.pit, (x, y) => { for (let j = -5; j <= 5; j++) for (let i = -9; i <= 9; i++) if (Math.hypot(i / 9, j / 5) < 1) px(x + 6 + i, y + 2 + j, P.mix([38, 32, 38], [104, 80, 68], C(Math.hypot(i / 9, j / 5) * 1.1 - .2))); hut(x - 16, y - 2, 9, TI, RK); hut(x - 13, y + 9, 9, TI, PL); });
+put(Q.crow, (x, y) => { stakes(x, y, 17, 9, [84, 64, 54]); tower(x - 4, y + 2, 9, 21, [112, 88, 70]); tnt(x + 10, y + 3, [120, 60, 52]); stakes(x, y, 17, 9, [84, 64, 54], 1); });
+put(Q.hollin, (x, y) => { stakes(x, y, 21, 11, [120, 112, 108]); hut(x - 14, y - 2, 10, TI, LM); hut(x + 1, y - 4, 11, TI, LM); hut(x - 8, y + 6, 9, TI, LM); hut(x + 6, y + 5, 9, TI, LM); stakes(x, y, 21, 11, [120, 112, 108], 1); });
+put(Q.varn, (x, y) => { for (const q of [-22, 16]) tower(x + q, y - 4, 7, 19, RK); for (let i = -20; i < 20; i++) for (let j = 0; j < 9; j++) px(x + i, y + 5 - j, RK.map(v => v * ((j % 3 === 0 || (i + (j / 3 | 0) * 2) % 5 === 0) ? .74 : .95))); tower(x - 7, y - 3, 14, 30, [144, 140, 136]); for (const q of [-23, 17]) tower(x + q, y + 7, 8, 17, RK); for (let j = 0; j < 7; j++) for (let i = -3; i < 3; i++) px(x + i, y + 5 - j, [40, 32, 34]); });
+L.sort((a, c) => a[0] - c[0]); for (const q of L) q[1]();
+const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.px.buffer.slice(0)), W, H), 0, 0); window.out = { map: c.toDataURL() };
+}
+</script>
