@@ -33,7 +33,7 @@
 
   const next = s => FOLK.find((p, i) => i >= START && !get(s, p.id));
   const WARES = {
-    ki: { name: s => ['', 'Ki in the blade', 'The cut that flies'][s.ki] || 'Ki', say: s => s.ki === 0 ? 'It is still asleep.' : s.ki === 1 ? 'Your edge reaches further. You can leap at a man.' : s.ki === 2 ? 'A cut that leaves the blade and goes on.' : 'There is nothing above this.', cost: s => [0, 12, 24][s.ki], can: s => s.ki > 0 && s.ki < 3, do: s => { s.ki++; } },
+    ki: { name: s => ['Aura', 'Longer aura', 'Deep aura'][s.ki] || 'Aura', say: s => s.ki === 0 ? 'It is still asleep.' : s.ki === 1 ? 'Your blade holds it for 15 seconds, not 10. You can leap at a man.' : s.ki === 2 ? 'Your blade holds it for 21 seconds.' : 'There is nothing above this.', cost: s => [0, 12, 24][s.ki], can: s => s.ki > 0 && s.ki < 3, do: s => { s.ki++; } },
     iron: { name: () => 'Better iron', say: () => 'Every blow of ours bites deeper.', cost: s => [8, 14, 20][s.iron], can: s => s.iron < 3, do: s => { s.iron++; } },
     coats: { name: () => 'Padded coats', say: () => 'Every wound of ours is smaller.', cost: s => [8, 16][s.coats], can: s => s.coats < 2, do: s => { s.coats++; } },
     linen: { name: () => 'Clean linen', say: () => 'Everyone hurt heals a good part, now.', cost: () => 4, can: s => living(s).some(p => p.hp < .95), do: s => { for (const p of living(s)) { p.hp = cl(p.hp + .35); if (p.hp > .7) p.leg = p.arm = 1; } } },
@@ -42,7 +42,8 @@
   function buy(s, k) { const w = WARES[k]; if (!w || !w.can(s) || s.points < w.cost(s)) return false; s.points -= w.cost(s); w.do(s); return true; }
 
   // Everything the night needs. spots: {id: [x, y]} as placed by the player.
-  function dusk(s) { const F = fighters(s), n = F.length, spots = Object.fromEntries(F.map((p, i) => [p.id, s.spots[p.id] || ready(s, 'line', i)])); return { seed: s.seed * 977 + s.day * 13, night: s.day, wall: wall(s), ki: s.ki, iron: s.iron, coats: s.coats, mercy: s.mercy, food: s.food, folk: F.map(p => ({ id: p.id, x: spots[p.id][0], y: spots[p.id][1], hp: p.hp, leg: p.leg, arm: p.arm, skill: p.skill, nerve: p.nerve, hungry: p.hungry, woke: p.woke })) }; }
+  const chosen = s => ['tam', 'marta', 'hild'][Math.floor(s.seed * 7.31) % 3]; // aura is rare: besides Wystan, one person in each village has it, and nobody knows who
+  function dusk(s) { const F = fighters(s), n = F.length, spots = Object.fromEntries(F.map((p, i) => [p.id, s.spots[p.id] || ready(s, 'line', i)])); return { seed: s.seed * 977 + s.day * 13, night: s.day, wall: wall(s), ki: s.ki, iron: s.iron, coats: s.coats, mercy: s.mercy, food: s.food, folk: F.map(p => ({ id: p.id, x: spots[p.id][0], y: spots[p.id][1], hp: p.hp, leg: p.leg, arm: p.arm, skill: p.skill, nerve: p.nerve, hungry: p.hungry, woke: p.woke, chosen: p.id === chosen(s) })) }; }
   // Ready places: a line before the gateway, wings on both sides, or a ring behind it.
   function ready(s, how, i) {
     const F = fighters(s), p = F[i], bow = def(p.id).held === 'bow', me = p.id === 'wystan', K = F.filter(q => (def(q.id).held === 'bow') === bow && q.id !== 'wystan'), k = K.indexOf(p), n = K.length, c = n > 1 ? k / (n - 1) * 2 - 1 : 0;
@@ -54,7 +55,7 @@
     const R = { night: s.day, fell: [], cut: [], woke: [], ran: [], points: [], lines: [], hurt: [] }; if (!r.won) return null;
     const add = (n, t) => { if (n) { s.points += n; R.points.push([n, t]); } };
     for (const q of r.folk) { const p = get(s, q.id); if (!p) continue; if (q.fate === 'fell') { p.state = 'dead'; s.graves.push({ id: p.id, night: s.day }); R.fell.push(p.id); continue; } p.hp = Math.max(.12, q.hp); p.leg = q.leg; p.arm = q.arm; p.skill = cl(p.skill + .025, 0, .92); if (q.lost) { p.lost = q.lost; p.leg = p.arm = 1; p.job = 'rest'; R.cut.push([p.id, q.lost]); } if (q.woke && !p.woke) { p.woke = true; R.woke.push(p.id); } p.nerve = cl(p.nerve + (q.fate === 'ran' ? -.08 : q.fate === 'stood' ? .04 : -.05), -.25, .15); if (q.fate === 'ran') R.ran.push(p.id); if (q.hurt && !q.lost) R.hurt.push(p.id); }
-    if (r.woke && !s.ki) { s.ki = 1; R.lines.push('Something woke in you last night. The Ledger calls it ki.'); }
+    if (r.woke && !s.ki) { s.ki = 1; R.lines.push('Something woke in you last night. The Ledger calls it aura.'); }
     s.food = Math.max(0, s.food - r.looted); s.stolen += r.looted; s.mercy += r.spared; if (r.looted) R.lines.push(r.looted + ' food carried off.'); for (const p of living(s)) if (R.fell.length) p.nerve = Math.max(-.25, p.nerve - .03 * R.fell.length);
     add(living(s).length, 'lives kept'); add(r.killed + r.fled, 'raiders killed or driven off'); add(r.spared * 2, 'men spared');
     if (s.task === 'whole' && !R.fell.length || s.task === 'barn' && !r.looted || s.task === 'spare' && r.spared >= 2) pay(s, R);

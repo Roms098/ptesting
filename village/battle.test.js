@@ -2,7 +2,7 @@ const test = require('node:test'), assert = require('node:assert'), { Battle, GA
 const line = (ids = ['wystan', 'garrick', 'hild', 'marta', 'oswin', 'bram']) => ids.map((id, i) => ({ id, x: -2.5 + i, y: id === 'hild' ? 1.6 : -1.2 }));
 const run = (B, max = 300) => { while (!B.result() && B.t < max) B.step(); return B.result(); };
 
-test('the studies still give the same fights', () => { for (const [n, s, t] of [['duel', 59, '13.150'], ['wake', 101, '17.200'], ['night', 11, '10.500']]) { const F = new Fight(s); SCENES[n](F); while (!F.over()) F.step(); assert.equal(F.t.toFixed(3), t, n); } });
+test('the studies still give the same fights', () => { for (const [n, s, t] of [['duel', 59, '13.150'], ['wake', 101, '30.917'], ['night', 11, '9.400']]) { const F = new Fight(s); SCENES[n](F); while (!F.over()) F.step(); assert.equal(F.t.toFixed(3), t, n); } });
 test('nobody walks through the wall, everybody can use the gateway', () => {
   const B = new Battle({ seed: 3, night: 2, wall: 2, folk: [{ id: 'wystan', x: 0, y: 12 }] }), last = {}; B.me.x = 4; let through = 0;
   while (B.t < 40) { B.step(); for (const f of B.f) { const p = last[f.id]; if (p && p.y < 0 !== f.y < 0) { through++; assert.ok(Math.abs(f.x) <= GAP[2] / 2, 'crossed at ' + f.x); } last[f.id] = { y: f.y }; } }
@@ -38,3 +38,12 @@ test('giving up depends on the situation', () => {
 test('a man who kneels and is left alone slips away', () => { const B = new Battle({ seed: 1, night: 1, folk: [{ id: 'wystan', x: 4, y: 12 }] }); while (!B.f.some(f => f.side)) B.step(); const e = B.f.find(f => f.side); e.state = 'yield'; for (let i = 0; i < 300; i++) B.step(); assert.notEqual(e.state, 'yield'); });
 
 test('Wystan gets up once a night, not twice', () => { const B = new Battle({ seed: 7, night: 1, ki: 1, folk: [{ id: 'wystan', x: 0, y: 8 }] }); B.step(); B.die(B.me, 0); assert.equal(B.me.state, 'fight'); assert.ok(B.me.hp > .5); B.me.a = null; B.die(B.me, 0); assert.equal(B.me.state, 'dead'); assert.equal(B.result().won, false); });
+test('aura is on or off, drains while on, and each person has a limit', () => {
+  const mk = (id, o = {}) => { const B = new Battle({ seed: 4, night: 1, ki: 1, folk: [{ id: 'wystan', x: 0, y: 0 }, { id, x: 2, y: 4, woke: true }], ...o }); return [B, B.me, B.f[1]]; }, hold = (B, f) => { f.ki = 1; f.player = 1; B.light(f, true); let n = 0; while (f.lit && n < 3000) { B.hold(f); n++; } return n / 60; };
+  let [B, me, tam] = mk('tam'); assert.ok(!me.lit); B.input.ki = 1; B.step(); assert.equal(me.lit, 1); const k = me.ki; for (let i = 0; i < 60; i++) B.step(); assert.ok(me.ki < k - .1); B.input.ki = 1; B.step(); assert.ok(!me.lit); const low = me.ki; for (let i = 0; i < 60; i++) B.step(); assert.ok(me.ki > low);
+  const a = hold(B, tam), [C, , marta] = mk('marta'), c = hold(C, marta); assert.ok(Math.abs(a - 5) < .1 && Math.abs(c - 7) < .1, a + ' ' + c); assert.equal(tam.empty, 1); assert.equal(B.light(tam, true), false);
+});
+test('a lit weapon takes half of a blow from the front, not from behind', () => {
+  const hit = (lit, dir) => { const B = new Battle({ seed: 4, night: 1, ki: 1, folk: [{ id: 'wystan', x: 0, y: 0 }] }); while (!B.f.some(q => q.side)) B.step(); const f = B.me; f.face = Math.PI; f.lit = lit; f.ki = 1; f.hp = 1; B.wound(f, B.f.find(q => q.side), .4, dir, false, 'body'); return 1 - f.hp; };
+  assert.ok(hit(1, 0) < hit(0, 0) * .6); assert.equal(hit(1, Math.PI), hit(0, Math.PI));
+});

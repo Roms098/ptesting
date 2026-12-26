@@ -9,5 +9,10 @@
   },
   "enabledPlugins": {
     "taste-skill@taste-skill": true
+  },
+  "permissions": {
+    "allow": [
+      "mcp__Elevenlabs_MCP"
+    ]
   }
 }

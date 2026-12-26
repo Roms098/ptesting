@@ -16,11 +16,11 @@ function thing(name, tw, th, ax, ay, f, lit) {
   out[name] = url(b); meta[name] = [tw, th, ax, ay]; if (any) out[name + '_lit'] = url(G);
 }
 const pr = (name, p, sw = 10, sh = 4) => thing(name, p.w + 20, p.h + 12, p.ax + 10, p.ay + 6, (v, x, y) => v.sprite(p, x, y, { sw, sh }));
-const house = (name, o, tw, th, ax, ay) => { for (const old of [1, 0]) thing(name + (old ? '_old' : ''), tw, th, ax, ay, (v, x, y) => v.house([x, y], { ...o, k: 1.42, turf: 1, ruin: old ? o.ruin : 0, lit: 1 }), 1); };
+const house = (name, o, tw, th, ax, ay) => { for (const old of [1, 0]) thing(name + (old ? '_old' : ''), tw, th, ax, ay, (v, x, y) => v.house([x, y], { ...o, k: 1.42, straw: 1, ruin: old ? o.ruin : 0, lit: 1 }), 1); };
 house('barn', { a: 56, b: 68, wall: 24, roof: 26, seed: 22, ruin: .5, door: 10, dh: 26, dcol: [128, 58, 46], wins: [.62] }, 200, 190, 84, 172);
 house('house1', { a: 46, b: 60, wall: 21, roof: 25, seed: 12, ruin: .45, dh: 24, dcol: [52, 92, 112] }, 180, 180, 80, 162);
 house('house2', { a: 44, b: 62, wall: 21, roof: 24, seed: 3, ruin: .7, dh: 24, dcol: [168, 124, 54] }, 180, 180, 80, 162);
-thing('hall', 250, 250, 92, 236, (v, x, y) => v.house([x, y], { k: 1.42, turf: 1, dh: 28, a: 58, b: 100, wall: 25, roof: 31, seed: 7, lit: 1, door: 9, dcol: [116, 48, 58], wins: [.2, .45, .7] }), 1);
+thing('hall', 250, 250, 92, 236, (v, x, y) => v.house([x, y], { k: 1.42, straw: 1, dh: 28, a: 58, b: 100, wall: 25, roof: 31, seed: 7, lit: 1, door: 9, dcol: [116, 48, 58], wins: [.2, .45, .7] }), 1);
 pr('bell', prop(60, 80, 30, 70, g => { const o = [92, 72, 58], q = [66, 52, 46]; stick(g, [-17, 0], [-12, -54], 3.4, o); stick(g, [17, 0], [12, -54], 3.4, q); stick(g, [-18, -52], [18, -52], 3.4, o); stick(g, [-14, -30], [-4, -50], 2, q); stick(g, [14, -30], [4, -50], 2, q); stick(g, [0, -50], [0, -44], 1.6, q); part(g, [[-8, -24], [-5, -32], [-4, -42], [4, -42], [5, -32], [8, -24]], [150, 116, 62], { r: .4, folds: [[-7, -27, 0, -25, 7, -27]] }); stick(g, [0, -24], [0, -20], 2, [60, 48, 44]); }), 16, 5);
 for (const [n, a] of [['well'], ['barrel'], ['crate'], ['sheaf'], ['logs'], ['stump'], ['stone'], ['sack']]) pr(n, PROPS[n](a), n === 'well' ? 22 : 10, n === 'well' ? 9 : 4);
 for (const s of [3, 5, 11]) pr('dead' + s, PROPS.tree(s), 12, 5);

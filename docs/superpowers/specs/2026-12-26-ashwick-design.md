@@ -34,3 +34,10 @@ A night that cannot end. A save that breaks the page. A villager with no way to 
 - C. Godot: the user chose plain web.
 
 Each villager has one weapon for life, so one picture sheet per person is enough.
+
+## Changed after the design (asked for 2026-12-26)
+
+- **Aura instead of ki moves.** It lives in the weapon only: no flying cut, no glow on the body, no shock rings. It is on or off. On, it drains, cuts deeper and takes about half of a blow from the front. Off, it comes back. How long it lasts depends on the person: Wystan 10 seconds, later 15 and 21; Tam 5, Hild 6, Marta 7; the Red Captain 14.
+- **Aura is rare and strong.** Wystan has it, the Red Captain has it, and in each village one other person is chosen (Tam, Hild or Marta, different each game, hidden until it wakes). A lit blade nearly doubles a wound, beats a plain guard aside, and frightens men who have never seen one.
+- **Houses:** black tarred planks, thick straw roofs, crossed gable beams, painted doors. No stone chapel and no green roofs.
+- **Giving up** has a reason (surrounded, cornered, lame, bleeding, out of breath, leader dead, your name for mercy). It is said over the man and told again at dawn.

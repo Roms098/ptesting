@@ -1,8 +1,8 @@
 # python3 -I pack.py <bake folder> <pics folder>: puts each person's frames on one sheet, 1024 wide, with a list of where they are.
 import sys, json, glob, os
 from PIL import Image
-src, dst = sys.argv[1:3]; os.makedirs(dst, exist_ok=True); total = 0; every = {}
-for who in sorted({os.path.basename(f).split('.')[0] for f in glob.glob(src + '/*.json')}):
+src, dst = sys.argv[1:3]; os.makedirs(dst, exist_ok=True); total = 0; every = json.loads(open(f'{dst}/meta.js').read()[len('window.PICS='):-2]) if os.path.exists(f'{dst}/meta.js') else {}
+for who in sorted({os.path.basename(f).split('.')[0] for f in glob.glob(src + '/*.json')} if src != '-' else []):  # '-': only the land
     parts = [(Image.open(f'{src}/{who}.{p}.png').convert('RGBA'), json.load(open(f'{src}/{who}.{p}.json'))) for p in range(4)]
     fr = sorted(((im, m) for im, ms in parts for m in ms), key=lambda q: -q[1][4]); W, x, y, row, pos = 1024, 0, 0, 0, []
     for im, m in fr:

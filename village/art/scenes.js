@@ -9,7 +9,7 @@ const SCENES = {
     F.add({ side: 1, x: 5, y: 1.8, face: -1.57, held: 'axe', kind: 'raider', skill: .4, bold: .55, home: [1, 0] });
   },
   wake: F => {
-    F.add({ side: 0, x: -2.2, y: .2, face: 1.57, held: 'sickle', kind: 'hero', skill: .62, bold: .85, fit: .8, spark: 1, rank: 3, home: [-1, 0] });
+    F.add({ side: 0, x: -2.2, y: .2, face: 1.57, held: 'sickle', kind: 'hero', skill: .62, bold: .85, fit: .8, spark: 10, rank: 3, home: [-1, 0] });
     F.add({ side: 0, x: -1.5, y: 1.9, face: 1.57, held: 'shovel', who: 406, age: 44, skill: .35, bold: .5, home: [-1, 0] });
     F.add({ side: 0, x: -1.7, y: -1.6, face: 1.57, held: 'spear', shield: 'round', who: 203, age: 38, skill: .4, bold: .55, home: [-1, 0] });
     F.add({ side: 1, x: 3.1, y: .1, face: -1.57, held: 'axe', shield: 'round', kind: 'reaver', skill: .72, bold: .9, fit: .8, ki: .8, rank: 2, home: [1, 0] });
