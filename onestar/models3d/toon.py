@@ -42,7 +42,7 @@ def cel(mat, light=LIGHT, shadow=(.62, .54, .76), rim=(.80, .88, 1.0), soft=.035
     hor = math('MULTIPLY', math('SUBTRACT', step(z, -.30, .06), step(z, .16, .05)), met); c = mix(math('MULTIPLY', hor, .42), c, mix(1.0, c, (.42, .44, .62), 'MULTIPLY')); c = mix(math('MULTIPLY', math('MULTIPLY', math('SUBTRACT', step(z, .42, .04), step(z, .66, .04)), met), .55), c, (1, 1, 1))
     fr = math('SUBTRACT', 1.0, vec('DOT_PRODUCT', nrm, view)); back = step(vec('DOT_PRODUCT', nrm, (.55, .45, .35)), .15, .1); rm = math('MULTIPLY', math('MULTIPLY', step(fr, .72, .05), back), 0.0 if hair else (.05 if painted else .0) if face else .16 if painted else .24); c = mix(rm, c, rim, 'ADD')
     if hair:                                                                                         # the shine ring: a band round the smooth hair volume that follows the camera
-        zz = math('ADD', math('MULTIPLY', math('SUBTRACT', rough, .5), .10), z); ring = math('MULTIPLY', math('SUBTRACT', step(zz, .50, .015), step(zz, .60, .02)), step(vec('DOT_PRODUCT', nrm, view), .45, .20)); c = mix(ring, c, (.075, .080, .135), 'ADD')
+        zz = math('ADD', math('MULTIPLY', math('SUBTRACT', rough, .5), .10), z); ring = math('MULTIPLY', math('SUBTRACT', step(zz, .50, .015), step(zz, .60, .02)), step(vec('DOT_PRODUCT', nrm, view), .45, .20)); c = mix(ring, c, tuple(mat.get('shine', (.075, .080, .135))), 'ADD')
     e = N.new('ShaderNodeEmission'); L.new(c, e.inputs[0]); sh = e.outputs[0]; g = src('Emission Color')
     if g: e2 = N.new('ShaderNodeEmission'); L.new(g, e2.inputs[0]); e2.inputs[1].default_value = 1.1; a = N.new('ShaderNodeAddShader'); L.new(sh, a.inputs[0]); L.new(e2.outputs[0], a.inputs[1]); sh = a.outputs[0]
     al = b.inputs['Alpha'].default_value

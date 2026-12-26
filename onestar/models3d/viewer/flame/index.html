@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Flame coat fighter</title>
+<meta name="claude:search" content="Interactive 3D viewer of an anime fighter with red hair, amber eyes, a horned skull on one shoulder and a long black coat with flames at the hem. Drag to turn him, pinch to zoom, and play five animations: idle, walk, run, hit and fall.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@500;800&display=swap">
+<style>
+:root{color-scheme:light dark;--top:light-dark(#f6ece4,#40262a);--mid:light-dark(#dcb8a6,#2e1a1f);--low:light-dark(#a06a60,#180d11);--ink:light-dark(#0d1f24,#eaf4f1);--pane:light-dark(#f4faf7,#10252c);--on:#a3262e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;color:var(--ink);font:500 17px/1.4 "Alegreya Sans",system-ui,sans-serif;background:linear-gradient(var(--top),var(--mid) 58%,var(--low));overflow:hidden}
+main{position:relative;height:100dvh;display:flex;flex-direction:column}
+#stage{position:absolute;inset:0;touch-action:none;cursor:grab}#stage canvas{display:block}
+svg{position:absolute;inset:0;width:100%;height:100%}
+header{position:relative;padding:18px 20px;pointer-events:none;max-width:24rem}
+h1{margin:0;font-size:clamp(28px,5vw,46px);font-weight:800;line-height:1.02;text-wrap:balance}
+#note{margin:6px 0 0}
+footer{position:relative;margin-top:auto;padding:12px 16px 16px;display:grid;gap:10px;justify-items:center;pointer-events:none}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;pointer-events:auto}
+button{font:inherit;font-weight:800;min-height:44px;padding:0 16px;border:0;border-radius:6px;background:var(--pane);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--on);color:#fff}
+button:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+@media(max-width:600px){button{padding:0 12px;font-size:16px}#clips{display:grid;grid-template-columns:repeat(5,1fr);width:100%}}
+</style></head><body>
+<main>
+<svg viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="#fff" opacity=".42"><circle cx="500" cy="430" r="395" stroke-width="16"/><circle cx="500" cy="430" r="352" stroke-width="4"/><path stroke-width="4" d="M500 35v790M105 430h790M221 151l558 558M779 151L221 709"/></g><g fill="#5a2420" opacity=".30"><path d="M0 760Q60 640 130 700T280 690T420 740T600 710T760 730T900 660T1000 720V1000H0z"/><path opacity=".7" d="M0 850Q120 760 250 820T520 830T760 810T1000 830V1000H0z"/></g></svg>
+<div id="stage" role="img" aria-label="3D model of the fighter. Drag to turn, pinch or scroll to zoom."></div>
+<header><h1>Flame coat fighter</h1><p id="note" role="status">Loading model…</p></header>
+<footer><div class="row" id="clips"></div><div class="row" id="views"></div></footer>
+</main>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+const stage = document.getElementById('stage'), note = document.getElementById('note');
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+gl.setPixelRatio(Math.min(devicePixelRatio, 2)); stage.append(gl.domElement);
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, 1, .1, 40), orbit = new OrbitControls(cam, gl.domElement);
+Object.assign(orbit, { enableDamping: true, minDistance: .8, maxDistance: 9, enablePan: false, autoRotateSpeed: 1.4 });
+
+// soft ground shadow
+const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 4, 64, 64, 62);
+g.addColorStop(0, 'rgba(30,10,8,.55)'); g.addColorStop(1, 'rgba(30,10,8,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })); shadow.rotation.x = -Math.PI / 2; shadow.position.y = .002; scene.add(shadow);
+
+// ---- cel shading: two tones, a rim light and banded metal
+const skin = `#include <common>
+#include <skinning_pars_vertex>
+varying vec2 vUv2; varying vec3 vN, vV, vC;`;
+const body = `#include <beginnormal_vertex>
+#include <skinbase_vertex>
+#include <skinnormal_vertex>
+#include <begin_vertex>
+#include <skinning_vertex>`;
+const cel = (m, face, hair) => new THREE.ShaderMaterial({ side: hair ? THREE.DoubleSide : THREE.FrontSide, uniforms: { map: { value: m.map }, orm: { value: m.metalnessMap }, face: { value: face ? 1 : 0 }, hair: { value: hair ? 1 : 0 }, key: { value: new THREE.Vector3(-.45, .62, .75).normalize() } },
+  vertexShader: `${skin}
+attribute vec4 color;
+void main(){
+${body}
+  vec4 w = modelMatrix * vec4(transformed, 1.); vUv2 = uv; vC = color.rgb; vN = normalize(mat3(modelMatrix) * objectNormal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `uniform sampler2D map, orm; uniform float face, hair; uniform vec3 key; varying vec2 vUv2; varying vec3 vN, vV, vC;
+void main(){
+  vec3 n = normalize(vN), v = normalize(vV); if(!gl_FrontFacing) n = -n;
+  vec3 base = texture2D(map, vUv2).rgb * vC; float metal = texture2D(orm, vUv2).b, nl = dot(n, key), e = mix(.10, -.02, face);
+  vec3 c = mix(base * mix(vec3(.62,.54,.76), vec3(.80,.64,.70), face), base, smoothstep(e-.035, e+.035, nl)); c = mix(c * vec3(.80,.78,.90), c, smoothstep(-.485, -.415, nl));
+  c = mix(c, base, face);                     // the face carries drawn shadows only
+  float dark = (smoothstep(-.36,-.24,n.y) - smoothstep(.11,.21,n.y)) * metal, sky = (smoothstep(.38,.46,n.y) - smoothstep(.62,.70,n.y)) * metal; c = mix(c, c * vec3(.42,.44,.62), dark*.42); c = mix(c, vec3(1.), sky*.55);
+  float rim = smoothstep(.67,.77,1.-dot(n,v)) * smoothstep(.05,.25,dot(n, normalize(vec3(.55,.35,-.45)))); c += vec3(1.,.42,.20) * rim * .10 * (1.-face) * (1.-hair);
+  float zz = n.y + (texture2D(orm, vUv2).g - .5) * .10; c += vec3(.20,.045,.040) * hair * (smoothstep(.485,.515,zz) - smoothstep(.58,.62,zz)) * smoothstep(.25,.65,dot(n,v));   // shine ring
+  gl_FragColor = vec4(c, 1.);
+  #include <colorspace_fragment>
+}` });
+const ink = (w, map) => new THREE.ShaderMaterial({ side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 4, uniforms: { w: { value: w }, map: { value: map } }, vertexShader: `${skin}
+uniform float w;
+void main(){
+${body}
+  vUv2 = uv; vec4 p = modelMatrix * vec4(transformed, 1.); float d = distance(cameraPosition, p.xyz); p.xyz += normalize(mat3(modelMatrix) * objectNormal) * w * clamp(d * .28, .35, 1.6); gl_Position = projectionMatrix * viewMatrix * p; }`, fragmentShader: `uniform sampler2D map; varying vec2 vUv2;
+void main(){ gl_FragColor = vec4(texture2D(map, vUv2).rgb * vec3(.36,.22,.25), 1.);
+  #include <colorspace_fragment>
+}` });
+
+// hair and fur are lit with smooth painted normals, so the ink line needs the real ones
+function hull(geo) {
+  const g = geo.clone(), p = g.attributes.position, ix = g.index.array, ids = new Map(), at = new Uint32Array(p.count), A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { const k = p.getX(i) + ',' + p.getY(i) + ',' + p.getZ(i); if (!ids.has(k)) ids.set(k, ids.size); at[i] = ids.get(k); }
+  const sum = new Float32Array(ids.size * 3), out = new Float32Array(p.count * 3);
+  for (let i = 0; i < ix.length; i += 3) { A.fromBufferAttribute(p, ix[i]); B.fromBufferAttribute(p, ix[i + 1]).sub(A); C.fromBufferAttribute(p, ix[i + 2]).sub(A); B.cross(C); for (let j = 0; j < 3; j++) { const q = at[ix[i + j]] * 3; sum[q] += B.x; sum[q + 1] += B.y; sum[q + 2] += B.z; } }
+  for (let i = 0; i < p.count; i++) { const q = at[i] * 3; A.set(sum[q], sum[q + 1], sum[q + 2]).normalize().toArray(out, i * 3); }
+  g.setAttribute('normal', new THREE.BufferAttribute(out, 3)); return g;
+}
+const CLIPS = [['idle', 'Idle'], ['walk', 'Walk'], ['run', 'Run'], ['hit', 'Hit', 'idle'], ['fall', 'Fall']];
+const VIEWS = { Whole: [[1.5, 1.25, 5.0], .93], Face: [[.42, 1.70, 1.35], 1.64], Back: [[-1.6, 1.5, -4.8], .93] };
+const clock = new THREE.Clock(); let mix, acts = {}, now, move;
+
+function play(name, fade = .22) {
+  const a = acts[name]; if (!a) return; if (now && now !== a) a.reset().setEffectiveWeight(1).crossFadeFrom(now, fade, false).play(); else a.reset().play(); now = a;
+  for (const b of document.querySelectorAll('#clips button')) b.setAttribute('aria-pressed', b.id === 'clip-' + name);
+}
+function look(name, jump) {
+  const [p, y] = VIEWS[name], k = name === 'Face' ? (cam.aspect < .7 ? 1.4 : 1.1) : Math.max(1, .60 / cam.aspect * .95); const to = new THREE.Vector3(p[0] * k, y + (p[1] - y) * k, p[2] * k), at = new THREE.Vector3(0, y, 0);
+  if (jump || still) { cam.position.copy(to); orbit.target.copy(at); } else move = { t: 0, a: cam.position.clone(), b: to, c: orbit.target.clone(), d: at };
+}
+function button(row, id, label, fn) { const b = document.createElement('button'); b.id = id; b.type = 'button'; b.textContent = label; b.onclick = () => fn(b); document.getElementById(row).append(b); return b; }
+for (const [id, label] of CLIPS) button('clips', 'clip-' + id, label, () => play(id));
+for (const v in VIEWS) button('views', 'view-' + v.toLowerCase(), v, () => look(v));
+const spin = button('views', 'spin', 'Turn', b => { orbit.autoRotate = !orbit.autoRotate; b.setAttribute('aria-pressed', orbit.autoRotate); }); orbit.autoRotate = !still; spin.setAttribute('aria-pressed', !still);
+gl.domElement.addEventListener('pointerdown', () => { move = null; });
+
+function size() { const w = stage.clientWidth, h = stage.clientHeight; gl.setSize(w, h); cam.aspect = w / h; cam.setViewOffset(w, h, 0, w < 700 ? h * .055 : h * .035, w, h); cam.updateProjectionMatrix(); }
+new ResizeObserver(size).observe(stage); size(); look('Whole', true);
+
+new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('flame.glb', f => {
+  const meshes = []; f.scene.traverse(o => { if (o.isMesh) meshes.push(o); });
+  for (const m of meshes) {
+    const n = m.material.name, face = n.endsWith('_face'), fur = m.name.endsWith('_fur'), hair = fur || m.name.endsWith('_hair'); m.frustumCulled = false; const map = m.material.map; m.material = cel(m.material, face, hair);
+    const line = new THREE.SkinnedMesh(hull(m.geometry), ink(fur ? .0008 : hair ? .0010 : .0015, map)); line.bind(m.skeleton, m.bindMatrix); line.frustumCulled = false; m.parent.add(line);
+  }
+  scene.add(f.scene); mix = new THREE.AnimationMixer(f.scene);
+  for (const a of f.animations) acts[a.name] = mix.clipAction(a);
+  for (const [id, , next] of CLIPS) if (next || id === 'fall') { acts[id].setLoop(THREE.LoopOnce); acts[id].clampWhenFinished = true; }
+  mix.addEventListener('finished', e => { const k = CLIPS.find(q => q[0] === e.action.getClip().name); if (k?.[2] && now === e.action) play(k[2], .12); });
+  play('idle'); if (still) { now.paused = true; } note.textContent = 'Drag to turn, pinch to zoom.'; window.ready = true;
+}, e => { note.textContent = `Loading model… ${(e.loaded / 1048576).toFixed(1)} MB`; }, e => { note.textContent = 'The model could not load. Reload the page to try again.'; console.error(e); });
+
+gl.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), .05); mix?.update(dt);
+  if (move) { move.t = Math.min(1, move.t + dt * 1.6); const t = move.t * move.t * (3 - 2 * move.t); cam.position.lerpVectors(move.a, move.b, t); orbit.target.lerpVectors(move.c, move.d, t); if (move.t === 1) move = null; }
+  orbit.update(dt); gl.render(scene, cam);
+});
+window.viewer = { play, look, acts: () => acts, orbit };
+</script></body></html>

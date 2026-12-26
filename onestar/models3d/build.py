@@ -42,7 +42,7 @@ def make(ch):
     size = ch.get('atlas', ATLAS); M, rect, used = pack({k: t for k, t in tiles.items() if k != 'head'}, size)
     ht = tiles['head']; g = np.gradient(gaussian_filter(ht.z, .8)); hn = norm(np.stack([-g[1] * 260, -g[0] * 260, np.ones_like(ht.z)], -1)) * .5 + .5
     glow = M['e'].max() > 0; mats = {'body': material(f'{name}_body', M, glow), 'face': material(f'{name}_face', dict(c=ht.c, r=ht.r, m=ht.m, e=ht.e, n=hn), ht.e.max() > 0)}
-    if any(p.mat == 'hair' for p in parts): mats['hair'] = mats['body'].copy(); mats['hair'].name = f'{name}_hair'
+    if any(p.mat == 'hair' for p in parts): mats['hair'] = mats['body'].copy(); mats['hair'].name = f'{name}_hair'; mats['hair']['shine'] = ch.get('shine', (.075, .080, .135))
     if any(p.mat == 'wing' for p in parts): mats['wing'] = material(f'{name}_wing', M, glow, alpha=ch.get('wing', .5))
     # armature
     ar = bpy.data.armatures.new(name + '_rig'); rig = bpy.data.objects.new(name + '_rig', ar); bpy.context.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig

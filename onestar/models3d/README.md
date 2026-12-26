@@ -19,3 +19,10 @@ sh pack-web.sh out/cloak_raw.glb viewer/hero.glb
 ```
 
 `cloak` is fan art based on the *Pick Me Up!* cover. Change the design before you publish or sell it.
+
+`flame` (red hair, flame coat) is matched view by view to the reference sheet. It has no sword, so it gets idle, walk, run, hit and fall.
+
+```sh
+python export.py flame out
+sh pack-web.sh out/flame_raw.glb viewer/flame/flame.glb && python viewer/make-flame.py
+```

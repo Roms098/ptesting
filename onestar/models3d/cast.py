@@ -163,7 +163,7 @@ COVER = [
 ]
 
 
-def swept(c, seed=5):
+def swept(c, seed=5, cover=None, px=(600, 1110, .000262, -.112), wh=(-.040, -.012), tiers=None, free=(), nape=True, gain=1.75):
     """The cover's hair. The front is traced; sides and back carry the same sweep round the head."""
     b = c.b; r = rng(seed); S = b.hs; O = np.array([0, .014, .036]); R = np.array([.0900, .1060, .1000]); out = []
     def add(p, w, k=None, th=.10, root=.45, peak=.42, tip=.015, up=.018):
@@ -172,19 +172,22 @@ def swept(c, seed=5):
     def hull(x, z, off): k = R + off; zz = np.maximum(z - O[2], 0) / k[2]; s2 = 1 - (x / k[0]) ** 2 - zz ** 2; return O[1] - k[1] * np.sqrt(np.maximum(s2, 0)) + .05 * np.maximum(-s2, 0) + .10 * np.maximum(-.01 - z, 0) - .0
     def around(a, z, off, drift=0):                                                                                     # azimuth, height -> point on the hair volume
         k = R + off; zz = np.clip((z - O[2]) / k[2], -1, 1); rr = np.where(z > O[2], np.sqrt(np.maximum(1 - zz ** 2, 0)), 1 - .16 * np.clip((O[2] - z) / .10, 0, 1.4) ** 1.4); return np.stack([np.sin(a) * k[0] * rr, -np.cos(a) * k[1] * rr + O[1], z], -1)
-    wh = np.array([-.040, -.012])                                                                                      # the whorl every lock starts from
+    wh = np.array(wh)                                                                                      # the whorl every lock starts from
     def side(a, z1, w, off, turn, flick, n=20, z0=.1335):
         t = np.linspace(0, 1, n); a_ = np.radians(a) + np.radians(turn) * (t ** 1.3 - .75); z = z0 + (z1 - z0) * (.16 * t + .84 * t ** 1.7); P = around(a_, np.minimum(z, O[2] + .985 * (R[2] + off)), off); k = (1 - t)[:, None] ** 3; P[:, :2] = P[:, :2] * (1 - k) + wh * k
         d = np.stack([np.sin(a_), -np.cos(a_), 0 * a_], 1); s_ = np.stack([np.cos(a_), np.sin(a_), 0 * a_], 1) * np.sign(turn); e = (smooth(.55, 1, t) ** 1.6)[:, None]; add((P + (d * flick + s_ * flick * .7 + np.array([0, 0, flick * .30])) * e) * S + b.hc, w * S)
     J = lambda s_: r.normal() * s_
-    for a in np.linspace(64, 296, 12): side(a + J(3), -.054 + J(.008), .0330, .001, 16 * (1 if a < 180 else -1), .004)                   # under layer
-    for a in np.linspace(68, 292, 10): side(a + J(4), -.026 + J(.010), .0340, .008, 30 * (1 if a < 190 else -1), .018 + .008 * r.random())
-    for a in np.linspace(84, 276, 8): side(a + J(4), .006 + J(.012), .0330, .015, 38 * (1 if a < 200 else -1), .024 + .010 * r.random())
-    for a in np.linspace(105, 262, 5): side(a + J(5), .044 + J(.010), .0300, .021, 44 * (1 if a < 200 else -1), .022 + .010 * r.random())
-    for K, w, off in COVER:                                                                                            # pixels -> head space
-        p = spline(K); x = (p[:, 0] - 600) * .000262; z = -.112 + (1110 - p[:, 1]) * .000262; y = hull(x, z, off); y = gaussian_filter(y, 1.2, mode='nearest'); add(np.stack([x, y, z], 1) * S + b.hc, w * .000262 * .5 * (1.75 if w > 40 else 1.3) * S, th=.10, peak=.46)
+    if tiers: tiers(side, add, r)
+    else:
+        for a in np.linspace(64, 296, 12): side(a + J(3), -.054 + J(.008), .0330, .001, 16 * (1 if a < 180 else -1), .004)                   # under layer
+        for a in np.linspace(68, 292, 10): side(a + J(4), -.026 + J(.010), .0340, .008, 30 * (1 if a < 190 else -1), .018 + .008 * r.random())
+        for a in np.linspace(84, 276, 8): side(a + J(4), .006 + J(.012), .0330, .015, 38 * (1 if a < 200 else -1), .024 + .010 * r.random())
+        for a in np.linspace(105, 262, 5): side(a + J(5), .044 + J(.010), .0300, .021, 44 * (1 if a < 200 else -1), .022 + .010 * r.random())
+    for K, w, off in cover or COVER:                                                                                            # pixels -> head space
+        p = spline(K); x = (p[:, 0] - px[0]) * px[2]; z = px[3] + (px[1] - p[:, 1]) * px[2]; y = hull(x, z, off); y = gaussian_filter(y, 1.2, mode='nearest'); add(np.stack([x, y, z], 1) * S + b.hc, w * px[2] * .5 * (gain if w > 40 * .000262 / px[2] else 1.3) * S, th=.10, peak=.46)
     # nape: black points that rest on the fur
-    for a in np.linspace(104, 256, 8): t = np.linspace(0, 1, 16); a_ = np.radians(a + 14 * np.sign(180 - a) * t ** 2); z = -.030 - (.092 + .016 * r.random()) * t; k = .80 - .10 * np.sin(np.pi * np.minimum(t * 1.2, 1)) + .16 * smooth(.6, 1, t); add(np.stack([np.sin(a_) * .080 * k, -np.cos(a_) * .092 * k + .016, z], 1) * S + b.hc, .0190 * S, 0, root=.9)
+    for K, w in free: p = spline(K); add(p * S + b.hc, w * S, th=.16)                                                   # locks given straight in head space
+    for a in np.linspace(104, 256, 8) if nape else (): t = np.linspace(0, 1, 16); a_ = np.radians(a + 14 * np.sign(180 - a) * t ** 2); z = -.030 - (.092 + .016 * r.random()) * t; k = .80 - .10 * np.sin(np.pi * np.minimum(t * 1.2, 1)) + .16 * smooth(.6, 1, t); add(np.stack([np.sin(a_) * .080 * k, -np.cos(a_) * .092 * k + .016, z], 1) * S + b.hc, .0190 * S, 0, root=.9)
 
 
 # ---------------------------------------------------------------- 1. the summoned hero
