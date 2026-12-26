@@ -9,7 +9,7 @@
     // folk: [{id, x, y, hp, skill, nerve, leg, arm, woke, hungry}], men: who stands there, both from town.js
     constructor(o) {
       super(o.seed); Object.assign(this, { level: o.level || 1, gap: GAP[o.fort || 0], wide: EDGE_X, order: 'follow', input: { x: 0, y: 0 }, mercy: o.mercy || 0, bits: [] });
-      for (const p of o.folk) { const d = FOLK.find(q => q.id === p.id), me = p.id === 'wystan', f = this.add({ side: 0, who: p.id, name: d.name, x: p.x, y: p.y, post: { x: p.x, y: p.y }, face: Math.PI, held: d.held, shield: d.shield || null, skill: p.skill ?? d.skill, bold: d.bold, fit: d.fit * (p.hungry ? .6 : 1), hp: p.hp ?? 1, leg: p.leg ?? 1, arm: p.arm ?? 1, tough: (1 - .14 * (o.coats || 0)) * (me ? .4 : 1), iron: 1 + .13 * (o.iron || 0), home: [0, 1], start: p.hp ?? 1, cloth: me ? 2 : 1 });
+      for (const p of o.folk) { const d = FOLK.find(q => q.id === p.id), me = p.id === 'wystan', f = this.add({ side: 0, who: p.id, name: d.name, x: p.x, y: p.y, post: { x: p.x, y: p.y }, face: Math.PI, held: d.held, shield: d.shield || null, skill: p.skill ?? d.skill, bold: d.bold, fit: d.fit * (p.hungry ? .6 : 1), hp: p.hp ?? 1, leg: p.leg ?? 1, arm: p.arm ?? 1, tough: (p.gear?.includes('mail') ? .72 : 1) * (me ? .4 : 1), helm: p.gear?.includes('helm'), iron: p.gear?.includes('blade') ? 1.3 : 1, home: [0, 1], start: p.hp ?? 1, cloth: me ? 2 : 1 });
         f.nerve = cl(f.nerve + (p.nerve || 0) - (p.hungry ? .12 : 0), .3, 1.1); if (p.hungry) f.stam = .6;
         if (me) { f.player = 1; f.rank = Math.max(1, o.ki || 1); const well = [10, 10, 15, 21][o.ki || 0]; if (o.ki) { f.ki = f.kiMax = 1; f.well = well; } else f.spark = well; f.woke = 1; } else if (p.woke) { f.ki = f.kiMax = 1; f.well = d.spark || 5; f.rank = 2; } else if (p.chosen && d.spark) { f.spark = d.spark; f.rank = 2; }
         if (me) this.me = f; }
@@ -25,7 +25,16 @@
       for (const [k, x, y] of place) { const R = RAIDERS[k], f = this.add({ ...R, side: 1, cloth: 1, kind: k, x: x + (this.r() - .5) * .3, y, face: 0, home: [0, -1], skill: cl(R.skill + this.level * .012 + (this.r() - .5) * .16), bold: cl(R.bold + (this.r() - .5) * .24) }); f.post = { x: f.x, y: f.y }; f.nerve = cl(f.nerve + .16 + this.level * .02, 0, 1.15); f.iron = 1 + this.level * .02; if (BOSS[k]) this.boss = f; }
       this.total = men.length;
     }
-    command(o) { this.order = o; if (o === 'hold') for (const f of this.f) if (!f.side) f.post = { x: f.x, y: f.y }; }
+    command(o) { this.order = o; if (o === 'hold') this.close(); }
+    // Hold line: shoulder to shoulder just before Wystan, everyone in the order he stands in, bows a step behind.
+    close() {
+      const me = this.me, L = this.f.filter(f => !f.side && f !== me && f.state === 'fight').sort((a, b) => a.x - b.x), S = L.filter(f => f.held !== 'bow'), A = L.filter(f => f.held === 'bow'), D = .8; if (!me || !L.length) return;
+      const row = (Q, y) => { const w = (Q.length - 1) * D, x0 = cl(me.x - w / 2, -3.8, Math.max(-3.8, 3.8 - w)); if (Math.abs(y) < .8) y = me.y < 0 ? -.8 : .8; Q.forEach((f, i) => { f.post = { x: x0 + i * D, y }; }); };
+      const n = S.length > 9 ? Math.ceil(S.length / 2) : S.length; row(S.slice(0, n), me.y - .7); if (n < S.length) row(S.slice(n), me.y + .1); row(A, me.y + 1.1);
+    }
+    bound(q) { return this.order === 'hold' && !q.side && q.state === 'fight' && this.f.some(m => m !== q && !m.side && m.state === 'fight' && dist(m, q) < 1.2); }
+    // Where Wystan stands, people do not lose heart so fast; in a closed line even less.
+    steady() { for (const f of this.f) if (!f.side && f !== this.me) { const lost = (f.calm ?? f.nerve) - f.nerve; if (lost > 0 && f.state === 'fight') f.nerve += lost * ((this.me && this.me.state === 'fight' && dist(this.me, f) < 3.5 ? .4 : 0) + (this.bound(f) ? .2 : 0)); f.calm = f.nerve; } }
     leave() { this.left = 1; }
     foes(f) { const over = f.held === 'bow'; return super.foes(f).filter(e => over || !this.walled(f, e)); }
     // Is the wall between them?
@@ -34,7 +43,7 @@
 
     step() {
       if (!this.alarm && this.gone(1) * 2 >= this.total && this.total > 2) { this.alarm = 1; const e = this.f.find(f => f.side && f.state === 'fight'); if (e) this.note('horn', this.boss && this.boss.state === 'fight' ? this.boss : e); }
-      const was = this.f.map(f => f.y); super.step();
+      const was = this.f.map(f => f.y); this.steady(); super.step(); this.steady();
       for (const [i, f] of this.f.entries()) { if (i >= was.length || f.state === 'dead' || f.state === 'gone') continue; f.x = cl(f.x, -4.4, 4.4); const y0 = was[i]; if (Math.abs(f.x) > this.gap / 2 - .28) { if (y0 < 0 && f.y > -.32) f.y = -.32; else if (y0 >= 0 && f.y < .32) f.y = .32; } }
       for (const b of this.bits) if (b.t < 5) { b.t += DT; if (b.z > 0 || b.vz > 0) { b.vz -= 9.8 * DT; b.x += b.vx * DT; b.y += b.vy * DT; b.z += b.vz * DT; b.turn += b.spin * DT; if (b.z <= 0) { b.z = 0; b.vz = b.vz < -1.4 ? -b.vz * .3 : 0; b.vx *= .5; b.vy *= .5; b.spin *= .4; this.spill(b, 1); } } }
       const me = this.me; if (me && me.spark && me.state === 'fight' && !me.a && (me.hp < .55 || (this.level === 1 && this.gone(1) * 3 >= this.total && this.f.some(e => e.side && e.state === 'fight' && dist(e, me) < 5)))) this.wake(me);
@@ -55,6 +64,7 @@
       if (f.side) { if (T && (d < near || (f.busy && !bow && d < near + 1))) { f.busy = f.awake = 1; if (bow && d > 3) f.shy = 0; return super.think(f); } f.busy = 0; return this.guard(f, T, d); }
       const post = this.postOf(f), away = Math.hypot(f.x - post.x, f.y - post.y), push = this.order === 'push', back = this.order === 'back';
       const follow = this.order === 'follow', reach = push ? 40 : bow ? near : back && away > 1.4 ? 1.7 : near;
+      if (this.order === 'hold' && away > .5 && d > 2.6) return this.walk(f, this.through(f, post), 2.4); // first the line, then the fight
       if (!T || d > reach || (!push && !bow && T && Math.hypot(T.x - post.x, T.y - post.y) > 4.6 && d > 2)) { f.stam = cl(f.stam + DT * .1); f.go = 0; if (push && T) return this.walk(f, this.through(f, T), 1.9); if (away > .25) return this.walk(f, this.through(f, post), away > 2 ? (follow ? 3.1 : 2.6) : 1.2 + (follow ? away * .8 : 0)); this.move(f, [0, 0], 8); this.face(f, T ? Math.atan2(T.x - f.x, T.y - f.y) : Math.PI, 4); return; }
       super.think(f);
       if (!push && !f.a && f.state === 'fight' && away > 2.4) { const p = this.through(f, post), q = dist(p, f) || 1; f.vx += (p.x - f.x) / q * .16; f.vy += (p.y - f.y) / q * .16; }
@@ -119,7 +129,7 @@
 
     // ---- what a sharp edge can take ----
     wound(q, f, sev, dir, edge, part) {
-      const k = this.r(); part = part || (k < .16 ? 'head' : k < .42 ? 'arm' : k < .62 ? 'leg' : 'body'); sev *= (f.iron || 1) * (q.tough || 1);
+      const k = this.r(); part = part || (k < .16 ? 'head' : k < .42 ? 'arm' : k < .62 ? 'leg' : 'body'); sev *= (f.iron || 1) * (q.tough || 1) * (this.bound(q) ? .75 : 1) * (part === 'head' && q.helm ? .55 : 1);
       const keen = SHARP[f.held] && !edge || (f.lit && f.held !== 'bow'), was = q.state, luck = this.r(), k2 = f.lit ? .34 : .4;
       super.wound(q, f, sev, dir, edge, part);
       if (!keen || q.player || BOSS[q.kind] || q.lost || q.spark) return;

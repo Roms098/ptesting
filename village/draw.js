@@ -114,6 +114,9 @@
     th(old('barn', 5), 16, 650, 1); th(old('house1', 9), 298, 640, 1); th('well', 204, 694); th('dummy', 226, 596); th('anvil', 252, 690); th('stump', 92, 704); if (town.wood > 0) th('logs', 60, 690); if (town.wood > 8) th('logs', 78, 682); th(old('house2', 13), 40, 832, 1); th('hall', 84, 1044, 1); th('bell', 254, 1040);
     for (let i = 0; i < Math.min(5, Math.ceil(town.food / 5)); i++) th('sack', 100 + (i % 3) * 9, 634 + Math.floor(i / 3) * 7); th('crate', 262, 668); th('barrel', 246, 664);
     if (ground[1] === 1 || ground[1] === 2) for (let i = 0; i < 4; i++) add(742 + i * 40, () => put('wheat' + i, 190, 742 + i * 40));
+    // what the people built; a pile of wood while they are at it
+    const NEW = { granary: () => th('house2', 34, 566, 1), yard: () => { th('dummy', 250, 574); th('dummy', 112, 596); th('crate', 124, 604); }, healer: () => th('house2', 30, 946, 1), workshop: () => { th('tent2', 294, 716); th('anvil', 268, 722); th('barrel', 306, 730); }, longhouse: () => th('house1', 304, 548, 1) }, AT = { granary: [34, 566], yard: [246, 578], healer: [30, 946], workshop: [294, 716], longhouse: [286, 544] };
+    for (const b of town.built || []) NEW[b](); if (town.site) { const [x, y] = AT[town.site]; th('logs', x, y); th('logs', x + 16, y + 9); th('crate', x - 14, y + 8); }
     town.graves.forEach((q, i) => th(i % 3 === 2 ? 'stone' : 'cross', 226 + (i % 5) * 20, 944 + Math.floor(i / 5) * 30)); return L;
   }
   let lits = [], seen = 0; const pools = new Map();

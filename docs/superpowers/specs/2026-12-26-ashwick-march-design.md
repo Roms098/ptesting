@@ -30,3 +30,7 @@ A battle that cannot end (dark falls after seven minutes and we go home). A game
 - **A. Turn the battle round and put a map over the days (chosen).** The wall and gateway code serves the enemy now; one new ground, camp pieces, a map, four new soldiers.
 - B. Free real-time map with moving armies: closer to big strategy games, too small to read on a phone.
 - C. Big armies as blocks: loses the people one knows by name, which this game is about.
+
+## Added after a second look at the genre (stills of the Templar's Oath videos)
+
+Functions only; names, numbers, art and text are ours: hearts moved by food and dues, five buildings, gear per person instead of village-wide levels, a closed battle line, and people who keep their nerve near Wystan. Left out on purpose: enemy armies that attack our places, because the user asked for a game that is not about defending.
