@@ -47,13 +47,17 @@
   for (const t of trees) { const c = cell(t.x, t.z); solid[c] = 1; low[c] = 1; }
 
   // Houses soldiers can go into. at: which house (from 1) covers a cell. out: just outside the door, step: just inside it.
+  // Floors: how many storeys each has. slots: the windows, the same on every floor. steps: the stairs from one floor to the next, foot and head.
+  const FLOOR = 2.7, STOREYS = [2, 3, 2, 2, 3, 3, 1, 1, 2, 1, 1, 3, 2, 3, 1];
+  const slots = p => { const out = [], a = p.hw - 0.75, b = p.hd - 0.75, n = Math.max(2, Math.round(p.hw / 1.3)), m = Math.max(2, Math.round(p.hd / 1.3)); for (let i = 0; i < n; i++) for (const k of [-1, 1]) out.push({ x: ((i + 0.5) / n * 2 - 1) * a, z: k * b, dx: 0, dz: k }); for (let i = 0; i < m; i++) for (const k of [-1, 1]) out.push({ x: k * a, z: ((i + 0.5) / m * 2 - 1) * b, dx: k, dz: 0 }); return out; };
+  const steps = fl => ({ z: fl % 2 ? 0.65 : -0.65, foot: 1.6, head: -1.6 });
   const homeAt = new Uint8Array(N), homes = props.filter(p => p.type === 'house').map((p, i) => {
     const cells = [], [dx, dz] = p.door, barn = p.loot === 'barn'; for (let c = 0; c < N; c++) if (tall[c] && Math.abs(cx(c) - p.x) < p.hw + 0.3 && Math.abs(cz(c) - p.z) < p.hd + 0.3) { cells.push(c); homeAt[c] = i + 1; }
-    return { i, p, x: p.x, z: p.z, hw: p.hw, hd: p.hd, w: p.hw * 2, h: p.hd * 2, cells, barn, room: barn ? 10 : 6, hp: barn ? 1100 : 800, out: { x: p.x + dx * (p.hw + 1.2), z: p.z + dz * (p.hd + 1.2) }, step: { x: p.x + dx * (p.hw - 0.8), z: p.z + dz * (p.hd - 0.8) } };
+    return { i, p, x: p.x, z: p.z, hw: p.hw, hd: p.hd, w: p.hw * 2, h: p.hd * 2, cells, barn, floors: barn ? 1 : STOREYS[i] || 1, room: barn ? 10 : 6, hp: barn ? 1100 : 600 + 200 * (STOREYS[i] || 1), out: { x: p.x + dx * (p.hw + 1.2), z: p.z + dz * (p.hd + 1.2) }, step: { x: p.x + dx * (p.hw - 0.8), z: p.z + dz * (p.hd - 0.8) } };
   });
 
   // Whose land every cell is: 1 to 3, or 0 round your base and the raiders' camp. The borders wander a little.
   const landAt = (x, z) => { if (Math.hypot(x - HQ.x + 3, z - HQ.z) < 25 || Math.hypot(x - CAMP.x, z - CAMP.z) < 15) return 0; const wx = x + Math.sin(z * 0.11) * 5 + Math.sin(z * 0.31 + x * 0.07) * 1.6, wz = z + Math.sin(x * 0.13 + 2) * 5 + Math.sin(x * 0.29 - z * 0.05) * 1.6; let b = 0, m = 1e9; FLAGS.forEach((f, i) => { const d = Math.hypot(wx - f.x, wz - f.z); if (d < m) { m = d; b = i + 1; } }); return b; }, land = new Uint8Array(N); for (let c = 0; c < N; c++) land[c] = landAt(cx(c), cz(c));
-  const M = { AREA, land, landAt, HALF, SIZE, N, BASE: F.BASE, GATE: F.GATE, POND: P, TOWER: { x: 9.5, z: -14.5, top: F.TOWER.top }, ROADS, HQ, BAY, DEPOT, CAMP, FLAGS, props, trees, solid, tall, low, road, homes, homeAt, cell, cx, cz, rng, roadDist };
+  const M = { AREA, land, landAt, HALF, SIZE, N, BASE: F.BASE, GATE: F.GATE, POND: P, TOWER: { x: 9.5, z: -14.5, top: F.TOWER.top }, ROADS, HQ, BAY, DEPOT, CAMP, FLAGS, props, trees, solid, tall, low, road, homes, homeAt, slots, steps, FLOOR, cell, cx, cz, rng, roadDist };
   if (typeof module === 'object') module.exports = M; else root.CMap = M;
 })(this);

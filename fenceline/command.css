@@ -38,3 +38,12 @@
 @media (orientation: portrait) { #war { top: calc(var(--t) + max(36px, var(--u) * 2.6) + .45em); left: var(--l); transform: none; } #state { display: none; } }
 
 #levels { display: grid; grid-template-columns: auto 1fr 1fr 1fr; gap: .4em; align-items: center; } #levels span { color: #cfcfc1; padding-right: .3em; } #levels button { min-height: 42px; padding: 0 .4em; } #levels .on { border-color: var(--amber); color: var(--amber); }
+
+#floors { display: flex; gap: .3em; align-items: center; } #floors span { color: #cfcfc1; } #floors button { flex: none; width: 42px; min-width: 42px; min-height: 42px; padding: 0; display: grid; place-items: center; font-weight: 700; } #floors .on { border-color: var(--amber); color: var(--amber); }
+/* The squad panel keeps clear of the shop, and an offer keeps clear of the squad panel. */
+@media (orientation: landscape) { #pick { left: auto; right: calc(var(--r) + var(--u) * 17.5 + .5em); transform: none; max-width: calc(100vw - var(--u) * 17.5 - 30px); } }
+@media (orientation: portrait) { #offer.up { bottom: calc(var(--b) + var(--u) * 13 + 11em); } #floors { flex: 1 1 100%; } #floors button { flex: 1; } }
+
+#tags .bark:not([hidden]) { display: block; } #tags .bark { max-width: 15em; white-space: normal; text-align: center; line-height: 1.15; } #tags .bark b { color: #2f6a94; } #tags .bark.foe { background: #e9c9bd; } #tags .bark.foe::after { background: #e9c9bd; } #tags .bark.foe b { color: #9c2f1c; }
+#pause .pair:last-child { flex-wrap: wrap; }
+@media (orientation: landscape) and (max-aspect-ratio: 8/5) { #war { gap: .3em; padding: 0 .4em; left: 51%; } #war button { width: 2.9em; } }
