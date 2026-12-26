@@ -3,13 +3,13 @@
 // fight.js knows how people fight. This file adds the ground, what each side wants, the player, and what a sharp edge can take off.
 (function (root) {
   const M = typeof module !== 'undefined' ? { ...require('./fight.js'), ...require('./folk.js') } : root, { Fight, ARMS, PUSH, AURA, LEAP, DT, cl, turnTo, personOf, RAIDERS } = M;
-  const GAP = [6, 4.4, 3], EDGE_X = 4.1, NORTH = -19, HOME = 13, BOSS = { captain: 1, marshal: 1 }, LEAD = { ...BOSS, reaver: 1, knight: 1 }, SHARP = { axe: 1, sickle: 1, sword: 1 }, DARK = 420, AWAY = 25, SAFE = 4.5, OPEN = .004;
+  const GAP = [6, 4.4, 3], EDGE_X = 4.1, NORTH = -19, HOME = 13, BOSS = { captain: 1, marshal: 1 }, LEAD = { ...BOSS, reaver: 1, knight: 1 }, ROAR = { orclord: 1, troll: 1 }, QUIVER = { player: 18, ours: 12, goblin: 7 }, SHARP = { axe: 1, sickle: 1, sword: 1, cleaver: 1, great: 1 }, DARK = 420, AWAY = 25, SAFE = 4.5, OPEN = .004, ROAM = 26;
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
   class Battle extends Fight {
     // folk: [{id, x, y, hp, skill, nerve, leg, arm, woke, hungry}], men: who stands there, both from town.js
     constructor(o) {
-      super(o.seed); Object.assign(this, { level: o.level || 1, gap: GAP[o.fort || 0], wide: EDGE_X, order: 'follow', input: { x: 0, y: 0 }, mercy: o.mercy || 0, bits: [], open: o.open || null, shut: o.shut || null, ki0: o.ki || 0, raid: o.raid || null, siege: o.siege ? 2 : 1, ram: o.ram ? { x: 0, y: 6, t: 0, on: 0 } : null, vol: [0, 0] }); if (this.raid) { this.open = { hw: 0, d: 0, gap: 0, back: 0 }; this.order = 'push'; } if (this.open) this.wide = 99;
+      super(o.seed); Object.assign(this, { level: o.level || 1, gap: GAP[o.fort || 0], wide: EDGE_X, order: 'follow', input: { x: 0, y: 0 }, mercy: o.mercy || 0, bits: [], open: o.open || null, shut: o.shut || null, ki0: o.ki || 0, raid: o.raid || null, siege: o.siege ? 2 : 1, ram: o.ram ? { x: 0, y: 6, t: 0, on: 0 } : null, vol: [0, 0] }); if (this.raid) { this.open = { hw: 0, d: 0, gap: 0, back: 0 }; this.order = this.raid.wild ? 'follow' : 'push'; if (this.raid.wild) this.alarm = 1; } if (this.open) this.wide = 99;
       this.gate = this.open && o.fort === 2 ? { hp: 1, t: -9 } : null; if (this.gate) { const land = this.shut; this.shut = (x, y) => land(x, y) || this.barred && Math.abs(y) < .4 && Math.abs(x) < this.gap / 2 + .2; }
       for (const p of o.folk) this.recruit(p);
       for (const f of this.f) this.slot(f);
@@ -20,14 +20,14 @@
     enlist(p) { const f = this.recruit(p); this.slot(f); if (f === this.me) for (const m of this.f) if (!m.side) this.slot(m); return f; }
     slot(f) { f.start0 = f.post; f.off = this.me ? { x: f.x - this.me.x, y: f.y - this.me.y } : { x: 0, y: 0 }; const d = Math.hypot(f.off.x, f.off.y); if (this.open && d > 3.2) { f.off.x *= 3.2 / d; f.off.y *= 3.2 / d; } }
     recruit(p) {
-      const o = { ki: this.ki0 }, d = personOf(p.id), me = p.id === 'wystan', G = p.gear || [], K = { iron: G.includes('blade') ? 1.3 : 1, tough: G.includes('mail') ? .72 : 1, swift: 1, calm: 0, lungs: 1, ...p.mod }, old = !p.mod || (d.gifts || [d.gift]).includes('aura'), f = this.add({ side: 0, who: p.id, name: d.name, x: p.x, y: p.y, post: { x: p.x, y: p.y }, face: Math.PI, held: p.held || d.held, shield: p.held && p.held !== 'sword' ? null : d.shield || null, skill: p.skill ?? d.skill, bold: d.bold, fit: d.fit * (p.hungry ? .6 : 1), hp: p.hp ?? 1, leg: (p.leg ?? 1) * K.swift, arm: p.arm ?? 1, tough: K.tough * (me ? .4 : 1), helm: G.includes('helm'), iron: K.iron, lungs: K.lungs, look: d.look || p.id, woman: d.woman, home: [0, 1], start: p.hp ?? 1, cloth: me ? 2 : 1 });
+      const o = { ki: this.ki0 }, d = personOf(p.id), me = p.id === 'wystan', G = p.gear || [], K = { iron: G.includes('blade') ? 1.3 : 1, tough: G.includes('mail') ? .72 : 1, swift: 1, calm: 0, lungs: 1, ...p.mod }, old = !p.mod || (d.gifts || [d.gift]).includes('aura'), f = this.add({ side: 0, who: p.id, name: d.name, x: p.x, y: p.y, post: { x: p.x, y: p.y }, face: Math.PI, held: p.held || d.held, shield: p.held && p.held !== 'sword' ? null : d.shield || null, skill: p.skill ?? d.skill, bold: d.bold, fit: d.fit * (p.hungry ? .6 : 1), hp: p.hp ?? 1, leg: (p.leg ?? 1) * K.swift, arm: p.arm ?? 1, tough: K.tough * (me ? .4 : 1), helm: G.includes('helm'), iron: K.iron, lungs: K.lungs, look: d.look || p.id, woman: d.woman, home: [0, 1], start: p.hp ?? 1, cloth: me ? 2 : 1 }); if (f.held === 'bow') f.shafts = me ? QUIVER.player : QUIVER.ours; if (d.levy === 'horse') { f.horse = 1; f.mount = p.mount ? 1 : 0; }
         f.nerve = cl(f.nerve + (p.nerve || 0) + K.calm - (p.hungry ? .12 : 0), .3, 1.1); if (p.hungry) f.stam = .6;
         if (me) { f.player = 1; f.rank = Math.max(1, o.ki || 1); const well = [10, 10, 15, 21][o.ki || 0]; if (o.ki) { f.ki = f.kiMax = 1; f.well = well; } else if (old) f.spark = well; f.woke = 1; } else if (p.woke) { f.ki = f.kiMax = 1; f.well = d.spark || 5; f.rank = 2; } else if (p.chosen && d.spark) { f.spark = d.spark; f.rank = 2; }
         if (me) this.me = f; return f;
     }
     // A third before the gateway, a third behind it, a third deep in the camp with the leader. Bows stand behind the fence.
     garrison(men) {
-      if (this.raid) { const { x, y } = this.raid.from; men.forEach((k, i) => { const R = RAIDERS[k], f = this.add({ ...R, side: 1, cloth: 0, kind: k, x: x + (i % 4 - 1.5) * .9, y: y + (i >> 2) * 1, home: [0, 1], skill: cl(R.skill + this.level * .012 + (this.r() - .5) * .16), bold: cl(R.bold + .1 + (this.r() - .5) * .2) }); f.post = { x: f.x, y: f.y }; f.awake = 1; f.nerve = cl(f.nerve + .1 + this.level * .015, 0, 1.1); f.iron = 1 + this.level * .015; f.mount = this.raid.riders && i % 3 === 0 ? 1 : 0; f.burns = i % 3 !== 1; }); this.total = men.length; return; }
+      if (this.raid && this.raid.wild) return this.brood(men); if (this.raid) { const F = this.raid.froms || [this.raid.from], S = F.length; men.forEach((k, j) => { const { x, y } = F[j % S], i = j / S | 0, R = RAIDERS[k], f = this.add({ ...R, side: 1, cloth: 0, kind: k, x: x + (i % 4 - 1.5) * .9, y: y + (i >> 2) * 1, home: [0, 1], skill: cl(R.skill + this.level * .012 + (this.r() - .5) * .16), bold: cl(R.bold + .1 + (this.r() - .5) * .2) }); f.post = { x: f.x, y: f.y }; f.awake = 1; f.nerve = cl(f.nerve + .1 + this.level * .015, 0, 1.1); f.iron = 1 + this.level * .015; f.mount = this.raid.riders && !R.wild && j % 3 === 0 ? 1 : 0; f.burns = j % 3 !== 1 && !R.beast; if (f.held === 'bow') f.shafts = R.wild ? QUIVER.goblin : QUIVER.ours; if (ROAR[k]) this.boss = f; }); this.total = men.length; return; }
       const M0 = men.filter(k => !BOSS[k] && RAIDERS[k].held !== 'bow'), B0 = men.filter(k => RAIDERS[k].held === 'bow'), third = Math.ceil(M0.length / 3), rows = [[this.gate ? -1.8 : 1.7, 0], [-3.4, 0], [-9, 0]], place = [];
       M0.forEach((k, i) => { const row = Math.min(2, Math.floor(i / third)), n = Math.min(third, M0.length - row * third), c = n > 1 ? (i - row * third) / (n - 1) * 2 - 1 : 0; place.push([k, c * Math.min(3.2, n * .8) + (row === 1 ? .4 : 0), rows[row][0] + (i % 2) * .5]); });
       B0.forEach((k, i) => { const e = this.gap / 2 + .5; place.push([k, (i % 2 ? 1 : -1) * Math.min(3.7, e + (i >> 1) * .7), -1.3 - (i >> 1) * 1.4]); });
@@ -35,8 +35,18 @@
       for (const [k, x, y] of place) { const R = RAIDERS[k], f = this.add({ ...R, side: 1, cloth: 1, kind: k, x: x + (this.r() - .5) * .3, y, face: 0, home: [0, -1], skill: cl(R.skill + this.level * .012 + (this.r() - .5) * .16), bold: cl(R.bold + (this.r() - .5) * .24) }); f.post = { x: f.x, y: f.y }; f.nerve = cl(f.nerve + .16 + this.level * .02, 0, 1.15); f.iron = 1 + this.level * .02; if (BOSS[k]) this.boss = f; }
       this.total = men.length;
     }
+    // A lair: no fence, no posts. They sit round their fire until they hear somebody.
+    brood(men) { const { x, y } = this.raid.from; men.forEach((k, i) => { const R = RAIDERS[k], a = i * 2.4 + 1, r = R.beast ? .6 + i * .5 : 1.7 + i * .33, f = this.add({ ...R, side: 1, cloth: 0, kind: k, x: x + Math.cos(a) * r, y: y + Math.sin(a) * r * .8, face: this.r() * 6.28, home: [0, -1], skill: cl(R.skill + this.level * .01 + (this.r() - .5) * .16), bold: cl(R.bold + (this.r() - .5) * .16) }); f.post = { x: f.x, y: f.y }; f.full = f.hp; f.iron = 1 + this.level * .015; f.awake = 0; if (f.held === 'bow') f.shafts = QUIVER.goblin; if (ROAR[k] && !this.boss) this.boss = f; }); this.total = men.length; }
+    prowl(f, T, d) {
+      if (!f.awake && (T && d < 10 || f.hp < f.full)) this.stir(f); const home = this.raid.from; if (f.awake && T && dist(T, home) < ROAM && dist(f, home) < ROAM) return this.walk(f, this.through(f, T), f.big > 1.5 ? 2 : f.big > 1 ? 2.5 : 3.1); f.stam = cl(f.stam + DT * .12);
+      if (f.awake) { if (!T || dist(f, f.post) < 1) f.awake = 0; return this.walk(f, this.through(f, f.post), 1.8); }
+      if ((f.idle = (f.idle || this.r() * 5) - DT) < 0) { f.idle = 3 + this.r() * 5; f.roam = { x: f.post.x + (this.r() - .5) * 2.4, y: f.post.y + (this.r() - .5) * 2 }; } if (f.roam && dist(f, f.roam) > .4 && f.idle > 1.5) return this.walk(f, f.roam, .9); this.move(f, [0, 0], 8);
+    }
+    // One wakes, all wake. The big ones roar, and whoever hears it for the first time wants to be somewhere else.
+    stir(f) { for (const m of this.f) if (m.side && m.state === 'fight' && !m.awake && dist(m, f) < 14) { m.awake = 1; if (ROAR[m.kind]) this.roar(m); } }
+    roar(f) { f.roared = 1; this.note('roar', f); for (const e of this.foes(f)) if (dist(e, f) < 16 && !e.player) e.nerve -= .1 * (1.4 - e.bold); for (const m of this.f) if (m.wild && m !== f && m.state === 'fight') m.go = .9; }
     // One squad gets its own word: a place to go to, or one of the orders. A word to all takes it back.
-    sort(f) { return f.held === 'bow' ? 'bows' : f.held === 'spear' ? 'spears' : f.held === 'fork' || f.held === 'hoe' ? 'forks' : 'blades'; }
+    sort(f) { return f.horse ? 'riders' : f.held === 'bow' ? 'bows' : f.held === 'spear' ? 'spears' : f.held === 'fork' || f.held === 'hoe' ? 'forks' : 'blades'; }
     squad(k) { return this.f.filter(f => !f.side && !f.player && f.state === 'fight' && this.sort(f) === k); }
     send(k, x, y) { const L = this.squad(k); if (!L.length) return 0; const mx = L.reduce((n, f) => n + f.x, 0) / L.length, my = L.reduce((n, f) => n + f.y, 0) / L.length, E = this.f.filter(f => f.side && f.state === 'fight').sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0], a = E ? Math.atan2(E.x - x, E.y - y) : Math.atan2(x - mx, y - my), ux = Math.cos(a), uy = -Math.sin(a), W = Math.min(L.length, 6); L.map(f => [f, (f.x - mx) * ux + (f.y - my) * uy]).sort((p, q) => p[1] - q[1]).forEach(([f], i) => { const s = (i % W - (Math.min(W, L.length) - 1) / 2) * .95, row = (i / W | 0) * 1.1; f.own = { o: 'hold', x: x + ux * s - Math.sin(a) * row, y: y + uy * s - Math.cos(a) * row, at: this.t }; }); this.note('sent', L[0]); return L.length; }
     tell(k, o) { const L = this.squad(k); for (const f of L) f.own = o === this.order ? null : { o }; return L.length; }
@@ -98,7 +108,7 @@
 
     // ---- fire and plunder ----
     // They come for the houses, not for a fight. Two in three carry fire. When enough of it burns, or it takes too long, they are off with what they can carry.
-    sack() { const R = this.raid, L = this.f.filter(f => f.side && f.state === 'fight'); if (!L.length || R.off) return; if (R.targets.every(q => q.lit) && (R.linger = (R.linger || 0) + DT) > 7 || this.t > (R.limit || 95)) { R.off = 1; this.note('plunder', L[0]); for (const f of L) { f.a = null; f.state = 'flee'; f.why = 'loot'; f.loot = 1; f.ran = 0; } } }
+    sack() { const R = this.raid, L = this.f.filter(f => f.side && f.state === 'fight'); if (!L.length || R.off || R.wild) return; if (R.who === 'wild' && this.t < 300 && L.some(f => this.foes(f).some(e => e.state === 'fight'))) return; if (R.targets.every(q => q.lit) && (R.linger = (R.linger || 0) + DT) > 7 || this.t > (R.limit || 95)) { R.off = 1; this.note('plunder', L[0]); for (const f of L) { f.a = null; f.state = 'flee'; f.why = 'loot'; f.loot = 1; f.ran = 0; } } }
     pillage(f, T, d) {
       const R = this.raid, near = q => dist(f, q); if (T && (d < 7 && !f.burns || d < 4.6)) return this.walk(f, this.through(f, T), 2.6);
       const q = f.burns && R.targets.filter(q => !q.lit).sort((a, b) => near(a) + (a.by && a.by !== f.id ? 9 : 0) - near(b) - (b.by && b.by !== f.id ? 9 : 0))[0]; if (!q) { if (T) return this.walk(f, this.through(f, T), 2.3); this.move(f, [0, 0], 8); return; }
@@ -109,14 +119,24 @@
     // Whoever rides is fast and high; at full speed he rides people down. Close to a line of men a raider jumps off.
     gallop() {
       for (const f of this.f) { if (!f.mount) continue; f.hoof = (f.hoof || 0) + (f.moved || 0) / 60 / ((f.moved || 0) > 5.5 ? 3.4 : (f.moved || 0) > 2.4 ? 2.5 : 1.7); if (f.state === 'dead' || f.state === 'yield') { f.mount = 0; this.note('falls from the horse', f); continue; } if (f.side && f.state === 'fight') { const T = this.foes(f).find(e => dist(e, f) < 2.4); if (T && !(f.rode > 0)) { f.mount = 0; f.stam = cl(f.stam + .1); this.note('dismounts', f); continue; } }
-        const v = Math.hypot(f.vx, f.vy); f.rode = Math.max(0, (f.rode || 0) - DT); if (v < 4.2) continue; for (const e of this.foes(f)) if (e.state === 'fight' && !e.mount && dist(e, f) < 1 && !(e.down > this.t)) { e.down = this.t + 1.4; e.a = null; this.start(e, 'hurt', { T: .7, soft: 1 }); const k = 3.2 / v; e.vx = f.vx * k; e.vy = f.vy * k; e.nerve -= .1; this.note('ridden down', e, f); this.wound(e, f, .13 + this.r() * .12, Math.atan2(f.vx, f.vy), true, 'body'); f.vx *= .8; f.vy *= .8; } }
+        const v = Math.hypot(f.vx, f.vy); if (v > 4.2) this.brace(f); if (!f.mount) continue; f.rode = Math.max(0, (f.rode || 0) - DT); if (v < 4.2) continue; for (const e of this.foes(f)) if (e.state === 'fight' && !e.mount && e.big > 1.5 && dist(e, f) < 1.4) { if (!(e.down > this.t)) { e.down = this.t + 1.4; this.wound(e, f, f.held === 'spear' ? .4 : .15, Math.atan2(f.vx, f.vy), false, 'body'); } f.vx *= -.3; f.vy *= -.3; } else if (e.state === 'fight' && !e.mount && dist(e, f) < 1 + ((e.big || 1) - 1) * .4 && !(e.down > this.t)) { e.down = this.t + 1.4; e.a = null; this.start(e, 'hurt', { T: .7, soft: 1 }); const k = 3.2 / v; e.vx = f.vx * k; e.vy = f.vy * k; e.nerve -= .1; this.note('ridden down', e, f); this.wound(e, f, .13 + this.r() * .12 + (f.held === 'spear' ? .22 : 0), Math.atan2(f.vx, f.vy), true, 'body'); f.vx *= .8; f.vy *= .8; } }
     }
+    // A spear with its foot in the ground, and someone behind it who does not step aside: no horse runs into that twice.
+    brace(f) { for (const e of this.foes(f)) if (e.state === 'fight' && !e.mount && (e.held === 'spear' || e.held === 'fork') && !(e.a && e.a.n === 'hurt') && dist(e, f) < 1.9 && !(f.braced > this.t) && Math.abs(turnTo(e.face, Math.atan2(f.x - e.x, f.y - e.y))) < .6) { f.braced = this.t + 2; if (this.r() < (f.player ? .25 : .45) + e.skill * .2) { this.note('stops a horse', e, f); this.thrown(f, Math.atan2(f.x - e.x, f.y - e.y)); this.wound(f, e, .2 + this.r() * .15, Math.atan2(f.x - e.x, f.y - e.y), false, 'body'); return; } } }
+    thrown(f, dir) { f.mount = 0; this.note('falls from the horse', f); this.start(f, 'hurt', { T: .7, soft: 1 }); f.vx = Math.sin(dir) * 2; f.vy = Math.cos(dir) * 2; }
+    // Charge: down on them, through them, out on the other side, round and again.
+    charge(f, T, d) {
+      if (this.ord(f) !== 'push' || !T || f.a) return false; const R = f.run; if (!R || dist(f, R) < 1.4 || this.t > R.t) { const L = this.foes(f).filter(e => e.state === 'fight' && e.id !== f.last0), t = L.length ? L.reduce((m, e) => dist(e, f) < dist(m, f) ? e : m) : T, q = dist(t, f) || 1, ux = (t.x - f.x) / q, uy = (t.y - f.y) / q, near = q < 4; let p = null; for (const a of [0, .5, -.5, 1, -1, 1.6, -1.6]) { const c = Math.cos(a), s = Math.sin(a), k = near ? 8 : q + 6, x = f.x + (ux * c - uy * s) * k, y = f.y + (ux * s + uy * c) * k; if (!this.shut || !this.shut(x, y)) { p = { x, y }; break; } } f.run = { ...(p || t), t: this.t + 3.6 }; f.last0 = near ? null : t.id; if (!f.cried) { f.cried = 1; this.note('charge', f); } }
+      this.walk(f, this.through(f, f.run), 3.1); return true;
+    }
+    // Nobody near: arrows that lie about are gathered again.
+    glean(f, d) { if (f.held !== 'bow' || f.shafts === undefined || d < 9 && f.shafts > 0 || d < 4 || f.shafts >= QUIVER.ours) return false; let b = null, k = 7; for (const o of this.arrows) if (o.stuck) { const q = dist(o, f); if (q < k) { k = q; b = o; } } if (!b) return false; if (k > .6) this.walk(f, this.through(f, b), 2.3); else { this.arrows.splice(this.arrows.indexOf(b), 1); f.shafts++; } return true; }
     // ---- squads ----
     // Bows of a side loose together: the word is given every few seconds. Few bows do not wait for each other.
-    loose(f, d, T) { const S = this.f.filter(m => m.side === f.side && m.held === 'bow' && m.state === 'fight'); if (S.length < 3 || d < 4.5) return false; const V = this.vol; if (this.t > V[f.side]) { V[f.side] = this.t + 2.9; this.note('volley', f); } this.await(f, T); const near = d < 8.8 && Math.abs(turnTo(f.face, Math.atan2(T.x - f.x, T.y - f.y))) < .3; if (near && f.stam > .2 && V[f.side] - this.t > 2.5 && f.shot !== V[f.side]) { f.shot = V[f.side]; this.strike(f, T); } return true; }
+    loose(f, d, T) { const S = this.f.filter(m => m.side === f.side && m.held === 'bow' && m.shafts !== 0 && m.state === 'fight'); if (S.length < 3 || d < 4.5) return false; const V = this.vol; if (this.t > V[f.side]) { V[f.side] = this.t + 2.9; this.note('volley', f); } this.await(f, T); const near = d < 8.8 && Math.abs(turnTo(f.face, Math.atan2(T.x - f.x, T.y - f.y))) < .3; if (near && f.stam > .2 && V[f.side] - this.t > 2.5 && f.shot !== V[f.side]) { f.shot = V[f.side]; this.strike(f, T); } return true; }
     // A line goes at the pace of its slowest: who is ahead of the others waits a little, who is behind hurries.
     pace(f, T, v) { if (this.raid || !this.open || !T || f.mount) return v; const L = this.f.filter(m => m.side === f.side && m.state === 'fight' && m.held !== 'bow' && !m.player && dist(m, f) < 6); if (L.length < 3) return v; const ux = (T.x - f.x) / (dist(T, f) || 1), uy = (T.y - f.y) / (dist(T, f) || 1), mid = L.reduce((n, m) => n + m.x * ux + m.y * uy, 0) / L.length, lead = f.x * ux + f.y * uy - mid; return v * cl(1 - lead * .35, .55, 1.3); }
-    squads(side) { const G = { spears: [], blades: [], forks: [], bows: [] }; for (const f of this.f) if (f.side === side && !f.player && !BOSS[f.kind]) G[this.sort(f)].push(f); return Object.entries(G).map(([k, L]) => { const up = L.filter(f => f.state === 'fight'); return { k, n: up.length, all: L.length, hp: up.reduce((n, f) => n + cl(f.hp), 0) / (L.length || 1), nerve: up.reduce((n, f) => n + cl(f.nerve), 0) / (up.length || 1), x: up.reduce((n, f) => n + f.x, 0) / (up.length || 1), y: Math.min(...up.map(f => f.y)) }; }).filter(q => q.n); }
+    squads(side) { const G = { spears: [], blades: [], forks: [], bows: [], riders: [] }; for (const f of this.f) if (f.side === side && !f.player && !BOSS[f.kind]) G[this.sort(f)].push(f); return Object.entries(G).map(([k, L]) => { const up = L.filter(f => f.state === 'fight'); return { k, n: up.length, all: L.length, hp: up.reduce((n, f) => n + cl(f.hp), 0) / (L.length || 1), nerve: up.reduce((n, f) => n + cl(f.nerve), 0) / (up.length || 1), shafts: up.reduce((n, f) => n + (f.shafts || 0), 0), x: up.reduce((n, f) => n + f.x, 0) / (up.length || 1), y: Math.min(...up.map(f => f.y)) }; }).filter(q => q.n); }
     gone(side) { return this.f.filter(f => f.side === side && f.state !== 'fight').length; }
 
     think(f) {
@@ -124,9 +144,9 @@
       if (f.player) return this.drive(f);
       if (f.a) return super.think(f);
       const foes = this.foes(f); let T = null, d = 99; for (const e of foes) { const q = dist(e, f) + (e.state === 'flee' ? 3 : 0); if (q < d) { d = q; T = e; } }
-      if (d > SAFE && this.tend(f)) return;
-      const bow = f.held === 'bow', near = bow ? 8.6 : 3.8;
-      if (f.side) { if (T && (d < near || (f.busy && !bow && d < near + 1))) { f.busy = f.awake = 1; if (bow && d > 3) f.shy = 0; if (bow && this.loose(f, d, T)) return; return super.think(f); } f.busy = 0; return this.raid ? this.pillage(f, T, d) : this.guard(f, T, d); }
+      if (d > SAFE && this.tend(f)) return; if (!f.side && this.glean(f, d)) return; if (f.horse && f.mount && this.charge(f, T, d)) return;
+      const bow = f.held === 'bow' && f.shafts !== 0, near = bow ? 8.6 : f.big > 1.5 ? 4.6 : 3.8;
+      if (f.side) { if (T && (d < near || (f.busy && !bow && d < near + 1))) { if (this.raid && this.raid.wild && !f.awake) this.stir(f); if (ROAR[f.kind] && !f.roared) this.roar(f); f.busy = f.awake = 1; if (bow && d > 3) f.shy = 0; if (bow && this.loose(f, d, T)) return; return super.think(f); } f.busy = 0; return this.raid ? this.raid.wild ? this.prowl(f, T, d) : this.pillage(f, T, d) : this.guard(f, T, d); }
       if (this.breach(f, d)) return;
       const post = this.postOf(f), away = Math.hypot(f.x - post.x, f.y - post.y), ord = this.ord(f), push = ord === 'push', back = ord === 'back';
       const follow = ord === 'follow', reach = push ? 40 : bow ? near : back && away > 1.4 ? 1.7 : near;
@@ -194,18 +214,18 @@
       if (i.dodge) { i.dodge = 0; if (f.stam > .08) { if (m > .25) { f.stam = cl(f.stam - .09); if (f.lit && f.ki > .12) { f.ki -= AURA.step; const g = [i.x / m * 2.1, i.y / m * 2.1]; this.start(f, 'dash', { T: .22, go: 1, g, q: 0, q0: [f.x, f.y], from: T ? T.id : f.id }); this.dust(f.x, f.y, .8); } else this.start(f, 'back', { T: .32, go: 1.25 * f.leg, g: [i.x / m, i.y / m], from: T ? T.id : undefined }); this.note('dodge', f); } else { f.stam = cl(f.stam - .04); if (T && d < 3) f.face = Math.atan2(T.x - f.x, T.y - f.y); this.start(f, 'parry', { T: .46, go: 0, g: [0, 0], from: T && d < 3 ? T.id : undefined }); f.a.t = .1; this.note('parry', f); } return; } }
       if (i.bind) { i.bind = 0; const q = this.toBind(f); if (q) return this.bind(f, q); }
       if (i.ki) { i.ki = 0; this.light(f, !f.lit); }
-      if (i.cut) { i.cut = 0; if (f.stam > .1) { const at = T && d < 3.2 ? T : null; if (at) f.face = Math.atan2(at.x - f.x, at.y - f.y); else if (m > .2) f.face = Math.atan2(i.x, i.y); if (at && f.lit && f.rank > 1 && d > 1.9 && f.ki > AURA.leap) { f.ki -= AURA.leap; this.note('leap', f, at); this.strike(f, at, LEAP, false, .7); } else this.strike(f, at || f, this.arm(f), false, .7); return; } }
+      if (i.cut) { i.cut = 0; if (f.stam > .1) { const at = T && d < (this.arm(f).move === 'shoot' ? 11 : 3.2) ? T : null; if (at) f.face = Math.atan2(at.x - f.x, at.y - f.y); else if (m > .2) f.face = Math.atan2(i.x, i.y); if (at && f.lit && f.rank > 1 && d > 1.9 && f.ki > AURA.leap) { f.ki -= AURA.leap; this.note('leap', f, at); this.strike(f, at, LEAP, false, .7); } else this.strike(f, at || f, this.arm(f), false, .7); return; } }
       const v = (f.mount ? 6.6 : 2.9) * f.leg * (.8 + f.stam * .2), want = m > .12 ? [i.x * v, i.y * v] : [0, 0]; this.hedge(f, want); this.move(f, want, f.mount ? 3.4 : 12); if (f.mount) f.rode = 1;
       if (T && d < 2.8) this.face(f, Math.atan2(T.x - f.x, T.y - f.y), 11); else if (m > .12) this.face(f, Math.atan2(i.x, i.y), 11);
     }
     see(f, e) { return e === f ? null : super.see(f, e); }
 // Heart is gone. What now? It depends on where he stands, who is near, and what he has heard about this village.
     lose(f, near) {
-      if (f.player) return; if (f.spark) return this.wake(f); if (BOSS[f.kind]) { f.nerve = .6; return; }
+      if (f.player) return; if (f.wild) { f.nerve = .8; if (!f.last && f.hp < (f.full || 1) * .5) { f.last = 1; f.stam = Math.max(f.stam, .7); this.note('rage', f); } return; } if (f.spark) return this.wake(f); if (BOSS[f.kind]) { f.nerve = .6; return; }
       const foes = this.foes(f).filter(e => e.state === 'fight'), close = foes.filter(e => dist(e, f) < 3.2), out = this.through(f, this.exit(f)), L = dist(out, f) || 1, ux = (out.x - f.x) / L, uy = (out.y - f.y) / L;
       const shut = close.some(e => { const dx = e.x - f.x, dy = e.y - f.y, al = dx * ux + dy * uy; return al > 0 && al < 2.6 && Math.abs(dx * uy - dy * ux) < .9; }), lame = f.leg < .8, bad = f.hp < .35, blown = f.stam < .25, led = f.side && this.f.some(m => m.side === f.side && LEAD[m.kind] && m.state === 'dead');
       const why = [[shut && close.length > 1, 'surrounded', .4], [shut, 'cornered', .3], [lame, 'lame', .32], [bad, 'hurt', .2], [blown, 'blown', .14], [led, 'leader', .16]].filter(w => w[0]);
-      let p = why.reduce((n, w) => n + w[2], 0) + (f.side ? Math.min(.25, this.mercy * .03) : 0); if (!close.length) p = 0; // nobody to kneel to
+      let p = why.reduce((n, w) => n + w[2], 0) + (f.side ? Math.min(.25, this.mercy * .03) : 0); if (!close.length || close.some(e => e.wild)) p = 0; // nobody to kneel to: a monster takes no prisoners
       if (shut && !f.last && !lame && f.bold > .55 && this.r() < f.bold * .7) { f.last = 1; f.why = 'last'; f.nerve = .55; f.stam = Math.max(f.stam, .5); this.note('last stand', f); return; }
       f.a = null; f.go = 0; if (this.r() < p) { f.state = 'yield'; f.vx = f.vy = 0; f.why = why.length ? why[0][1] : 'mercy'; this.note('yield', f); } else { f.state = 'flee'; f.ran = 0; f.why = bad ? 'hurt' : led ? 'leader' : 'fear'; this.note('flee', f); } this.shake(f, .09);
     }
@@ -216,8 +236,11 @@
     // ---- what a sharp edge can take ----
     wound(q, f, sev, dir, edge, part) {
       const k = this.r(); part = part || (k < .16 ? 'head' : k < .42 ? 'arm' : k < .62 ? 'leg' : 'body'); sev *= (f.iron || 1) * (q.tough || 1) * (this.bound(q) ? .75 : 1) * (part === 'head' && q.helm ? .55 : 1);
-      const keen = SHARP[f.held] && !edge || (f.lit && f.held !== 'bow'), was = q.state, luck = this.r(), k2 = f.lit ? .34 : .4;
+      const keen = SHARP[f.held] && !edge || (f.lit && f.held !== 'bow'), was = q.state, blow = q.a && q.a.w ? q.a : null, luck = this.r(), k2 = f.lit ? .34 : .4;
       super.wound(q, f, sev, dir, edge, part);
+      if (q.big > 1.1 && q.state === 'fight') { const m = 1 / q.big ** 2; q.vx *= m; q.vy *= m; q.shy *= q.beast ? 0 : .3; if (blow && sev < (q.beast ? .9 : .3)) q.a = blow; } // it takes more than that to stop something so heavy
+      if (q.horse && q.mount && q.state === 'fight' && sev > .3) this.thrown(q, dir);
+      if (q.wild) { if (q.beast || q.lost || !keen) return; if (q.state === 'dead') { if (was !== 'dead' && part === 'head' && luck < .8) this.cutOff(q, 'head', dir); return; } if ((part === 'arm' || part === 'leg') && sev > k2) { this.cutOff(q, part === 'arm' ? 'hand' : 'foot', dir); q.bleed += .022; if (part === 'leg') q.leg = .4; else q.arm = .4; } return; } // it looks at the stump, and comes on
       if (!keen || q.player || BOSS[q.kind] || q.lost || q.spark) return;
       if (q.state === 'dead') { if (was !== 'dead' && (part === 'head' ? luck < .8 : part === 'body' && f.lit && luck < .18)) this.cutOff(q, 'head', dir); else if (part === 'arm' && luck < .5) this.cutOff(q, 'hand', dir); return; }
       if ((part === 'arm' || part === 'leg') && sev > k2 && was !== 'yield') { this.cutOff(q, part === 'arm' ? 'hand' : 'foot', dir); q.bleed += .022; q.nerve = Math.min(q.nerve, .05); if (part === 'leg') { q.leg = .3; q.state = 'yield'; q.why = 'foot'; q.a = null; q.vx = q.vy = 0; } else { q.arm = .3; q.a = null; q.state = 'flee'; q.ran = 0; q.why = 'hand'; } this.shake(q, .12); }
@@ -227,7 +250,7 @@
     over() { return !!this.result(); }
     result() {
       const R = this.f.filter(f => f.side), n = p => R.filter(p).length, dead = this.me && this.me.state === 'dead', won = !dead && (!!this.me || !!this.raid) && !n(f => f.state === 'fight');
-      if (!dead && !won && (!this.left || this.raid)) return null;
+      if (!dead && !won && (!this.left || this.raid && !this.raid.wild)) return null;
       return { won, left: !won && !dead, men: R.filter(f => f.state === 'fight').map(f => f.kind), killed: n(f => f.state === 'dead'), spared: won ? n(f => f.state === 'yield') : 0, fled: n(f => (f.state === 'flee' || f.state === 'gone') && !f.loot), looted: n(f => f.loot && f.state !== 'dead'), lit: this.raid ? this.raid.targets.filter(q => q.lit).map(q => q.i) : [], woke: !!(this.me && this.me.kiMax),
         folk: this.f.filter(f => !f.side).map(f => ({ id: f.who, hp: cl(f.hp, 0, 1), leg: Math.min(1, f.leg), arm: f.arm, lost: f.lost && f.state !== 'dead' ? f.lost : undefined, headless: f.lost === 'head', fate: f.state === 'dead' ? 'fell' : f.state === 'flee' || f.state === 'gone' ? 'ran' : f.state === 'yield' ? 'knelt' : 'stood', woke: !!f.kiMax && !f.player, hurt: f.start - f.hp > .08 })) };
     }

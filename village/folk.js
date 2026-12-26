@@ -32,6 +32,12 @@ const RAIDERS = {
   footman: { held: 'spear', shield: 'round', skill: .46, bold: .55, fit: .65, tough: .9 },
   archer: { held: 'bow', skill: .46, bold: .45, fit: .6 },
   knight: { held: 'axe', shield: 'round', skill: .64, bold: .82, fit: .75, hp: 1.35, tough: .72 },
+  // the wild: they hold no place and pay no tax. Out in the woods, away from every road. big: how much room a body takes; beast: never kneels
+  goblin: { held: 'knife', skill: .36, bold: .3, fit: .85, hp: .6, big: .75, wild: 1 },
+  gobbow: { held: 'bow', skill: .34, bold: .24, fit: .8, hp: .55, big: .75, wild: 1 },
+  orc: { held: 'cleaver', skill: .44, bold: .78, fit: .7, hp: 1.5, tough: .8, big: 1.2, wild: 1 },
+  orclord: { held: 'great', skill: .62, bold: .95, fit: .8, hp: 2.1, tough: .66, big: 1.3, wild: 1 },
+  troll: { held: 'trunk', skill: .4, bold: 1, fit: .8, hp: 5.6, tough: .6, big: 2, wild: 1, beast: 1 },
   marshal: { held: 'axe', shield: 'round', skill: .8, bold: 1, fit: .92, hp: 2.4, tough: .56, ki: 1, kiMax: 1, well: 16, rank: 3 },
 };
 // The county. who: bandit, empire or free (a village that belongs to nobody). men: who stands there. fort: 0 broken stakes, 1 palisade, 2 strong wall. gives: food, wood, iron a season. join: this many people come to you.
@@ -47,4 +53,14 @@ const PLACES = {
   hollin: { name: 'Hollin', at: [264, 166], near: ['saltreed', 'ford', 'varn'], who: 'empire', fort: 2, level: 7, men: ['footman', 'footman', 'knight', 'archer', 'footman', 'archer', 'footman', 'knight'], gives: { food: 8 }, join: 1, say: 'A market town with full barns. The Empire counts every sack.' },
   varn: { name: 'Caer Varn', at: [180, 104], near: ['crow', 'hollin'], who: 'empire', fort: 2, level: 9, men: ['footman', 'knight', 'footman', 'archer', 'marshal', 'archer', 'footman', 'footman', 'knight', 'archer', 'footman'], gives: {}, say: 'The Marshal\'s castle. Whoever holds it holds the county.' },
 };
-if (typeof module !== 'undefined') module.exports = { FOLK, BODIES, BORN, personOf, lookOf, START, RAIDERS, PLACES }; else Object.assign(window, { FOLK, BODIES, BORN, personOf, lookOf, START, RAIDERS, PLACES });
+// Lairs of the wild, off the roads. They are no places of the map: nobody holds them, they are only cleared, and after a time something moves in again. Where they lie is in county.js.
+const NESTS = {
+  hollow: { name: 'Goblin Hollow', level: 1, men: ['goblin', 'goblin', 'gobbow', 'goblin'], gives: { food: 4, iron: 2, hide: 2 }, say: 'Small eyes behind every stump. They steal hens, and once a child.' },
+  foxes: { name: 'The Fox Holes', level: 2, men: ['goblin', 'goblin', 'gobbow', 'goblin', 'goblin', 'gobbow'], gives: { food: 6, iron: 2, hide: 2 }, say: 'Holes in a green bank. Something laughs in there.' },
+  stones: { name: 'The Troll Stones', level: 3, men: ['troll'], gives: { food: 2, iron: 6, hide: 5 }, say: 'Old stones in a ring. One of them breathes.' },
+  warren: { name: 'The Warren', level: 4, men: ['goblin', 'goblin', 'orc', 'gobbow', 'goblin', 'gobbow', 'goblin', 'orc'], gives: { food: 9, iron: 4, hide: 3 }, say: 'Two orcs keep a whole pack of goblins, with a whip.' },
+  barrow: { name: 'Barrow Field', level: 5, men: ['orc', 'orc', 'gobbow', 'orc', 'orc', 'gobbow'], gives: { food: 5, iron: 8, hide: 3 }, say: 'Orcs dig in the graves of dead kings for iron.' },
+  den: { name: 'The Chief\'s Fire', level: 6, men: ['orclord', 'orc', 'orc', 'gobbow', 'orc', 'goblin', 'orc', 'gobbow'], gives: { food: 10, iron: 12, hide: 6 }, say: 'Their own orcs go quiet when the chief walks by.' },
+  fell: { name: 'Black Fell', level: 8, men: ['troll', 'orc', 'orc', 'troll', 'gobbow', 'gobbow'], gives: { food: 6, iron: 14, hide: 9 }, say: 'Two trolls. The orcs throw them meat and keep away.' },
+};
+if (typeof module !== 'undefined') module.exports = { FOLK, BODIES, BORN, personOf, lookOf, START, RAIDERS, PLACES, NESTS }; else Object.assign(window, { FOLK, BODIES, BORN, personOf, lookOf, START, RAIDERS, PLACES, NESTS });

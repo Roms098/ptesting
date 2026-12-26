@@ -33,9 +33,20 @@
   };
   const PLOTS = [['mill', 15, 5], ['mill', -15, 4], ['mill', 15, 10], ['hollin', -18, 5], ['hollin', 18, 4], ['hollin', -18, 10], ['hollin', 18, 9]];
   const FINDS = [['cart', -44, -58], ['chest', 34, -100], ['sacks', 110, -84], ['hive', -58, -108], ['stone', -88, -128], ['chest', 78, -186], ['stone', 4, -200], ['sacks', -52, -204], ['cart', 58, -258], ['chest', -78, -262]];
-  const things = []; for (const [id, L] of [...Object.entries(CAMP).map(([id, c]) => [id, c.in]), ...Object.entries(TOWN)]) for (const [k, x, y] of L) things.push({ id, k, x: SPOT[id][0] + x, y: SPOT[id][1] + y }); for (const [id, x, y] of PLOTS) things.push({ id, k: 'field', x: SPOT[id][0] + x, y: SPOT[id][1] + y });
+  // Lairs, off the roads: 'at' is the middle, where the fire or the stones are. bones, skulls and meat are drawn in view.js.
+  const ring = (n, r, k, a0 = 0) => Array.from({ length: n }, (_, i) => { const a = a0 + i / n * 6.2832; return [k, +(Math.cos(a) * r).toFixed(1), +(Math.sin(a) * r * .8).toFixed(1)]; });
+  const LAIR = {
+    hollow: { at: [20, -64], in: [['ring', 0, 0], ['tent', -4.4, -2.6], ['tent', 4.2, -3], ['bones', 2.2, 1.6], ['skulls', -2.4, 3.2], ['stump', -3.4, 1.4]] },
+    foxes: { at: [96, 24], in: [['ring', 0, 0], ['tent', -4.6, -2], ['tent', 4.4, -2.8], ['tent', .4, -5.2], ['bones', -2.2, 2], ['crate', 3.6, 1.2], ['skulls', 2.6, 3.4]] },
+    stones: { at: [-90, 6], in: [...ring(7, 6, 'rock1', .3), ['bones', 1.6, 1.4], ['bones', -2, -1], ['skulls', 0, 3.4], ['meat', -1, 1.8]] },
+    warren: { at: [50, -118], in: [['ring', 0, 0], ['tent', -5.2, -2.4], ['tent', 5, -3], ['tent2', .6, -5.8], ['bones', 2.4, 1.8], ['skulls', -3, 3.6], ['skulls', 3.4, 3.6], ['logs', -4.6, 1.6], ['meat', 1.8, -1.4]] },
+    barrow: { at: [-88, -112], in: [['ring', 0, 0], ['tent2', -5.4, -2.6], ['tent2', 5.2, -3.2], ['rock2', -2.4, -4.6], ['rock1', 3.2, 3.4], ['bones', -2.2, 1.8], ['bones', 1.4, 2.6], ['skulls', -4, 3.4], ['crate', 4.2, .6]] },
+    den: { at: [-10, -192], in: [['ring', 0, 0], ['tent2', -6, -2.4], ['tent2', 6, -2.6], ['tent2', .4, -6.2], ['skulls', -3, 4.2], ['skulls', 3, 4.2], ['bones', 2.4, 1.4], ['meat', -2.2, -1.6], ['crate', 4.4, 1.4], ['logs', -5, 1.8]] },
+    fell: { at: [40, -252], in: [['ring', 3.4, 1.4], ...ring(6, 6.2, 'rock1', .5), ['bones', -2, .4], ['bones', 1, -2.6], ['skulls', -1.4, 4.4], ['meat', -2.6, 2.4], ['tent2', 6.6, -5.4]] },
+  };
+  const things = []; for (const id in LAIR) for (const [k, x, y] of LAIR[id].in) things.push({ id, k, lair: 1, x: LAIR[id].at[0] + x, y: LAIR[id].at[1] + y }); for (const [id, L] of [...Object.entries(CAMP).map(([id, c]) => [id, c.in]), ...Object.entries(TOWN)]) for (const [k, x, y] of L) things.push({ id, k, x: SPOT[id][0] + x, y: SPOT[id][1] + y }); for (const [id, x, y] of PLOTS) things.push({ id, k: 'field', x: SPOT[id][0] + x, y: SPOT[id][1] + y });
   // Every post of every fence. Broken stakes stand far apart.
   const posts = []; for (const id in CAMP) { const c = CAMP[id], [X, Y] = SPOT[id], put = (x, y, n) => posts.push({ id, fort: c.fort, x: X + x, y: Y + y, n, side: y < -.1 && y > -c.d + .1 }), S = .17; let n = 0; for (const [y, g] of [[-c.d, c.back], [0, c.gap]]) for (let x = g / 2; x <= c.hw; x += S) for (const s of [-1, 1]) put(s * (x + .08), y, n++); for (let y = -c.d + .42; y < -.1; y += .42) for (const s of [-1, 1]) put(s * c.hw, y, n++); }
   const dist = (id, x, y) => { const [X, Y] = SPOT[id], c = CAMP[id]; if (!c) return Math.hypot(x - X, y - Y); return Math.hypot(Math.max(0, Math.abs(x - X) - c.hw), Math.max(0, y - Y, Y - c.d - y)); };
-  const out = { County: { W, H, X0, Y0, SPOT, CAMP, TOWN, GAP, ROADS, WATERS, STREAM, BRIDGES, FINDS, things, posts, toMap, dist } }; if (typeof module !== 'undefined') module.exports = out; else Object.assign(root, out);
+  const out = { County: { W, H, X0, Y0, SPOT, LAIR, CAMP, TOWN, GAP, ROADS, WATERS, STREAM, BRIDGES, FINDS, things, posts, toMap, dist } }; if (typeof module !== 'undefined') module.exports = out; else Object.assign(root, out);
 })(typeof window !== 'undefined' ? window : global);

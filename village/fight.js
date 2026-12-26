@@ -5,6 +5,10 @@
 const ARMS = { // reach from the middle of the body in m; wind, hit and back in s; line = half width of the blow
   axe: { move: 'chop', reach: 1.12, wind: .42, hit: .2, back: .58, line: .2, hurt: 1, cost: .1, step: .5 },
   club: { move: 'chop', reach: 1.08, wind: .4, hit: .2, back: .52, line: .2, hurt: .72, cost: .09, step: .5 },
+  knife: { move: 'chop', reach: .82, wind: .24, hit: .13, back: .32, line: .18, hurt: .55, cost: .05, step: .7 },
+  cleaver: { move: 'chop', reach: 1.18, wind: .5, hit: .2, back: .62, line: .22, hurt: 1.15, cost: .1, step: .5 },
+  great: { move: 'chop', reach: 1.6, wind: .62, hit: .22, back: .74, line: .34, hurt: 1.3, cost: .09, step: .6, sweep: 1 },
+  trunk: { move: 'chop', reach: 2.1, wind: .85, hit: .26, back: .95, line: .5, hurt: 1.3, cost: .06, step: .5, sweep: 1 },
   sword: { move: 'chop', reach: 1.2, wind: .34, hit: .17, back: .44, line: .2, hurt: .95, cost: .08, step: .5 },
   sickle: { move: 'chop', reach: .95, wind: .34, hit: .17, back: .42, line: .2, hurt: .7, cost: .07, step: .5 },
   hoe: { move: 'chop', reach: 1.45, wind: .52, hit: .24, back: .7, line: .18, hurt: .75, cost: .12, step: .4 },
@@ -13,6 +17,8 @@ const ARMS = { // reach from the middle of the body in m; wind, hit and back in 
   shovel: { move: 'chop', reach: 1.4, wind: .48, hit: .22, back: .64, line: .22, hurt: .75, cost: .11, step: .4 },
   fork: { move: 'thrust', reach: 1.7, wind: .36, hit: .17, back: .5, line: .11, hurt: .85, cost: .09, step: .5 },
 };
+// An empty bow is still a stick.
+const STAVE = { move: 'shove', reach: .95, wind: .26, hit: .14, back: .42, line: .2, hurt: .4, cost: .07, step: .45 };
 const PUSH = { move: 'shove', reach: .72, wind: .2, hit: .14, back: .42, line: .28, hurt: 0, cost: .1, step: .45 };
 // Aura. It lives in the weapon and nowhere else. Most people never have it; one in a whole village may be chosen, and does not know it. It wakes only where courage would have ended.
 // It is on or off (lit). On, it cuts deeper, can take a limb, and the weapon takes half of a blow from the front. It drains: 'well' is how many seconds one person
@@ -30,7 +36,7 @@ class Fight {
   foes(f) { return this.f.filter(e => e.side !== f.side && e.state !== 'dead' && e.state !== 'gone' && e.state !== 'yield'); }
   // What f believes about e: the world as it was a moment ago. Nothing at all if e is behind and not close.
   see(f, e) { const late = f.react + (1 - f.stam) * .08, s = this.log[Math.max(0, this.log.length - 1 - Math.round(late / DT))]?.[e.id]; if (!s) return null; const d = Math.hypot(s.x - f.x, s.y - f.y), off = Math.abs(turnTo(f.face, Math.atan2(s.x - f.x, s.y - f.y))); return off < 1.75 || d < .8 ? { ...s, d, off } : null; }
-  arm(f) { const w = ARMS[f.held]; return f.lit ? f.blade ||= { ...w, reach: w.reach + .2, line: w.line + .05 } : w; }
+  arm(f) { const w = f.held === 'bow' && f.shafts === 0 ? STAVE : ARMS[f.held]; if (w === STAVE) return w; return f.lit ? f.blade ||= { ...w, reach: w.reach + .2, line: w.line + .05 } : w; }
   start(f, n, o) { f.a = { n, t: 0, id: ++this.uid, ...o }; }
   strike(f, e, w = this.arm(f), feint = false, quick = 1) { const slow = (1.12 - f.skill * .2) * (1 + (1 - f.stam) * .3) * (f.arm < 1 ? 1.3 : 1) * quick; this.start(f, w.move, { w, wind: w.wind * slow, hit: w.hit * (1 + (1 - f.stam) * .2), back: w.back * slow, on: e.id, dir: f.face, feint, phase: 'wind' }); f.go = 0; f.stam = cl(f.stam - w.cost * (feint ? .4 : 1) * (1.3 - f.fit * .5)); this.note(feint ? 'feint' : 'attack', f, e); }
 
@@ -40,16 +46,16 @@ class Fight {
     this.fly(); this.bleedAll();
     for (const f of this.f) if (f.state === 'fight') this.think(f); else if (f.state === 'flee') this.flee(f); else { f.vx = f.vy = 0; if (f.a && f.a.n === 'fall') { f.a.t += DT; const k = Math.max(0, .5 - f.a.t); f.x += Math.sin(f.a.dir || 0) * k * 2.4 * DT; f.y += Math.cos(f.a.dir || 0) * k * 2.4 * DT; } if (f.state === 'yield') f.kneel = cl((f.kneel || 0) + DT / .7); }
     for (const f of this.f) { if (f.state === 'dead' || f.state === 'gone') continue; f.x += f.vx * DT; f.y += f.vy * DT; f.moved = Math.hypot(f.vx, f.vy); f.step += f.moved * DT / (f.state === 'flee' || f.chase > 0 ? 2.3 : 1.15); if (f.bleed && f.state !== 'yield') { f.hp -= f.bleed * DT; if (f.hp <= 0) this.die(f); } }
-    for (const a of this.f) for (const b of this.f) if (a.id < b.id && ![a, b].some(q => q.state === 'dead' || q.state === 'gone')) { const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || .01, m = .62 - d; if (m > 0) { a.x -= dx / d * m / 2; a.y -= dy / d * m / 2; b.x += dx / d * m / 2; b.y += dy / d * m / 2; } }
+    for (const a of this.f) for (const b of this.f) if (a.id < b.id && ![a, b].some(q => q.state === 'dead' || q.state === 'gone')) { const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || .01, m = .31 * ((a.big || 1) + (b.big || 1)) - d; if (m > 0) { a.x -= dx / d * m / 2; a.y -= dy / d * m / 2; b.x += dx / d * m / 2; b.y += dy / d * m / 2; } }
   }
 
   // a cut that leaves the blade and flies on, low over the ground
   fly() {
-    for (const o of this.arrows) { o.t += DT; if (o.stuck) continue; const L = o.v * DT, sx = Math.sin(o.dir), sy = Math.cos(o.dir); let hit = null; for (const q of this.f) { if (q.side === o.side || ['dead', 'gone', 'yield'].includes(q.state)) continue; const dx = q.x - o.x, dy = q.y - o.y, al = dx * sx + dy * sy, off = Math.abs(dx * sy - dy * sx); if (al > -.1 && al < L + .1 && off < .27) { hit = q; break; } } if (hit && this.covered && this.covered(hit, o) && this.r() < .65) { this.note('cover', hit); o.stuck = 1; o.t = 0; continue; }
+    for (const o of this.arrows) { o.t += DT; if (o.stuck) continue; const L = o.v * DT, sx = Math.sin(o.dir), sy = Math.cos(o.dir); let hit = null; for (const q of this.f) { if (q.side === o.side || q.id === o.last || ['dead', 'gone', 'yield'].includes(q.state)) continue; const dx = q.x - o.x, dy = q.y - o.y, al = dx * sx + dy * sy, off = Math.abs(dx * sy - dy * sx); if (al > -.1 && al < L + .1 && off < .27 * (q.big || 1)) { hit = q; break; } } if (hit && this.covered && this.covered(hit, o) && this.r() < .65) { this.note('cover', hit); o.stuck = 1; o.t = 0; continue; }
       o.x += sx * L; o.y += sy * L; if (!hit) { if (o.t > .32) { o.stuck = 1; if (o.ki) this.dust(o.x, o.y, .6); } continue; }
-      const front = Math.abs(turnTo(hit.face, o.dir + Math.PI)) < 1.1, cover = hit.shield && front && (hit.a && hit.a.n === 'block' ? 1 : .55) > this.r(); o.t = 9; if (o.ki) { this.dust(hit.x, hit.y, .8); }
-      if (cover) { this.note('shield takes arrow', hit, this.f[o.by]); hit.vx = sx * (o.ki ? 4 : .8); hit.vy = sy * (o.ki ? 4 : .8); if (o.ki) this.start(hit, 'hurt', { T: .5, soft: 1 }); } else { this.note('arrow hits', hit, this.f[o.by]); this.wound(hit, this.f[o.by], (o.ki ? .24 : .1) + this.r() * .26, o.dir, false); } }
-    this.arrows = this.arrows.filter(o => o.t < (o.stuck ? 6 : 1));
+      const front = Math.abs(turnTo(hit.face, o.dir + Math.PI)) < 1.1, cover = hit.shield && front && (hit.a && hit.a.n === 'block' ? 1 : .55) > this.r(), was = o.t; o.t = 9; if (o.ki) { this.dust(hit.x, hit.y, .8); }
+      if (cover) { this.note('shield takes arrow', hit, this.f[o.by]); hit.vx = sx * (o.ki ? 4 : .8); hit.vy = sy * (o.ki ? 4 : .8); if (o.ki) this.start(hit, 'hurt', { T: .5, soft: 1 }); } else { this.note('arrow hits', hit, this.f[o.by]); this.wound(hit, this.f[o.by], ((o.ki ? .24 : .1) + this.r() * .26) * (o.last === undefined ? 1 : .7), o.dir, false); if (o.last !== undefined) this.note('two with one', hit, this.f[o.by]); if (o.power > 0 && !((hit.big || 1) > 1.1) && this.r() < o.power) { o.t = was; o.last = hit.id; o.power -= .6; } } }
+    this.arrows = this.arrows.filter(o => o.t < (o.stuck ? 45 : 1));
     for (const o of this.puffs) o.t += DT; this.puffs = this.puffs.filter(o => o.t < 1.1);
   }
   // blood falls like any drop of water, and stays where it lands
@@ -102,7 +108,7 @@ class Fight {
       else if (f.go > 0) { f.go -= DT; want = [u[0] * 1.9 + side[0] * .2, u[1] * 1.9 + side[1] * .2]; if (d < mine - .08 && aimed && !blocked) return this.strike(f, T, w, r() < f.skill * .45 && !f.feinted ? (f.feinted = 1) : (f.feinted = 0)); }
       else { // the long part: both wait, circle, look for the moment
         const gap = d - safe; want = [side[0] * .42, side[1] * .42]; const k = cl(gap * 1.6, -1.25, d > safe + 1.5 ? 1.7 : .9); want = [want[0] + u[0] * k, want[1] + u[1] * k];
-        if (f.wait < 0 && d < safe + .7) { f.wait = .25 + r() * .5; if (r() < (.07 + f.bold * .24) * (.4 + f.stam * .6) * (mate ? 1.5 : 1)) f.go = .9; }
+        if (f.wait < 0 && d < safe + .7) { f.wait = .25 + r() * .5; if (r() < (f.wild ? 1.8 : 1) * (.07 + f.bold * .24) * (.4 + f.stam * .6) * (mate ? 1.5 : 1)) f.go = .9; }
       }
       const m = leg; want = [want[0] * m, want[1] * m];
     }
@@ -143,17 +149,20 @@ class Fight {
   dust(x, y, k, dx = 0, dy = 0) { this.puffs.push({ x, y, k, dx, dy, t: 0, s: this.uid++ }); }
   land(f, e, a) {
     if (a.w.leap) this.dust(f.x, f.y, 1.2);
-    if (a.w.move === 'shoot') { const ki = !!f.lit && f.ki > AURA.arrow; if (ki) f.ki -= AURA.arrow; this.note(ki ? 'ki arrow' : 'arrow', f, e); this.arrows.push({ x: f.x + Math.sin(a.dir) * .5, y: f.y + Math.cos(a.dir) * .5, dir: a.dir + (this.r() + this.r() - 1) * (1.05 - f.skill) * .09, t: 0, by: f.id, side: f.side, ki, v: ki ? 26 : 34 }); return; }
-    const cut = this.foes(f).map(q => { const dx = q.x - f.x, dy = q.y - f.y, d = Math.hypot(dx, dy), al = dx * Math.sin(a.dir) + dy * Math.cos(a.dir), off = Math.abs(dx * Math.cos(a.dir) - dy * Math.sin(a.dir)); return { q, d, al, off }; }).filter(h => h.al > .1 && h.d < a.w.reach + .16 && h.off < .2 + a.w.line).sort((p, q) => p.d - q.d)[0];
+    if (a.w.move === 'shoot') { if (f.shafts > 0) { f.shafts--; if (f.shafts === 5) this.note('five arrows', f); if (!f.shafts) this.note('no arrows', f); } const ki = !!f.lit && f.ki > AURA.arrow; if (ki) f.ki -= AURA.arrow; this.note(ki ? 'ki arrow' : 'arrow', f, e); this.arrows.push({ x: f.x + Math.sin(a.dir) * .5, y: f.y + Math.cos(a.dir) * .5, dir: a.dir + (this.r() + this.r() - 1) * (1.05 - f.skill) * .09, t: 0, by: f.id, side: f.side, ki, v: ki ? 26 : 34, power: ki ? 1.5 : f.player ? .85 : f.skill * .55 }); return; }
+    const cut = this.foes(f).map(q => { const dx = q.x - f.x, dy = q.y - f.y, d = Math.hypot(dx, dy), al = dx * Math.sin(a.dir) + dy * Math.cos(a.dir), off = Math.abs(dx * Math.cos(a.dir) - dy * Math.sin(a.dir)); return { q, d, al, off }; }).filter(h => h.al > .1 && h.d < a.w.reach + .16 + ((h.q.big || 1) - 1) * .3 && h.off < .2 * (h.q.big || 1) + a.w.line).sort((p, q) => p.d - q.d)[0];
     if (!cut) { a.miss = 1; f.stam = cl(f.stam - .03); this.note('miss', f, e); return; }
+    // A tree trunk does not stop at the first man, nor at his shield: whoever is in the arc is thrown.
+    if (a.w.sweep) { this.dust(f.x + Math.sin(a.dir) * a.w.reach * .8, f.y + Math.cos(a.dir) * a.w.reach * .8, 1.2); for (const m of this.foes(f)) { const dx = m.x - f.x, dy = m.y - f.y; if (m === cut.q || Math.hypot(dx, dy) > a.w.reach + .2 || Math.abs(turnTo(a.dir, Math.atan2(dx, dy))) > 1) continue; this.wound(m, f, (.1 + this.r() * .16) * a.w.hurt * (m.shield ? .6 : 1), a.dir, true); this.toss(m, a.dir); } }
     const q = cut.q, to = Math.atan2(f.x - q.x, f.y - q.y), front = Math.abs(turnTo(q.face, to)), g = q.a, up = g && g.t > .12, sh = q.shield && front < 1.1;
     if (a.w === PUSH) { this.note('push', f, q); if (q.shield && up && r2(this) < .5) return; this.start(q, 'hurt', { T: .5, soft: 1 }); q.vx = Math.sin(a.dir) * 2.2; q.vy = Math.cos(a.dir) * 2.2; q.stam = cl(q.stam - .05); return; }
-    if (g && up && ((g.n === 'block' && sh) || (g.n === 'parry' && front < .8 && g.t < .4))) { a.miss = 0; a.stop = 1; a.back *= 1.15; if (a.w.blade || a.w.leap) { q.vx += Math.sin(a.dir) * 2.6; q.vy += Math.cos(a.dir) * 2.6; this.dust(q.x, q.y, .6); } q.stam = cl(q.stam - .07 * a.w.hurt); q.vx += Math.sin(a.dir) * .7; q.vy += Math.cos(a.dir) * .7; g.t = Math.max(g.t, g.T - .1); this.note('stopped', q, f); if (f.lit && !q.lit) { q.stam = cl(q.stam - .16); this.start(q, 'hurt', { T: .42, soft: 1 }); this.dust(q.x, q.y, .5); } return; } // plain iron does not hold a lit blade: the guard is beaten aside
+    if (g && up && ((g.n === 'block' && sh) || (g.n === 'parry' && front < .8 && g.t < .4))) { a.miss = 0; a.stop = 1; a.back *= 1.15; if (a.w.blade || a.w.leap) { q.vx += Math.sin(a.dir) * 2.6; q.vy += Math.cos(a.dir) * 2.6; this.dust(q.x, q.y, .6); } q.stam = cl(q.stam - .07 * a.w.hurt); q.vx += Math.sin(a.dir) * .7; q.vy += Math.cos(a.dir) * .7; g.t = Math.max(g.t, g.T - .1); this.note('stopped', q, f); if (a.w.sweep) this.toss(q, a.dir); if (f.lit && !q.lit) { q.stam = cl(q.stam - .16); this.start(q, 'hurt', { T: .42, soft: 1 }); this.dust(q.x, q.y, .5); } return; } // plain iron does not hold a lit blade: the guard is beaten aside
     if (sh && this.r() < .42 && !(g && g.w)) { this.note('shield luck', q, f); q.stam = cl(q.stam - .06); return; } // a big shield covers a man who did nothing
     const edge = cut.off > .24 || cut.d > a.w.reach + .06, sev = (edge ? .06 + this.r() * .12 : .16 + this.r() * .42) * a.w.hurt * (f.arm < 1 ? .7 : 1) * (front > 2 ? 1.35 : 1), k = this.r(), part = k < .16 ? 'head' : k < .42 ? 'arm' : k < .62 ? 'leg' : 'body';
     if (a.w.blade || a.w.leap) for (const m of this.foes(f)) if (m !== q) { const dx = m.x - f.x, dy = m.y - f.y; if (Math.hypot(dx, dy) < a.w.reach + .2 && Math.abs(turnTo(a.dir, Math.atan2(dx, dy))) < .95 && !(m.a && m.a.n === 'block')) this.wound(m, f, .12 + this.r() * .2, a.dir, true); }
-    this.wound(q, f, sev, a.dir, edge, part);
+    this.wound(q, f, sev, a.dir, edge, part); if (a.w.sweep) this.toss(q, a.dir);
   }
+  toss(q, dir) { if (q.state !== 'fight' || q.big > 1.5) return; this.start(q, 'hurt', { T: .85, soft: 1 }); q.vx = Math.sin(dir) * 4.6; q.vy = Math.cos(dir) * 4.6; q.go = 0; this.note('thrown', q); }
   wound(q, f, sev, dir, edge, part) {
     const k = this.r(); part = part || (k < .16 ? 'head' : k < .42 ? 'arm' : k < .62 ? 'leg' : 'body'); if (f.lit) sev *= AURA.hurt; if (q.lit && Math.abs(turnTo(q.face, dir + Math.PI)) < 1.2) { sev *= AURA.guard; q.ki = Math.max(.001, q.ki - AURA.blow); this.note('aura guards', q, f); }
     q.hp -= sev * (part === 'head' ? 1.7 : part === 'body' ? 1.15 : .7); q.nerve -= sev * (1.5 - q.bold * .7); q.bleed += sev * .012; if (part === 'leg' && sev > .2) q.leg = .55; if (part === 'arm' && sev > .2) q.arm = .6; this.note(edge ? 'graze' : 'wound', q, f); q.part = part; (q.cuts ||= []).push({ part, sev, t: this.t, behind: Math.abs(turnTo(q.face, dir)) < 1.2 ? 1 : 0 }); if (!edge || sev > .1) this.spill(q, 2 + Math.round(sev * 12), dir, 1.3 + sev);

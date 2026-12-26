@@ -15,6 +15,10 @@ A small county, four seasons a year. You are Wystan, the gravedigger's son. The 
 - **The smithy** makes blades, helmets, mail, boots, a sword, an axe, a spear, a bow and a battering ram, each from its own iron, wood and hides. Wystan can carry what was made for him.
 - **The army:** pitchfork men, spearmen and bowmen can be hired. Spears and bows need a training yard. Everyone who fights is a recruit, a soldier or a veteran. The next tier asks for battles lived through, a bigger town, iron and wood (`TIERS` in `realm.js`).
 - **Squads:** in a fight, tap Spears, Blades, Forks or Bows and then the ground. They go there and hold it. The four orders go to the chosen squad, or to everyone. Forts with a strong wall have a gate that must be broken.
+- **Monsters** live off the roads: goblins, goblin bowmen, orcs, an orc chief and trolls, in seven lairs (`NESTS` in `folk.js`, `LAIR` in `county.js`). They fight to the death: they never kneel and never run, not even with a hand or foot gone. Nobody kneels to them either. A troll's trunk throws several people at once and he does not stop for a scratch. A cleared lair pays iron, hides and food and fills again after six seasons.
+- **The chief's raid:** from the second year the wild comes to Ashwick too. While the chief lives he may lead it, and splits his band over up to four sides.
+- **Arrows** are counted: 12 for a bowman, 18 for Wystan. At five they call out, at none they hit with the bow and gather arrows from the ground when it is quiet. A strong shot goes through one body into the next.
+- **Horsemen** can be hired from the market town on. On Charge they ride through the enemy, turn and come again. A braced spear can stop them.
 - **The horse** comes when Wystan whistles. On it he is almost three times as fast, and can ride people down.
 - **Raids** come to Ashwick at any hour from the third season on. The bell rings, they plunder and set roofs on fire. Press Douse beside a burning house; a burnt one can be mended.
 - **From village to city:** market town, walled town, city. Each step asks for people, buildings, places, wood and iron, and changes what Ashwick looks like: paving and stalls, a palisade, stone.
@@ -38,7 +42,7 @@ A small county, four seasons a year. You are Wystan, the gravedigger's son. The 
 - `pics/` pictures made by the tools in `art/`, `sound/` recorded sounds, `fonts/` IM Fell English and VT323 with licences
 - `pack.sh` puts the game files into `dist/`
 
-Tests: `node --test` in this folder. `node robot.js 6 sensible 1` plays whole games. In four test games of version 4 a plain player took Caer Varn four times, in 9 to 12 seasons.
+Tests: `node --test` in this folder. `node robot.js 6 sensible 1` plays whole games. In four test games of version 5 a plain player took Caer Varn four times, in 9 to 16 seasons (this player does not visit lairs, and monsters do not raid it).
 
 The sounds in `sound/` were made with [ElevenLabs](https://elevenlabs.io) on a free plan, which asks for this credit and is not for commercial use. Everything else you hear is made in code, and the game also runs without the files. Art made with the [Codixel](https://github.com/mankidev/codixel) skill (MIT).
 
