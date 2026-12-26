@@ -1,0 +1,269 @@
+{
+  "version": 2,
+  "made_by": "tools/backtest.py",
+  "source": "2026-07-29-binance-90d-trades.csv.gz, 2026-10-27-binance-90d-trades.csv.gz",
+  "runs": [
+    {
+      "source": "2026-07-29-binance-90d-trades.csv.gz",
+      "trades": 9835,
+      "coins": 14,
+      "first_signal_utc": "2026-04-30 00:00 UTC",
+      "last_signal_utc": "2026-07-28 23:00 UTC",
+      "costs_estimated": false
+    },
+    {
+      "source": "2026-10-27-binance-90d-trades.csv.gz",
+      "trades": 27566,
+      "coins": 40,
+      "first_signal_utc": "2026-07-29 06:00 UTC",
+      "last_signal_utc": "2026-10-27 05:30 UTC",
+      "costs_estimated": true
+    }
+  ],
+  "venue": "binance",
+  "venue_label": "Binance USD-M futures",
+  "coins": 40,
+  "from": 1777507200000,
+  "to": 1793080800000,
+  "from_utc": "2026-04-30 00:00 UTC",
+  "to_utc": "2026-10-27 06:00 UTC",
+  "days": 180.25,
+  "target_r": 2.0,
+  "hold_hours": 24.0,
+  "code": null,
+  "cost_limit_r": 0.2,
+  "costs_estimated": true,
+  "evidence_days": 30,
+  "evidence_min_trades": 5,
+  "range_z": 2.69,
+  "range_note": "lo and hi: the average's 90% range widened for 14 groups tested at once",
+  "all": {
+    "n": 37401,
+    "avg_r": -0.1711,
+    "avg_gross_r": 0.0261
+  },
+  "checks": {
+    "every": {
+      "n": 34114,
+      "avg_r": -0.1782,
+      "first_half": -0.2174,
+      "second_half": -0.1595
+    },
+    "cost": {
+      "n": 21461,
+      "avg_r": -0.0674,
+      "first_half": -0.1362,
+      "second_half": -0.0382
+    },
+    "record": {
+      "n": 9489,
+      "avg_r": -0.0943,
+      "first_half": -0.2174,
+      "second_half": -0.043
+    },
+    "both": {
+      "n": 7242,
+      "avg_r": -0.0355,
+      "first_half": -0.1801,
+      "second_half": 0.0191
+    }
+  },
+  "setups": {
+    "orb-utc|long": {
+      "n": 2195,
+      "avg_r": -0.3681,
+      "lo": -0.4547,
+      "hi": -0.2814,
+      "avg_gross_r": -0.0358,
+      "win_rate": 0.3226,
+      "cost_rule": {
+        "n": 745,
+        "avg_r": -0.0572,
+        "lo": -0.2008,
+        "hi": 0.0864
+      }
+    },
+    "orb-utc|short": {
+      "n": 2122,
+      "avg_r": -0.4124,
+      "lo": -0.4988,
+      "hi": -0.3261,
+      "avg_gross_r": -0.072,
+      "win_rate": 0.3091,
+      "cost_rule": {
+        "n": 681,
+        "avg_r": -0.2825,
+        "lo": -0.4229,
+        "hi": -0.142
+      }
+    },
+    "orb-ny|long": {
+      "n": 1584,
+      "avg_r": -0.2135,
+      "lo": -0.3139,
+      "hi": -0.113,
+      "avg_gross_r": 0.0265,
+      "win_rate": 0.3466,
+      "cost_rule": {
+        "n": 849,
+        "avg_r": -0.0628,
+        "lo": -0.1953,
+        "hi": 0.0697
+      }
+    },
+    "orb-ny|short": {
+      "n": 1670,
+      "avg_r": -0.1356,
+      "lo": -0.2343,
+      "hi": -0.037,
+      "avg_gross_r": 0.0951,
+      "win_rate": 0.3695,
+      "cost_rule": {
+        "n": 898,
+        "avg_r": -0.0455,
+        "lo": -0.1751,
+        "hi": 0.084
+      }
+    },
+    "breakout|long": {
+      "n": 4453,
+      "avg_r": -0.1,
+      "lo": -0.1594,
+      "hi": -0.0407,
+      "avg_gross_r": 0.074,
+      "win_rate": 0.3616,
+      "cost_rule": {
+        "n": 2992,
+        "avg_r": 0.004,
+        "lo": -0.0671,
+        "hi": 0.0751
+      }
+    },
+    "breakout|short": {
+      "n": 3534,
+      "avg_r": -0.2303,
+      "lo": -0.2944,
+      "hi": -0.1662,
+      "avg_gross_r": -0.0348,
+      "win_rate": 0.3285,
+      "cost_rule": {
+        "n": 2127,
+        "avg_r": -0.1835,
+        "lo": -0.2623,
+        "hi": -0.1046
+      }
+    },
+    "squeeze|long": {
+      "n": 993,
+      "avg_r": 0.0003,
+      "lo": -0.1201,
+      "hi": 0.1208,
+      "avg_gross_r": 0.1446,
+      "win_rate": 0.3998,
+      "cost_rule": {
+        "n": 713,
+        "avg_r": 0.0581,
+        "lo": -0.0808,
+        "hi": 0.1969
+      }
+    },
+    "squeeze|short": {
+      "n": 892,
+      "avg_r": -0.1646,
+      "lo": -0.2863,
+      "hi": -0.0429,
+      "avg_gross_r": -0.0229,
+      "win_rate": 0.3498,
+      "cost_rule": {
+        "n": 667,
+        "avg_r": -0.063,
+        "lo": -0.2008,
+        "hi": 0.0747
+      }
+    },
+    "trend|long": {
+      "n": 4650,
+      "avg_r": -0.1164,
+      "lo": -0.1738,
+      "hi": -0.059,
+      "avg_gross_r": 0.0571,
+      "win_rate": 0.3581,
+      "cost_rule": {
+        "n": 3248,
+        "avg_r": -0.0122,
+        "lo": -0.0793,
+        "hi": 0.0549
+      }
+    },
+    "trend|short": {
+      "n": 4703,
+      "avg_r": -0.2254,
+      "lo": -0.2821,
+      "hi": -0.1687,
+      "avg_gross_r": 0.0081,
+      "win_rate": 0.3472,
+      "cost_rule": {
+        "n": 2534,
+        "avg_r": -0.1223,
+        "lo": -0.1948,
+        "hi": -0.0497
+      }
+    },
+    "reversal|long": {
+      "n": 474,
+      "avg_r": -0.0013,
+      "lo": -0.1533,
+      "hi": 0.1508,
+      "avg_gross_r": 0.0928,
+      "win_rate": 0.4262,
+      "cost_rule": {
+        "n": 427,
+        "avg_r": 0.0228,
+        "lo": -0.1331,
+        "hi": 0.1786
+      }
+    },
+    "reversal|short": {
+      "n": 804,
+      "avg_r": -0.1694,
+      "lo": -0.2797,
+      "hi": -0.0591,
+      "avg_gross_r": -0.0987,
+      "win_rate": 0.3918,
+      "cost_rule": {
+        "n": 752,
+        "avg_r": -0.1355,
+        "lo": -0.2481,
+        "hi": -0.0229
+      }
+    },
+    "volume|long": {
+      "n": 4494,
+      "avg_r": -0.0453,
+      "lo": -0.1038,
+      "hi": 0.0131,
+      "avg_gross_r": 0.1074,
+      "win_rate": 0.3767,
+      "cost_rule": {
+        "n": 3215,
+        "avg_r": 0.0263,
+        "lo": -0.0415,
+        "hi": 0.094
+      }
+    },
+    "volume|short": {
+      "n": 4833,
+      "avg_r": -0.1662,
+      "lo": -0.2198,
+      "hi": -0.1126,
+      "avg_gross_r": -0.015,
+      "win_rate": 0.3476,
+      "cost_rule": {
+        "n": 3475,
+        "avg_r": -0.1266,
+        "lo": -0.1875,
+        "hi": -0.0656
+      }
+    }
+  }
+}

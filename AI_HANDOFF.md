@@ -56,6 +56,11 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-26 · Crypto skills for Claude (owner said yes)
+- 17 folders `.claude/skills/crypto-*`, copied unchanged from github.com/syedishaq7262-svg/crypto-trader-skill (MIT, commit 614fc55). `crypto-setup` holds the shared code: keep it.
+- `crypto-broker` (the only part that can place orders) is left out on purpose. So `/crypto-journal` has no trades to read, and any "Next: /crypto-broker" line in the others does not apply.
+- They write to `crypto/` in the project folder (git-ignored). They need api.hyperliquid.xyz, Binance futures or Bybit; no key.
+
 ### 2026-12-26 · BTC tab: a Claude model decides, and ETH + SOL (owner asked)
 - New `app/btcai.py` (`BtcAI`), panel "Claude decides", routes GET/POST `/api/btc/ai`. PAPER only, off until the owner switches it on, needs `ANTHROPIC_API_KEY`.
   Asked once per new 15m signal, live candles only (a replay would prove nothing). Answers the signal's side or WAIT; stop, target and size stay the score's rules.
