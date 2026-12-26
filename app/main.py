@@ -65,6 +65,8 @@ engine = AgentEngine(store, feed)
 chat = DeskChat(store, feed, engine)
 from .fomolive import FomoLive, key as _fomo_key  # noqa: E402
 fomo_live = FomoLive(feed)                   # 👥 optional: needs FOMO_API_KEY
+from . import btcdesk as _btcdesk  # noqa: E402
+btc_desk = _btcdesk.BtcDesk(feed.client)     # ₿ BTC tab
 smart = SmartTracker(store, feed, engine)
 engine.smart_tracker = smart
 engine.smart_bonus = smart.cfg()["bonus"]
@@ -526,6 +528,22 @@ async def search(q: str, cu=Depends(current_user)):
     res = [public_token(t) for t in feed.tokens.values()
            if ql and (ql in (t.get("symbol") or "").lower() or ql in (t.get("name") or "").lower())]
     return {"results": res[:30]}
+
+
+@app.get("/api/btc")
+async def api_btc(tf: str = "15m", cu=Depends(current_user)):
+    if tf not in _btcdesk.TFS:
+        raise HTTPException(400, "Pick 5m, 15m or 1h")
+    try:
+        return FastJSON(await btc_desk.chart(tf))
+    except Exception as e:  # noqa: BLE001
+        log.warning("btc chart: %s", e)
+        raise HTTPException(502, "Binance did not answer. Trying again soon.")
+
+
+@app.get("/api/btc/news")
+async def api_btc_news(cu=Depends(current_user)):
+    return await btc_desk.news()
 
 
 @app.get("/api/skills")
@@ -1221,6 +1239,11 @@ async def vision_js():
 @app.get("/skills.js")
 async def skills_js():
     return _web_file("skills.js", "text/javascript")
+
+
+@app.get("/btc.js")
+async def btc_js():
+    return _web_file("btc.js", "text/javascript")
 
 
 @app.get("/guide.js")

@@ -33,6 +33,7 @@
         <button type="button" class="navlink" data-go="agent">Agent</button>
         <button type="button" class="navlink" data-go="portfolio">Portfolio</button>
         <button type="button" class="navlink" data-go="lab">🧪 Lab</button>
+        <button type="button" class="navlink" data-go="btc">BTC</button>
         <button type="button" class="navlink" data-go="skills">Skills</button>
         <button type="button" class="navlink" data-go="chat">Chat <span id="badgeDesk" class="badge" hidden>0</span></button>
       </nav>
@@ -381,6 +382,7 @@
       <section id="view-lab" class="view" aria-label="Lab">
         <div class="lab-wrap" id="labRoot"><p class="muted">Loading the lab…</p></div>
       </section>
+      <section id="view-btc" class="view" aria-label="BTC"><div class="bt" id="btcRoot"></div></section>
       <section id="view-skills" class="view" aria-label="Agent Skills"><div class="sk-wrap" id="skillsRoot"></div></section>
       <section id="view-chat" class="view" aria-label="Chat">
         <div class="chat-wrap">
@@ -434,6 +436,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4A2 2 0 0 0 19 18l-5-9V3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M7.5 15h9" stroke="currentColor" stroke-width="2"/></svg>
         🧪 Lab
       </button>
+      <button type="button" class="navbtn" data-go="btc">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h5.5a3.2 3.2 0 0 1 0 6.5H8zM8 11.500h6.300a3.500 3.500 0 0 1 0 7H8zM10 3v2M13 3v2M10 18.500v2.500M13 18.500v2.500M6 5h2M6 18.500h2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        BTC
+      </button>
       <button type="button" class="navbtn" data-go="skills">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l2 2 3-4M4 16l2 2 3-4M12 7h8M12 16h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         Skills
@@ -464,5 +470,6 @@
   <script src="lab.js" defer></script>
   <script src="guide.js" defer></script>
   <script src="skills.js" defer></script>
+  <script src="btc.js" defer></script>
 </body>
 </html>
