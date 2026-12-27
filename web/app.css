@@ -1884,8 +1884,12 @@ body:has(#view-agent.on .ag-savebar) :is(.gd-fab, .gd-tab) { bottom: calc(var(--
 .bt-total strong.dn { color: var(--dn); }
 .bt-total strong small { font-size: 16px; font-weight: 500; color: var(--muted); }
 .bt-total .bt-call { min-width: 128px; height: 50px; border-radius: 6px; font-size: 24px; }
-.bt-fp { margin: 8px 8px 0; }
-.bt-fp[hidden] { display: none; }
+.bt-fp, .bt-pk { margin: 8px 8px 0; }
+.bt-fp[hidden], .bt-pk[hidden] { display: none; }
+.bt-pk dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--edge); }
+.bt-pk dt { color: #aab3c4; }
+.bt .bt-pk dl { margin: 8px 0; }
+.bt-pk dd { text-align: right; }
 .bt .bt-fpsay { margin-bottom: 8px; color: #cfd6e4; }
 .bt-fpbox { overflow-x: auto; margin: 0 -12px 8px; }
 .bt-fp table { border-collapse: separate; border-spacing: 2px 1px; font-size: 12px; font-variant-numeric: tabular-nums; }

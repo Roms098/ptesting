@@ -56,6 +56,9 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-27 · BTC tab: three extra indicators and 19 coins (owner asked)
+- New menu "Score view" (`#btPick`): Sniper 9/21, Precision Sniper, Self-Aware Trend (`app/btcind.py`, sent as `ind` by `/api/btc`). They are our own versions of three popular TradingView ideas, written from the public descriptions, not from the authors' code. One at a time; replay, Next signal and the alert follow the one picked. No look-ahead (tested). `PAST` = a year on 19 coins after 0.12% per side: **all three lose on 5m, 15m and 1h** (closest: Self-Aware on 1h, -0.04R over 5,106 trades), because costs eat a result near zero. Settings were fixed before the test; do not tune them on the same year. Coins: `btcdesk.COINS` is now 19; `digits()` keeps enough decimals for cheap coins. Claude's automatic paid decisions stay on BTC, ETH, SOL (`btcai.AUTO`); the 4h breakout test is untouched.
+
 ### 2026-12-27 · BTC tab: footprint / order flow (owner asked)
 - `app/btcflow.py`, GET `/api/btc/flow?tf=&coin=`, `paintFlow` in `web/btc.js`, button **Footprint** (on by default). Dollars sold x bought per price in the last 12 candles (5 on a phone), with delta, running sum, volume, busiest price and 3x imbalances. Reuses `orderflow.footprint`.
 - Source: Binance 1-second candles (`interval=1s`), which carry taker-buy volume: 900 s per request, finished ones are kept in memory. Totals equal Binance's own candles; 98-99.8% of volume sat on the right price level when compared with single trades.

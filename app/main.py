@@ -539,7 +539,7 @@ async def search(q: str, cu=Depends(current_user)):
 @app.get("/api/btc")
 async def api_btc(tf: str = "15m", coin: str = "BTC", cu=Depends(current_user)):
     if tf not in _btcdesk.TFS or coin not in _btcdesk.COINS:
-        raise HTTPException(400, "Pick BTC, ETH or SOL and 5m, 15m or 1h")
+        raise HTTPException(400, "Pick a coin from the list and 5m, 15m or 1h")
     try:
         return FastJSON(await btc_desk.chart(tf, coin))
     except Exception as e:  # noqa: BLE001
@@ -550,7 +550,7 @@ async def api_btc(tf: str = "15m", coin: str = "BTC", cu=Depends(current_user)):
 @app.get("/api/btc/flow")
 async def api_btc_flow(tf: str = "15m", coin: str = "BTC", cu=Depends(current_user)):
     if tf not in _btcdesk.TFS or coin not in _btcdesk.COINS:
-        raise HTTPException(400, "Pick BTC, ETH or SOL and 5m, 15m or 1h")
+        raise HTTPException(400, "Pick a coin from the list and 5m, 15m or 1h")
     try:
         return FastJSON(await btc_flow.get(coin, tf))
     except Exception as e:  # noqa: BLE001
@@ -593,7 +593,7 @@ async def api_btc_ai_do(body: dict, cu=Depends(current_user)):
 @app.get("/api/btc/prompt")
 async def api_btc_prompt(coin: str = "BTC", cu=Depends(current_user)):
     if coin not in _btcdesk.COINS:
-        raise HTTPException(400, "Pick BTC, ETH or SOL")
+        raise HTTPException(400, "Pick a coin from the list")
     try:
         return {"text": await btc_ai.prompt(coin)}
     except Exception as e:  # noqa: BLE001

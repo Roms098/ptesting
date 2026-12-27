@@ -1,4 +1,4 @@
-"""₿ BTC tab, also for ETH and SOL: a 0-100 score on real Binance candles, the paper trades that score would have made, and news.
+"""₿ BTC tab, also for the other coins in COINS: a 0-100 score on real Binance candles, the paper trades that score would have made, and news.
 
 Rules only, no AI model: five checks, up to 20 points each, for the long or the short side. 70+ is a signal.
 Reads public market data, never places an order and never touches the desk's SOL balance.
@@ -7,15 +7,17 @@ Every bar is judged only on what was known when it closed, so replay shows what 
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 import time
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 
+from . import btcind
 from .indicators import ema, rsi_series
 
 HOSTS = ("https://data-api.binance.vision", "https://api.binance.com")
-COINS = ("BTC", "ETH", "SOL")
+COINS = ("BTC", "ETH", "SOL", "XRP", "DOGE", "BNB", "SUI", "LINK", "AVAX", "ADA", "LTC", "BCH", "TRX", "DOT", "NEAR", "HBAR", "XLM", "UNI", "AAVE")
 TFS = {"5m": 300, "15m": 900, "1h": 3600}
 H4_S = 14400
 WARMUP = 200              # bars the 200 average needs before the first score
@@ -82,6 +84,11 @@ def structure(bars: list[list[float]]) -> list[list]:
     return out
 
 
+def digits(p: float) -> int:
+    """Decimals worth keeping: 2, and more for coins under $10, so a stop on DOGE is not rounded away."""
+    return 2 if p >= 10 else 4 - math.floor(math.log10(p)) if p > 0 else 2
+
+
 def sign(x: float) -> int:
     return (x > 0) - (x < 0)
 
@@ -115,7 +122,8 @@ def analyse(bars: list[list[float]], h4: list[list[float]], tf_s: int, now: floa
         size.append(atr[i] / c)
         past = size[-WILD_LOOK:]
         wild.append(round(100 * sum(x < size[-1] for x in past) / len(past)))
-    start = min(WARMUP, len(bars))
+    start, dec = min(WARMUP, len(bars)), digits(closes[-1]) if closes else 2
+    closed = len(bars) - (not bars or bars[-1][0] + tf_s > now)
     trades, bal = simulate(bars, atr, longs, shorts, wild, start, tf_s, now)
 
     def cut(a, d=2):
@@ -126,10 +134,11 @@ def analyse(bars: list[list[float]], h4: list[list[float]], tf_s: int, now: floa
                 tr[f] -= start
     done = [t for t in trades if t["out_i"] is not None]
     return {
-        "bars": bars[start:], "e20": cut(e20), "e50": cut(e50), "e200": cut(e200),
-        "rsi": cut([50 if x is None else x for x in rsi], 1), "adx": cut(adx, 1), "atr": cut(atr), "vol": cut(vol, 1),
+        "bars": bars[start:], "e20": cut(e20, dec), "e50": cut(e50, dec), "e200": cut(e200, dec),
+        "rsi": cut([50 if x is None else x for x in rsi], 1), "adx": cut(adx, 1), "atr": cut(atr, dec + 1), "vol": cut(vol, 1),
         "pts": pts[start:], "wild": wild[start:], "bal": bal[start:], "trades": trades,
         "bos": [[i - start, s, p] for i, s, p in structure(bars) if i >= start],
+        "ind": btcind.indicators(bars, {"atr": atr, "adx": adx, "di": di, "rsi": rsi, "vol": vol}, start, closed, dec, tf_s),
         "closed": bool(bars) and bars[-1][0] + tf_s <= now,
         "stats": {"n": len(done), "won": sum(t["pnl"] > 0 for t in done),
                   "avg_r": round(sum(t["r"] for t in done) / len(done), 2) if done else None},
@@ -164,8 +173,8 @@ def simulate(bars, atr, longs, shorts, wild, start: int, tf_s: int, now: float):
         if final and tr is None and side != "-" and side != was and atr[i] > 0 and cash > 0:
             d, gap = (1 if side == "L" else -1), atr[i] * STOP_ATR
             qty = min(cash * RISK / gap, cash * MAX_SIZE / c)
-            tr = {"i": i, "side": side, "score": max(longs[i], shorts[i]), "entry": c, "stop": round(c - d * gap, 2),
-                  "t1": round(c + d * gap * T1_R, 2), "t2": round(c + d * gap * T2_R, 2), "qty": qty, "risk": qty * gap,
+            tr = {"i": i, "side": side, "score": max(longs[i], shorts[i]), "entry": c, "stop": round(c - d * gap, digits(c)),
+                  "t1": round(c + d * gap * T1_R, digits(c)), "t2": round(c + d * gap * T2_R, digits(c)), "qty": qty, "risk": qty * gap,
                   "fee": qty * c * FEE, "out_i": None, "out": None, "why": "", "pnl": None, "r": None}
             cash -= tr["fee"]
             trades.append(tr)
@@ -177,7 +186,24 @@ def simulate(bars, atr, longs, shorts, wild, start: int, tf_s: int, now: float):
 
 # ---------------------------------------------------------------- news
 NEWS = (("CoinDesk", "https://www.coindesk.com/arc/outboundfeeds/rss/"), ("Cointelegraph", "https://cointelegraph.com/rss"))
-NAMES = {"BTC": re.compile(r"\b(bitcoin|btc)\b", re.I), "ETH": re.compile(r"\b(ethereum|ether|eth)\b", re.I), "SOL": re.compile(r"\bsolana\b|\bSOL\b|\$sol\b", re.I)}
+NAMES = {"BTC": re.compile(r"\b(bitcoin(?! cash)|btc)\b", re.I), "ETH": re.compile(r"\b(ethereum|ether|eth)\b", re.I), "SOL": re.compile(r"\bsolana\b|\bSOL\b|\$sol\b", re.I),
+    "XRP": re.compile(r"\b(xrp|ripple)\b", re.I),
+    "DOGE": re.compile(r"\b(dogecoin|doge)\b", re.I),
+    "BNB": re.compile(r"\b(bnb|binance coin)\b", re.I),
+    "SUI": re.compile(r"\bSUI\b|\bSui\b"),
+    "LINK": re.compile(r"(?i:\bchainlink\b)|\bLINK\b"),
+    "AVAX": re.compile(r"\b(avalanche|avax)\b", re.I),
+    "ADA": re.compile(r"(?i:\bcardano\b)|\bADA\b"),
+    "LTC": re.compile(r"\b(litecoin|ltc)\b", re.I),
+    "BCH": re.compile(r"\b(bitcoin cash|bch)\b", re.I),
+    "TRX": re.compile(r"\b(tron|trx)\b", re.I),
+    "DOT": re.compile(r"(?i:\bpolkadot\b)|\bDOT\b"),
+    "NEAR": re.compile(r"(?i:\bnear protocol\b)|\bNEAR\b"),
+    "HBAR": re.compile(r"\b(hedera|hbar)\b", re.I),
+    "XLM": re.compile(r"\b(stellar lumens?|xlm)\b", re.I),
+    "UNI": re.compile(r"(?i:\buniswap\b)|\bUNI\b"),
+    "AAVE": re.compile(r"\baave\b", re.I),
+}
 ABOUT = re.compile(r"\b(fed|fomc|etfs?|crypto|inflation|cpi|rate (?:cut|hike|decision)s?)\b", re.I)
 TAGS = (  # first match wins: (what the headline says, tag, plain words)
     (re.compile(r"\b(fed|fomc|cpi|inflation|payrolls|jobs report|rate (?:cut|hike|decision)s?)\b", re.I), "Risk event",

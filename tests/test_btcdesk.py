@@ -119,7 +119,7 @@ def test_news_tags_and_unsafe_links():
 
 def test_news_goes_to_the_coins_it_names():
     x = RSS % "".join(ITEM % (t, "https://a.com/1") for t in ("Ether ETFs see outflows", "Solana and Bitcoin climb", "Fed decides tonight", "How to solve a puzzle"))
-    assert [n["coins"] for n in B.read_news("X", x)] == [["ETH"], ["BTC", "SOL"], ["BTC", "ETH", "SOL"]]
+    assert [n["coins"] for n in B.read_news("X", x)] == [["ETH"], ["BTC", "SOL"], list(B.COINS)]
 
 
 class Client:
