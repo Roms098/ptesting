@@ -7,7 +7,13 @@
   var CHECKS = ["Trend", "Momentum", "Strength", "Volume", "4h chart"];
   var TOOLS = [["cross", "Crosshair", "M12 3v18M3 12h18"], ["line", "Trend line", "M4 20L20 4"], ["level", "Price level", "M3 12h18M3 12v.01M21 12v.01"],
     ["box", "Box", "M5 5h14v14H5z"], ["clear", "Clear drawings", "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"], ["in", "Zoom in", "M11 5a6 6 0 1 0 0 12a6 6 0 0 0 0-12M16 16l5 5M8.500 11h5M11 8.500v5"], ["out", "Zoom out", "M11 5a6 6 0 1 0 0 12a6 6 0 0 0 0-12M16 16l5 5M8.500 11h5"]];
-  var NAMES = { BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana" }, coin = load("coin", "BTC"); if (!NAMES[coin]) coin = "BTC";
+  var NAMES = { BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana", XRP: "XRP", DOGE: "Dogecoin", BNB: "BNB", SUI: "Sui", LINK: "Chainlink", AVAX: "Avalanche", ADA: "Cardano", LTC: "Litecoin", BCH: "Bitcoin Cash", TRX: "TRON", DOT: "Polkadot", NEAR: "NEAR", HBAR: "Hedera", XLM: "Stellar", UNI: "Uniswap", AAVE: "Aave" }, coin = load("coin", "BTC"); if (!NAMES[coin]) coin = "BTC";
+  // Three extra indicators (app/btcind.py): our own versions of popular TradingView ideas. One at a time, instead of the averages.
+  var PICKS = {
+    sniper: ["Sniper 9/21", "Buys when the 9 average crosses above the 21, sells the other way round. Out at the stop, or when a candle closes back through the 21. White line: average price of the day (VWAP). Orange candle: price came back to touch the averages.", "Sniper Entry/Exit V.02"],
+    precision: ["Precision Sniper", "Signals when at least 7 of 10 checks agree: averages, RSI, MACD, volume, trend strength and the day's average price. A means 9 or more. The dotted line is the stop: it steps up as the price gains.", "Precision Sniper"],
+    aware: ["Self-Aware Trend", "One line that follows the price. It moves close in a clean trend and stays far away in a choppy market. A close through the line turns the trend. The number is the trend quality, 0 to 100.", "Self-Aware Trend System"]
+  }, pick = load("pick", ""); if (!PICKS[pick]) pick = "";
   var flow = null, flowErr = "", flowBusy = false, flowOn = load("flow", "1") === "1", flowShown = "";
   var copyText = "", ai = null, aiErr = "", brk = null, brkErr = "", d = null, tf = load("tf", "15m"), overlays = load("ind", "1") === "1", alertOn = load("alert", "0") === "1";
   var at = 0, replay = false, playing = false, speed = 4, playT = null, span = window.innerWidth < 700 ? 52 : 76, right = 0, phase = "", holdT = 0, tool = "cross", draft = null, hover = null;
@@ -20,7 +26,7 @@
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
   function on() { return location.hash.replace(/^#/, "") === "btc"; }
   function px(v, n) { return Number(v).toLocaleString("en-US", { minimumFractionDigits: n || 0, maximumFractionDigits: n || 0 }); }
-  function price(v) { return px(v, v < 1000 ? 2 : 0); }
+  function price(v) { return px(v, v >= 1000 ? 0 : v >= 10 || !(v > 0) ? 2 : Math.min(6, 3 - Math.floor(Math.log10(v)))); }
   function clock(t) { var x = new Date(t * 1000); return ("0" + x.getHours()).slice(-2) + ":" + ("0" + x.getMinutes()).slice(-2); }
   function day(t) { return new Date(t * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" }); }
   function dayKey(t) { return new Date(t * 1000).toDateString(); }
@@ -66,7 +72,7 @@
       '<h1 class="sr">Crypto chart and score</h1>' +
       '<div class="bt-bar"><label class="sr" for="btCoin">Coin</label><select id="btCoin">' + Object.keys(NAMES).map(function (c) { return '<option value="' + c + '">' + c + "/USDT</option>"; }).join("") + "</select>" +
       '<label class="sr" for="btTf">Candle size</label><select id="btTf"><option>5m</option><option>15m</option><option>1h</option></select>' +
-      b("btInd", "Indicators") + b("btFlow", "Footprint") + b("btAlert", "Alert") + b("btReplay", "◀◀ Replay", 'class="bt-rp"') + '<time id="btClock"></time></div>' +
+      '<label class="sr" for="btPick">Extra indicator</label><select id="btPick"><option value="">Score view</option>' + Object.keys(PICKS).map(function (k) { return '<option value="' + k + '">' + PICKS[k][0] + "</option>"; }).join("") + "</select>" + b("btInd", "Indicators") + b("btFlow", "Footprint") + b("btAlert", "Alert") + b("btReplay", "◀◀ Replay", 'class="bt-rp"') + '<time id="btClock"></time></div>' +
       '<div class="bt-chart"><div class="bt-tools" role="toolbar" aria-label="Chart tools">' + TOOLS.map(function (t) {
         return '<button type="button" data-bttool="' + t[0] + '" aria-label="' + t[1] + '" title="' + t[1] + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + t[2] + '"/></svg></button>';
       }).join("") + '</div><div class="bt-plot" id="btPlot"><canvas id="btCv" role="img" aria-label="Candles"></canvas>' +
@@ -74,12 +80,14 @@
       '<div class="bt-rpbar" id="btRp" hidden>' + b("btPlay", "Play") + b("btStep", "Step") + b("btNext", "Next signal") +
       '<label class="sr" for="btSpeed">Speed</label><select id="btSpeed"><option value="2">Slow</option><option value="4" selected>Normal</option><option value="12">Fast</option></select>' +
       '<label class="sr" for="btSeek">Position</label><input type="range" id="btSeek" min="0" value="0">' + b("btLive", "Back to live") + "</div>" +
+      '<section class="bt-p bt-bo bt-pk" id="btPk" aria-label="Extra indicator" hidden></section>' +
       '<section class="bt-p bt-bo bt-fp" id="btFp" aria-label="Footprint" hidden></section>' +
       '<div class="bt-panels"><section class="bt-p bt-score" id="btScore" aria-label="Score"></section><section class="bt-p" id="btNews" aria-label="News"></section><section class="bt-p" id="btPaper" aria-label="Paper trading"></section></div>' +
       '<section class="bt-p bt-bo bt-ai" id="btAi" aria-label="Claude decides"></section>' +
       '<section class="bt-p bt-bo" id="btBo" aria-label="4h breakout test"></section>' +
       '<p class="bt-foot">Play money, separate from your SOL balance. The score is five fixed rules, not a prediction. <b>Do not trade real money on it:</b> over the year to Dec 26, 2026 it lost on every candle size after 0.1% fees per side. On BTC, $10,000 became about $5,300 on 1h, $230 on 15m and nothing on 5m. On 15m, ETH ended at about $130 and SOL at $360.</p>';
-    $("btTf").value = tf; $("btCoin").value = coin;
+    $("btTf").value = tf; $("btCoin").value = coin; $("btPick").value = pick;
+    $("btPick").addEventListener("change", function () { pick = this.value; save("pick", pick); clearTimeout(holdT); phase = ""; if (playing) play(true); lastSignal = null; paint(); });
     $("btCoin").addEventListener("change", function () { coin = this.value; save("coin", coin); copyText = ""; live(); d = null; news = null; newsErr = ""; lastSignal = null; hover = draft = null; say("Loading candles…"); paintNews(); drawSoon(); pull(true); pullNews(); });
     $("btTf").addEventListener("change", function () { tf = this.value; save("tf", tf); live(); d = null; lastSignal = null; say("Loading candles…"); drawSoon(); pull(true); });
     $("btInd").addEventListener("click", function () { overlays = !overlays; save("ind", overlays ? "1" : "0"); paint(); });
@@ -116,12 +124,12 @@
     document.querySelectorAll("[data-bttool]").forEach(function (b) { b.classList.toggle("on", b.dataset.bttool === tool); });
     $("btRp").hidden = !replay; $("btPlay").textContent = playing ? "Pause" : "Play";
     paintNews(); if (flowShown !== flowKey()) paintFlow(); paintBreakout(); paintAi();
-    if (!d) { $("btCard").hidden = true; $("btScore").innerHTML = '<h2>Score</h2><p class="bt-empty">' + esc(err || "Loading…") + "</p>"; $("btPaper").innerHTML = "<h2>Paper trading</h2>"; $("btClock").textContent = ""; drawSoon(); return; }
+    if (!d) { $("btCard").hidden = $("btPk").hidden = true; $("btScore").innerHTML = '<h2>Score</h2><p class="bt-empty">' + esc(err || "Loading…") + "</p>"; $("btPaper").innerHTML = "<h2>Paper trading</h2>"; $("btClock").textContent = ""; drawSoon(); return; }
     var i = at, b = d.bars[i], s = sideOf(i), t = openTrade(i), texts = why(i), best = s.s > s.l ? "S" : "L", score = Math.max(s.l, s.s);
     $("btSeek").max = d.bars.length - 1; $("btSeek").value = i;
     var closeT = replay || d.closed ? b[0] + d.tf_s : Date.now() / 1000;
     $("btClock").innerHTML = day(closeT) + " <b>" + clock(closeT) + "</b>";
-    paintCard(i, b, s, phase ? null : t);
+    paintCard(i, b, s, phase ? null : t); paintPick(i);
     paintScore(i, b, s, t);
     paintPaper(i);
     drawSoon();
@@ -191,6 +199,24 @@
       return '<a href="' + esc(n.link) + '" target="_blank" rel="noopener noreferrer"><small><span>' + day(n.ts) + " " + clock(n.ts) + "</span><span>" + esc(n.source) + "</span></small><strong>" + esc(n.title) + "</strong>" +
         (n.note ? "<q>" + esc(n.note) + '</q><em class="' + (n.tag === "Helps longs" ? "up" : n.tag === "Helps shorts" ? "dn" : "warn") + '">' + esc(n.tag) + "</em>" : "") + "</a>";
     }).join("") + "</div>" : '<p class="bt-empty">' + (old ? "The news feeds only keep recent days, so there is none for this moment." : esc(newsErr || (news ? "No " + NAMES[coin] + " news right now." : "Loading news…"))) + "</p>");
+  }
+
+  function pickTrades(i) { return d.ind[pick].trades.filter(function (t) { return t.i <= i; }); }
+  function paintPick(i) {
+    var el = $("btPk"), k = pick && d.ind[pick]; el.hidden = !k; if (!k) return;
+    $("btCard").hidden = true;
+    var all = pickTrades(i), t = all[all.length - 1], open = t && (t.out_i === null || t.out_i > i), done = all.filter(function (x) { return x.out_i !== null && x.out_i <= i; });
+    var kv = function (n, v, c) { return "<div><dt>" + n + '</dt><dd class="' + (c || "") + '">' + v + "</dd></div>"; }, sum = 0, won = 0, p = k.past;
+    done.forEach(function (x) { sum += x.r; won += x.r > 0; });
+    var now = pick === "sniper" ? kv("Bull / bear score", k.bull[i] + "% / " + (100 - k.bull[i]) + "%", k.bull[i] > 50 ? "up" : k.bull[i] < 50 ? "dn" : "") :
+      pick === "precision" ? kv("Checks for long / short", k.up[i] + " / " + k.dn[i] + " of 10") :
+      kv("Trend", k.way[i] > 0 ? "Up" : "Down", k.way[i] > 0 ? "up" : "dn") + kv("Trend quality", k.quality[i] + " of 100");
+    el.innerHTML = "<h2>" + PICKS[pick][0] + " <small>paper only</small></h2><p>" + PICKS[pick][1] + '</p><dl class="bt-kv">' + now +
+      kv("Last signal", t ? (t.side === "L" ? "BUY" : "SELL") + " at " + price(t.entry) + ", " + day(d.bars[t.i][0] + d.tf_s) + " " + clock(d.bars[t.i][0] + d.tf_s) : "none yet", t ? cls(t.side) : "") +
+      kv("Now", open ? "still in this trade" : "no trade open") +
+      kv("On this chart", done.length ? done.length + " trades, " + won + " won, average " + signed(sum / done.length, 2) + "R" : "no finished trades yet") +
+      (p ? kv("Past year, " + Object.keys(NAMES).length + " coins", px(p[0]) + " trades, " + p[1] + "% won, average " + signed(p[2], 2) + "R", p[2] >= 0 ? "up" : "dn") : "") + "</dl>" +
+      '<p class="bt-hint">After 0.12% cost per side. 1R is the amount risked. Our own version of the idea behind "' + PICKS[pick][2] + '" on TradingView, so its signals will differ from the original.' + (p && p[2] < 0 ? " <b>It lost money over the past year</b>, because costs ate it: before costs it was about " + signed(p[3], 2) + "R a trade. Do not use real money on it." : "") + "</p>";
   }
 
   // Footprint (app/btcflow.py): dollars sold x bought at each price inside each candle. Live candles only.
@@ -272,6 +298,11 @@
     at++; right = 0; moment();
   }
   function moment() {     // what just happened on this bar: a result, a new trade, or a blocked signal
+    if (pick) {
+      var got = d.ind[pick].trades, end = got.filter(function (x) { return x.out_i === at; })[0], fresh = got.filter(function (x) { return x.i === at; })[0];
+      if (fresh) stamp(fresh.side === "L" ? "BUY" : "SELL", cls(fresh.side)); else if (end) stamp(signed(end.r, 2) + "R", end.r > 0 ? "win" : "loss", "TRADE CLOSED");
+      paint(); return;
+    }
     var t = openTrade(at), out = d.trades.filter(function (x) { return x.out_i === at; })[0], s = sideOf(at), p = at ? sideOf(at - 1) : s;
     if (out) stamp(money(out.pnl), out.pnl > 0 ? "win" : "loss", out.why === "target" ? "TARGET HIT" : "STOPPED OUT");
     if (t && t.i === at) {
@@ -281,7 +312,7 @@
     paint();
   }
   function nextSignal() {
-    var t = d && d.trades.filter(function (x) { return x.i > at; })[0];
+    var t = d && (pick ? d.ind[pick] : d).trades.filter(function (x) { return x.i > at; })[0];
     play(false);
     if (!t) { window.DD.toast("No more signals in this stretch"); return; }
     at = t.i; right = 0; moment();
@@ -298,8 +329,8 @@
   function geo() {
     var el = $("btPlot"), w = el.clientWidth, h = el.clientHeight, pad = Math.max(4, Math.round(span * (w > 620 ? 0.34 : 0.14)));   // free room for the trade box and the card
     var last = at - right, first = last + pad - span, slot = (w - RIGHT) / span, lo = Infinity, hi = -Infinity, vmax = 0, t = openTrade(at);
-    for (var i = Math.max(0, first); i <= Math.min(at, last + pad); i++) { var b = d.bars[i]; lo = Math.min(lo, b[3]); hi = Math.max(hi, b[2]); vmax = Math.max(vmax, b[5]); if (overlays) { lo = Math.min(lo, d.e200[i]); hi = Math.max(hi, d.e200[i]); } }
-    if (t && right < span / 2) { lo = Math.min(lo, t.stop, t.t2); hi = Math.max(hi, t.stop, t.t2); }
+    for (var i = Math.max(0, first); i <= Math.min(at, last + pad); i++) { var b = d.bars[i]; lo = Math.min(lo, b[3]); hi = Math.max(hi, b[2]); vmax = Math.max(vmax, b[5]); if (overlays && !pick) { lo = Math.min(lo, d.e200[i]); hi = Math.max(hi, d.e200[i]); } }
+    if (t && !pick && right < span / 2) { lo = Math.min(lo, t.stop, t.t2); hi = Math.max(hi, t.stop, t.t2); }
     if (lo === Infinity) { lo = d.bars[at][3]; hi = d.bars[at][2]; }
     var m = (hi - lo) * 0.06 || 1, top = 30, ph = h - BOTTOM - top, base = ph * 0.86; lo -= m; hi += m;
     return { w: w, h: h, first: first, last: last, slot: slot, pad: pad, vmax: vmax, top: top, bottom: h - BOTTOM,
@@ -329,21 +360,22 @@
       g.strokeStyle = C.grid; line(g, xx, q.top, xx, q.bottom); g.fillStyle = mid ? C.white : C.text; g.fillText(mid ? day(t) : clock(t), xx, h - BOTTOM / 2);
     }
     g.save(); g.beginPath(); g.rect(0, 0, plotW, q.bottom); g.clip();
-    if (overlays) { dayLevels(g, q, a, z); band(g, q, a, z); curve(g, q, d.e200, a, z, C.e200, 2); curve(g, q, d.e50, a, z, C.e50, 1.4); curve(g, q, d.e20, a, z, C.e20, 1.4); }
-    signals(g, q, a, z, true);
+    if (pick) pickLines(g, q, a, z);
+    else if (overlays) { dayLevels(g, q, a, z); band(g, q, a, z); curve(g, q, d.e200, a, z, C.e200, 2); curve(g, q, d.e50, a, z, C.e50, 1.4); curve(g, q, d.e20, a, z, C.e20, 1.4); }
+    if (!pick) signals(g, q, a, z, true);
     var bw = Math.max(1, Math.floor(q.slot * 0.68));
     for (i = a; i <= z; i++) {
       b = d.bars[i]; var up = b[4] >= b[1], x = q.x(i), y1 = q.y(Math.max(b[1], b[4])), y2 = q.y(Math.min(b[1], b[4]));
       g.fillStyle = up ? "rgba(34,221,152,.5)" : "rgba(244,63,102,.45)"; var vh = q.vmax ? b[5] / q.vmax * (q.bottom - q.top) * 0.13 : 0; g.fillRect(x - bw / 2, q.bottom - vh, bw, vh);
-      g.fillStyle = up ? C.up : C.down; g.fillRect(x - 0.5, q.y(b[2]), 1, Math.max(1, q.y(b[3]) - q.y(b[2]))); g.fillRect(x - bw / 2, y1, bw, Math.max(1, y2 - y1));
+      g.fillStyle = pick === "sniper" && d.ind.sniper.mark[i] ? "#f5a524" : up ? C.up : C.down; g.fillRect(x - 0.5, q.y(b[2]), 1, Math.max(1, q.y(b[3]) - q.y(b[2]))); g.fillRect(x - bw / 2, y1, bw, Math.max(1, y2 - y1));
     }
-    if (overlays) breaks(g, q, a, z);
-    signals(g, q, a, z, false);
+    if (pick) pickLabels(g, q, a, z);
+    else { if (overlays) breaks(g, q, a, z); signals(g, q, a, z, false); }
     drawings.concat(draft ? [draft] : []).forEach(function (s) { shape(g, q, s, plotW); });
     g.restore();
     var last = d.bars[at][4]; g.setLineDash([2, 3]); g.strokeStyle = "#7f8aa0"; line(g, 0, q.y(last), plotW, q.y(last)); g.setLineDash([]);
     var tr = openTrade(at), tags = [[last, price(last), d.bars[at][4] >= d.bars[at][1] ? "#15a672" : C.down, "#fff"]];
-    if (tr && !(phase && tr.i === at)) tags.push([tr.t2, "T2", C.up, "#04150e"], [tr.stop, "STOP", C.down, "#fff"], [tr.t1, "T1", "#14895f", "#fff"]);
+    if (tr && !pick && !(phase && tr.i === at)) tags.push([tr.t2, "T2", C.up, "#04150e"], [tr.stop, "STOP", C.down, "#fff"], [tr.t1, "T1", "#14895f", "#fff"]);
     axisTags(g, q, tags, plotW);
     if (hover) cross(g, q, plotW);
     legend(hover ? Math.max(0, Math.min(at, q.i(hover.x))) : at);
@@ -356,6 +388,33 @@
       g.fillStyle = d.e20[i] >= d.e50[i] ? "rgba(34,221,152,.13)" : "rgba(244,63,102,.20)"; g.beginPath();
       g.moveTo(q.x(i - 1), q.y(d.e20[i - 1])); g.lineTo(q.x(i), q.y(d.e20[i])); g.lineTo(q.x(i), q.y(d.e50[i])); g.lineTo(q.x(i - 1), q.y(d.e50[i - 1])); g.fill();
     }
+  }
+  function pickLines(g, q, a, z) {
+    var k = d.ind[pick], l = k.lines, i, c;
+    if (l.a) for (i = a + 1; i <= z; i++) {
+      g.fillStyle = l.a[i] >= l.b[i] ? "rgba(34,221,152,.28)" : "rgba(244,63,102,.30)"; g.beginPath();
+      g.moveTo(q.x(i - 1), q.y(l.a[i - 1])); g.lineTo(q.x(i), q.y(l.a[i])); g.lineTo(q.x(i), q.y(l.b[i])); g.lineTo(q.x(i - 1), q.y(l.b[i - 1])); g.fill();
+    }
+    if (l.a) { curve(g, q, l.a, a, z, C.up, 1.3); curve(g, q, l.b, a, z, C.down, 1.3); curve(g, q, l.c, a, z, "#cfd6e4", 1.3); }
+    if (!k.stop) return;
+    g.lineWidth = 2; if (pick === "precision") g.setLineDash([3, 3]);
+    for (i = a + 1; i <= z; i++) {
+      if (k.stop[i] === null || k.stop[i - 1] === null || (k.way && k.way[i] !== k.way[i - 1])) continue;
+      c = (k.way ? k.way[i] > 0 : k.stop[i] < d.bars[i][4]) ? C.up : C.down; g.strokeStyle = c;
+      if (!k.way && (k.stop[i - 1] < d.bars[i - 1][4]) !== (k.stop[i] < d.bars[i][4])) continue;
+      line(g, q.x(i - 1), q.y(k.stop[i - 1]), q.x(i), q.y(k.stop[i]));
+    }
+    g.setLineDash([]); g.lineWidth = 1;
+  }
+  function pickLabels(g, q, a, z) {
+    g.save(); g.font = "700 11px system-ui, sans-serif"; g.textAlign = "center";
+    pickTrades(at).forEach(function (t) {
+      if (t.i < a || t.i > z) return;
+      var up = t.side === "L", b = d.bars[t.i], text = pick === "precision" ? (up ? "Long " : "Short ") + (t.score >= 9 ? "A" : "B") : (up ? "BUY " : "SELL ") + t.score + (pick === "sniper" ? "%" : "");
+      var w = g.measureText(text).width + 12, x = q.x(t.i), y = up ? q.y(b[3]) + 18 : q.y(b[2]) - 18;
+      g.fillStyle = up ? C.up : C.down; round(g, x - w / 2, y - 9, w, 18, 3); g.fill(); g.fillStyle = up ? "#04150e" : "#fff"; g.fillText(text, x, y + 0.5);
+    });
+    g.restore();
   }
   function dayLevels(g, q, a, z) {     // dotted: the day before's high and low
     var prev = null, cur = null, key = "", from = a;
@@ -469,10 +528,10 @@
       if (my !== seq || replay) return;
       if (!r.bars.length) throw new Error("Binance sent no candles. Trying again soon.");
       d = r; err = ""; at = d.bars.length - 1;
-      var t = d.trades[d.trades.length - 1], id = t ? d.tf + d.bars[t.i][0] : "";
+      var list = (pick ? d.ind[pick] : d).trades, t = list[list.length - 1], id = t ? pick + d.tf + d.bars[t.i][0] : "";
       if (lastSignal !== null && id && id !== lastSignal && t.out_i === null) {
         if (on() && built) stamp(word(t.side), cls(t.side));
-        if (alertOn) { window.DD.toast(d.coin + " " + d.tf + ": " + word(t.side) + " " + t.score + " at " + price(t.entry) + ", stop " + price(t.stop)); if (navigator.vibrate) navigator.vibrate([120, 60, 120]); }
+        if (alertOn) { window.DD.toast(d.coin + " " + d.tf + ": " + (pick ? PICKS[pick][0] + " " : "") + word(t.side) + " " + t.score + " at " + price(t.entry) + ", stop " + price(t.stop)); if (navigator.vibrate) navigator.vibrate([120, 60, 120]); }
       }
       lastSignal = id; paint();
     }).catch(function (e) { if (my !== seq) return; err = e.message; if (!d) say(err); paint(); }).then(function () { if (my === seq) busy = false; });
@@ -495,7 +554,7 @@
     }
     var live = a.log[0], x = a.test && (!live || a.test.t >= live.t) ? a.test : live, c = x && (x.call === "LONG" ? "up" : x.call === "SHORT" ? "dn" : "");
     var rec = function (n, r) { return n ? n + ", average " + signed(r, 2) + "R" : "none yet"; };
-    $("btAi").innerHTML = head + '<div class="bt-aibar"><button type="button" data-btai="on" aria-pressed="' + a.on + '">' + (a.on ? "On: decides each new signal" : "Off: switch on") + '</button><button type="button" data-btai="ask"' + (a.busy ? " disabled" : "") + ">" + (a.busy ? "Thinking…" : "Ask about " + coin) + '</button><button type="button" data-btai="copy">Copy for Claude</button></div>' + copyBox() +
+    $("btAi").innerHTML = head + '<div class="bt-aibar"><button type="button" data-btai="on" aria-pressed="' + a.on + '">' + (a.on ? "On: decides new BTC, ETH and SOL signals" : "Off: switch on") + '</button><button type="button" data-btai="ask"' + (a.busy ? " disabled" : "") + ">" + (a.busy ? "Thinking…" : "Ask about " + coin) + '</button><button type="button" data-btai="copy">Copy for Claude</button></div>' + copyBox() +
       (a.error || aiErr ? '<p class="bt-aierr">' + esc(a.error || aiErr) + "</p>" : "") +
       (x ? '<div class="bt-aicall"><em class="bt-call ' + c + '">' + esc(x.call) + "</em><div><p><b>" + esc(x.by) + "</b> on " + esc(x.coin) + ", " + when(x.t) + (x === a.test ? ", test, not traded" : "") + "</p><p>" + esc(x.reason) + '</p><p class="bt-hint">Could fail because: ' + esc(x.risk) + "</p></div></div>"
         : '<p class="bt-empty">' + (a.on ? "Waiting for the next 15m signal on BTC, ETH or SOL." : "Switch it on, or tap Ask for one opinion on this coin.") + "</p>") +

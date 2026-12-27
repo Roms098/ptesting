@@ -21,10 +21,15 @@ from .store import DB_PATH
 
 log = logging.getLogger("btcai")
 TF, TF_S = "15m", 900
+AUTO = ("BTC", "ETH", "SOL")  # decided by itself; the other coins only when the owner asks, as every answer costs money
 FRESH_S = 180               # a signal older than this is not asked about: the price has moved on
 TIMEOUT_S = 120
 PRICES = {"fable": (8, 40), "opus": (4, 20), "sonnet": (2, 10), "haiku": (0.1, 0.5)}   # $ per million tokens in / out, 2026-12
-PAST = {"BTC": (27, 0.48), "ETH": (26, 0.37), "SOL": (26, 0.29)}     # the score alone on 15m, year to 2026-12-26: % won, R lost a trade after fees
+PAST = {  # the score alone on 15m, year to 2026-12-27: % won, R lost a trade after fees
+    "BTC": (27, 0.48), "ETH": (26, 0.37), "SOL": (26, 0.29), "XRP": (25, 0.38), "DOGE": (26, 0.3), "BNB": (27, 0.45), "SUI": (27, 0.19),
+    "LINK": (24, 0.32), "AVAX": (26, 0.26), "ADA": (26, 0.24), "LTC": (23, 0.44), "BCH": (25, 0.34), "TRX": (30, 0.92), "DOT": (25, 0.26),
+    "NEAR": (24, 0.26), "HBAR": (28, 0.2), "XLM": (24, 0.33), "UNI": (24, 0.27), "AAVE": (26, 0.23),
+}
 SYSTEM = (
     "You decide paper trades on {coin}USDT for one trader. A rule-based score (five checks, 0-100) flags a setup; you judge whether it is worth taking now.\n"
     "Data: prices are USD. Candles are [UTC time, open, high, low, close, volume], oldest first, all closed. "
@@ -73,7 +78,7 @@ def score(d: dict, i: int) -> tuple[int, int, str]:
 
 def plan(d: dict, i: int, side: str) -> dict:
     c, gap, s = d["bars"][i][4], d["atr"][i] * B.STOP_ATR, 1 if side == "L" else -1
-    return {"entry": c, "gap": gap, "stop": round(c - s * gap, 2), "t2": round(c + s * gap * B.T2_R, 2)}
+    return {"entry": c, "gap": gap, "stop": round(c - s * gap, B.digits(c)), "t2": round(c + s * gap * B.T2_R, B.digits(c))}
 
 
 def outcome(x: dict, bars: list) -> dict | None:
@@ -96,7 +101,7 @@ def request(coin: str, d: dict, i: int, side: str, h4: list, news: list, now: fl
     p, lo_sh = plan(d, i, side), score(d, i)
 
     def rows(bars, n):
-        return [[time.strftime("%m-%d %H:%M", time.gmtime(b[0])), *(round(v, 2) for v in b[1:5]), round(b[5], 1)] for b in bars[-n:]]
+        return [[time.strftime("%m-%d %H:%M", time.gmtime(b[0])), *(round(v, B.digits(v)) for v in b[1:5]), round(b[5], 1)] for b in bars[-n:]]
     word = "LONG" if side == "L" else "SHORT"
     data = {
         "setup": word, "score_long": lo_sh[0], "score_short": lo_sh[1],
@@ -205,7 +210,7 @@ class BtcAI:
     async def step(self, now: float | None = None):
         """Follow open setups, then ask about signals that have just appeared."""
         now = now or time.time()
-        for coin in B.COINS:
+        for coin in AUTO:
             waiting = [x for x in self.s["log"] if x["coin"] == coin and x.get("r") is None]
             if not waiting:
                 continue
@@ -216,7 +221,7 @@ class BtcAI:
                 self._save()
         if not (self.s["on"] and has_key()) or self.busy:
             return
-        new = [n for n in [await self._signal(c, now) for c in B.COINS] if n][:self.left()]
+        new = [n for n in [await self._signal(c, now) for c in AUTO] if n][:self.left()]
         if not new:
             return
         self.busy = True
@@ -266,7 +271,7 @@ class BtcAI:
 
     def switch(self, on: bool):
         self.s["on"] = bool(on)
-        self.s["seen"] = {c: time.time() - TF_S for c in B.COINS}     # start with the next candle to close
+        self.s["seen"] = {c: time.time() - TF_S for c in AUTO}     # start with the next candle to close
         self._save()
 
     def state(self) -> dict:
