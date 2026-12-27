@@ -3,7 +3,7 @@
 A dinosaur survival game seen from behind the dinosaur. You hatch as big as a hen, eat, drink, hide, fight and grow through four ages. It runs in the browser, on phones and computers.
 
 - **Growing.** Hatchling, juvenile, young adult, adult. Each kind needs three foods; every one still in the body makes growth faster. Starving or thirsty animals do not grow. Each new age gives a choice of one gift out of three.
-- **Six to play.** Dryosaurus, Ornitholestes, Ceratosaurus, Stegosaurus, Allosaurus and Tyrannosaurus rex, each with its own attack. Camarasaurus herds, lizards and fish live there too. All are real animals in their real sizes, from the Late Jurassic, except the rex, which lived about 80 million years later and is here because no one can leave it out.
+- **Eight to play,** in five coats: Dryosaurus, Ornitholestes, Utahraptor, Ceratosaurus, Stegosaurus, Triceratops, Allosaurus and Tyrannosaurus rex, each with its own attack. Camarasaurus herds, lizards and fish live there too. All are real animals in their real sizes, from the Late Jurassic, except Utahraptor, Triceratops and the rex, guests from the Cretaceous.
 - **Others think.** They hunt, flee, stand their ground, drink, graze, follow a call and lose you when you lie low in ferns higher than your back.
 - **Death is final,** unless there is a nest: then one of the young goes on with one gift of the parent.
 - **The old tunnel** in the north-west woods has a tenant.
