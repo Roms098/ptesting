@@ -8,3 +8,7 @@ Three still samples for a dark medieval action RPG version of Ashwick Marches. N
 - `?mode=cast&who=w1,cap,orc` shows the bodies.
 
 To rebuild: `ash.py w1|w2|w3|cap|gob1|gob2|orc|troll` and `land.py a|b|c` need Blender's `bpy` and a clone of MakeHuman (path in `human.py`, body data CC0), and write models to `web/`. `post.py` joins the shader part of `underlight/art/game.js` with `scene.js` into `ash.js`. `node shot.js 2 'a,b,c'` makes the pictures. The surface pictures come from `tex.py` of Underlight; `mail.png` was drawn with a short numpy script. Models and pictures are not kept here.
+
+## The pixel version
+
+`X=-raw node shot.js 2 'a,b,c' '&nohud=1'` and `X=-mask node shot.js 2 'a,b,c' '&nohud=1&mask=1'` give the scenes and a mask of the figures. `node pix.js a|b|c` turns them into 260 by 520 pixel art with the Codixel core, and `PG=pix X=-px node shot.js 2 'a,b,c'` adds the buttons.
