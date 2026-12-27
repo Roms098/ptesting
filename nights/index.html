@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ashwick: the burning night</title>
+<meta name="claude:search" content="A dark medieval fantasy action role-playing game in pixel art, seen from above, for a phone. You are a farmer with a sword who fights through a wood of goblins to a burning village: attack, sweep, dodge, block, bow and a rare aura on the blade. Story scenes with faces, soldier ranks from farmhand to captain, soldiers who follow you, and two big enemies to beat.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0a0a">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="land" aria-label="The fight"></canvas>
+  <div id="shade" aria-hidden="true"></div>
+  <div id="words" aria-hidden="true"></div>
+
+  <section id="hud" hidden>
+    <div id="me">
+      <p id="rank"><svg viewBox="0 0 24 24"></svg><span></span></p><div class="bar renown"><i></i></div>
+      <p>Health</p><div class="bar hp"><i></i></div>
+      <p>Breath</p><div class="bar breath"><i></i></div>
+      <p>Aura</p><div class="bar aura"><i></i></div>
+    </div>
+    <div id="men"></div>
+    <div id="boss" hidden><p></p><div class="bar hp"><i></i></div></div>
+    <p id="place"></p>
+    <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+    <div id="stick"><i></i></div>
+    <div id="keys"></div>
+  </section>
+  <p id="news" aria-live="polite" hidden></p>
+
+  <section id="story" hidden><img alt="" id="face"><div id="say"><b></b><p></p><span aria-hidden="true"></span></div><div id="tools"><button id="auto" aria-pressed="false">Auto</button><button id="skip">Skip</button></div></section>
+
+  <section id="title" class="page"><img src="pics/face-wystan.webp" alt="" class="back"><div class="low">
+    <h1>Ashwick</h1><p>The burning night</p>
+    <button id="go" class="main" disabled>Loading</button><button id="fresh" hidden>Start from the beginning</button>
+    <small>Sounds: elevenlabs.io. Font: IM Fell English.</small></div></section>
+  <section id="gift" class="page dim" hidden><h2>Take one</h2><div class="list"></div></section>
+  <section id="lost" class="page dim" hidden><h2>You fell</h2><p id="why"></p><button id="again" class="main">Fight again</button><button id="easier" hidden>Make it easier</button></section>
+  <section id="won" class="page dim" hidden><h2>Ashwick stands</h2><p id="tale"></p><div class="list"></div><button id="round" class="main">Fight a harder night</button><p class="note">You keep your rank, your soldiers and what you learned.</p></section>
+  <section id="menu" class="page dim" hidden><h2>Rest</h2><div class="list" id="ranks"></div><div class="row"><button id="sound"></button><button id="shake"></button><button id="blood"></button><button id="ease"></button></div><button id="back" class="main">Go on</button></section>
+</main>
+<script src="pics/meta.js"></script><script src="moves.js"></script><script src="data.js"></script><script src="sim.js"></script><script src="sound.js"></script><script src="view.js"></script><script src="main.js"></script>
+</body>
+</html>

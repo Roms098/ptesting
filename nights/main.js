@@ -1,0 +1,87 @@
+// Screens, touch and keys, story, saving.
+(() => {
+  const $ = s => document.querySelector(s), KEY = 'ashwick-night-1', NAMES = { wystan: 'Wystan', hild: 'Hild', captain: 'The Red Captain', corin: 'Corin', oswin: 'Oswin' };
+  const ICON = { sword: 'M21 2 19.500 9 10 17l-3-3 8-9.500zM5 13l6 6-1.500 1.500L7.500 19 4 22l-2-2 3-3.500-1.500-2z', roll: 'M12 4a8 8 0 1 1-7.700 10h3A5 5 0 1 0 12 7v4L5.500 5.500 12 0z', shield: 'M12 1.500 21 5v6.500c0 5.500-4 9-9 11-5-2-9-5.500-9-11V5zM12 5v14c3.500-1.700 6-4 6-7.500V7z', aura: 'M12.500 1c.6 4-5.500 6.500-5.500 13a5.500 5.500 0 0 0 11 .5c0-3-1.500-4-2-6.500-1.300 1-1.700 2-1.500 3.500C12.500 9 14.500 5 12.500 1zM12 21a3 3 0 0 1-3-3c0-2 1.600-2.600 2.200-4.500 1.600 1.200 3.800 2.500 3.800 4.500a3 3 0 0 1-3 3z', bow: 'M5 2c9 1 16 8 17 17l-2.500 1C19 12 12 5 4 4.500zM3 7l14 14h-3L3 10zM22 2l-1 6-2-2L8 17l-1-1L18 5l-2-2z', men: 'M12 3 21 9v4l-9-6-9 6V9zM12 11l9 6v4l-9-6-9 6v-4z', band: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z' }, svg = k => `<svg viewBox="0 0 24 24" fill-rule="evenodd" aria-hidden="true"><path d="${ICON[k]}"/></svg>`;
+  let G = null, mode = 'title', save = null, opt = { sound: 1, shake: 1, blood: 1, easy: 0 }, losses = 0, acc = 0, last = 0, slow = 0, held = {}, stick = { id: null, x: 0, y: 0 }, kb = {}, wait = [];
+  try { const o = JSON.parse(localStorage.getItem(KEY)); if (o) { save = o.save || null; Object.assign(opt, o.opt); } } catch {}
+  const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ save, opt })); } catch {} }, put = (el, t) => { if (el.textContent !== t) el.textContent = t; }, wide = (el, v) => { const s = `scaleX(${Math.max(0, Math.min(1, v)).toFixed(3)})`; if (el.style.transform !== s) el.style.transform = s; };
+  const page = n => { mode = n; for (const k of ['title', 'gift', 'lost', 'won', 'menu', 'story']) $('#' + k).hidden = k !== n; $('#hud').hidden = n !== 'play'; $('#news').hidden = true; if (n !== 'play') { stick.id = null; held = {}; kb = {}; if (G) { G.in.x = G.in.y = G.in.block = 0; } nub(); for (const b of $('#keys').children) b.classList.remove('on'); } acc = 0; };
+  const apply = () => { View.opt.shake = opt.shake; View.opt.blood = opt.blood; Sound.mute(!opt.sound); if (G) G.easy = opt.easy; $('#sound').textContent = 'Sound: ' + (opt.sound ? 'on' : 'off'); $('#shake').textContent = 'Shaking: ' + (opt.shake ? 'on' : 'off'); $('#blood').textContent = 'Blood: ' + (opt.blood ? 'on' : 'off'); $('#ease').textContent = 'Fights: ' + (opt.easy ? 'easier' : 'normal'); };
+  const later = (t, f) => wait.push([t, f]);
+  function news(t, d = '') { const n = $('#news'); n.hidden = true; n.textContent = t; if (d) { const s = document.createElement('small'); s.textContent = d; n.append(s); } void n.offsetWidth; n.hidden = false; clearTimeout(news.t); news.t = setTimeout(() => { n.hidden = true; }, 3000); }
+  function word(t, x, y, c) { const b = document.createElement('b'), [a, d] = View.at(x, y); b.textContent = t; b.style.left = Math.max(50, Math.min(innerWidth - 50, a)) + 'px'; b.style.top = Math.max(d, G.boss() && innerHeight > innerWidth ? 235 : 40) + 'px'; if (c) b.style.color = c; $('#words').append(b); setTimeout(() => b.remove(), 800); }
+
+  // ---- story ----
+  let tale = null; function story(k, then) { tale = { L: STORY[k], i: -1, then, n: 0, full: 0 }; page('story'); $('#auto').setAttribute('aria-pressed', !!opt.auto); next(); }
+  function next() { const T = tale; if (!T) return; if (T.i >= 0 && T.n < T.text.length) { T.n = T.text.length; put($('#say p'), T.text); return; } if (++T.i >= T.L.length) { tale = null; return T.then(); } const [who, t] = T.L[T.i]; Object.assign(T, { text: t, n: 0, full: 0 }); $('#face').src = `pics/face-${who}.webp`; $('#face').alt = NAMES[who]; put($('#say b'), NAMES[who]); put($('#say p'), ''); }
+  function type(dt) { const T = tale; if (!T) return; T.n = Math.min(T.text.length, T.n + dt * 44); put($('#say p'), T.text.slice(0, Math.floor(T.n))); $('#say span').style.visibility = T.n >= T.text.length ? '' : 'hidden'; if (T.n >= T.text.length) { T.full += dt; if (opt.auto && T.full > 1.2 + T.text.length * .03) next(); } }
+  $('#story').addEventListener('click', e => { if (!e.target.closest('button')) { Sound.play('tap'); next(); } }); $('#skip').onclick = () => { const T = tale; tale = null; if (T) T.then(); }; $('#auto').onclick = () => { opt.auto = opt.auto ? 0 : 1; $('#auto').setAttribute('aria-pressed', !!opt.auto); keep(); };
+
+  // ---- the run ----
+  const store = () => { save = { ...G.save(), round: save?.round || 0, kills: save?.kills || 0, time: (save?.time || 0) + G.t - (G.kept || 0) }; G.kept = G.t; keep(); };
+  async function enter(level, from, k) {
+    if (!NEEDED(level)) { page('title'); $('#fresh').hidden = true; } $('#go').disabled = true; put($('#go'), 'Loading');
+    try { await View.load(level, p => put($('#go'), `Loading ${Math.round(p * 100)}%`)); } catch { $('#go').disabled = false; put($('#go'), 'Try loading again'); page('title'); $('#go').onclick = () => { $('#go').onclick = start; enter(level, from, k); }; return; }
+    G = new Game({ seed: Date.now() % 1e6 + 1, level, from, keep: k, round: save?.round || 0, easy: opt.easy }); View.begin(G); wait = []; squad(); store(); apply(); Sound.mood(LEVELS[level].music === 'battle' ? 'battle' : 'night');
+    const go = () => { page('play'); news(LEVELS[level].name, level === 0 && !from ? 'Move with your left thumb. Follow the road.' : ''); }; if (level === 0 && !from && !k) story('start', go); else go();
+  }
+  const NEEDED = n => View.ready(n ? 'captain' : 'goblin');
+  function start() { Sound.start(); Sound.play('tap'); if (save) enter(save.level, save.from, save.keep); else enter(0, 0, null); }
+  $('#go').onclick = start; $('#fresh').onclick = () => { save = null; keep(); start(); };
+  function gift(then) { page('gift'); const L = $('#gift .list'); L.replaceChildren(...G.gifts().map(b => { const q = document.createElement('button'); q.dataset.id = b.id; q.innerHTML = svg(b.ic) + `<b style="font-weight:400">${b.n}</b><span>${b.d}</span>`; q.onclick = () => { Sound.play('chime', .8); G.give(b.id); then(); }; return q; })); }
+  function cleared(e) {
+    const steps = []; if (e.tell === 'hild') { if (!G.men.hild) steps.push(n => story('hild', () => { G.join('hild'); squad(); n(); })); } else if (e.tell) steps.push(n => story(e.tell, n)); if (e.last) steps.push(n => story(G.li ? 'end' : 'gate', n)); if (e.gift && !(e.last && G.li)) steps.push(gift);
+    const run = () => { const s = steps.shift(); if (s) return s(run); if (e.last) return G.li ? win() : enter(1, 0, G.keep()); store(); page('play'); if (!G.live) news('The road is clear', 'You bind your wounds. Go on.'); }; later(e.last ? 2.2 : 1, run);
+  }
+  function win() { store(); const m = Math.floor(save.time / 60), s = Math.floor(save.time % 60); put($('#tale'), `The Red Captain is dead. You are ${RANKS[G.rank].n} after ${m} min ${s} s of fighting.`); $('#won .list').replaceChildren(...Object.keys(G.men).map(id => { const d = document.createElement('div'); d.textContent = `${NAMES[id]}, ${MEN[G.menRank(id)].n}: ${G.men[id].k} enemies`; return d; })); save = { level: 0, from: 0, keep: G.keep(), round: (save.round || 0) + 1, time: 0 }; keep(); page('won'); Sound.play('cheer'); }
+  $('#round').onclick = () => enter(0, 0, save.keep);
+  function fell() { losses++; page('lost'); put($('#why'), ['A blade that glints is about to strike. Dodge or block then.', 'Block just before a blow lands and it is turned aside. The enemy stands open.', 'A light cut does not stop a blow already on its way. The third swing does.'][(losses - 1) % 3]); $('#easier').hidden = opt.easy || losses < 2; }
+  $('#again').onclick = () => enter(save.level, save.from, save.keep); $('#easier').onclick = () => { opt.easy = 1; keep(); $('#again').onclick(); };
+  $('#pause').onclick = () => { page('menu'); $('#ranks').replaceChildren(...RANKS.map((r, i) => { const d = document.createElement('div'); d.className = i === G.rank ? 'now' : i < G.rank ? 'have' : ''; const a = document.createElement('span'), b = document.createElement('span'); a.textContent = r.n; b.textContent = i <= G.rank ? i === G.rank ? 'you' : '' : `${r.at - G.xp} renown to go`; d.append(a, b); return d; })); };
+  $('#back').onclick = () => page('play'); for (const k of ['sound', 'shake', 'blood']) $('#' + k).onclick = () => { opt[k] = opt[k] ? 0 : 1; apply(); keep(); }; $('#ease').onclick = () => { opt.easy = opt.easy ? 0 : 1; apply(); keep(); };
+
+  // ---- what the fight tells us ----
+  function listen() {
+    const h = G.me; for (const e of G.ev) {
+      View.show(e); const v = e.x === undefined ? 1 : Math.max(.25, 1 - Math.hypot(e.x - h.x, e.y - h.y) / 14), p = (n, k = 1, r = 1) => Sound.play(n, k * v, r * (.94 + Math.random() * .12));
+      if (e.k === 'swing') p('swing', .5, e.big ? .8 : 1.1); if (e.k === 'heavy') p('swing', .9, .6); if (e.k === 'hit') { p('flesh', e.heavy ? 1 : .8); if (e.me) { p('pain', .7); $('#shade').classList.add('hurt'); setTimeout(() => $('#shade').classList.remove('hurt'), 140); if (navigator.vibrate) try { navigator.vibrate(30); } catch {} } }
+      if (e.k === 'shield') p('shield', .7); if (e.k === 'block') p('steel', .7); if (e.k === 'parry') { p('steel', 1, 1.25); word('Turned aside', e.x, e.y, '#ffe6a0'); } if (e.k === 'slip') word('Dodged', e.x, e.y); if (e.k === 'broken') { p('shield', 1, .7); word('Open! Strike now', e.x, e.y - .8, '#ffcf7a'); } if (e.k === 'spent') word('Out of breath', e.x || h.x, e.y || h.y, '#e0a080');
+      if (e.k === 'dodge') p('cloth', .8); if (e.k === 'shoot') p('bow', .7); if (e.k === 'aura') { p('wave', .8); word('Aura', h.x, h.y, '#a8d8ff'); } if (e.k === 'auraoff') p('lull', .6); if (e.k === 'no') { p('no', .6); const w = h.tired ? 'Out of breath' : ''; if (w) word(w, h.x, h.y, '#e0a080'); } if (e.k === 'slam') { p('fall', 1); p('shield', .9, .5); } if (e.k === 'roar') p('roar', 1); if (e.k === 'band') { p('cloth', 1); word('Wounds bound', h.x, h.y, '#c8dca0'); }
+      if (e.k === 'wind' && KIND[e.kind].voice === 'goblin' && Math.random() < .3) p('goblin', .5, 1.1); if (e.k === 'die') { p(KIND[e.kind].voice || 'pain', .6, .85); p('fall', .6); save.kills = (save.kills || 0) + 1; if (e.boss) { slow = 1.1; news(e.boss + ' is dead'); Sound.play('horn', .7); } } if (e.k === 'yield') { p('yield'); word('Yields', e.x, e.y); }
+      if (e.k === 'down') word(NAMES[e.id] + ' is down', e.x, e.y, '#e0a080');
+      if (e.k === 'fight') { if (e.boss) { Sound.play('horn'); Sound.play('roar', .8); Sound.mood('battle'); } else { news(e.n + ' enemies', G.li === 0 && G.cur === 0 ? 'Hold Attack to keep swinging. Dodge when a blade glints.' : ''); Sound.play('drum', .8); } }
+      if (e.k === 'rank') later(.5, () => { const r = RANKS[e.r]; news(r.n, r.d); Sound.play('chime'); squad(); }); if (e.k === 'manrank') later(.2, () => { word(NAMES[e.id] + ': ' + MEN[e.r].n, e.x, e.y, '#ffe6a0'); Sound.play('chime', .5); squad(); }); if (e.k === 'join') later(.2, squad); if (e.k === 'clear') cleared(e); if (e.k === 'lost') { slow = 1; later(1.6, fell); }
+    } G.ev.length = 0;
+  }
+  const rows = new Map(); function squad() { rows.clear(); $('#men').replaceChildren(); if (!G) return; for (const f of G.f) if (f.side === 0 && f !== G.me) { const d = document.createElement('div'), t = document.createElement('p'), b = document.createElement('div'), i = document.createElement('i'); t.textContent = `${NAMES[f.kind]}, ${MEN[G.menRank(f.kind)].n}`; b.className = 'bar'; b.append(i); d.append(t, b); $('#men').append(d); rows.set(f, [d, i]); } }
+  const I = s => $(s + ' i'), BAR = { hp: I('#me .hp'), br: I('#me .breath'), au: I('#me .aura'), re: I('.renown'), boss: I('#boss .bar') };
+  function hud() {
+    const h = G.me, r = RANKS[G.rank], n = RANKS[G.rank + 1]; put($('#rank span'), r.n); wide(BAR.re, n ? (G.xp - r.at) / (n.at - r.at) : 1); wide(BAR.hp, h.hp / h.max); wide(BAR.br, h.breath / 100); wide(BAR.au, h.aura / 100); $('#me .breath').classList.toggle('low', !!h.tired); for (const [f, [d, i]] of rows) { wide(i, f.hp / f.max); d.classList.toggle('down', f.state === 'down'); }
+    const b = G.boss(); $('#boss').hidden = !b; if (b) { put($('#boss p'), b.K.boss); wide(BAR.boss, b.hp / b.max); } const L = G.live ? G.left() : 0; put($('#place'), G.live && !b ? `${L} ${L === 1 ? 'enemy' : 'enemies'} left` : ''); put(B.bow.em, String(h.shafts)); put(B.band.em, String(G.band)); B.bow.b.classList.toggle('no', !h.shafts); B.band.b.classList.toggle('no', !G.band || h.hp >= h.max); B.aura.b.classList.toggle('no', !h.lit && h.aura < 25); B.aura.b.classList.toggle('lit', !!h.lit);
+  }
+
+  // ---- hands ----
+  const B = {}; for (const [k, t, ic, x, y, s, c] of [['attack', 'Attack', 'sword', 20, 38, 94, 'big'], ['dodge', 'Dodge', 'roll', 124, 26, 64, ''], ['block', 'Block', 'shield', 110, 102, 64, ''], ['bow', 'Bow', 'bow', 32, 144, 62, ''], ['aura', 'Aura', 'aura', 102, 178, 58, 'blue'], ['band', 'Heal', 'band', 178, 88, 50, '']]) {
+    const b = document.createElement('button'); b.className = c; b.id = 'k-' + k; b.innerHTML = svg(ic) + `<span>${t}</span>` + (k === 'bow' || k === 'band' ? '<em></em>' : ''); b.style.cssText = `right:calc(${x}px + var(--r));bottom:calc(${y}px + var(--b));width:${s}px;height:${s}px`; $('#keys').append(b); B[k] = { b, em: b.querySelector('em') };
+    b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch {} b.classList.add('on'); down(k); }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, () => { b.classList.remove('on'); up(k); }); b.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  $('#rank svg').innerHTML = `<path d="${ICON.men}"/>`;
+  const down = k => { if (mode !== 'play' || !G) return; held[k] = 1; if (k === 'block') G.in.block = 1; else G.press(k); }, up = k => { held[k] = 0; if (k === 'block' && G) G.in.block = 0; };
+  const nub = () => { $('#stick i').style.transform = `translate(${stick.id === null ? 0 : stick.x * 36}px,${stick.id === null ? 0 : stick.y * 36}px)`; }, land = $('#land'); let base = [0, 0];
+  const pull = e => { const x = (e.clientX - base[0]) / 44, y = (e.clientY - base[1]) / 44, d = Math.max(1, Math.hypot(x, y)); stick.x = x / d; stick.y = y / d; nub(); };
+  land.addEventListener('pointerdown', e => { if (mode !== 'play' || stick.id !== null || e.clientX > innerWidth * .56) return; stick.id = e.pointerId; try { land.setPointerCapture(e.pointerId); } catch {} const r = $('#stick').getBoundingClientRect(), c = [r.left + r.width / 2, r.top + r.height / 2]; base = Math.hypot(e.clientX - c[0], e.clientY - c[1]) < 85 ? c : [e.clientX, e.clientY]; pull(e); });
+  land.addEventListener('pointermove', e => { if (e.pointerId === stick.id) pull(e); }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) land.addEventListener(n, e => { if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; nub(); } });
+  const MAP = { KeyJ: 'attack', KeyK: 'dodge', Space: 'dodge', KeyL: 'block', KeyI: 'bow', KeyU: 'aura', KeyH: 'band' }, MOVE = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r' };
+  addEventListener('keydown', e => { if (e.repeat) return; if (mode === 'story' && ['Space', 'Enter', 'KeyJ'].includes(e.code) && e.target.tagName !== 'BUTTON') { e.preventDefault(); return next(); } if (mode === 'menu' && e.code === 'Escape') return page('play'); if (mode !== 'play') return; if (e.code === 'Escape' || e.code === 'KeyP') return $('#pause').onclick(); if (MAP[e.code]) { e.preventDefault(); down(MAP[e.code]); } if (MOVE[e.code]) { e.preventDefault(); kb[MOVE[e.code]] = 1; } });
+  addEventListener('keyup', e => { if (MAP[e.code]) up(MAP[e.code]); if (MOVE[e.code]) kb[MOVE[e.code]] = 0; }); addEventListener('blur', () => { kb = {}; held = {}; if (G) G.in.block = 0; }); addEventListener('resize', () => View.fit()); document.addEventListener('visibilitychange', () => { Sound.sleep(document.hidden); if (document.hidden && mode === 'play' && G?.state === 'play') $('#pause').onclick(); }); addEventListener('pointerdown', () => Sound.start(), { capture: true });
+
+  // ---- time ----
+  function tick(now) {
+    requestAnimationFrame(tick); const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; if (mode === 'story') return type(dt); if (!G || mode !== 'play') return;
+    if (stick.id !== null) { G.in.x = stick.x; G.in.y = stick.y; } else { G.in.x = (kb.r || 0) - (kb.l || 0); G.in.y = (kb.d || 0) - (kb.u || 0); }
+    slow = Math.max(0, slow - dt); acc = Math.min(.1, acc + dt * (slow > 0 ? .35 : 1)); while (acc >= DT) { acc -= DT; if (held.attack && !(G.buf.attack > 0) && (!G.me.a || (G.me.a.w && G.me.a.phase === 'back'))) G.press('attack'); Moves.mark(G.f); G.step(); listen(); }
+    for (const w of wait) w[0] -= dt; const go = wait.filter(w => w[0] <= 0); wait = wait.filter(w => w[0] > 0); for (const w of go) w[1](); if (mode !== 'play') return; Moves.between(G.f, acc / DT, () => View.frame(dt)); hud();
+  }
+  const first = save ? save.level : 0; apply(); page('title'); if (save) { put($('#go'), 'Go on'); $('#fresh').hidden = false; } View.load(first, p => { put($('#go'), `Loading ${Math.round(p * 100)}%`); }).catch(() => {}).then(() => { $('#go').disabled = false; put($('#go'), save ? 'Go on' : 'Begin'); }); requestAnimationFrame(tick);
+  window.Dark = { get G() { return G; }, get mode() { return mode; }, enter, page };
+})();
