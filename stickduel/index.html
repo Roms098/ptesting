@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Stick and Steel</title>
+<meta name="claude:search" content="Stick and Steel is a 3D fighting game with stick figures. Duel five rivals in a sunny, overgrown ruin, chain sword cuts into the air and against the wall, learn combos step by step in the combo school, or hold out against a crowd. Third-person sword combat, a stickman action and combo game for phone and computer.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<link rel="stylesheet" href="style.css"></head><body class="title">
+<canvas id="view" aria-label="The fight"></canvas>
+<div id="numbers" aria-hidden="true"></div>
+<div id="flash"></div>
+<section id="hud">
+  <div class="side me"><b id="n0">You</b><div class="bar hp"><i id="g0"></i><u id="h0"></u></div><div class="thin"><div class="bar guard"><u id="gd"></u></div><div class="bar spirit"><u id="sp"></u></div></div></div>
+  <div class="mid"><b id="time">90</b><div id="pips"><i></i><i></i><span></span><i></i><i></i></div></div>
+  <div class="side foe"><b id="n1">Rival</b><div class="bar hp"><i id="g1"></i><u id="h1"></u></div></div>
+  <button id="pause" aria-label="Pause"><i></i><i></i></button>
+</section>
+<div id="combo"><b id="cn">0</b><span>hits</span><em id="cd"></em></div>
+<div id="lesson"><p id="ln"></p><ol id="steps"></ol><p id="lt"></p></div>
+<div id="call"></div><div id="tip"></div>
+<div id="stick"><i></i></div><div id="pad"></div>
+<main id="menu">
+  <header><h1>Stick and Steel</h1><p id="sub">Five rivals. One yard.</p></header>
+  <div id="panel"></div>
+</main>
+<script src="moves.js"></script><script src="sim.js"></script><script src="pose.js"></script><script src="sound.js"></script>
+<script type="module" src="main.js"></script>
+</body></html>
