@@ -2,14 +2,14 @@ from kit import *; import sys; KIND=sys.argv[1]; random.seed(9); reset(); m='mac
 TG={'a':[(m+'caucasian-female-old',1.),(m+'universal-female-old-minmuscle-minweight',1.),('cheek/l-cheek-inner-decr',1),('cheek/r-cheek-inner-decr',1)],
 'b':[(m+'caucasian-male-old',1.),(m+'universal-male-old-minmuscle-minweight',1.),('cheek/l-cheek-inner-decr',1),('cheek/r-cheek-inner-decr',1),('head/head-age-incr',1)],
 'c':[(m+'caucasian-male-old',1.),(m+'universal-male-old-averagemuscle-maxweight',1.05)],'d':[(m+'caucasian-male-old',1.),(m+'universal-male-old-minmuscle-minweight',1.),('cheek/l-cheek-inner-decr',1),('cheek/r-cheek-inner-decr',1)]}
-TG['e']=TG['f']=TG['d']; TG=TG[KIND]; AIM=None
+TG['e']=TG['f']=TG['d']; TG['g']=[(m+'caucasian-male-old',1.),(m+'universal-male-old-averagemuscle-maxweight',1.05),('head/head-age-incr',1.),('cheek/l-cheek-inner-decr',1),('cheek/r-cheek-inner-decr',1)]; TG=TG[KIND]; AIM=None
 def pose(f,var=None):
     h=Human(TG)
     def R(b,ax,d): h.rot(b,ax,d*f)
     def aim(b,to):
         d=h.dir(b); t=np.array(to,float); t/=np.linalg.norm(t); ax=np.cross(d,t); n=np.linalg.norm(ax); h.rot(b,ax,f*np.degrees(np.arctan2(n,d@t)))
-    R('jaw',[1,0,0],{'a':44,'b':42,'c':44,'d':50,'e':52,'f':50}[KIND])
-    if KIND!='c':
+    R('jaw',[1,0,0],{'a':44,'b':42,'c':44,'d':50,'e':52,'f':50,'g':54}[KIND])
+    if KIND not in 'cg':
         for b,k in (('upperarm01',1.45),('upperarm02',1.45),('lowerarm01',1.5),('lowerarm02',1.5)):
             for s in 'LR': h.S[f'{b}.{s}']=k
         for b in ('neck01','neck02','neck03'): h.S[b]=1.7
@@ -46,6 +46,16 @@ def pose(f,var=None):
         for b,d in (('spine05',5),('spine04',9),('spine03',12),('spine02',14),('spine01',14)): R(b,[1,0,0],d)
         R('neck01',[1,0,0],10); R('neck02',[1,0,0],8); R('head',[1,0,0],-52); R('head',[0,0,1],-24); arms([.62,-.30,.72],[-.10,-.72,.68],[-.70,.50,.45],[-.15,.05,.98])
     if KIND=='e' and var is not None: arms(*var)
+    if KIND=='g':   # a heavy charge, one hand out, the cleaver up
+        for b,k in (('upperarm01',1.25),('upperarm02',1.25),('lowerarm01',1.35),('lowerarm02',1.35)):
+            for q in 'LR': h.S[f'{b}.{q}']=k
+        for b in ('neck01','neck02','neck03'): h.S[b]=1.5
+        for q in 'LR':
+            for i in range(2,6):
+                for j in (1,2,3): h.S[f'finger{i}-{j}.{q}']=1.35
+        for b,d in (('spine04',5),('spine03',8),('spine02',9),('spine01',9)): R(b,[1,0,0],d)
+        R('neck01',[1,0,0],10); R('head',[1,0,0],-38); R('head',[0,0,1],15); R('spine03',[0,1,0],-10)
+        arms([.66,-.20,.70],[-.16,-.30,.93],[-.93,.02,.30],[-.10,.86,.42]); aim('upperleg01.L',[.26,-.75,.60]); aim('lowerleg01.L',[.06,-1,-.10]); aim('upperleg01.R',[-.30,-.93,-.22]); aim('lowerleg01.R',[-.12,-.80,-.55]); R('foot.R',[1,0,0],24); R('foot.R',[0,1,0],-14)
     if KIND=='f':   # leaping, claws first
         R('root',[1,0,0],62)
         for b,d in (('spine04',4),('spine03',4)): R(b,[1,0,0],d)
@@ -54,26 +64,32 @@ def pose(f,var=None):
         ax=h.R['wrist.'+s]@(h.H['finger5-1.'+s]-h.H['finger2-1.'+s])*(1 if s=='L' else -1); C=(-14,34,26); 
         if KIND=='b': C=(-24,40,14)
         if KIND in 'def': C=(-30,52,30)
+        if KIND=='g': C=(62,76,44) if s=='R' else (-22,46,30)
         if KIND=='c': C=(62,76,44) if s=='R' else (18,34,26)
         for i,sp in zip((2,3,4,5),(-9,-2,5,13)):
             nn=np.cross(ax,h.dir('finger3-1.'+s)); h.rot(f'finger{i}-1.{s}',nn*(1 if s=='L' else -1),-sp*f*(0 if KIND=='c' else 1.2))
             for j,a in zip((1,2,3),C): h.rot(f'finger{i}-{j}.{s}',ax,a*f)
     X=h.solve().copy()
     if 1:   # the jaw hangs far too low
-        w=h.W[:,[h.names.index(b) for b in h.sub('jaw')]].sum(1); d=-h.R['jaw'][:,1]; q=np.maximum(0,(X-h.at('jaw'))@d); X+=(w*q*{'a':.95,'b':.6,'c':.7,'d':.75,'e':.85,'f':.8}[KIND])[:,None]*d
-    for root,k in (('head',{'a':1.12,'b':1.18,'c':1.42,'d':1.16,'e':1.32,'f':1.3}[KIND]),('wrist.L',{'a':1.5,'b':1.55,'c':1.5,'d':1.5,'e':1.5,'f':1.55}[KIND]),('wrist.R',{'a':1.5,'b':1.55,'c':1.5,'d':1.5,'e':1.5,'f':1.55}[KIND])):
+        w=h.W[:,[h.names.index(b) for b in h.sub('jaw')]].sum(1); d=-h.R['jaw'][:,1]; q=np.maximum(0,(X-h.at('jaw'))@d); X+=(w*q*{'a':.95,'b':.6,'c':.7,'d':.75,'e':.85,'f':.8,'g':.95}[KIND])[:,None]*d
+    for root,k in (('head',{'a':1.12,'b':1.18,'c':1.42,'d':1.16,'e':1.32,'f':1.3,'g':1.62}[KIND]),('wrist.L',{'a':1.5,'b':1.55,'c':1.5,'d':1.5,'e':1.5,'f':1.55,'g':1.6}[KIND]),('wrist.R',{'a':1.5,'b':1.55,'c':1.5,'d':1.5,'e':1.5,'f':1.55,'g':1.6}[KIND])):
         w=h.W[:,[h.names.index(b) for b in h.sub(root)]].sum(1); X+=(X-h.at(root))*w[:,None]*(k-1)
-    if KIND=='c': X+=h.W[:,[h.names.index(b) for b in h.sub('head')]].sum(1)[:,None]*(h.R['head'][:,1]*.12+h.R['head'][:,2]*.03)
+    if KIND in 'cg': X+=h.W[:,[h.names.index(b) for b in h.sub('head')]].sum(1)[:,None]*(h.R['head'][:,1]*(.20 if KIND=='g' else .12)+h.R['head'][:,2]*(.06 if KIND=='g' else .03))
     h.X=X; return h
 steps=[pose(1)]; h=steps[-1]; body,ids=blender('body',h.X,h.F['body']); K=[B(s.X[ids]) for s in steps]; setV(body,K[-1]); hw=h.W[ids]; nm=h.names
-if KIND=='c':
+if KIND in 'cg':
     g=lambda *r: hw[:,sorted({nm.index(b) for x in r for b in h.sub(x)})].sum(1)
     a_=g('upperarm01.L','upperarm01.R'); h_=g('wrist.L')+g('wrist.R'); d_=g('head'); l_=g('upperleg01.L','upperleg01.R'); P0=V(body); N0=Nrm(body)
     for _ in range(4): P0=P0+N0*((.034*(1-a_)*(1-d_)*(1-.6*l_)+.012*a_*(1-h_))[:,None]); setV(body,P0); N0=Nrm(body)
+    if KIND=='g':   # the belly: stretched around everything he swallowed
+        bc=np.array(B(h.at('spine04')))+np.array([0,-.13,-.02]); br=np.array([.37,.36,.36]); d=(P0-bc)/br; l=np.linalg.norm(d,axis=1); w=np.exp(-np.maximum(0,l-.55)**2/.16)*(1-a_)*(1-d_)*np.clip(1-l_*.9,0,1)*np.clip((.22-(P0[:,1]-bc[1]))/.25,0,1); tgt=bc+d/np.maximum(l,1e-6)[:,None]*br; P0=P0+(tgt-P0)*(w*np.where(l<1.02,1,.25))[:,None]; setV(body,P0)
+        ed=np.array([e.vertices[:] for e in body.data.edges]); dg_=np.bincount(ed.ravel(),minlength=len(P0))[:,None]
+        for _ in range(14): S_=np.zeros_like(P0); np.add.at(S_,ed[:,0],P0[ed[:,1]]); np.add.at(S_,ed[:,1],P0[ed[:,0]]); P0=P0+(S_/dg_-P0)*(.6*np.clip(w*1.5,0,1))[:,None]
+        setV(body,P0)
     K=[P0]
 grp=lambda *r: hw[:,sorted({nm.index(b) for x in r for b in h.sub(x)})].sum(1)
 Hd=grp('head'); Ha=grp('wrist.L')+grp('wrist.R'); Ar=grp('upperarm01.L')+grp('upperarm01.R'); O=[]; hd=lambda s:np.array(B(s.at('head'))); h0=steps[-1]; fx,up,fw=[B(h0.R['head'][:,i]) for i in range(3)]
-skinK=KIND; hk={'a':1.12,'b':1.18,'c':1.42,'d':1.16,'e':1.32,'f':1.3}[KIND]
+skinK=KIND; hk={'a':1.12,'b':1.18,'c':1.42,'d':1.16,'e':1.32,'f':1.3,'g':1.62}[KIND]
 def shellof(mask,off,c,mat='cloth',wr=.0,sub=0):
     o=body.copy(); o.data=body.data.copy(); bpy.context.collection.objects.link(o); n=Nrm(o); p=V(o)+n*off
     if wr: p+=n*np.array([wr*(1-abs(noise.noise(Vector((q[0]*5,q[1]*5,q[2]*13))))*2.6) for q in p])[:,None]
@@ -85,7 +101,7 @@ def mouth_and_eyes(eyes=True):
         for u in np.linspace(-.94,.94,15):
             near=np.abs((x-mid)/hw_-u)<.16; c=T[near]; 
             if not len(c): continue
-            fr=c[np.argmax(c@fw)]; L=L0*rs.uniform(.65,1.45)*(1.1-.35*abs(u))*{'b':1.5,'d':1.25,'e':1.9,'f':1.75}.get(KIND,1.1); p=fr-dn*.004; O.append(paint(tube('to',[p,p+dn*L*.5+fw*.003,p+dn*L+fx*rs.uniform(-.004,.004)-fw*.002],lambda t:.0062*(1-t)**.65+.0005,6,2),lin('#a59a72')*rs.uniform(.4,.85)*(.45 if KIND in 'de' else .8),'mask'))
+            fr=c[np.argmax(c@fw)]; L=L0*rs.uniform(.65,1.45)*(1.1-.35*abs(u))*{'b':1.5,'d':1.25,'e':1.9,'f':1.75,'g':2.1}.get(KIND,1.1); p=fr-dn*.004; O.append(paint(tube('to',[p,p+dn*L*.5+fw*.003,p+dn*L+fx*rs.uniform(-.004,.004)-fw*.002],lambda t:.0062*(1-t)**.65+.0005,6,2),lin('#a59a72')*rs.uniform(.4,.85)*(.45 if KIND in 'de' else .8),'mask'))
     E=[]
     for g in ('helper-l-eye','helper-r-eye'):
         q=B(h.X[sorted({v for f in h.F[g] for v,_ in f})]); E.append(q.mean(0)); 
@@ -213,6 +229,43 @@ if KIND=='f':
     rs=np.random.default_rng(8)
     for i in rs.permutation(np.where((Ar>.5)|(Hd>.5))[0])[:46]: p=K[-1][i]; L=rs.uniform(.03,.20); O.append(paint(tube('dr',[p,p+np.array([0,L*.35,-L*.4]),p+np.array([0,L*.8,-L])],lambda t:.004*(1-t)+.0012,5,2),'#4a0806','muscle'))
     ep=[]; fc=(E[0]+E[1])/2; k=4.0
-bpy.data.objects.remove(body); lo=min(V(o)[:,2].min() for o in O if o.data.materials[0].name in('skin','leather','burnt','wet','muscle')) if KIND!='a' else 0
+if KIND=='g':
+    E=mouth_and_eyes(); P=K[-1]; all_=np.ones(len(ids),bool); lg=grp('upperleg01.L','upperleg01.R'); ft=grp('foot.L','foot.R'); tg=B(h.X[sorted({v for f in h.F['helper-tongue'] for v,_ in f})]).mean(0)
+    o=raw(P,'#5a3d2e','grease',all_,.004,95000); dig(o,E,.030*hk,.010); q=V(o); C=np.empty(len(q)*4,'f'); cd=o.data.color_attributes['Col'].data; cd.foreach_get('color',C); C=C.reshape(-1,4)
+    for i,z in enumerate(q):   # soot, sores and grease
+        a=noise.noise(Vector(z)*5); b=noise.noise(Vector(z)*17+Vector((3,3,3))); C[i,:3]*=(1-.7*max(0,a+.15)); C[i,:3]=C[i,:3]*(1-max(0,b-.3)*1.6)+lin('#5a120a')*max(0,b-.3)*1.6
+    cd.foreach_set('color',C.ravel()); ball(tg-fw*.045,.042,'#ffffff','ember')
+    O.append(shellof(((lg>.45)|((P[:,2]<bc[2]-.24)&(Ha+Ar<.1)))&(ft<.2)&(grp('lowerleg01.L','lowerleg01.R')<.75),.020,'#2a211b','cloth',.016)); O.append(shellof(ft>.03,.030,'#17110d','leather',.004)); b=O[-1]; vg=b.vertex_groups.new(name='toe'); vg.add(list(range(len(b.data.vertices))),1.,'REPLACE'); mo=b.modifiers.new('sm','SMOOTH'); mo.factor=.7; mo.iterations=18; apply(b); setV(b,V(b)+Nrm(b)*.02)
+    # the cage on his head, bitten open at the front
+    hc=hd(h); cen=hc+up*.225+fw*.075; f3=lambda v: Vector(cen+fx*v.x-fw*v.y+up*v.z); iron='#4a3626'; RR=.25; hc=hc+up*.09; lt0=B(h.X[sorted({v for f in h.F['helper-lower-teeth'] for v,_ in f})]); ZB=min(-.255,((lt0-cen)@up).min()-.085); print('ZB',ZB); ph=-math.pi/2
+    for z,rad,tk,gap in ((ZB,RR*1.02,.019,0),(ZB*.42,RR*1.01,.0085,.95),(.055,RR*1.01,.0085,.62),(.205,RR*1.02,.015,0)): n=40; aa=[ph+gap+(2*math.pi-2*gap)*i/n for i in range(n+1)]; O.append(paint(tube('rg',[f3(Vector((math.cos(a)*(rad+(.05*max(0,1-min(i,n-i)/2.) if gap else 0)),math.sin(a)*(rad+(.05*max(0,1-min(i,n-i)/2.) if gap else 0)),z+(.03*max(0,1-min(i,n-i)/2.) if gap else 0)))) for i,a in enumerate(aa)],tk,8),iron,'metal'))
+    for i in range(13):
+        a=ph+(i-6)*2*math.pi/13; fr=abs(i-6); q=lambda z,m,t=0:f3(Vector((math.cos(a+t)*RR*m,math.sin(a+t)*RR*m,z)))
+        if fr<=2: sg=(i-6)*.10; O.append(paint(tube('b1',[q(.205,1),q(.16,1.03),q(.125,1.12+.05*fr,sg),q(.12,1.34+.06*(i%2),sg*1.8)],lambda t:.0105*(1-.55*t),7,4),iron,'metal')); O.append(paint(tube('b2',[q(ZB,1),q(ZB+.04,1.05),q(ZB+.07,1.17,sg),q(ZB+.055,1.38+.07*((i+1)%2),sg*1.9)],lambda t:.0105*(1-.55*t),7,4),iron,'metal'))
+        else: O.append(paint(tube('br',[q(ZB,1),q(ZB*.42,1.03),q(.055,1.03),q(.205,1)],.0105,7,4),iron,'metal'))
+    O.append(paint(lathe('cap',[(RR*1.20,.195),(RR*1.24,.205),(RR*1.17,.222),(RR*.84,.275),(RR*.5,.335),(RR*.42,.345),(RR*.42,.385),(RR*.5,.392),(RR*.3,.428),(0,.435)],48,(0,0,0),lambda v:f3(v+Vector((.012*noise.noise(v*14),.012*noise.noise(v*14+Vector((5,0,0))),.016*noise.noise(v*11))))),iron,'metal')); O.append(paint(lathe('cap2',[(0,.19),(RR*1.2,.192)],40,(0,0,0),f3),'#120d0a','metal')); O.append(paint(lathe('col',[(RR*.62,ZB-.075),(RR*1.12,ZB-.047),(RR*1.17,ZB-.02),(RR*1.06,ZB),(RR*.7,ZB)],48,(0,0,0),f3),iron,'metal')); O.append(paint(tube('hr',[f3(Vector((.075*math.cos(a),0,.48+.055*math.sin(a)))) for a in [i/20*2*math.pi for i in range(21)]],.012,8),iron,'metal'))
+    # burning oil runs from the mouth
+    rs=np.random.default_rng(12); lt=B(h.X[sorted({v for f in h.F['helper-lower-teeth'] for v,_ in f})]); lipz=lt[np.argsort(-(lt@fw))[:30]]
+    for i in range(13): p=lipz[rs.integers(len(lipz))]+fw*.022+up*.0; L=rs.uniform(.08,.36); w=rs.uniform(.0035,.0075); O.append(paint(tube('ol',[p-fw*.02,p+fw*.004-np.array([0,0,.02]),p+fw*.006-np.array([0,0,L*.5]),p+fw*.004-np.array([0,0,L*.93]),p-np.array([0,0,L])+fw*.004],lambda t,w=w:w*(.75-.5*t)+(w*.9*math.exp(-((t-.95)/.05)**2)),7,4),'#ffffff','oil'))
+    for e in E: ball(e+fw*.0205*hk*.93,.0068*hk,'#ffffff','ember')
+    # belt of stolen lamps
+    def lampy(c,k,lit,tilt):
+        c=np.array(c); ca,sa=math.cos(tilt),math.sin(tilt); g=lambda v:Vector((c[0]+k*(v.x*ca-v.z*sa),c[1]+k*v.y,c[2]+k*(v.x*sa+v.z*ca)-.235*k))
+        for pr in ([(0,-.155),(.098,-.155),(.104,-.14),(.078,-.115),(0,-.1)],[(.09,.1),(.108,.105),(.075,.14),(.05,.17),(.05,.19),(.03,.205),(0,.21)]): O.append(paint(lathe('d',pr,16,(0,0,0),g),'#5a4026','metal'))
+        for i in range(6): a=i*math.pi/3; O.append(paint(tube('w',[g(Vector((math.cos(a)*.085,math.sin(a)*.085,-.12))),g(Vector((math.cos(a)*.09,math.sin(a)*.09,0))),g(Vector((math.cos(a)*.087,math.sin(a)*.087,.11)))],.0065*k,6,2),'#5a4026','metal'))
+        O.append(paint(tube('h',[g(Vector((.03*math.cos(a),0,.225+.03*math.sin(a)))) for a in [i/12*2*math.pi for i in range(13)]],.007*k,6),'#5a4026','metal'))
+        if lit: O.append(paint(lathe('fl',[(0,-.07),(.022,-.05),(.026,-.02),(.012,.03),(0,.06)],12,(0,0,0),g),'#ffffff','ember'))
+    tor=P[(Ar<.1)&(Hd<.1)&(lg<.6)]; bz=bc[2]-.235; ring=[]
+    for i in range(41):
+        a=i/40*2*math.pi; d=np.array([math.cos(a),math.sin(a)]); m_=tor[np.abs(tor[:,2]-bz)<.05]; cc=np.array([bc[0],bc[1]+.10]); q=(m_[:,:2]-cc); al=q@d; pe=np.abs(q@np.array([-d[1],d[0]])); al=al[pe<.05]; R_=(al.max() if len(al) else .3)+.022; ring.append(np.array([cc[0]+d[0]*R_,cc[1]+d[1]*R_,bz]))
+    O.append(paint(tube('belt',ring,.026,10,2),'#1f150e','leather'))
+    for n_,(i,k_,lit) in enumerate(((21,.72,0),(24,.86,1),(27,.70,0),(33,.74,0),(36,.88,1),(39,.72,0))): p=ring[i]+np.array([ring[i][0]-bc[0],ring[i][1]-bc[1],0])*.09; lampy(p+np.array([0,0,-.02]),k_,lit,(-.16,.10,-.08,.12,-.10,.17)[n_])
+    # straps over the shoulders and a hook chain
+    for s_ in (-1,1): O.append(paint(tube('st',[ring[30+s_*4]+np.array([0,-.004,0]),*[ (lambda c:c)(tor[np.argmin(np.abs(tor[:,0]-s_*x)+np.abs(tor[:,2]-z)+.8*(tor[:,1]-tor[:,1].min()))])+np.array([0,-.018,0]) for x,z in ((.20,bz+.20),(.215,bz+.38),(.20,bz+.56))],np.array(B(h.at('neck01')))+np.array([s_*.17,.0,.10])],.015,8,5),'#1f150e','leather'))
+    a,b_=[np.array(B(h.at(f'finger{i}-2.R'))) for i in (2,5)]; g=(a+b_)/2*.5+.5*(np.array(B(h.at('finger3-1.R')))+np.array(B(h.tip('finger3-3.R'))))/2; dd=np.array([.34,-.30,.89]); dd/=np.linalg.norm(dd); wd=np.array([.90,.0,-.36]); wd-=dd*(wd@dd); wd/=np.linalg.norm(wd); O.append(paint(tube('hd',[g-dd*.13,g,g+dd*.15],.021,10,3),'#3a2618','bark')); fl=np.cross(dd,wd); pr=[(-.04,.13),(.20,.13),(.225,.20),(.232,.32),(.215,.36),(.224,.40),(.222,.60),(.14,.635),(-.04,.60)]; vs=[]; nv=len(pr)
+    for s_,z in ((1,0),(-1,0)): vs+=[g+wd*u+dd*v+fl*s_*(.008 if u<.19 else .001) for u,v in pr]
+    cl=outw(mk('cl',vs,[tuple(range(nv)),tuple(range(nv,2*nv))[::-1]]+[(i,i+nv,(i+1)%nv+nv,(i+1)%nv) for i in range(nv)],False)); O.append(paint(cl,np.array([lin('#7a766c') if j%nv not in(1,2,3,4,5,6) else lin('#4a0f0a') for j in range(2*nv)]),'steel'))
+    ep=[e+fw*.020 for e in E]; fc=(E[0]+E[1])/2; k=3.0
+bpy.data.objects.remove(body); lo=min(V(o)[:,2].min() for o in O if o.data.materials[0].name in('skin','leather','burnt','wet','muscle','grease')) if KIND!='a' else 0
 for o in O: setV(o,(V(o)-np.array([0,0,lo]))*k)
-to=lambda e:[float(e[0]*k),float((e[2]-lo)*k),float(-e[1]*k)]; J={'eyes':[to(e) for e in ep],'face':to(fc)}; print(J,'n',sum(len(o.data.polygons) for o in O)); json.dump(J,open(f'foe-{KIND}.json','w')); finish(f'foe-{KIND}.glb',O,32,1.4)
+to=lambda e:[float(e[0]*k),float((e[2]-lo)*k),float(-e[1]*k)]; J={'eyes':[to(e) for e in ep],'face':to(fc),**({'belly':to(bc),'br':float(br[0]*k),'mouth':to(tg)} if KIND=='g' else {})}; print(J,'n',sum(len(o.data.polygons) for o in O)); json.dump(J,open(f'foe-{KIND}.json','w')); finish(f'foe-{KIND}.glb',O,32,1.4)
