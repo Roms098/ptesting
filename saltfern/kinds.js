@@ -16,6 +16,21 @@ const KINDS = {
   cama: { name: 'Camarasaurus', line: '', water: { sp: 0.5, air: 0, see: 10 }, guard: { all: .85, say: '' }, eats: 'plant', hip: 3.1, kg: 15000, hp: 1800, walk: 1.9, run: 5, wind: 80, grow: 30, turn: 1, meat: 1, main: { n: 'tail', name: 'Tail', wind: .5, hit: .3, back: .6, reach: 2.4, arc: 1.8, behind: 1, dmg: 130, bleed: 0, stam: 10, snap: .4 }, alt: null },
   lizard: { name: 'Lizard', line: '', water: { sp: 0.6, air: 5, see: 8 }, guard: { say: '' }, eats: 'plant', hip: .2, kg: 1, hp: 5, walk: .8, run: 5.4, wind: 40, grow: 3, turn: 7, meat: 0, main: null, alt: null },
 };
+// one power each: slow to come back (cool, seconds), strong enough to turn a fight. buff: what changes in the body for t seconds. wave: hits everything around, r in hip heights.
+// ai: how far away (in its own hip heights) another animal of this kind uses it, and whether it must face you for it.
+const POWERS = {
+  allo: { n: 'call', name: 'Frenzy', say: 'Blood in the nose: faster and stronger for 8 seconds, most of all against what bleeds.', cool: 32, wind: .2, hit: .4, back: .15, buff: { t: 8, sp: 1.18, dmg: 1.3, blood: 1.35, quick: .8 }, ai: [2, 9] },
+  cerato: { n: 'grip', name: 'Grip', say: 'Clamp down and hold. What you hold cannot fight back, and its bones give way.', cool: 24, wind: .24, hit: .22, back: .25, reach: 2.2, arc: 1.1, dmg: 26, bleed: 1, leap: 5, grip: { t: 2.2, dmg: 22 }, ai: [0, 2.6, 1] },
+  ornitho: { n: 'call', name: 'Swarm', say: 'Six seconds of teeth: you bite twice as fast, and every bite heals you.', cool: 26, wind: .1, hit: .25, back: .05, buff: { t: 6, sp: 1.12, dmg: 1, quick: .5, leech: .55 }, ai: [1, 8] },
+  raptor: { n: 'call', name: 'Pack', say: 'Two of your kin break out of the ferns and fight beside you.', cool: 70, wind: .2, hit: .5, back: .2, pack: 2 },
+  spino: { n: 'whirl', name: 'Whirl', say: 'Turn once with both claws out. Everything around you is cut, twice as deep in water.', cool: 20, wind: .32, hit: .5, back: .4, reach: 2.3, arc: 4, dmg: 120, bleed: 5, spin: 2, wet: 2, ai: [0, 2.4] },
+  rex: { n: 'call', name: 'Roar', say: 'The small run, the large freeze, and for 6 seconds you bite harder.', cool: 34, wind: .35, hit: .9, back: .3, wave: { r: 8, stun: 1.7, scare: 1 }, buff: { t: 6, sp: 1.08, dmg: 1.25 }, ai: [1.5, 6] },
+  dryo: { n: 'dodge', name: 'Bolt', say: 'Three seconds nothing can catch. The first bite always misses.', cool: 18, wind: .02, hit: .14, back: .04, buff: { t: 3.2, sp: 1.42, dmg: 1.2, free: 1 }, safe: .7, ai: [0, 9] },
+  trike: { n: 'ram', name: 'Rush', say: 'A charge you can steer. It throws aside whatever stands in the way.', cool: 26, wind: .4, hit: 2, back: .5, reach: 1.9, arc: 1, dmg: 105, bleed: 3, leap: 11, steer: 1, again: .55, snap: .4, throws: 1, ai: [3, 9, 1] },
+  ankylo: { n: 'tail', name: 'Quake', say: 'The club comes down on the ground. Everything near you is knocked off its feet.', cool: 22, wind: .5, hit: .2, back: .5, wave: { r: 5.4, stun: 1.5, dmg: 62, snap: .35, push: 7 }, ai: [0, 4.4] },
+  stego: { n: 'call', name: 'Plates', say: 'Your plates burn red for 7 seconds: half of every bite goes back to the biter.', cool: 28, wind: .15, hit: .4, back: .15, buff: { t: 7, sp: 1, dmg: 1.2, guard: .55, thorn: .5 }, ai: [0, 5] },
+};
+for (const k in POWERS) KINDS[k].power = POWERS[k];
 const PLAY = ['dryo', 'ornitho', 'raptor', 'cerato', 'spino', 'stego', 'trike', 'ankylo', 'allo', 'rex'], AGES = ['Hatchling', 'Juvenile', 'Young adult', 'Adult'];
 // three things each diet needs. Meat: 0 lean, 1 fat, 2 fish. Plant: 0 leaf, 1 fruit, 2 stem
 const FOODS = { meat: [['Lean meat', 'small animals'], ['Fat meat', 'the big plant eaters'], ['Fish', 'the lake and the river']], plant: [['Leaves', 'ferns, everywhere'], ['Seeds', 'cycads, in the hills and open land'], ['Stems', 'horsetails, near water']] };
