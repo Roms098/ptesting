@@ -68,6 +68,8 @@ fomo_live = FomoLive(feed)                   # 👥 optional: needs FOMO_API_KEY
 from . import btcai as _btcai
 from . import btcdesk as _btcdesk  # noqa: E402
 btc_desk = _btcdesk.BtcDesk(feed.client)
+from . import btcflow as _btcflow  # noqa: E402
+btc_flow = _btcflow.Flow(feed.client)
 btc_ai = _btcai.BtcAI(btc_desk, feed.client)     # ₿ BTC tab
 smart = SmartTracker(store, feed, engine)
 engine.smart_tracker = smart
@@ -542,6 +544,17 @@ async def api_btc(tf: str = "15m", coin: str = "BTC", cu=Depends(current_user)):
         return FastJSON(await btc_desk.chart(tf, coin))
     except Exception as e:  # noqa: BLE001
         log.warning("btc chart: %s", e)
+        raise HTTPException(502, "Binance did not answer. Trying again soon.")
+
+
+@app.get("/api/btc/flow")
+async def api_btc_flow(tf: str = "15m", coin: str = "BTC", cu=Depends(current_user)):
+    if tf not in _btcdesk.TFS or coin not in _btcdesk.COINS:
+        raise HTTPException(400, "Pick BTC, ETH or SOL and 5m, 15m or 1h")
+    try:
+        return FastJSON(await btc_flow.get(coin, tf))
+    except Exception as e:  # noqa: BLE001
+        log.warning("btc flow: %s", e)
         raise HTTPException(502, "Binance did not answer. Trying again soon.")
 
 

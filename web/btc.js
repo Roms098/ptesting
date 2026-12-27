@@ -8,6 +8,7 @@
   var TOOLS = [["cross", "Crosshair", "M12 3v18M3 12h18"], ["line", "Trend line", "M4 20L20 4"], ["level", "Price level", "M3 12h18M3 12v.01M21 12v.01"],
     ["box", "Box", "M5 5h14v14H5z"], ["clear", "Clear drawings", "M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"], ["in", "Zoom in", "M11 5a6 6 0 1 0 0 12a6 6 0 0 0 0-12M16 16l5 5M8.500 11h5M11 8.500v5"], ["out", "Zoom out", "M11 5a6 6 0 1 0 0 12a6 6 0 0 0 0-12M16 16l5 5M8.500 11h5"]];
   var NAMES = { BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana" }, coin = load("coin", "BTC"); if (!NAMES[coin]) coin = "BTC";
+  var flow = null, flowErr = "", flowBusy = false, flowOn = load("flow", "1") === "1", flowShown = "";
   var copyText = "", ai = null, aiErr = "", brk = null, brkErr = "", d = null, tf = load("tf", "15m"), overlays = load("ind", "1") === "1", alertOn = load("alert", "0") === "1";
   var at = 0, replay = false, playing = false, speed = 4, playT = null, span = window.innerWidth < 700 ? 52 : 76, right = 0, phase = "", holdT = 0, tool = "cross", draft = null, hover = null;
   var news = null, newsErr = "", err = "", drawings = [], lastSignal = null, busy = false, built = false, raf = 0, stampT = 0, seq = 0;
@@ -65,7 +66,7 @@
       '<h1 class="sr">Crypto chart and score</h1>' +
       '<div class="bt-bar"><label class="sr" for="btCoin">Coin</label><select id="btCoin">' + Object.keys(NAMES).map(function (c) { return '<option value="' + c + '">' + c + "/USDT</option>"; }).join("") + "</select>" +
       '<label class="sr" for="btTf">Candle size</label><select id="btTf"><option>5m</option><option>15m</option><option>1h</option></select>' +
-      b("btInd", "Indicators") + b("btAlert", "Alert") + b("btReplay", "◀◀ Replay", 'class="bt-rp"') + '<time id="btClock"></time></div>' +
+      b("btInd", "Indicators") + b("btFlow", "Footprint") + b("btAlert", "Alert") + b("btReplay", "◀◀ Replay", 'class="bt-rp"') + '<time id="btClock"></time></div>' +
       '<div class="bt-chart"><div class="bt-tools" role="toolbar" aria-label="Chart tools">' + TOOLS.map(function (t) {
         return '<button type="button" data-bttool="' + t[0] + '" aria-label="' + t[1] + '" title="' + t[1] + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + t[2] + '"/></svg></button>';
       }).join("") + '</div><div class="bt-plot" id="btPlot"><canvas id="btCv" role="img" aria-label="Candles"></canvas>' +
@@ -73,6 +74,7 @@
       '<div class="bt-rpbar" id="btRp" hidden>' + b("btPlay", "Play") + b("btStep", "Step") + b("btNext", "Next signal") +
       '<label class="sr" for="btSpeed">Speed</label><select id="btSpeed"><option value="2">Slow</option><option value="4" selected>Normal</option><option value="12">Fast</option></select>' +
       '<label class="sr" for="btSeek">Position</label><input type="range" id="btSeek" min="0" value="0">' + b("btLive", "Back to live") + "</div>" +
+      '<section class="bt-p bt-bo bt-fp" id="btFp" aria-label="Footprint" hidden></section>' +
       '<div class="bt-panels"><section class="bt-p bt-score" id="btScore" aria-label="Score"></section><section class="bt-p" id="btNews" aria-label="News"></section><section class="bt-p" id="btPaper" aria-label="Paper trading"></section></div>' +
       '<section class="bt-p bt-bo bt-ai" id="btAi" aria-label="Claude decides"></section>' +
       '<section class="bt-p bt-bo" id="btBo" aria-label="4h breakout test"></section>' +
@@ -81,6 +83,7 @@
     $("btCoin").addEventListener("change", function () { coin = this.value; save("coin", coin); copyText = ""; live(); d = null; news = null; newsErr = ""; lastSignal = null; hover = draft = null; say("Loading candles…"); paintNews(); drawSoon(); pull(true); pullNews(); });
     $("btTf").addEventListener("change", function () { tf = this.value; save("tf", tf); live(); d = null; lastSignal = null; say("Loading candles…"); drawSoon(); pull(true); });
     $("btInd").addEventListener("click", function () { overlays = !overlays; save("ind", overlays ? "1" : "0"); paint(); });
+    $("btFlow").addEventListener("click", function () { flowOn = !flowOn; save("flow", flowOn ? "1" : "0"); paint(); pullFlow(); });
     $("btAlert").addEventListener("click", function () {
       alertOn = !alertOn; save("alert", alertOn ? "1" : "0"); paint();
       if (window.DD) window.DD.toast(alertOn ? "Alert on. You get a message here when a new LONG or SHORT starts, while the desk is open." : "Alert off");
@@ -109,10 +112,10 @@
 
   function paint() {
     if (!built) return;
-    $("btInd").setAttribute("aria-pressed", overlays); $("btAlert").setAttribute("aria-pressed", alertOn); $("btReplay").setAttribute("aria-pressed", replay);
+    $("btInd").setAttribute("aria-pressed", overlays); $("btFlow").setAttribute("aria-pressed", flowOn); $("btAlert").setAttribute("aria-pressed", alertOn); $("btReplay").setAttribute("aria-pressed", replay);
     document.querySelectorAll("[data-bttool]").forEach(function (b) { b.classList.toggle("on", b.dataset.bttool === tool); });
     $("btRp").hidden = !replay; $("btPlay").textContent = playing ? "Pause" : "Play";
-    paintNews(); paintBreakout(); paintAi();
+    paintNews(); if (flowShown !== flowKey()) paintFlow(); paintBreakout(); paintAi();
     if (!d) { $("btCard").hidden = true; $("btScore").innerHTML = '<h2>Score</h2><p class="bt-empty">' + esc(err || "Loading…") + "</p>"; $("btPaper").innerHTML = "<h2>Paper trading</h2>"; $("btClock").textContent = ""; drawSoon(); return; }
     var i = at, b = d.bars[i], s = sideOf(i), t = openTrade(i), texts = why(i), best = s.s > s.l ? "S" : "L", score = Math.max(s.l, s.s);
     $("btSeek").max = d.bars.length - 1; $("btSeek").value = i;
@@ -188,6 +191,50 @@
       return '<a href="' + esc(n.link) + '" target="_blank" rel="noopener noreferrer"><small><span>' + day(n.ts) + " " + clock(n.ts) + "</span><span>" + esc(n.source) + "</span></small><strong>" + esc(n.title) + "</strong>" +
         (n.note ? "<q>" + esc(n.note) + '</q><em class="' + (n.tag === "Helps longs" ? "up" : n.tag === "Helps shorts" ? "dn" : "warn") + '">' + esc(n.tag) + "</em>" : "") + "</a>";
     }).join("") + "</div>" : '<p class="bt-empty">' + (old ? "The news feeds only keep recent days, so there is none for this moment." : esc(newsErr || (news ? "No " + NAMES[coin] + " news right now." : "Loading news…"))) + "</p>");
+  }
+
+  // Footprint (app/btcflow.py): dollars sold x bought at each price inside each candle. Live candles only.
+  function usd(v) { var a = Math.abs(v); return a >= 1e9 ? (a / 1e9).toFixed(1) + "B" : a >= 1e6 ? (a / 1e6).toFixed(1) + "M" : a >= 1e3 ? Math.round(a / 1e3) + "k" : a > 0 ? "<1k" : "0"; }
+  function dusd(v) { return (v < 0 ? "−" : "+") + usd(v); }
+  function flowKey() { return [flowOn, replay, coin, tf].join(); }
+  function paintFlow() {
+    flowShown = flowKey();
+    var el = $("btFp"), head = "<h2>Footprint <small>sold × bought, in dollars</small></h2>", f = flow;
+    el.hidden = !flowOn; if (!flowOn) return;
+    if (replay) { el.innerHTML = head + '<p class="bt-empty">The footprint shows live candles only. Go back to live to see it.</p>'; return; }
+    if (!f || f.coin !== coin || f.tf !== tf || !f.bars.length) { el.innerHTML = head + '<p class="bt-empty">' + esc(flowErr || "Loading trades…") + "</p>"; return; }
+    if (el.clientWidth < 700 && f.bars.length > 5) {     // a phone gets the last 5, or it would open on empty rows
+      var base = f.bars[f.bars.length - 6].run;
+      f = Object.assign({}, f, { bars: f.bars.slice(-5).map(function (b) { return Object.assign({}, b, { run: b.run - base }); }) });
+    }
+    var old = $("btFpBox"), end = !old || old.scrollLeft + old.clientWidth > old.scrollWidth - 30, left = old ? old.scrollLeft : 0;
+    var at = {}, lo = Infinity, hi = -Infinity, max = 0, rows = "";
+    var dec = String(f.tick).indexOf(".") < 0 ? 0 : String(f.tick).split(".")[1].length;
+    f.bars.forEach(function (b, k) { b.levels.forEach(function (l) { var q = Math.round(l[0] / f.tick); at[k + "," + q] = l; lo = Math.min(lo, q); hi = Math.max(hi, q); max = Math.max(max, l[1] + l[2]); }); });
+    var last = f.bars[f.bars.length - 1], open = last.t + f.tf_s > Date.now() / 1000, done = open ? f.bars[f.bars.length - 2] : last;
+    var line = function (name, get, color) { return '<tr class="sum"><th scope="row">' + name + "</th>" + f.bars.map(function (b) { var v = get(b); return '<td class="' + (color ? v < 0 ? "dn" : "up" : "") + '">' + (color ? dusd(v) : usd(v)) + "</td>"; }).join("") + "</tr>"; };
+    for (var q = hi; q >= lo; q--) {
+      rows += '<tr><th scope="row">' + px(q * f.tick, dec) + "</th>" + f.bars.map(function (b, k) {
+        var l = at[k + "," + q], p = q * f.tick, body = Math.floor(Math.min(b.o, b.c) / f.tick) <= q && Math.floor(Math.max(b.o, b.c) / f.tick) >= q ? b.c >= b.o ? " bu" : " bd" : "";
+        if (!l) return "<td></td>";
+        var net = l[2] - l[1], a = Math.min(0.5, Math.abs(net) / max * 0.8).toFixed(2);
+        return '<td class="c' + body + (b.poc === l[0] ? " poc" : "") + '" style="--a:' + a + ";--c:" + (net < 0 ? "244,63,102" : "34,221,152") + '" title="' + clock(b.t) + ", " + px(p, dec) + ": sold $" + px(l[1]) + ", bought $" + px(l[2]) + '">' +
+          (l[4] ? '<b class="dn">' + usd(l[1]) + "</b>" : usd(l[1])) + "<i>×</i>" + (l[3] ? '<b class="up">' + usd(l[2]) + "</b>" : usd(l[2])) + "</td>";
+      }).join("") + "</tr>";
+    }
+    el.innerHTML = head + (done ? '<p class="bt-fpsay">Last closed candle, ' + clock(done.t) + ": <b>" + (done.delta < 0 ? "sellers" : "buyers") + " led</b> by $" + usd(done.delta) + " (" + Math.round(Math.abs(done.delta) / done.total * 100) + "% of $" + usd(done.total) + "). Busiest price: " + px(done.poc, dec) + ".</p>" : "") +
+      '<div class="bt-fpbox" id="btFpBox" tabindex="0" role="region" aria-label="Footprint table, scrolls sideways"><table><thead><tr><th scope="col">Price</th>' +
+      f.bars.map(function (b) { return '<th scope="col">' + clock(b.t) + (b === last && open ? " live" : "") + "</th>"; }).join("") + "</tr></thead><tbody>" +
+      line("Delta", function (b) { return b.delta; }, true) + line("Sum", function (b) { return b.run; }, true) + line("Volume", function (b) { return b.total; }) + rows + "</tbody></table></div>" +
+      '<p class="bt-hint">Left: sold at the bid. Right: bought at the ask. Bold: 3× more than the other side, one price step away. White frame: busiest price. Edge line: candle body. Delta: bought minus sold; Sum adds it up from the left. ' +
+      (flowErr ? "Update failed, showing the last good data. " : "") + "Real Binance spot trades. It shows what traded, not what comes next, and it does not change the score.</p>";
+    var box = $("btFpBox"); box.scrollLeft = end ? box.scrollWidth : left;
+  }
+  function pullFlow() {
+    if (!flowOn || replay || flowBusy || !on() || !window.DD || !window.DD.api) return;
+    var c = coin, z = tf; flowBusy = true;
+    window.DD.api("/api/btc/flow?tf=" + z + "&coin=" + c).then(function (r) { flow = r; flowErr = ""; }, function (e) { flowErr = e.message; })
+      .then(function () { flowBusy = false; if (built) paintFlow(); if (c !== coin || z !== tf) pullFlow(); });
   }
 
   // The 4h breakout test (app/breakout.py). Always live, also during a replay.
@@ -415,6 +462,7 @@
   function say(t) { if (built) $("btMsg").textContent = t; }
   function pull(force) {
     if (!window.DD || !window.DD.api || (busy && !force)) return;
+    pullFlow();
     if (replay) return;                             // replay runs on the candles it started with
     busy = true; var my = ++seq;
     window.DD.api("/api/btc?tf=" + tf + "&coin=" + coin).then(function (r) {

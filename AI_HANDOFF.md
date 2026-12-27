@@ -56,6 +56,11 @@ Rules: start from the owner's **latest uploaded repo zip**, never from an older 
 
 ## Latest updates (newest first)
 
+### 2026-12-27 · BTC tab: footprint / order flow (owner asked)
+- `app/btcflow.py`, GET `/api/btc/flow?tf=&coin=`, `paintFlow` in `web/btc.js`, button **Footprint** (on by default). Dollars sold x bought per price in the last 12 candles (5 on a phone), with delta, running sum, volume, busiest price and 3x imbalances. Reuses `orderflow.footprint`.
+- Source: Binance 1-second candles (`interval=1s`), which carry taker-buy volume: 900 s per request, finished ones are kept in memory. Totals equal Binance's own candles; 98-99.8% of volume sat on the right price level when compared with single trades.
+- Display only: not in the score, the paper trades or the 4h breakout test. Hidden during replay, because it only holds live candles.
+
 ### 2026-12-26 · 4h breakout on 12 coins, paper only (owner: keep trading it, report after 100+ trades, test other coins)
 - `tools/breakout_check.py`: the desk's rule from `app/breakout.py`, unchanged, on BTC ETH SOL + XRP DOGE BNB SUI LINK AVAX ADA LTC BCH. `history` tests past candles; no argument = trades since `BEGIN`. The desk's own 3-coin test (90 trades) is not changed.
 - Past, since 2024 (Binance, 0.12% a side, no funding): 12 coins 1,005 trades, +0.18R, t 1.63, 90% range by month -0.12R to +0.54R, random +0.06R. The 9 new coins alone: 757 trades, +0.17R, t 1.25; without the best 5 trades -0.03R. Longs +0.42R, shorts -0.04R. **Not proven.** Do not drop the shorts now: that is picking after looking.

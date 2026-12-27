@@ -1884,6 +1884,22 @@ body:has(#view-agent.on .ag-savebar) :is(.gd-fab, .gd-tab) { bottom: calc(var(--
 .bt-total strong.dn { color: var(--dn); }
 .bt-total strong small { font-size: 16px; font-weight: 500; color: var(--muted); }
 .bt-total .bt-call { min-width: 128px; height: 50px; border-radius: 6px; font-size: 24px; }
+.bt-fp { margin: 8px 8px 0; }
+.bt-fp[hidden] { display: none; }
+.bt .bt-fpsay { margin-bottom: 8px; color: #cfd6e4; }
+.bt-fpbox { overflow-x: auto; margin: 0 -12px 8px; }
+.bt-fp table { border-collapse: separate; border-spacing: 2px 1px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.bt-fp th, .bt-fp td { height: 20px; padding: 0 6px; text-align: center; white-space: nowrap; font-weight: 500; }
+.bt-fp th { color: var(--muted); }
+.bt-fp th:first-child { position: sticky; left: 0; z-index: 1; padding-left: 12px; text-align: right; background: var(--p); }
+.bt-fp td { min-width: 84px; color: #dfe5f0; }
+.bt-fp td.c { background: rgba(var(--c), var(--a)); border-left: 3px solid transparent; }
+.bt-fp td.bu { border-left-color: var(--up); }
+.bt-fp td.bd { border-left-color: var(--dn); }
+.bt-fp td.poc { box-shadow: inset 0 0 0 1px #eef2fa; }
+.bt-fp td i { margin: 0 3px; color: var(--muted); font-style: normal; }
+.bt-fp td b { font-weight: 800; }
+.bt-fp .sum td.up { color: var(--up); } .bt-fp .sum td.dn { color: var(--dn); }
 .bt-think { color: var(--muted); font-style: normal; font-size: 17px; }
 .bt-score { min-height: 300px; }
 .bt .bt-score h3 { margin: 4px 0 0; font-size: 18px; color: var(--text); }
