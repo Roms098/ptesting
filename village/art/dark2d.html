@@ -1,0 +1,72 @@
+<!doctype html><meta charset=utf-8><body><script src="/codixel/pixel.js"></script><script src="ink.js"></script><script src="people.js"></script><script src="world.js"></script><script src="looks.js"></script><script>
+// Three dark samples for an action game, in the pixel art of the night village (scene.html): 260 by 520. ?a the Red Captain, ?b the black wood, ?c the Toll Troll
+const W=260,H=520,n=location.search[1]||'a',FL=[[96,30,20],[196,70,26],[244,140,46],[255,204,98],[255,242,196]];
+const url=b=>{const c=document.createElement('canvas');c.width=b.w;c.height=b.h;c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.px.buffer.slice(0)),b.w,b.h),0,0);return c.toDataURL()};
+const full=p=>({...STAND,roll:0,...p}),paper=(s,x,y)=>{SZ=s;FX=x;FY=y};
+const w=new World(W,H,n==='b'?9:5),r=P.rng(31),R=(a,b)=>a+r()*(b-a),things=[],flames=[],people=[];
+const add=(y,f)=>things.push([y,f]),prp=(k,x,y,a,s)=>add(y,()=>w.sprite(PROPS[k](a),x,y,s));
+const man=(look,pose,yaw,g,x,y,s={})=>add(y,()=>{paper(...(s.paper||[200,100,146]));const b=person({...look,big:(look.big||1)*(s.k||1.04)},full(pose),yaw,g);if(b.flame)lamp(x+b.flame[0],y+4,-b.flame[1],105,1);w.sprite(b,x,y,{sw:s.sw||11,sh:s.sh||4,tall:52,...s});people.push([b,x,y,s])});
+const lamp=(x,y,z,rad,k,c=[255,146,58],keep)=>w.lamps.push({x,y,z,r:rad,k,c,keep}),fire=(x,y,h,wd,sd=3)=>flames.push([x,y,h,wd,sd]);
+const HERO={...CAST.hero.look,tunic:[84,88,104],cloak:[104,128,176],hair:[34,28,32],purse:undefined,tall:1,cloakTo:.2};
+const bones=(x,y)=>add(y,()=>w.sprite(prop(18,16,9,12,g=>{part(g,[[-4.6,-5],[-3.4,-9.4],[3.4,-9.4],[4.6,-5],[2.6,-2.6],[2.4,0],[-2.4,0],[-2.6,-2.6]],[196,186,160],{r:.6});g.fillStyle=INK;g.beginPath();g.ellipse(-1.9,-5,1.2,1.4,0,0,7);g.ellipse(1.9,-5,1.2,1.4,0,0,7);g.fill()}),x,y,{sw:4,sh:2,tall:6}));
+const pike=(x,y,h)=>{prp('post',x,y,h,{sw:4,tall:30});add(y+.1,()=>w.sprite(prop(18,18,9,13,g=>{part(g,[[-4.6,-5],[-3.6,-10],[3.6,-10],[4.6,-5],[2.6,-2.4],[2.2,.6],[-2.2,.6],[-2.6,-2.4]],[200,190,164],{r:.6});g.fillStyle=INK;g.beginPath();g.ellipse(-1.9,-5,1.3,1.5,0,0,7);g.ellipse(1.9,-5,1.3,1.5,0,0,7);g.fill()}),x,y,{lift:h-2,sw:1,sh:1,tall:1}))};
+const brand=(x,y,h,rad)=>{prp('post',x,y,h,{sw:4});add(y+.1,()=>{fire(x,y-h+2,17,5,x);lamp(x,y+4,h,rad,1.25)})};
+const torch=(look,pose,yaw,x,y,s={})=>man(look,{...pose,hands:[[-.21,.17,.9],pose.hands[1]],aim:[-.08,.15,1]},yaw,{held:'torch'},x,y,{...s,lit:1});
+const roof=(L)=>{for(const [x,y,h] of L){for(const [dx,k,q] of [[-7,.62,5],[7,.55,5],[0,1,8]])fire(x+dx,y+Math.abs(dx)*.4,h*k,q,x+dx);lamp(x,y+70,72,120,.75,[255,120,50])}};
+const walk=t=>DO.walk(t),near=(x,y)=>(112-x)*.3;
+paper(200,100,146);let sky;
+if(n==='a'){
+ w.ground((x,y)=>1.3-Math.abs(x-130-Math.sin(y*.016)*14)/128,{dull:.35,flowers:.001});
+ add(196,()=>w.house([54,214],{a:56,b:50,wall:28,roof:31,seed:3,frame:1,ruin:.6,worn:.8}));
+ add(200,()=>w.house([240,204],{a:56,b:66,wall:28,roof:31,seed:12,frame:1,ruin:.3,worn:.7,lit:1,glowR:120}));
+ add(508,()=>w.house([26,512],{a:56,b:60,wall:28,roof:31,seed:22,ruin:.3,lit:1,glowR:110}));
+ roof([[44,122,40],[86,146,28],[218,112,42],[250,138,28]]);
+ const T=[[98,80,66],[86,72,66],[110,86,66],[80,72,68],[102,72,58]];
+ [[104,146,0],[128,138,1],[152,146,2],[176,160,0],[92,168,2],[118,164,0],[144,166,1],[166,184,3],[84,232,1],[196,238,0],[68,262,0],[214,270,2],[222,236,3]].forEach(([x,y,k],i)=>{const o={tunic:T[i%5],hood:dark(T[i%5],.2)},yaw=(130-x)*.3+R(-8,8);if(k===1)torch({...CAST.torcher.look,...o},walk(i*.13),yaw,x,y);else if(k===2)man({...CAST.doorman.look,tunic:T[i%5]},{...full(HOLD.shield)},yaw,CAST.doorman.gear,x,y);else man({...CAST.raider.look,...o},i%2?walk(i*.17):full(HOLD.axe),yaw,{held:'axe'},x,y)});
+ man(LOOK('captain'),{lean:-6,pelvis:-16,chest:-30,head:[24,4],legs:[[-12,20,10,9],[26,24,-2,9]],hands:[[-.2,.02,1.04],[-.02,.16,.98]],aim:[-.42,-.35,.85]},10,{held:'great'},138,262,{k:1.3,sw:17,sh:6});
+ man(CAST.farmer.look,full(DO.fall(1)),60,{cuts:[{part:'body',r:4}]},196,340,{flat:1});man(CAST.raider.look,full(DO.fall(1)),-40,{},74,352,{flat:1});
+ man(HERO,{lean:11,pelvis:-14,chest:-22,head:[20,0],legs:[[-20,28,10,10],[28,34,6,9]],hands:[[-.22,.14,.76],[.14,.14,.66]],aim:[-.5,.4,.8]},192,{held:'sword'},124,338,{hero:1,k:1.12});
+ man(CAST.shield.look,full(HOLD.spear),186,{held:'spear',shield:'round',shieldCol:[136,106,78]},172,390);man(CAST.farmer.look,full(HOLD.spear),176,{held:'fork',two:1},84,398);
+ for(const [x,y,s] of [[256,420,11]])prp('tree',x,y,s,{sw:12,tall:80});prp('barrel',232,300);prp('crate',30,300);prp('crate',44,312);
+ brand(216,372,46,125);lamp(136,240,34,140,.9);sky=[.6,.47,.42];
+}else if(n==='b'){
+ w.ground((x,y)=>1.05-Math.abs(x-134-Math.sin(y*.012)*26)/92,{dull:.3,flowers:.001});
+ for(const [x,y,s] of [[24,150,3],[74,118,14],[196,112,5],[244,160,11],[10,250,17],[254,276,9],[2,440,8],[258,470,19],[134,92,21]])prp('tree',x,y,s,{sw:12,tall:80});
+ for(const [k,x,y] of [['stone',40,196],['cross',62,180],['stone',222,204],['cross',206,184],['cross',28,330],['stone',46,350],['stone',232,344]])prp(k,x,y,0,{sw:7,tall:24});
+ bones(206,392);bones(60,436);bones(170,444);
+ const gob=LOOK('goblin'),bow=LOOK('gobbow'),G=(x,y,p,yaw,g,s,o)=>man({...gob,skin:P.mix([92,108,54],[122,122,62],r()),...o},full(p),yaw,g,x,y,{k:1.22,sw:9,...s});
+ man({...LOOK('orclord'),pad:[104,96,84]},{lean:9,pelvis:-16,chest:-28,head:[20,2],legs:[[-22,22,10,10],[30,34,4,10]],hands:[[-.24,.0,1.1],[.24,.16,.66]],aim:[-.1,-.45,.85]},6,{held:'cleaver'},136,212,{k:1.2,sw:19,sh:6});
+ torch(gob,full(HOLD.axe),20,96,206,{k:1.22,sw:9});torch(gob,walk(.3),-20,180,214,{k:1.22,sw:9});
+ G(112,176,walk(.2),4,{held:'club'});G(158,170,walk(.6),-6,{held:'knife'});G(82,176,walk(.8),14,{held:'cleaver'});G(192,178,walk(.1),-14,{held:'club'});
+ man(bow,full(DRAWN),24,{pull:2},66,240,{k:1.22,sw:9});G(208,250,HOLD.axe,-34,{held:'cleaver'});
+ G(84,290,{...ANSWER.leap,legs:[[-30,64,-20,10],[50,84,-10,12]]},58,{held:'knife'},{lift:11});G(190,306,{...ANSWER.hurt,lean:-20},-66,{held:'knife',cuts:[{part:'body',r:4}]});
+ G(80,374,HOLD.axe,128,{held:'cleaver'});G(174,268,ANSWER.back,-20,{held:'club'});G(204,376,DO.fall(1),70,{cuts:[{part:'body',r:4}]},{flat:1});
+ man(HERO,{lean:16,pelvis:18,chest:30,head:[-18,0],legs:LUNGE,hands:[[.1,.32,.62],[.17,-.05,.56]],aim:[.86,.5,.06]},172,{held:'sword'},130,342,{hero:1,swing:1,k:1.12});
+ lamp(130,338,28,110,.7,[120,190,240],1);brand(226,322,44,140);brand(38,300,44,140);lamp(136,236,40,150,.8);sky=[.56,.53,.52];
+}else{
+ w.ground((x,y)=>1.25-Math.abs(x-134-Math.sin(y*.016)*14)/108,{dull:.35,flowers:.001});
+ for(const [x,y,s] of [[246,196,11],[14,176,3],[262,404,17],[60,120,9],[214,112,5],[2,470,8]])prp('tree',x,y,s,{sw:12,tall:80});
+ // the toll gate: two posts, a beam, skulls hung from it
+ for(const x of [30,226])prp('post',x,250,70,{sw:7,tall:60});
+ for(const [x,y,h] of [[52,264,34],[204,268,34],[34,318,30],[232,322,34]])pike(x,y,h);
+ for(const [x,y] of [[72,318],[206,404],[60,430],[196,300]])bones(x,y);prp('cross',222,430,0,{sw:7,tall:24});prp('stone',28,392,0,{sw:7,tall:24});prp('crate',206,344);prp('barrel',222,352);
+ const TR=[84,92,84];
+ man({...LOOK('troll'),skin:TR,tunic:TR,hose:TR,moss:[74,86,48],loin:[104,80,58]},{lean:6,pelvis:-10,chest:-22,head:[18,4],legs:[[-14,22,10,12],[24,30,4,12]],hands:[[-.25,-.02,1.08],[.24,.16,.6]],aim:[-.3,-.35,.9]},8,{held:'trunk',cuts:[{part:'arm',r:5}]},134,268,{k:1.62,sw:36,sh:12,paper:[400,200,290]});
+ man(HERO,{lean:11,pelvis:-14,chest:-22,head:[20,-8],legs:[[-20,28,10,10],[28,34,6,9]],hands:[[-.22,.14,.76],[.14,.14,.66]],aim:[-.5,.4,.8]},186,{held:'sword'},128,366,{hero:1,k:1.12});
+ torch(CAST.farmer.look,full(HOLD.axe),190,82,380);man(CAST.pike.look,full(HOLD.spear),170,{held:'spear',two:1},176,376);man(CAST.shield.look,full(ANSWER.block),178,{held:'axe',shield:'round',shieldCol:[136,106,78],guard:[-.05,1,.3]},154,404);man(LOOK('hild'),full(DRAWN),168,{pull:2},104,424);
+ man(CAST.pike.look,full(DO.fall(1)),50,{cuts:[{part:'body',r:4}]},76,344,{flat:1});
+ brand(210,300,46,150);brand(46,300,46,150);lamp(134,316,60,170,.8);sky=[.54,.5,.5];
+}
+things.sort((a,b)=>a[0]-b[0]).forEach(t=>t[1]());
+const b=w.light(sky,{high:n==='c'?200:70,vignette:.4,sun:[-.8,.4],sunShadow:[.93,-.2,.9]});
+const mix=(x,y,c,a)=>{x=Math.round(x);y=Math.round(y);if(x>=0&&y>=0&&x<W&&y<H)b.pset(x,y,P.mix(P.unpack(b.get(x,y)),c,a))};
+for(const [s,x,y,o] of people){if(s.flame)fire(x+s.flame[0],y+s.flame[1]+2,17,5,x);
+ if(o.hero&&s.blade&&!s.flame){const [A,B]=s.blade;
+  if(o.swing)for(let k=0;k<=240;k++){const a=P.lerp(3.3,.05,k/240),t=1-k/240,len=Math.hypot(B[0],B[1]+34);for(let j=0;j<7*t*Math.sin(Math.PI*Math.min(1,.15+t))+1;j++){const q=len-j;mix(x+Math.cos(a)*q*1.05,y-34-Math.sin(a)*q*.5,[186,214,236],.55*(1-k/290)*(1-j/9))}}
+  // aura: small cold wisps that sit on the steel, never a beam
+  for(let i=0;i<=16;i++){const u=i/16,X=x+P.lerp(A[0],B[0],u),Y=y+P.lerp(A[1],B[1],u);mix(X,Y,[170,214,250],.5);const h=P.noise(i*.7,3,4)*8-2;for(let j=1;j<h;j++)mix(X+Math.sin(j*.9+i)*1.2,Y-j,[84,150,226],.62*(1-j/h))}}}
+for(const [x,y,h,q,s] of flames)new P.Flame({height:h,width:q,rough:1.35,swayAmp:h*.2,bits:0,cols:FL,seed:s}).draw(b,Math.round(x),Math.round(y),s*1.7);
+if(flames.length)for(let i=0;i<34;i++){const f=flames[i%flames.length];mix(f[0]+R(-18,18),f[1]-R(6,70),r()<.5?[255,180,80]:[214,96,38],.9)}
+if(n==='c')for(let i=0;i<150;i++){const x=R(0,W+20),y=R(-10,H),l=R(5,11)|0;for(let j=0;j<l;j++)mix(x-j*.25,y+j,[158,178,204],.34)}
+const seen=b;window.out={[n+'-flat']:url(seen)};console.log(n,P.colorCount(seen).length);
+</script>
