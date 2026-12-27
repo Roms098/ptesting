@@ -8,7 +8,11 @@ A dark medieval fantasy action RPG in pixel art, for a phone. A separate game ne
 - `art/play.js <folder> <check>` plays the page with two thumbs; the checks are in `art/checks.js`
 - `pack.sh` collects the game into `dist/`
 
-Ranks: your own come from renown (Farmhand to Captain of Ashwick) and bring health, harder blows and soldiers. Each soldier has a rank from their own kills (Recruit to Sergeant).
+Ranks: your own come from renown (Farmhand to Captain of Ashwick) and bring health, harder blows and soldiers. Each soldier has a rank from their own kills (Recruit to Sergeant). From Levy up you also lead levies with spears and bows (2 to 8); they fall in a fight and get up after it.
+
+Orders: With me (they follow and guard you), Charge (they run at the enemy, and can start a fight early), Spear wall (one row of shields where you stand, archers behind, hurt less). Soldiers near you hit harder and are hurt less. The bar at the bottom shows how strong each side is.
+
+Pictures: `python3 -I art/pack.py <folder with map0.png, map1.png>` takes the painted people from `../village`. Page checks: `node art/play.js <folder> <check> [width height]`, checks are in `art/checks.js` (`orders` taps the three orders).
 
 Saved in the browser after each fight. No network calls.
 
