@@ -17,3 +17,4 @@ To rebuild: `ash.py w1|w2|w3|cap|gob1|gob2|orc|troll` and `land.py a|b|c` need B
 
 - `../dark2d.html?a`, `?b`, `?c` paint the three fights with the painter of the night village (`node shot.js "dark2d.html?a" <folder>` in `art/`). `flat.html` adds the buttons.
 - `story.html?mode=wystan|hild|captain` is a story scene: a person up close with a face, a name and a line of text. The pictures in `story/` are original people made with ElevenLabs on a free plan: they need a credit and are not for sale.
+- The faces looked made by AI, so `story/face.py` (scratches out, features less perfect, surfaces flat, ink lines kept) and `story/face.js` (Codixel, 195 pixels wide, 36 colours) turn them into pixel art: `story/*-face.png`. Both read the full-size `wystan.png`, `hild.png` and `captain.png`, which are not kept here.
