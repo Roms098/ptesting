@@ -1,0 +1,3 @@
+// node shot.js <page> <out.png> [width height scale]: a picture of one of the art pages
+const path = require('path'), { chromium } = require('playwright'), [page, out, w = 1200, h = 800, s = 1] = process.argv.slice(2);
+(async () => { const b = await chromium.launch(), p = await b.newPage({ viewport: { width: +w, height: +h }, deviceScaleFactor: +s }); p.on('pageerror', e => console.log('ERR', e.message)); p.on('console', m => m.type() === 'error' && console.log(m.text())); await p.goto('file://' + path.join(__dirname, page.split('?')[0]) + (page.includes('?') ? '?' + page.split('?')[1] : '')); await p.waitForTimeout(500); await p.screenshot({ path: out }); await b.close(); })();
