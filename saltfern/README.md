@@ -3,8 +3,10 @@
 A dinosaur survival game seen from behind the dinosaur. You hatch as big as a hen, eat, drink, hide, fight and grow through four ages. It runs in the browser, on phones and computers.
 
 - **Growing.** Hatchling, juvenile, young adult, adult. Each kind needs three foods; every one still in the body makes growth faster. Starving or thirsty animals do not grow. Each new age gives a choice of one gift out of three.
-- **Eight to play,** in five coats: Dryosaurus, Ornitholestes, Utahraptor, Ceratosaurus, Stegosaurus, Triceratops, Allosaurus and Tyrannosaurus rex, each with its own attack. Camarasaurus herds, lizards and fish live there too. All are real animals in their real sizes, from the Late Jurassic, except Utahraptor, Triceratops and the rex, guests from the Cretaceous.
+- **Ten to play,** in five coats: Dryosaurus, Ornitholestes, Utahraptor, Ceratosaurus, Spinosaurus, Stegosaurus, Triceratops, Ankylosaurus, Allosaurus and Tyrannosaurus rex, each with its own attack. Camarasaurus herds, lizards and fish live there too. All are real animals in their real sizes, from the Late Jurassic, except Utahraptor, Spinosaurus, Triceratops, Ankylosaurus and the rex, guests from the Cretaceous.
 - **Others think.** They hunt, flee, stand their ground, drink, graze, follow a call and lose you when you lie low in ferns higher than your back.
+- **Water** is clear and gets deep in the lake. Who swims fast, who can dive, for how long, and how far one sees below depends on the kind (`water` in `kinds.js`).
+- **Defence** is different for every kind: armour, a frill, spikes, quick feet (`guard` in `kinds.js`).
 - **Death is final,** unless there is a nest: then one of the young goes on with one gift of the parent.
 - **The old tunnel** in the north-west woods has a tenant.
 
