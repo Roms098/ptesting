@@ -36,6 +36,7 @@ reference/security-check.png
 *.zip
 fenceline/dist/
 village/dist/
+saltfern/dist/
 fenceline/fenceline-web.zip
 
 # Working files of the crypto-* skills (plans, results)
