@@ -1,0 +1,33 @@
+<!doctype html><meta charset=utf-8><body><script src="/codixel/pixel.js"></script><script src="ink.js"></script><script src="people.js"></script><script src="world.js"></script><script src="looks.js"></script><script src="data.js"></script><script>
+// The two night maps, painted by the village painter (../../village/art). ?0 the black wood, ?1 Ashwick burning. 35.4 px a metre across, 18.4 down. Fires and lamps go out as a list: the game draws them alive.
+{
+const n = +location.search[1] || 0, lv = LEVELS[n], X = 35.4, Y = 18.4, W = Math.round(lv.w * X), H = Math.round(lv.h * Y), w = new World(W, H, n ? 5 : 9), r = P.rng(31 + n), R = (a, b) => a + r() * (b - a), things = [], fires = [], lamps = [], mid = y => road(lv, y / Y) * X;
+const url = b => { const c = document.createElement('canvas'); c.width = b.w; c.height = b.h; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(b.px.buffer.slice(0)), b.w, b.h), 0, 0); return c.toDataURL(); };
+const add = (y, f) => things.push([y, f]), prp = (k, x, y, a, s) => add(y, () => w.sprite(PROPS[k](a), x, y, s)), paper = (s, x, y) => { SZ = s; FX = x; FY = y; }, full = p => ({ ...STAND, roll: 0, ...p });
+const lamp = (x, y, z, rad, k, c = [255, 146, 58]) => { w.lamps.push({ x, y, z, r: rad, k, c }); lamps.push([Math.round(x), Math.round(y), rad, k]); };
+const brand = (x, y, h, rad) => { prp('post', x, y, h, { sw: 4 }); fires.push([x, y - h + 3, 1]); lamp(x, y + 4, h, rad, 1.25); };
+const bones = (x, y) => add(y, () => w.sprite(prop(18, 16, 9, 12, g => { part(g, [[-4.6, -5], [-3.4, -9.4], [3.4, -9.4], [4.6, -5], [2.6, -2.6], [2.4, 0], [-2.4, 0], [-2.6, -2.6]], [196, 186, 160], { r: .6 }); g.fillStyle = INK; g.beginPath(); g.ellipse(-1.9, -5, 1.2, 1.4, 0, 0, 7); g.ellipse(1.9, -5, 1.2, 1.4, 0, 0, 7); g.fill(); }), x, y, { sw: 4, sh: 2, tall: 6 }));
+const fallen = (look, x, y, yaw) => add(y, () => { paper(200, 100, 146); w.sprite(person({ ...look, big: (look.big || 1) * 1.04 }, full(DO.fall(1)), yaw, { cuts: [{ part: 'body', r: 4 }] }), x, y, { flat: 1, sw: 11, sh: 4 }); });
+let sky;
+if (n === 0) {
+  w.ground((x, y) => 1.12 - Math.abs(x - mid(y)) / 104, { dull: .3, flowers: .001 });
+  for (let y = 60, i = 0; y < H + 60; y += R(30, 46), i++) for (const s of [-1, 1]) { const x = mid(y) + s * R(172, 226); prp('tree', x, y + R(-12, 12), 3 + Math.floor(R(0, 24)), { sw: 12, tall: 80 }); }
+  for (let y = 90; y < H; y += R(70, 120)) { const s = r() < .5 ? -1 : 1, k = ['stone', 'cross', 'stump', 'stone'][Math.floor(r() * 4)]; prp(k, mid(y) + s * R(150, 176), y, 0, { sw: 7, tall: 24 }); }
+  for (let i = 0; i < 16; i++) { const y = R(120, H - 160); bones(mid(y) + R(-150, 150), y); }
+  for (const [m, s] of [[64, 1], [58.5, -1], [53, -1], [48, 1], [44, -1], [38, 1], [34, -1], [28.5, -1], [25, 1], [19, 1], [15, -1], [9.5, -1], [9.5, 1], [4.6, -1], [4.6, 1]]) { const y = m * Y; brand(mid(y) + s * 160, y, 46, 150); }
+  fallen(CAST.farmer.look, mid(50 * Y) + 90, 50 * Y, 60); fallen(CAST.farmer.look, mid(31 * Y) - 100, 31 * Y, -40); fallen(CAST.shield.look, mid(12 * Y) + 80, 12 * Y, 20);
+  sky = [.5, .5, .54];
+} else {
+  w.ground((x, y) => 1.42 - Math.abs(x - mid(y)) / 150, { dull: .35, flowers: .001 });
+  const HO = { wall: 28, roof: 31, frame: 1, shingle: 1, worn: .3 }, roof = (x, y) => { for (const [dx, dy, k] of [[-22, 6, 1.7], [4, -6, 2.4], [28, 8, 1.6]]) fires.push([x + dx, y + dy, k]); lamp(x, y + 74, 72, 165, .95, [255, 120, 50]); };
+  [[57.6, .6], [9.6, .6], [17, .2], [24.8, .7], [32.6, .3], [40.6, .5], [49, .3]].forEach(([m, ruin], i) => { const y = m * Y; add(y, () => w.house([mid(y) - 252, y], { a: 56, b: 58, ...HO, seed: 3 + i, ruin, lit: ruin < .3 ? 1 : 0, glowR: 110 })); if (ruin > .4) roof(mid(y) - 256, y - 92); });
+  [[53, .7], [61, .3], [11.6, .3], [19.4, .6], [27.6, .3], [36, .7], [44.4, .2]].forEach(([m, ruin], i) => { const y = m * Y; add(y, () => w.house([mid(y) + 222, y], { a: 56, b: 62, ...HO, seed: 12 + i, ruin, lit: ruin < .4 ? 1 : 0, glowR: 110 })); if (ruin > .4) roof(mid(y) + 240, y - 92); });
+  for (let y = 120; y < H; y += R(60, 110)) { const s = r() < .5 ? -1 : 1; prp(['barrel', 'crate', 'crate', 'barrel', 'sack'][Math.floor(r() * 5)], mid(y) + s * R(150, 170), y, 0); }
+  for (const [m, s] of [[58, 1], [52, -1], [46, 1], [42, -1], [37, 1], [33.5, -1], [28.5, 1], [23, -1], [18.4, 1], [13, -1], [10, 1], [5, -1], [5, 1]]) { const y = m * Y; brand(mid(y) + s * 152, y, 44, 150); }
+  for (const [m, x, l, a] of [[45, 80, CAST.farmer.look, 60], [41, -90, CAST.farmer.look, -40], [31, 100, CAST.raider.look, 30], [24, -70, CAST.farmer.look, 80], [14.6, 90, CAST.shield.look, 10], [12, -100, CAST.farmer.look, -60]]) fallen(l, mid(m * Y) + x, m * Y, a);
+  sky = [.58, .47, .43];
+}
+paper(200, 100, 146); things.sort((a, b) => a[0] - b[0]).forEach(t => t[1]());
+const img = w.light(sky, { vignette: 0 }); window.out = { ['map' + n]: url(img), ['map' + n + '.json']: 'data:x,' + btoa(JSON.stringify({ w: W, h: H, fires: fires.map(f => f.map(v => Math.round(v * 10) / 10)), lamps })) };
+}
+</script>

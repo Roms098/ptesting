@@ -120,7 +120,7 @@ class World {
     for (let i = 0; i < W * H; i++) { const up = this.hh[i] < .5 ? 1 : .84 + .36 * (sun ? P.clamp(this.nx[i] * sun[0] + this.ny[i] * sun[1] + .35) * 1.6 : .7 - this.nx[i] * .5); for (let k = 0; k < 3; k++) acc[i * 3 + k] = sky[k] * up * this.ao[i]; }
     if (o.sunShadow) for (const [x, y, w, t] of this.casts) this.shade(acc, x, y, w, t * o.sunShadow[2], o.sunShadow, .62);
     for (const L of this.lamps) if (!o.noLamps || L.keep) {
-      const R = L.r, x0 = Math.max(0, L.x - R | 0), x1 = Math.min(W, L.x + R + 1 | 0), y0 = Math.max(0, L.y - R * .62 - 70 | 0), y1 = Math.min(H, L.y + R * .62 + 1 | 0), sh = this.tmp ||= new Float32Array(W * H); sh.fill(1);
+      const R = L.r, x0 = Math.max(0, L.x - R | 0), x1 = Math.min(W, L.x + R + 1 | 0), y0 = Math.max(0, L.y - R * .62 - (o.high || 70) | 0), y1 = Math.min(H, L.y + R * .62 + 1 | 0), sh = this.tmp ||= new Float32Array(W * H); sh.fill(1);
       for (const [cx, cy, w, t] of this.casts) { const dx = cx - L.x, dy = (cy - L.y) * 1.65, d = Math.hypot(dx, dy); if (d < 5 || d > R * 1.05) continue; this.shade(sh, cx, cy, w, Math.min(62, 14 + d * .75), [dx / d, dy / d / 1.65], .72, 1); }
       for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
         const i = y * W + x, dx = L.x - x, dy = (L.y - this.gy[i]) * 1.65, dz = (L.z - this.hh[i]) * .7, d = Math.hypot(dx, dy, dz); if (d > R) continue;
