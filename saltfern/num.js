@@ -11,7 +11,7 @@ const V = { add: (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2]
 class Mesh {
   constructor() { this.p = []; this.n = []; this.c = []; this.k = []; this.i = []; this.id = 0; }
   tube(rings, col, o = {}) {
-    const N = o.n || 16, id = o.soft ? 0 : 1 + (this.id++ % 100), nr = rings.length, base = this.p.length, W = [];
+    const N = o.n || 16, id = o.soft ? 0 : 1 + ((o.same ? this.id - 1 : this.id++) % 100), nr = rings.length, base = this.p.length, W = [];
     for (const r of rings) { const row = []; for (let j = 0; j < N; j++) { const a = j / N * 6.28319, c = Math.cos(a) * r.a, s = Math.sin(a) * r.b; row.push([r.p[0] + r.u[0] * c + r.v[0] * s, r.p[1] + r.u[1] * c + r.v[1] * s, r.p[2] + r.u[2] * c + r.v[2] * s]); } W.push(row); }
     for (let i = 0; i < nr; i++) for (let j = 0; j < N; j++) { const p = W[i][j], A = V.sub(W[i][(j + 1) % N], W[i][(j + N - 1) % N]), B = V.sub(W[Math.min(nr - 1, i + 1)][j], W[Math.max(0, i - 1)][j]); let n = V.cross(A, B); const out = V.sub(p, rings[i].p); n = V.len(n) < 1e-10 ? V.norm(out) : V.norm(n); if (V.dot(n, out) < 0) n = [-n[0], -n[1], -n[2]]; this.p.push(p); this.n.push(n); this.c.push(typeof col === 'function' ? col(j / N * 6.28319, i, nr) : col); this.k.push(id); }
     for (let i = 0; i < nr - 1; i++) for (let j = 0; j < N; j++) { const a = base + i * N + j, b = base + i * N + (j + 1) % N, c = a + N, d = b + N; this.i.push(a, c, d, a, d, b); }

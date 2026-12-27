@@ -7,7 +7,7 @@ const wet = (x, y) => { let d = Math.hypot(x - LAKE.x, (y - LAKE.y) * 1.15) - LA
 const inside = (x, y, m = 0) => Math.abs(x - TUNNEL.x) < TUNNEL.w / 2 + 2 + m && Math.abs(y - TUNNEL.y) < TUNNEL.l / 2 + 2 + m;
 function height(x, y) {
   const r = Math.hypot(x, y * .98), shore = 392 + (P.fbm(x * .008 + 9, y * .008, 3, 2) - .5) * 130, d = shore - r; let h = d < 0 ? Math.max(-9, d * .09) : 5.2 * sm(d / 90) + .35 * Math.min(1, d / 12); if (d > 0) { const k = sm(d / 120); h += (P.fbm(x * .013, y * .013, 4, 3) - .42) * 9 * k; const n = sm((-y - 120 + (P.noise(x * .012, 3, 8) - .5) * 90) / 170); h += n * k * (13 + P.fbm(x * .014, y * .014, 4, 12) * 30); const s = sm(1.25 - Math.hypot(x - SWAMP.x, y - SWAMP.y) / SWAMP.r); h = P.lerp(h, .55 + (P.fbm(x * .05, y * .05, 3, 21) - .5) * 3.4, s); h = Math.max(h, d < 30 ? -.2 : s > .2 ? -.8 : .5); }
-  const w = wet(x, y); if (w < 26) { const bed = -1.7 + sm((w + 9) / 9) * 1.5; h = w < 0 ? Math.min(h, bed) : P.lerp(-.2, h, sm(w / 26)); }
+  const w = wet(x, y); if (w < 26) { const bed = -1.7 + sm((w + 9) / 9) * 1.5 - cl((-w - 11) * .24, 0, 5); h = w < 0 ? Math.min(h, bed) : P.lerp(-.2, h, sm(w / 26)); }
   const e = Math.max(Math.abs(x - TUNNEL.x) - TUNNEL.w / 2 - 3, Math.abs(y - TUNNEL.y) - TUNNEL.l / 2 - 4); if (e < 22) h = P.lerp(TUNNEL.z, h, sm(e / 22)); return h;
 }
 const salt = (x, y) => height(x, y) < 0 && wet(x, y) > 4 && Math.hypot(x - SWAMP.x, y - SWAMP.y) > SWAMP.r * 1.1;
