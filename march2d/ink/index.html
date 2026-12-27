@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ashwick in ink</title>
+<meta name="claude:search" content="A living pen-and-ink picture of a dark medieval land, for a phone. Walk a swordsman and his soldiers from a black wood through a burning village and a graveyard to a red keep. Three moods: burning dusk, dead of night, ash morning. Art sample for the game Ashwick Marches.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a0b10">
+<style>
+@font-face { font-family: Fell; src: url(fonts/im-fell-english-latin-400-normal.woff2); font-display: block; }
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; overflow: hidden; background: #1a0b10; font: 18px/1.2 Fell, Georgia, serif; user-select: none; -webkit-user-select: none; touch-action: none; overscroll-behavior: none; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+button { position: fixed; font: inherit; color: var(--ink); background: color-mix(in srgb, var(--paper) 78%, transparent); border: 1.5px solid var(--ink); min-height: 48px; padding: 8px 16px; border-radius: 3px; touch-action: none; cursor: pointer; }
+button:active { background: var(--ink); color: var(--paper); } button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+#left, #right, #strike { bottom: calc(18px + env(safe-area-inset-bottom, 0px)); width: 66px; height: 66px; padding: 0; display: grid; place-content: center; } svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#left { left: calc(16px + env(safe-area-inset-left, 0px)); } #right { left: calc(92px + env(safe-area-inset-left, 0px)); } #strike { right: calc(16px + env(safe-area-inset-right, 0px)); width: 78px; } #who { right: calc(14px + env(safe-area-inset-right, 0px)); top: calc(70px + env(safe-area-inset-top, 0px)); } #mood { right: calc(14px + env(safe-area-inset-right, 0px)); top: calc(12px + env(safe-area-inset-top, 0px)); }
+</style>
+</head>
+<body>
+<canvas id="land" role="img" aria-label="An ink drawing of a dark wood, a burning village, a graveyard and a red keep, with a swordsman and his soldiers walking through it"></canvas>
+<button id="mood"></button>
+<button id="who"></button>
+<button id="left" aria-label="Walk left"><svg viewBox="0 0 24 24"><path d="M20 12H4M10 5l-6 7 6 7"/></svg></button>
+<button id="right" aria-label="Walk right"><svg viewBox="0 0 24 24"><path d="M4 12h16M14 5l6 7-6 7"/></svg></button>
+<button id="strike" aria-label="Strike"><svg viewBox="0 0 24 24"><path d="M21 3 9.500 14.500M21 3l-1 4.500L11 16M7 11l6 6M9 15l-5.500 5.500"/></svg></button>
+<script type="module" src="main.js"></script>
+</body>
+</html>

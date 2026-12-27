@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ashwick: the burning road</title>
+<meta name="claude:search" content="A walkable pixel-art picture of a dark medieval land for a phone. Lead a swordsman and his soldiers from a black wood, through a burning village and over a broken bridge, to a red keep. Art sample for the game Ashwick Marches.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a0b10">
+<style>
+@font-face { font-family: Fell; src: url(fonts/im-fell-english-latin-400-normal.woff2); font-display: block; }
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; overflow: hidden; background: #1a0b10; font: 18px/1.2 Fell, Georgia, serif; user-select: none; -webkit-user-select: none; touch-action: none; overscroll-behavior: none; }
+canvas { position: fixed; left: 0; top: 0; display: block; image-rendering: pixelated; }
+button { position: fixed; font: inherit; color: #f0dcc0; background: rgba(26,11,16,.72); border: 1.5px solid #c9a27c; min-height: 48px; padding: 8px 16px; border-radius: 3px; touch-action: none; cursor: pointer; }
+button:active { background: #f0dcc0; color: #1a0b10; } button:focus-visible { outline: 3px solid #f0dcc0; outline-offset: 3px; }
+#left, #right, #strike { bottom: calc(18px + env(safe-area-inset-bottom, 0px)); width: 66px; height: 66px; padding: 0; display: grid; place-content: center; } svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#left { left: calc(16px + env(safe-area-inset-left, 0px)); } #right { left: calc(92px + env(safe-area-inset-left, 0px)); } #strike { right: calc(16px + env(safe-area-inset-right, 0px)); width: 78px; } #time { right: calc(14px + env(safe-area-inset-right, 0px)); top: calc(70px + env(safe-area-inset-top, 0px)); } #place { right: calc(14px + env(safe-area-inset-right, 0px)); top: calc(12px + env(safe-area-inset-top, 0px)); }
+</style>
+</head>
+<body>
+<canvas id="land" role="img" aria-label="A dark wood, a burning village, a broken bridge and a red keep at dusk, with a swordsman and his soldiers walking through"></canvas>
+<button id="place">The black wood</button>
+<button id="time">Night</button>
+<button id="left" aria-label="Walk left"><svg viewBox="0 0 24 24"><path d="M20 12H4M10 5l-6 7 6 7"/></svg></button>
+<button id="right" aria-label="Walk right"><svg viewBox="0 0 24 24"><path d="M4 12h16M14 5l6 7-6 7"/></svg></button>
+<button id="strike" aria-label="Strike"><svg viewBox="0 0 24 24"><path d="M21 3 9.500 14.500M21 3l-1 4.500L11 16M7 11l6 6M9 15l-5.500 5.500"/></svg></button>
+<script src="level.js"></script>
+<script type="module" src="main.js"></script>
+</body>
+</html>
