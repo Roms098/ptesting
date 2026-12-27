@@ -20,3 +20,6 @@ warp=.05*fb(2,6,oc=3,seed=11); Y=yy+warp; gr=np.random.default_rng(4).random(102
 h=.16*f1+.12*ring+.35*fine-.9*split; save('wood',h,1+.13*f1+.10*ring+.22*fine+.25*fb(3,seed=15)-.6*split,3.2)
 u=xx*64; v=yy*64; ov=((np.floor(u)+np.floor(v))%2); th=np.where(ov>0,np.sin(np.pi*(u%1))*(.6+.4*np.sin(np.pi*(v%1))),np.sin(np.pi*(v%1))*(.6+.4*np.sin(np.pi*(u%1)))); th*=1+.4*fb(64,oc=2,seed=21); h=th*.35+fb(8,oc=4,seed=22)*.5; save('cloth',h,.86+.28*th+.35*fb(5,oc=5,seed=23),3.2)
 w=wor(500,31,.01); h=np.clip((w[1]-w[0])/.02,0,1)*.4+fb(6,oc=6,seed=32)*.5; save('skin',h,1+.18*fb(7,oc=5,seed=33),2.6); h=fb(8,oc=6,seed=41,g=.6); save('worn',h,1+.55*fb(6,oc=6,seed=42,g=.62),3)
+
+w=wor(70,51,.06); d=w[1]-w[0]; c=np.exp(-(d/.013)**2); w2=wor(420,52,.03); c2=np.exp(-((w2[1]-w2[0])/.006)**2); h=np.clip(d/.05,0,1)*.7+fb(9,oc=6,seed=53,g=.62)*.6-c2*.15; al=1+.5*fb(8,oc=5,seed=54)-.35*c2; al=np.clip(al,.45,2)*(1-c); save('char',h,al,6)
+X=xx+.035*fb(3,2,oc=3,seed=61); f=fb(70,3,oc=3,seed=62); g=fb(14,1,oc=2,seed=63); h=.5*g+.45*f; save('muscle',h,1+.55*g+.6*f+.3*fb(4,oc=4,seed=64),5)
