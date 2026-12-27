@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>Saltfern</title>
-<meta name="claude:search" content="Saltfern: a third-person Jurassic dinosaur survival game with growth. Hatch as a small dinosaur on a wild island, eat, drink, hide, fight and grow from hatchling to adult, choose gifts at each age, make a nest and live on through your young. Ten dinosaurs, from Dryosaurus to T. rex and Spinosaurus, in five coats, inked pixel art, for phones and computers.">
+<meta name="claude:search" content="Saltfern: a Jurassic dinosaur survival game with growth. Hatch as a small dinosaur on a wild island, eat, drink, hide, fight and grow from hatchling to adult, choose gifts at each age, make a nest and live on through your young. Ten dinosaurs, from Dryosaurus to T. rex and Spinosaurus, in five coats, painted pixel forests with light and mist, for phones and computers.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#11151a">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="land" aria-label="The island, seen from behind your dinosaur"></canvas>
+<canvas id="land" aria-label="The island and your dinosaur"></canvas>
 <div id="look" aria-hidden="true"></div>
 <section id="loading"><h1>Saltfern</h1><div class="line"><i id="loadbar"></i></div><p id="loadtext">Raising the island</p></section>
 <section id="title" hidden>
@@ -36,7 +36,7 @@
   </div>
 </section>
 <section id="gift" class="over" hidden><div><h2 id="gh"></h2><p id="gp"></p><div id="gifts"></div></div></section>
-<section id="pause" class="over" hidden><div><h2>Resting</h2><dl id="help"></dl><button id="resume" class="main">Back to the island</button><div class="two"><button id="mute">Sound: on</button><button id="grain">Pixels: big</button></div><button id="leave">Leave this life and save it</button></div></section>
+<section id="pause" class="over" hidden><div><h2>Resting</h2><dl id="help"></dl><button id="resume" class="main">Back to the island</button><div class="two"><button id="mute">Sound: on</button><button id="grain">Pixels: big</button></div><button id="eye">View: from above</button><button id="leave">Leave this life and save it</button></div></section>
 <section id="end" class="over" hidden><div><h2 id="eh"></h2><p id="ep"></p><div id="egifts"></div><button id="enew" class="main">Hatch again</button><button id="etitle">Choose another dinosaur</button></div></section>
 <script src="num.js"></script><script src="isle.js"></script><script src="kinds.js"></script><script src="sim.js"></script><script src="dino.js"></script><script src="sound.js"></script>
 <script type="module" src="main.js"></script>
