@@ -26,6 +26,15 @@ A dinosaur survival game with the camera behind your dinosaur, in a painted Jura
 
 Every animal, the rock, bark, moss and leaf litter have an albedo map (`pics/skin-allo.webp`: colour only, no light in it) and a normal map (`skin-allo-n.webp`: red and green hold the slope, blue holds the roughness). `art/albedo.html` paints them. You can also repaint them by hand, but a change to the shape of a body in `dino.js` moves its parts on the map, so run `art/albedo.js` after it.
 
+## Light and air
+
+- `ferns.js`: 6000 ferns in two instanced draw calls. The shader curves, turns, sways and bends each one.
+- `sun.js`: the shadow map (the world drawn once more as seen from the sun) and the ambient occlusion pass.
+- `air.js`: atmospheric scattering for the sky and for far things, volumetric fog, the god rays (the fog asks the shadow map whether the sun gets there), light through leaves and skin (subsurface scattering), and the filmic tone curve.
+- `spray.js`: water, blood, earth and leaves, 1800 at most, moved by the shader.
+
+A phone that is too slow gets a light version by itself after a few seconds (`pace()` in `main.js`): 3000 ferns, a smaller shadow map drawn every second picture, fewer steps through the fog; if that is not enough, bigger pixels.
+
 Playtest with [Ohmygame](https://github.com/WhiteTowerAI/ohmygame), on a copy of `dist/`: `omg init`, then for example `omg play --settle 9000 --step "click #hatch" --step "hold KeyD 2000" --step shot`. The game tells it where the dinosaur is through `window.__OHMYGAME_PLAYTEST__`.
 
 The painted plants are of the time: tree ferns, araucarias and other conifers, cycads, a bennettite with its cones, ginkgos, ferns and horsetails, liverworts on the water. No flowers and no grass; what looks like grass is a rush-like horsetail.
