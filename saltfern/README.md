@@ -14,7 +14,7 @@ A dinosaur survival game with the camera behind your dinosaur, in a painted Jura
 
 ## Files
 
-`isle.js` the island, `kinds.js` the animals, `sim.js` the rules (no pictures), `dino.js` the bodies and their poses, `plants.js` everything that grows or was built, `wood.js` the painted trees, ferns and rushes, `view.js` the picture: camera, ground tiles, light beams, mist and ink, `sound.js`, `main.js` fingers, words and screens.
+`isle.js` the island, `kinds.js` the animals, `sim.js` the rules (no pictures), `dino.js` the bodies and their poses, `skin.js` where each part of a body lies on its skin map, `plants.js` everything that grows or was built, `wood.js` the painted trees, ferns and rushes, `view.js` the picture: camera, ground tiles, light beams, mist and ink, `sound.js`, `main.js` fingers, words and screens.
 
     node --test isle.test.js sim.test.js   # rules
     node robot.js allo 6                   # six whole lives by a simple robot
@@ -22,6 +22,18 @@ A dinosaur survival game with the camera behind your dinosaur, in a painted Jura
     node art/play.js out                   # every screen in a real browser (after pack.sh)
     node art/soak.js stego 40 out          # random play, with timings
     art/go.sh out 'k=allo&g=1&go=1'        # pictures of the world
+    node art/albedo.js allo rock           # paints the maps in pics/ anew (no names: all of them)
+
+Every animal, the rock, bark, moss and leaf litter have an albedo map (`pics/skin-allo.webp`: colour only, no light in it) and a normal map (`skin-allo-n.webp`: red and green hold the slope, blue holds the roughness). `art/albedo.html` paints them. You can also repaint them by hand, but a change to the shape of a body in `dino.js` moves its parts on the map, so run `art/albedo.js` after it.
+
+## Light and air
+
+- `ferns.js`: 6000 ferns in two instanced draw calls. The shader curves, turns, sways and bends each one.
+- `sun.js`: the shadow map (the world drawn once more as seen from the sun) and the ambient occlusion pass.
+- `air.js`: atmospheric scattering for the sky and for far things, volumetric fog, the god rays (the fog asks the shadow map whether the sun gets there), light through leaves and skin (subsurface scattering), and the filmic tone curve.
+- `spray.js`: water, blood, earth and leaves, 1800 at most, moved by the shader.
+
+A phone that is too slow gets a light version by itself after a few seconds (`pace()` in `main.js`): 3000 ferns, a smaller shadow map drawn every second picture, fewer steps through the fog; if that is not enough, bigger pixels.
 
 Playtest with [Ohmygame](https://github.com/WhiteTowerAI/ohmygame), on a copy of `dist/`: `omg init`, then for example `omg play --settle 9000 --step "click #hatch" --step "hold KeyD 2000" --step shot`. The game tells it where the dinosaur is through `window.__OHMYGAME_PLAYTEST__`.
 
