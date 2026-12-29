@@ -9,7 +9,7 @@ const Sound = (() => {
   function play(s) {
     if (!a || !on) return;
     for (const e of s.events) {
-      if (e.e === 'beat') { const n = e.n, r = s.p.voice ? 100 : s.p.res; tone(120, 42, 0.16, n % 2 ? 0.2 : 0.36); if (r > 25) hiss(7000, 5000, 0.05, 0.12); if (r > 55) tone([55, 55, 65.4, 49][(n >> 2) % 4], 48, 0.4, 0.13, 'sawtooth'); if (r > 85) bell(220 * Math.pow(2, NOTE[(n * 3) % 5] / 12), 0.4, 0.06); }
+      if (e.e === 'beat') { if (s.cine || s.phase === 'ko') continue; const n = e.n, r = s.p.voice ? 100 : s.p.res; tone(120, 42, 0.16, n % 2 ? 0.2 : 0.36); if (r > 25) hiss(7000, 5000, 0.05, 0.12); if (r > 55) tone([55, 55, 65.4, 49][(n >> 2) % 4], 48, 0.4, 0.13, 'sawtooth'); if (r > 85) bell(220 * Math.pow(2, NOTE[(n * 3) % 5] / 12), 0.4, 0.06); }
       else if (e.e === 'hit') { hiss(e.big ? 700 : 1500, 200, e.big ? 0.25 : 0.08, e.big ? 0.7 : 0.35); if (e.big) tone(150, 34, 0.35, 0.7); bell(e.beat ? 660 : 330 * Math.pow(2, NOTE[s.combo % 5] / 12), e.big ? 1.3 : 0.45, e.big ? 0.22 : 0.1); }
       else if (e.e === 'swing') hiss(900, 2600, 0.09, e.big ? 0.22 : 0.1);
       else if (e.e === 'vanish') { hiss(5000, 700, 0.12, 0.4); tone(1400, 200, 0.1, 0.12, 'square'); }
@@ -17,7 +17,15 @@ const Sound = (() => {
       else if (e.e === 'gather') tone(110, 520, 1.1, 0.13, 'sawtooth');
       else if (e.e === 'bolt') { tone(900, 260, 0.13, 0.16, 'triangle'); hiss(3000, 900, 0.08, 0.15); }
       else if (e.e === 'beam') { hiss(300, 1400, 0.9, 0.7); tone(82, 55, 0.95, 0.4, 'sawtooth'); bell(165, 1.8, 0.25); }
-      else if (e.e === 'awaken') { bell(110, 3, 0.5); hiss(200, 5000, 0.8, 0.5); tone(60, 30, 1, 0.6); }
+      else if (e.e === 'awaken') { tone(48, e.stage === 2 ? 420 : 240, 1.8, 0.28, 'sawtooth'); hiss(150, 4200, 1.8, 0.3); }
+      else if (e.e === 'burst' || e.e === 'toll') { bell(e.stage === 1 ? 110 : 73, 3.4, 0.55); hiss(200, 5000, 0.8, 0.6); tone(60, 26, 1.2, 0.7); }
+      else if (e.e === 'raise') tone(70, 300, 0.8, 0.25, 'sawtooth');
+      else if (e.e === 'rage') { bell(82, 2.6, 0.5); hiss(4000, 300, 0.7, 0.5); }
+      else if (e.e === 'ko') { bell(98, 3, 0.5); tone(110, 26, 0.8, 0.7); }
+      else if (e.e === 'fight') bell(440, 1.1, 0.25);
+      else if (e.e === 'block') bell(520, 0.2, 0.12);
+      else if (e.e === 'ping') bell(1240, 0.18, 0.05);
+      else if (e.e === 'escape') hiss(5000, 700, 0.12, 0.35);
       else if (e.e === 'full') bell(880, 0.9, 0.12);
       else if (e.e === 'break') { bell(98, 2.4, 0.4); hiss(3000, 400, 0.6, 0.6); }
       else if (e.e === 'slam' || e.e === 'wall') { tone(90, 28, 0.4, 0.7); hiss(400, 120, 0.3, 0.5); }
