@@ -16,7 +16,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .bar.thin{height:14px}#res{background:#8ff0d8;width:0}#php{background:#ff7a5c}.hp{display:none}.spar .hp,.match .hp{display:block}.match #spar{display:none}.wins{color:var(--hot);font:600 15px/1 system-ui;-webkit-text-stroke:0;text-shadow:0 0 3px var(--ink),0 0 3px var(--ink)}body:not(.match) .wins{display:none}
 .left{height:5px;margin-top:3px}.left i{display:block;height:100%;width:0;background:var(--hot)}
 #rlabel{font-size:14px;color:#fff;margin-top:5px;text-shadow:0 1px 3px var(--ink),0 0 2px var(--ink)}
-[data-mode=full] #res,[data-mode=bronze] #res{background:var(--hot)}[data-mode=mute] #res{background:#777}
+[data-mode=full] #res,[data-mode=giant] #res{background:var(--hot)}[data-mode=mute] #res{background:#777}
 #beat{width:26px;height:26px;margin:6px 6px 0;border-radius:50%;background:var(--paper);border:4px solid var(--ink);transform:scale(var(--b,1));display:grid;place-items:center;font:400 19px/1 Dela}.match #beat{width:52px;height:52px;margin-top:0;transform:none;box-shadow:0 0 0 calc((var(--b,1) - 1)*30px) rgba(255,244,210,.75)}body:not(.match) #clock{display:none}
 #combo{position:absolute;left:max(18px,env(safe-area-inset-left));top:27%;color:var(--paper);opacity:0;transition:opacity .15s;text-shadow:0 1px 3px var(--ink),0 0 2px var(--ink)}
 #combo.show{opacity:1}#hits{display:block;font:400 64px/1 Dela;color:var(--hot);-webkit-text-stroke:9px var(--ink);paint-order:stroke fill;text-shadow:none}
@@ -32,7 +32,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .btns{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,64px);gap:8px}
 .btns button{height:64px;padding:0;border-radius:50%;border:3px solid var(--ink);background:var(--paper);font-size:14px;touch-action:none}
 .btns [data-k=light],.btns [data-k=heavy]{background:var(--bronze)}.btns [data-k=blast]{background:#8ff0d8}.btns .down{background:#fff;transform:scale(.93)}
-#vbtn{visibility:hidden}[data-mode=full] #vbtn,[data-mode=bronze] #vbtn{visibility:visible;background:var(--hot)}
+#vbtn{visibility:hidden}[data-mode=full] #vbtn,[data-mode=bronze] #vbtn,[data-mode=giant] #vbtn{visibility:visible;background:var(--hot)}
 .touch #tip{bottom:auto;top:140px}
 #start{position:fixed;inset:0;display:flex;align-items:center;padding:24px max(24px,5vw);overflow:auto;touch-action:pan-y}.playing #start{display:none}
 .card{width:min(430px,100%);margin:auto 0;background:var(--paper);border:5px solid var(--ink);padding:24px 24px 22px}

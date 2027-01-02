@@ -8,11 +8,13 @@
   ];
   const VOICE = 720, MUTE = 240, CINE = 110;      // Second Voice, the silence after it, the transformation scene
   const READY = 100, KO = 150, ROUND = 90 * 60;
-  // think: ticks between choices. escape: hits taken in a row before slipping away. guard: chance to brace against an attack. shot: chance to shoot from afar.
+  const GIANT = 540, CLASH = 240;                 // the third form's time, the longest beam clash
+  const HEROES = { ondro: { speed: 1, power: 1, vanish: 3 }, bram: { speed: 1.2, power: 0.93, vanish: 4 } };
+  // think: ticks between choices. push: strength in a beam clash. escape: hits taken in a row before slipping away. guard: chance to brace against an attack. shot: chance to shoot from afar.
   const RIVALS = {
-    bell: { hp: 700, power: 2, think: 40, escape: 99, guard: 0, shot: 0, speed: 3.4 },
-    sabine: { hp: 1300, power: 2.6, think: 13, escape: 5, guard: 0.5, shot: 0.45, speed: 7.6 },
-    oriel: { hp: 1400, power: 2.4, think: 11, escape: 5, guard: 0.6, shot: 0.5, speed: 6.6 },
+    bell: { hp: 700, power: 2, think: 40, escape: 99, guard: 0, shot: 0, push: 0, speed: 3.4 },
+    sabine: { hp: 1300, power: 2.6, think: 13, escape: 5, guard: 0.5, shot: 0.45, push: 0.0085, speed: 7.6 },
+    oriel: { hp: 1400, power: 2.4, think: 11, escape: 5, guard: 0.6, shot: 0.5, push: 0.0105, speed: 6.6 },
   };
   const FOE_LIGHTS = [
     { n: 'jab', s: 9, a: 3, r: 7, d: 26, reach: 100 }, { n: 'cross', s: 6, a: 3, r: 7, d: 26, reach: 100 },
@@ -36,9 +38,9 @@
       p: { x: 820, y: 760, vx: 0, vy: 0, dir: 1, ground: true, fly: false, act: null, t: 0, move: null, chain: 0, chainT: 0,
         landed: false, beat: false, res: 0, voice: 0, mute: 0, aim: 0, dashT: 0, dashCd: 0, vanish: 0, hover: 0, inv: 0, hp: 600, stun: 0, drop: 0, h: 118 },
       d: { x: 1160, y: 760, vx: 0, vy: 0, dir: -1, ground: true, hp: 600, stun: 0, launched: false, gone: 0, swing: 0, wait: 120, hover: 0, drop: 0, h: 112 },
-      spar: false, needles: [], cine: 0, phase: 'free', seed: 7,
+      spar: false, needles: [], cine: 0, clash: null, phase: 'free', seed: 7,
     };
-    Object.assign(s.p, { stage: 0, max: 600 }); Object.assign(s.d, { max: 600, act: null, t: 0, move: null, chain: 0, inv: 0, brace: 0, fly: false, dashT: 0, aim: 0, think: 0, want: 0, rage: false, who: o.rival || 'bell' });
+    s.p.who = o.hero || 'ondro'; s.H = HEROES[s.p.who]; Object.assign(s.p, { stage: 0, max: 600 }); Object.assign(s.d, { max: 600, act: null, t: 0, move: null, chain: 0, inv: 0, brace: 0, fly: false, dashT: 0, aim: 0, think: 0, want: 0, rage: false, who: o.rival || 'bell' });
     if (R) { s.R = R; s.wins = [0, 0]; s.round = 0; s.spar = true; s.p.max = 900; s.d.max = R.hp; round(s); }
     return s;
   }
@@ -46,7 +48,7 @@
     const base = { y: 760, vx: 0, vy: 0, ground: true, fly: false, act: null, t: 0, stun: 0, inv: 0, hover: 0, drop: 0, dashT: 0, aim: 0, brace: 0 };
     Object.assign(s.p, base, { x: 820, dir: 1, hp: s.p.max, voice: 0, stage: 0, mute: 0, vanish: 0, chain: 0 });
     Object.assign(s.d, base, { x: 1180, dir: -1, hp: s.d.max, launched: false, gone: 0, swing: 0, wait: 50, think: 0, want: 0, rage: false });
-    Object.assign(s, { phase: 'ready', left: READY, time: ROUND, beam: null, bolts: [], needles: [], combo: 0, comboD: 0, comboT: 0, buf: {}, freeze: 0, cine: 0 });
+    Object.assign(s, { phase: 'ready', left: READY, time: ROUND, beam: null, bolts: [], needles: [], combo: 0, comboD: 0, comboT: 0, buf: {}, freeze: 0, cine: 0, clash: null });
     s.round++; s.events.push({ e: 'round', n: s.round });
   }
   const rnd = s => (s.seed = (s.seed * 16807) % 2147483647) / 2147483647;
@@ -58,14 +60,14 @@
   const body = o => o.y - 60;
 
   function gain(s, n) {
-    const p = s.p; if (p.stage === 2 || p.mute) return; if (p.stage === 1) n *= 2;
+    const p = s.p; if (p.stage === 3 || p.mute) return; if (p.stage) n *= 2;
     const was = p.res; p.res = Math.min(100, p.res + n);
     if (was < 100 && p.res === 100) s.events.push({ e: 'full' });
   }
 
   function strike(s, dmg, vx, vy, o) {
     const p = s.p, d = s.d; if (d.gone || d.inv > 0 || s.phase === 'ko') return false;
-    dmg *= [1, 1.3, 1.6][p.stage];
+    dmg *= [1, 1.3, 1.6, 2][p.stage] * s.H.power;
     if (o.beat) dmg *= 1.25;
     if (d.brace > 0 && !o.smash) {
       dmg = Math.ceil(dmg * 0.2); d.hp = Math.max(1, d.hp - dmg); d.vx = Math.sign(vx) * 4; s.freeze = Math.max(s.freeze, 2);
@@ -98,6 +100,23 @@
     else if (p.stage < 2 && p.act !== 'beam') { p.stun = stun; p.act = null; p.aim = 0; p.fly = false; p.dashT = 0; p.vx = vx; p.vy = vy; if (vy < -4) p.inv = stun + 22; }
     if (!p.hp && s.phase === 'free') { p.hp = p.max; p.res = 0; s.events.push({ e: 'down' }); }
     return true;
+  }
+
+  // Two beams meet. Taps push one way, the rival pushes the other.
+  function startClash(s) {
+    const p = s.p, d = s.d; p.dir = Math.sign(d.x - p.x) || 1; d.dir = -p.dir;
+    Object.assign(p, { act: 'beam', t: 0, aim: 0, vx: 0, vy: 0, stun: 0 }); Object.assign(d, { act: 'beam', t: 0, aim: 0, vx: 0, vy: 0, stun: 0, brace: 0, dashT: 0, launched: false });
+    s.beam = null; s.bolts = []; s.needles = []; s.clash = { t: 0, pos: 0 }; s.events.push({ e: 'clash' });
+  }
+  function clashStep(s, hit) {
+    const k = s.clash, p = s.p, d = s.d; k.t++;
+    for (const b of ['light', 'heavy', 'blast']) { const h = hit(b); if (h) { k.pos += h.beat ? 0.11 : 0.085; s.events.push({ e: 'shove' }); } }
+    k.pos -= s.R.push * (1 + k.t / CLASH * 0.5);
+    if (Math.abs(k.pos) < 1 && k.t < CLASH) return;
+    const won = k.pos > 0; s.clash = null; p.act = d.act = null; s.buf = {}; d.wait = 30;
+    s.events.push({ e: 'clashend', won, x: (won ? d : p).x, y: body(won ? d : p) }); if (won) s.events.push({ e: 'did', m: 'clash' });
+    if (won) { d.inv = 0; s.combo = 0; strike(s, 180, p.dir * 24, -8, { launch: true, smash: true, stun: 60, freeze: 12, kind: 'beam' }); }
+    else { p.inv = 0; hurt(s, 170, d.dir * 20, -8, 40); }
   }
 
   function begin(s, name, move, beat) {
@@ -145,7 +164,7 @@
     if (p.stun > 0) { p.stun--; p.vx *= 0.9; move(s, p, true); return; }
 
     // Vanish: dash while the target is flying away from you. Works out of an attack's recovery.
-    const canVanish = !d.gone && d.launched && d.stun > 0 && p.vanish < (p.stage === 2 ? 6 : 3) && p.act !== 'beam';
+    const canVanish = !d.gone && d.launched && d.stun > 0 && p.vanish < s.H.vanish + (p.stage >= 2 ? 3 : 0) && p.act !== 'beam';
     if (canVanish && hit('dash')) {
       s.events.push({ e: 'vanish', x: p.x, y: body(p) });
       const side = Math.sign(d.vx) || p.dir;
@@ -155,12 +174,12 @@
       s.events.push({ e: 'appear', x: p.x, y: body(p) });
       s.events.push({ e: 'did', m: 'vanish' });
     }
-    if (p.stage === 2 && hit('voice', p.act !== 'beam')) {
+    if (p.stage >= 2 && !(p.stage === 2 && p.res >= 100) && hit('voice', p.act !== 'beam' && p.act !== 'toll')) {
       p.act = 'toll'; p.t = 0; p.aim = 0; p.inv = 80; p.vx = p.vy = 0; if (!d.gone && d.x !== p.x) p.dir = Math.sign(d.x - p.x);
       s.events.push({ e: 'raise', x: p.x, y: body(p) });
-    } else if (hit('voice', p.res >= 100 && p.stage < 2 && !p.mute && p.act !== 'beam')) {
-      p.act = 'awaken'; p.t = 0; p.aim = 0; p.stage++; p.res = 0; p.voice = VOICE; p.inv = 40; p.vx = p.vy = 0; s.cine = CINE;
-      s.events.push({ e: 'awaken', x: p.x, y: body(p), stage: p.stage }, { e: 'did', m: p.stage === 2 ? 'bronze' : 'voice' }); return;
+    } else if (hit('voice', p.res >= 100 && p.stage < 3 && !p.mute && p.act !== 'beam')) {
+      p.act = 'awaken'; p.t = 0; p.aim = 0; p.stage++; p.res = 0; p.voice = p.stage === 3 ? GIANT : VOICE; p.inv = 40; p.vx = p.vy = 0; s.cine = CINE;
+      s.events.push({ e: 'awaken', x: p.x, y: body(p), stage: p.stage }, { e: 'did', m: ['', 'voice', 'bronze', 'giant'][p.stage] }); return;
     }
 
     const a = p.act;
@@ -168,7 +187,7 @@
       const m = p.move; p.t++;
       if (p.t > m.s && p.t <= m.s + m.a && !p.landed && !d.gone) {
         const dx = (d.x - p.x) * p.dir;
-        if (dx > -30 && dx < m.reach && Math.abs(d.y - p.y) < 95) {
+        if (dx > -30 && dx < m.reach + (p.stage === 3 ? 45 : 0) && Math.abs(d.y - p.y) < (p.stage === 3 ? 140 : 95)) {
           p.landed = true;
           if (a === 'heavy') {
             const v = p.voice ? 1.25 : 1;
@@ -195,7 +214,7 @@
     if (a === 'toll') { // the form's one finisher
       if (++p.t === 50) {
         s.events.push({ e: 'toll', x: p.x, y: body(p) }, { e: 'did', m: 'toll' });
-        if (!d.gone && Math.hypot(d.x - p.x, d.y - p.y) < 720) { d.inv = 0; strike(s, 190, (Math.sign(d.x - p.x) || p.dir) * 24, -9, { launch: true, smash: true, stun: 70, freeze: 14, kind: 'toll' }); }
+        if (!d.gone && Math.hypot(d.x - p.x, d.y - p.y) < 720) { d.inv = 0; strike(s, p.stage === 3 ? 260 : 190, (Math.sign(d.x - p.x) || p.dir) * 24, -9, { launch: true, smash: true, stun: 70, freeze: 14, kind: 'toll' }); }
       }
       if (p.t > 70) { p.act = null; p.voice = 0; quiet(s); } return;
     }
@@ -205,16 +224,17 @@
       if (p.aim === 14) s.events.push({ e: 'gather' });
       if (!inp.blast) {
         const dx = Math.max(60, (d.x - p.x) * p.dir), ang = d.gone ? 0 : clamp(Math.atan2(d.y - p.y, dx), -0.7, 0.7);
-        const x = p.x + p.dir * 52, y = p.y - 74;
+        const x = p.x + p.dir * [52, 52, 60, 78][p.stage], y = p.y - [74, 74, 84, 112][p.stage];
         if (p.aim < 14) {
           p.act = 'bolt'; p.t = 0;
-          for (const da of p.voice ? [-0.14, 0, 0.14] : [0]) s.bolts.push({ x, y, vx: Math.cos(ang + da) * 19 * p.dir, vy: Math.sin(ang + da) * 19, life: 70 });
+          for (const da of p.voice ? [-0.14, 0, 0.14] : p.who === 'bram' ? [-0.06, 0.06] : [0]) s.bolts.push({ x, y, vx: Math.cos(ang + da) * 19 * p.dir, vy: Math.sin(ang + da) * 19, life: 70 });
           s.events.push({ e: 'bolt' }, { e: 'did', m: 'bolt' });
         } else {
           const c = Math.min(1, p.aim / 70);
           p.act = 'beam'; p.t = 0;
           s.beam = { x, y, ang, dir: p.dir, len: 0, w: (24 + 46 * c) * (p.voice ? 1.5 : 1), c, t: 0, life: Math.round(34 + 30 * c) };
           s.events.push({ e: 'beam', c }, { e: 'did', m: 'beam' });
+          if (s.phase === 'fight' && d.who !== 'bell' && c > 0.4 && !d.stun && d.inv <= 0 && Math.abs(d.x - p.x) > 260 && rnd(s) < 0.55) { p.aim = 0; startClash(s); return; }
         }
         p.aim = 0;
       }
@@ -237,7 +257,7 @@
       p.dashT--; p.vx = p.dashX * 20; p.vy = p.dashY * 20; if (p.dashT === 0) { p.vx *= 0.4; p.vy *= 0.4; }
       move(s, p, false);
     } else {
-      const top = [7.5, 9.5, 10.5][p.stage];
+      const top = [7.5, 9.5, 10.5, 10][p.stage] * s.H.speed;
       if (ax) p.dir = ax;
       p.vx = near(p.vx, ax * top * (p.fly ? 1.25 : 1), p.ground ? 1.1 : 0.7);
       if (p.fly) p.vy = near(p.vy, ay * top, 0.8);
@@ -403,16 +423,17 @@
     }
     if (s.freeze > 0) { s.freeze--; return s; }
     const hit = (k, ok) => { const b = s.buf[k]; if (!b || ok === false) return null; s.buf[k] = null; return b; };
-    player(s, inp, hit); foe(s); shots(s);
+    if (s.clash) clashStep(s, hit); else {
+    player(s, inp, hit); foe(s); shots(s); }
     const gap = s.d.x - s.p.x;
     if (!s.d.gone && s.p.ground && s.d.ground && s.p.y === s.d.y && Math.abs(gap) < 54) { const push = Math.min(3, (54 - Math.abs(gap)) / 2) * (gap < 0 ? -1 : 1); s.d.x = clamp(s.d.x + push, 50, W - 50); s.p.x = clamp(s.p.x - push, 50, W - 50); }
     if (s.phase === 'fight') {
       if (s.d.hp <= 0) endRound(s, true); else if (s.p.hp <= 0) endRound(s, false);
-      else if (--s.time <= 0) endRound(s, s.p.hp / s.p.max >= s.d.hp / s.d.max);
+      else if (!s.clash && --s.time <= 0) endRound(s, s.p.hp / s.p.max >= s.d.hp / s.d.max);
     }
     if (s.comboT > 0 && --s.comboT === 0) { s.combo = 0; s.comboD = 0; }
     return s;
   }
-  const api = { create, step, hurt, CINE, READY, KO, RIVALS, offBeat, BEAT, WINDOW, VOICE, MUTE, FLOORS, LIGHTS, HEAVY, W };
+  const api = { create, step, hurt, startClash, GIANT, CLASH, HEROES, CINE, READY, KO, RIVALS, offBeat, BEAT, WINDOW, VOICE, MUTE, FLOORS, LIGHTS, HEAVY, W };
   if (typeof module !== 'undefined') module.exports = api; else root.Toll = api;
 })(this);

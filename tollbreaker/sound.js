@@ -19,6 +19,9 @@ const Sound = (() => {
       else if (e.e === 'beam') { hiss(300, 1400, 0.9, 0.7); tone(82, 55, 0.95, 0.4, 'sawtooth'); bell(165, 1.8, 0.25); }
       else if (e.e === 'awaken') { tone(48, e.stage === 2 ? 420 : 240, 1.8, 0.28, 'sawtooth'); hiss(150, 4200, 1.8, 0.3); }
       else if (e.e === 'burst' || e.e === 'toll') { bell(e.stage === 1 ? 110 : 73, 3.4, 0.55); hiss(200, 5000, 0.8, 0.6); tone(60, 26, 1.2, 0.7); }
+      else if (e.e === 'clash') { hiss(250, 3000, 1.4, 0.6); tone(70, 140, 3, 0.3, 'sawtooth'); }
+      else if (e.e === 'shove') { tone(180, 90, 0.12, 0.3, 'square'); }
+      else if (e.e === 'clashend') { bell(82, 2.8, 0.5); hiss(3000, 200, 0.8, 0.7); }
       else if (e.e === 'raise') tone(70, 300, 0.8, 0.25, 'sawtooth');
       else if (e.e === 'rage') { bell(82, 2.6, 0.5); hiss(4000, 300, 0.7, 0.5); }
       else if (e.e === 'ko') { bell(98, 3, 0.5); tone(110, 26, 0.8, 0.7); }

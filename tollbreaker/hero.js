@@ -150,6 +150,43 @@ const Hero = (() => {
     limb(c, j.sF, j.eF, 9.5, 10, IVORY); limb(c, j.eF, j.wF, 10, 13, IVORY); limb(c, j.wF, pt(j.wF, q.fL, 8), 5.5, 5.5, SLATE);
   }
 
+  const STORM = ['#3f6fa8', '#28497a'], CLOUD = ['#eef3f7', '#aebfd0'], WOOL = ['#f0c14b', '#b98524'], CLAY = ['#8a5a3c', '#5f3b26'], CURL = ['#7a2f22', '#54190f'], REED = ['#c9d6d8', '#7d9196'], SKY = '#a9ecff';
+  // Bram Galewright: storm-blue coat, long scarf, flat cap with goggles, organ pipes on both forearms.
+  function bram(c, q, j, o) {
+    const lean = q.lean * D, tm = o.time || 0, st = o.stage || 0, wd = Math.min(1.4, (o.wind || 0) + st * 0.25), coat = st >= 2 ? CLOUD : STORM, hot = !!o.voice;
+    const neck = pt(j.hip, 180 - q.lean, 42);
+    if (st === 3) { c.save(); c.translate(j.chest.x - 4, j.chest.y - 14); for (let i = 0; i < 3; i++) { c.save(); c.rotate(tm / (22 + i * 9) + i * 2); for (const [e, s] of [[6, INK], [0, i % 2 ? SKY : '#fff']]) { c.strokeStyle = s; c.lineWidth = 6 - i + e; c.beginPath(); c.arc(0, 0, 40 + i * 9, 0, 2.1); c.stroke(); } c.restore(); } c.restore(); }
+    ribbon(c, { x: neck.x - 7, y: neck.y }, -40, 17, 6, 13, hot ? [SKY] : WOOL, tm, wd); ribbon(c, { x: neck.x - 7, y: neck.y + 4 }, -24, 14, 5, 11, hot ? ['#fff'] : [WOOL[1]], tm + 12, wd);
+    ribbon(c, { x: j.hip.x - 7, y: j.hip.y - 4 }, -20, 13, 4, 22, [coat[1]], tm + 5, wd * 0.8);
+    const pipes = (e, w) => at(c, { x: (e.x + w.x) / 2, y: (e.y + w.y) / 2 }, Math.atan2(w.y - e.y, w.x - e.x), () => { for (const [y, l] of [[-9, 12], [-3, 16], [3, 10]]) { c.beginPath(); c.roundRect(-11, y - 3, 11 + l, 6.5, 2); c.fillStyle = REED[0]; c.fill(); c.lineWidth = 2.2; c.strokeStyle = INK; c.stroke(); c.fillStyle = hot || o.glow ? SKY : REED[1]; c.fillRect(l - 6, y - 1.5, 4, 3.5); } });
+    limb(c, j.sB, j.eB, 8, 6.5, coat); limb(c, j.eB, j.wB, 6.5, 6, coat); limb(c, j.wB, pt(j.wB, q.bL, 5), 6, 6, CLAY); pipes(j.eB, j.wB);
+    limb(c, { x: j.hip.x - 5, y: j.hip.y }, j.kB, 11, 8, SLATE); limb(c, j.kB, j.aB, 8, 6, SLATE); boot(c, j.aB, q.sB);
+    limb(c, j.hip, j.kF, 11.5, 8.5, SLATE); limb(c, j.kF, j.aF, 8.5, 6, SLATE); boot(c, j.aF, q.sF);
+    ribbon(c, { x: j.hip.x + 3, y: j.hip.y - 2 }, -2 + q.tF * 0.45, 12, 4, 22, coat, tm + 9, wd * 0.6);
+    at(c, j.hip, lean, () => {
+      poly(c, [[-13, 4], [-17, -36], [-8, -45], [9, -45], [17, -35], [13, 4]], coat[0], 3); poly(c, [[-12, 3], [-15, -35], [-7, -43], [-3, 3]], coat[1], 0);
+      poly(c, [[2, -44], [10, -44], [10, 3], [4, 3]], '#f3ead6', 2); c.fillStyle = INK; for (const y of [-28, -18, -8]) c.fillRect(-1, y, 4, 3); c.fillStyle = CLAY[1]; c.fillRect(-14, -3, 28, 6);
+      if (hot) { c.strokeStyle = SKY; c.lineWidth = 2.5; c.beginPath(); c.arc(-3, -24, 7, 0.4, 5); c.arc(1, -22, 3, 5, 1, true); c.stroke(); }
+    });
+    limb(c, pt(j.hip, 180 - q.lean, 41), j.head, 6, 6, CLAY);
+    limb(c, { x: neck.x - 7, y: neck.y - 1 }, { x: neck.x + 8, y: neck.y + 1 }, 7.5, 7, hot ? [SKY, '#5fb4d6'] : WOOL);
+    at(c, j.head, lean + q.head * D, () => {
+      c.fillStyle = CURL[0]; c.strokeStyle = INK; c.lineWidth = 2.5; for (const [x, y, r] of [[-11, 3, 6], [-13, -4, 6], [-8, 9, 5]]) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.stroke(); }
+      c.beginPath(); c.moveTo(-11, -5); c.lineTo(13, -6); c.lineTo(14, 4); c.quadraticCurveTo(13, 14, 4, 15); c.quadraticCurveTo(-6, 13, -9, 6); c.closePath(); c.lineWidth = 4.5; c.stroke(); c.fillStyle = CLAY[0]; c.fill();
+      c.fillStyle = CLAY[1]; c.beginPath(); c.moveTo(-10, -4); c.lineTo(-3, -4); c.lineTo(0, 14); c.lineTo(-8, 7); c.fill(); for (const [x, y] of [[3, 5], [6, 6.5], [4.5, 8]]) c.fillRect(x, y, 1.6, 1.6);
+      c.fillStyle = CURL[0]; for (const [x, y, r] of [[-3, -6, 5], [4, -7, 4.5]]) { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+      poly(c, [[-14, -6], [-13, -15], [-3, -20], [10, -17], [22, -8], [12, -7]], coat[0], 3); poly(c, [[-13, -7], [-12, -14], [-5, -17], [-4, -7]], coat[1], 0);
+      for (const x of [1, 10]) { c.beginPath(); c.arc(x, -12, 4.6, 0, 7); c.fillStyle = hot ? SKY : '#9fd3cb'; c.fill(); c.lineWidth = 2.4; c.strokeStyle = INK; c.stroke(); }
+      c.fillStyle = hot ? SKY : '#fff'; c.beginPath(); c.ellipse(9, 0, 3.6, 3.8, 0, 0, 7); c.fill(); if (!hot) { c.fillStyle = INK; c.beginPath(); c.arc(10.4, 0.4, 2, 0, 7); c.fill(); }
+      c.strokeStyle = INK; c.lineWidth = 2.2; c.beginPath(); if (o.yell) { c.ellipse(9, 9, 3.6, 3.4, 0, 0, 7); c.fillStyle = '#5b1d18'; c.fill(); } else { c.arc(8, 5.5, 4.6, 0.3, 2.2); c.stroke(); }
+    });
+    limb(c, j.sF, j.eF, 9, 7, coat); limb(c, j.eF, j.wF, 7, 6.5, coat); limb(c, j.wF, pt(j.wF, q.fL, 6), 6.5, 6.5, CLAY); pipes(j.eF, j.wF);
+    if (st >= 2) at(c, j.sF, lean, () => { c.fillStyle = CLOUD[0]; c.strokeStyle = INK; c.lineWidth = 3; c.beginPath(); c.arc(-9, -2, 8, 1.6, 5); c.arc(1, -8, 9, 3.4, 6); c.arc(10, 0, 7, 4.6, 1.4); c.closePath(); c.fill(); c.stroke(); });
+  }
+
+  // First Bell: a cracked bell rim turns behind the giant.
+  function halo(c, o, tm) { c.save(); c.translate(o.x - 3, o.y - 3); c.rotate(tm / 60); for (const [w, s] of [[13, INK], [8, '#ffd98a']]) { c.strokeStyle = s; c.lineWidth = w; c.beginPath(); c.arc(0, 0, 36, 0.35, 5.9); c.stroke(); } c.strokeStyle = '#fff1a8'; c.lineWidth = 3; c.shadowColor = '#ff7a3d'; c.shadowBlur = 12; c.beginPath(); c.arc(0, 0, 36, 0.4, 5.85); c.stroke(); c.restore(); }
+
   // Bronze Voice: cast plates over the chest, shoulders and half the face.
   function plates(c, q, j, lean) {
     const seam = f => { c.strokeStyle = '#fff1a8'; c.shadowColor = '#ff7a3d'; c.shadowBlur = 9; c.lineWidth = 2.4; c.beginPath(); f(); c.stroke(); c.shadowBlur = 0; };
@@ -162,14 +199,15 @@ const Hero = (() => {
 
   // o: { who, stage, rage, voice, yell, glow, flat } ; flat draws a one-colour afterimage.
   function draw(c, h, x, y, dir, foot, o = {}) {
-    const q = h.now, j = joints(q, foot), v = !!o.voice, lean = q.lean * D, big = o.stage === 2, k = big ? 1.24 : o.who ? 1.04 : 1.08;
+    const q = h.now, j = joints(q, foot), v = !!o.voice, lean = q.lean * D, big = o.stage >= 2, k = o.stage === 3 ? 1.62 : o.stage === 2 ? 1.24 : o.who ? 1.04 : 1.08, LEG = o.stage === 3 ? BRONZE : ASH;
     c.save(); c.translate(x, y); c.scale(dir * k, k); c.lineJoin = c.lineCap = 'round';
     if (o.flat) {
       c.strokeStyle = c.fillStyle = o.flat;
       for (const [a, b, w] of [[j.hip, j.kF, 17], [j.kF, j.aF, 15], [j.hip, j.kB, 17], [j.kB, j.aB, 15], [j.hip, j.chest, 30], [j.sF, j.eF, 13], [j.eF, j.wF, 20], [j.sB, j.eB, 13], [j.eB, j.wB, 12]]) { c.lineWidth = w; c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke(); }
       c.beginPath(); c.arc(j.head.x, j.head.y, 15, 0, 7); c.fill(); c.restore(); return j;
     }
-    if (o.who) { (o.who === 'sabine' ? sabine : oriel)(c, q, j, o); c.restore(); return j; }
+    if (o.who) { ({ sabine, oriel, bram })[o.who](c, q, j, o); c.restore(); return j; }
+    if (o.stage === 3) halo(c, j.head, o.time || 0);
     // apron strings: simple followers, in local space
     const anchor = pt(j.hip, 180 - q.lean, 10), sway = o.wind || 0, tm = o.time || 0;
     for (const [i, len] of [[0, 13], [1, 10]]) {
@@ -178,8 +216,8 @@ const Hero = (() => {
       for (const [w, col] of [[9, INK], [5, v ? '#ffe58f' : '#e9dfc4']]) { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); pts.forEach((z, n) => n ? c.lineTo(z.x, z.y) : c.moveTo(z.x, z.y)); c.stroke(); }
     }
     limb(c, j.sB, j.eB, 8, 6.5, SKIN); limb(c, j.eB, j.wB, 6.5, 5, ['#e9dfc4', '#b9ad90']); if (big) gauntlet(c, j.eB, j.wB, true, o.glow); else limb(c, j.wB, pt(j.wB, q.bL, 5), 7, 6.5, SKIN);
-    limb(c, { x: j.hip.x - 5, y: j.hip.y }, j.kB, 12, 9, ASH); limb(c, j.kB, j.aB, 8.5, 6, ASH); wraps(c, j.kB, j.aB); boot(c, j.aB, q.sB);
-    limb(c, j.hip, j.kF, 12.5, 9.5, ASH); limb(c, j.kF, j.aF, 9, 6, ASH); wraps(c, j.kF, j.aF); boot(c, j.aF, q.sF);
+    limb(c, { x: j.hip.x - 5, y: j.hip.y }, j.kB, 12, 9, LEG); limb(c, j.kB, j.aB, 8.5, 6, LEG); if (LEG === ASH) wraps(c, j.kB, j.aB); boot(c, j.aB, q.sB);
+    limb(c, j.hip, j.kF, 12.5, 9.5, LEG); limb(c, j.kF, j.aF, 9, 6, LEG); if (LEG === ASH) wraps(c, j.kF, j.aF); boot(c, j.aF, q.sF);
     // torso: sleeveless shirt, leather apron, rope belt
     at(c, j.hip, lean, () => {
       poly(c, [[-13, 3], [-19, -36], [-10, -45], [9, -45], [19, -35], [13, 3]], TEAL[0], 3); poly(c, [[-12, 2], [-17, -35], [-8, -43], [-3, -20], [-4, 2]], TEAL[1], 0);

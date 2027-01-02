@@ -106,3 +106,28 @@ test('a rival’s heavy wind-up is stopped by a smash but not by a punch', () =>
   const at = k => { const s = match('oriel'); s.p.x = 900; s.d.x = 970; Object.assign(s.d, { act: 'heavy', t: 0, move: { n: 'smash', s: 60, a: 4, r: 24, d: 92, reach: 128, launch: [17, -6] } }); const hp = s.d.hp; for (let i = 0; i < 40 && s.d.hp === hp; i++) run(s, 1, { [k]: i === 0 }); return s.d.act; };
   assert.equal(at('light'), 'heavy'); assert.equal(at('heavy'), null);
 });
+
+// --- third form ---
+const giant = () => { const s = bronze(); s.p.res = 100; run(s, 2, i => ({ voice: i === 0 })); run(s, T.CINE + 5); return s; };
+test('hits keep filling the meter in Bronze Voice', () => { const s = bronze(); s.d.stun = 0; s.d.vx = s.d.vy = 0; s.p.x = s.d.x - 80; s.p.y = s.d.y; run(s, 20, { light: true }); assert.ok(s.p.res > 0); });
+test('a full meter in Bronze Voice gives the third form, which is shorter', () => { const s = giant(); assert.equal(s.p.stage, 3); assert.ok(s.p.voice > 0 && s.p.voice <= T.GIANT); });
+test('the third form’s finisher hits harder than Last Toll', () => {
+  const dmg = s => { s.d.hp = s.d.max = 5000; s.d.x = s.p.x + 200; s.d.y = s.p.y; s.d.stun = 0; run(s, 90, i => ({ voice: i === 0 })); assert.equal(s.p.stage, 0); return 5000 - s.d.hp; };
+  assert.ok(dmg(giant()) > dmg(bronze()) * 1.4);
+});
+
+// --- Bram ---
+test('Bram runs faster than Ondro and hits lighter', () => {
+  const go = hero => { let s = T.create({ hero }); const x = s.p.x; s.d.x = 1600; run(s, 40, { right: true }); const far = s.p.x - x; s = T.create({ hero }); s.p.x = 1070; run(s, 12, i => ({ light: i === 0 })); return [far, 600 - s.d.hp]; };
+  const [of, od] = go('ondro'), [bf, bd] = go('bram'); assert.ok(bf > of * 1.1); assert.ok(bd < od && bd > 0);
+});
+test('Bram’s tap blast fires a pair', () => { const s = T.create({ hero: 'bram' }); s.p.x = 400; run(s, 6, i => ({ blast: i < 3 })); assert.equal(s.bolts.length, 2); });
+
+// --- beam clash ---
+const clash = () => { const s = match('oriel'); s.p.x = 700; s.d.x = 1300; T.startClash(s); return s; };
+test('a rival can answer a charged beam with their own', () => {
+  let n = 0; for (let k = 1; k <= 20; k++) { const s = match('oriel'); s.seed = k * 99999989 % 2147483647; s.p.x = 600; s.d.x = 1400; Object.assign(s.p, { act: 'aim', aim: 60 }); s.d.act = null; s.d.think = 99; run(s, 1); if (s.clash) n++; } assert.ok(n > 4 && n < 20, String(n));
+});
+test('tapping fast wins the clash and hurts the rival', () => { const s = clash(), hp = s.d.hp; const ev = run(s, 260, i => ({ blast: i % 6 < 3 })); assert.ok(ev.some(e => e.e === 'clashend' && e.won)); assert.ok(s.d.hp < hp - 100); assert.equal(s.clash, null); });
+test('doing nothing, or holding the button, loses the clash', () => { for (const inp of [{}, { blast: true }]) { const s = clash(), hp = s.p.hp; const ev = []; for (let i = 0; i < 260 && s.clash; i++) ev.push(...run(s, 1, inp)); assert.ok(ev.some(e => e.e === 'clashend' && !e.won)); assert.ok(s.p.hp < hp); assert.ok(s.p.stun > 0); } });
+test('a clash always ends', () => { const s = clash(); run(s, T.CLASH + 5, i => ({ light: i % 14 < 5 })); assert.equal(s.clash, null); });
